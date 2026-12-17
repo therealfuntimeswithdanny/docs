@@ -139,6 +139,8 @@ export function blockToMarkdown(block: Block): string {
     case 'orderedList': return listToMarkdown(block.children, true, 0, Number.isInteger(block.startIndex) ? Number(block.startIndex) : 1).join('\n');
     case 'horizontalRule': return '---';
     case 'image': return `![${escapeMarkdown(str(block.alt))}](image)`;
+    // Videos live on the author's PDS; Markdown can only note one was here.
+    case 'cc.coffeencode.docs.video': return `*(Video${str(block.alt) ? `: ${escapeMarkdown(str(block.alt))}` : ''})*`;
     case 'iframe': return str(block.url) ? `<${str(block.url)}>` : '';
     case 'website': return str(block.src) ? `[${escapeMarkdown(str(block.title) || str(block.src))}](${str(block.src)})` : '';
     case 'button': return str(block.url) ? `[${escapeMarkdown(str(block.text) || 'Button')}](${str(block.url)})` : '';
@@ -192,6 +194,13 @@ export async function documentToHtmlPage(document: LeafletDoc, blobUrl: (cid: st
   const title = str(document.title) || 'Untitled document';
   const container = window.document.createElement('div');
   container.innerHTML = blocksOf(document).map(({ block, alignment }) => blockToHtml(block, alignment)).join('');
+  // Videos stay on the PDS (too large to inline): leave a note in their place.
+  for (const video of container.querySelectorAll<HTMLVideoElement>('video[data-blob-cid]')) {
+    const note = window.document.createElement('p');
+    note.innerHTML = '<em></em>';
+    note.firstElementChild!.textContent = `(Video${video.getAttribute('aria-label') ? `: ${video.getAttribute('aria-label')}` : ''})`;
+    (video.closest('figure') || video).replaceWith(note);
+  }
   // Images are inlined so the page works offline and stays private.
   for (const img of container.querySelectorAll<HTMLImageElement>('img[data-blob-cid]')) {
     const blob = await imageBytes(img.dataset.blobCid || '', blobUrl);
@@ -342,6 +351,9 @@ export async function documentToDocx(document: LeafletDoc, blobUrl: (cid: string
         if (str(block.alt)) children.push(new Paragraph({ alignment: align, children: [new TextRun({ text: str(block.alt), italics: true, color: '666666' })] }));
         break;
       }
+      case 'cc.coffeencode.docs.video':
+        children.push(new Paragraph({ alignment: align, children: [new TextRun({ text: `(Video${str(block.alt) ? `: ${str(block.alt)}` : ''})`, italics: true, color: '666666' })] }));
+        break;
       case 'iframe': if (str(block.url)) children.push(linkParagraph(str(block.title) || str(block.url), str(block.url))); break;
       case 'website': if (str(block.src)) children.push(linkParagraph(str(block.title) || str(block.src), str(block.src))); break;
       case 'button': if (str(block.url)) children.push(linkParagraph(str(block.text) || str(block.url), str(block.url))); break;

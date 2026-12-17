@@ -34,6 +34,7 @@ import {
 } from './plugins.ts';
 import { documentToHtml, hydratePreviewImages } from './preview.ts';
 import { schema } from './schema.ts';
+import { commentsPlugin, createCommentsPanel } from './comments.ts';
 import { createShare } from './share.ts';
 import { createSpellcheck } from './spellcheck.ts';
 import { createVersionHistory, VERSION_INTERVAL_MS } from './versions.ts';
@@ -102,7 +103,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   };
 
   // --- Blob display ---
-  const uploads = new UploadRegistry((file) => store.uploadImage(file));
+  const uploads = new UploadRegistry((file) => store.uploadBlob(file));
   const blobUrlForCid = (cid: string) => {
     const local = uploads.blobUrls.get(cid);
     return local ? Promise.resolve(local) : store.blobUrl(cid);
@@ -129,8 +130,11 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     return ok;
   };
 
+  // Images and videos (pasted, dropped or picked) upload as blobs.
   const uploadImages = (files: File[], pos: number, replaceSelection: boolean) => {
-    const nodes = files.map((file) => schema.nodes.image.create({ uploadId: uploads.start('image', file) }));
+    const nodes = files.map((file) => (file.type.startsWith('video/')
+      ? schema.nodes.video.create({ uploadId: uploads.start('video', file), playback: 'controls' })
+      : schema.nodes.image.create({ uploadId: uploads.start('image', file) })));
     if (nodes.length) insertBlocksAt(view, pos, nodes, replaceSelection);
   };
   const setNodeAttrsWhere = (match: (node: PMNode) => boolean, attrs: (node: PMNode) => Record<string, unknown>, addToHistory = false) => {
@@ -208,6 +212,12 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       const node = view.state.doc.nodeAt(pos);
       if (node?.type !== schema.nodes.image) return;
       view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, uploadId: uploads.start('image', file), blob: null, remoteSrc: null }));
+    },
+    startVideoUpload: (file, pos) => {
+      if (pos === undefined) { uploadImages([file], view.state.selection.from, true); return; }
+      const node = view.state.doc.nodeAt(pos);
+      if (node?.type !== schema.nodes.video) return;
+      view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, uploadId: uploads.start('video', file), blob: null, url: '' }));
     },
     resolveBskyPostRef,
   };
@@ -336,9 +346,16 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
 
   let versions: ReturnType<typeof createVersionHistory>;
   let share: ReturnType<typeof createShare>;
+  let commentsPanel: ReturnType<typeof createCommentsPanel>;
   const actions: Record<string, () => void> = {
     save: () => { void sync(true).catch(() => {}); },
     share: () => share.open(),
+    comments: () => {
+      const open = !commentsPanel.isOpen;
+      if (open) showVersions(false);
+      commentsPanel.open(open);
+      if (open) void commentsPanel.load();
+    },
     saveVersion: () => {
       const name = window.prompt('Name this version:', '');
       if (name === null) return;
@@ -347,7 +364,11 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
         .then(() => setStatus(`Saved version${name.trim() ? ` “${name.trim()}”` : ''}.`))
         .catch((error) => setStatus(errorMessage(error)));
     },
-    versionHistory: () => showVersions(versionsPanel?.hidden !== false),
+    versionHistory: () => {
+      const open = versionsPanel?.hidden !== false;
+      if (open) commentsPanel?.open(false);
+      showVersions(open);
+    },
     newDocument: () => window.open(documentPath(createTid()), '_blank', 'noopener'),
     openDocuments: () => { window.location.assign(APP_PATH); },
     import: () => importInput?.click(),
@@ -391,6 +412,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     wordCount: () => showWordCount(),
     spellcheck: () => spell.setEnabled(view, !spell.isEnabled(view.state)),
     image: () => void pickFile('image/*', true).then((files) => { if (files.length) uploadImages(files, view.state.selection.from, false); }),
+    video: () => void pickFile('video/*').then((files) => { if (files.length) uploadImages(files.slice(0, 1), view.state.selection.from, false); }),
     table: () => (isInTable(view.state) ? undefined : openTablePicker()),
     link: promptLink,
     embed: () => insertAtom('embed'),
@@ -445,6 +467,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       item('Code block', 'code pre', 'fa-solid fa-file-code', 'codeBlock'),
       item('Table', 'table grid rows columns', 'fa-solid fa-table', 'table'),
       item('Image', 'picture photo img upload', 'fa-solid fa-image', 'image'),
+      item('Video', 'movie film clip mp4 upload', 'fa-solid fa-film', 'video'),
       item('Divider', 'hr rule line separator', 'fa-solid fa-minus', 'divider'),
       item('Website embed', 'embed iframe site', 'fa-solid fa-window-restore', 'embed'),
       item('Link card', 'website url card link', 'fa-solid fa-globe', 'linkCard'),
@@ -473,6 +496,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     doc,
     plugins: [
       ...historyPlugins(),
+      commentsPlugin(),
       slashMenuPlugin(slashItems),
       mentionPlugin(),
       ...editorKeymap(extraKeys),
@@ -725,10 +749,10 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
           await share.publish(record.document as Record<string, unknown>, now);
           setStatus(`Saved at ${time} · shared copy updated`);
         } catch (error) {
-          setStatus(`Saved privately at ${time}, but the shared copy couldn't be updated: ${errorMessage(error)}`);
+          setStatus(`Saved at ${time}, but the shared copy couldn't be updated: ${errorMessage(error)}`);
         }
       } else {
-        setStatus(`Saved privately at ${time}`);
+        setStatus(`Saved at ${time}`);
       }
     } catch (error) {
       writeBackup();
@@ -892,6 +916,21 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       if (!open) view.focus();
     },
   });
+  const commentsButton = $('[data-doc-comments-button]');
+  const commentsCount = $('[data-doc-comments-count]');
+  commentsPanel = createCommentsPanel({
+    store,
+    rkey,
+    page,
+    view: () => view,
+    hidden: () => share.hiddenComments,
+    hide: (uri) => share.hideComment(uri),
+    onCount: (count) => {
+      if (!commentsCount) return;
+      commentsCount.textContent = String(count);
+      commentsCount.hidden = count === 0;
+    },
+  });
   const visibility = $('[data-doc-visibility]');
   const shareIcon = $('[data-doc-share-icon]');
   share = createShare({
@@ -906,6 +945,11 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       if (!state.exists) markDirty();
       if (state.version !== state.savedVersion) await sync(true);
     },
+    onCommentsChange: (allowed) => {
+      if (commentsButton) commentsButton.hidden = !allowed;
+      if (allowed) void commentsPanel.load();
+      else commentsPanel.clear();
+    },
     onSharedChange: (shared) => {
       shareIcon?.setAttribute('class', `fa-solid ${shared ? 'fa-earth-americas' : 'fa-lock'}`);
       if (!visibility) return;
@@ -918,6 +962,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       visibility.classList.toggle('is-shared', shared);
     },
   });
+  // Turning on comments (here or once loaded) loads them; see onCommentsChange.
   void share.load();
   versionsPanel?.querySelector('[data-version-close]')?.addEventListener('click', () => {
     page.querySelector('[data-action="versionHistory"]')?.setAttribute('aria-pressed', 'false');
@@ -1025,7 +1070,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   renderOutline();
   setStatus(restoredFromBackup
     ? 'Restored unsaved changes from this browser — saving…'
-    : state.exists ? 'All changes saved privately' : 'New document — it saves automatically');
+    : state.exists ? 'All changes saved' : 'New document — it saves automatically');
   // Start in the title for a new document, otherwise at the top of the body.
   const focusPos = docTitle(view.state.doc) ? bodyStart(view.state.doc) + 1 : 1;
   view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(focusPos))).setMeta('addToHistory', false));

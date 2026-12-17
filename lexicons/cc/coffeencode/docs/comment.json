@@ -1,0 +1,83 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.docs.comment",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A comment on a shared Docs document, in the commenter's own repo. Its subject is the cc.coffeencode.docs.share record; Docs finds comments by their backlinks to it. Docs only shows comments while the document's owner allows them (allowComments on the share record), and hides any the owner removed (hiddenComments).",
+      "record": {
+        "type": "object",
+        "required": [
+          "subject",
+          "text",
+          "createdAt"
+        ],
+        "properties": {
+          "subject": {
+            "type": "ref",
+            "ref": "#subject",
+            "description": "The cc.coffeencode.docs.share record commented on."
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 30000,
+            "maxGraphemes": 3000
+          },
+          "anchor": {
+            "type": "ref",
+            "ref": "#anchor"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    },
+    "anchor": {
+      "type": "object",
+      "description": "The text the comment is attached to, found again by its quote and the text around it (a text-quote selector), so it survives edits elsewhere in the document.",
+      "required": [
+        "quote"
+      ],
+      "properties": {
+        "quote": {
+          "type": "string",
+          "maxLength": 10000,
+          "maxGraphemes": 1000
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 640,
+          "maxGraphemes": 64,
+          "description": "Text just before the quote."
+        },
+        "suffix": {
+          "type": "string",
+          "maxLength": 640,
+          "maxGraphemes": 64,
+          "description": "Text just after the quote."
+        }
+      }
+    },
+    "subject": {
+      "type": "object",
+      "description": "A strong reference to the share record (the same shape as com.atproto.repo.strongRef).",
+      "required": [
+        "uri",
+        "cid"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "at-uri"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        }
+      }
+    }
+  }
+}

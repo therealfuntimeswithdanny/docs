@@ -47,6 +47,9 @@ export class DocsStore {
   private spacePromise: Promise<SpaceClient<typeof docsSpace.main>> | undefined;
   private blobUrls = new Map<string, Promise<string | undefined>>();
 
+  // The sign-in session, for calls outside the space (comments).
+  get oauthSession(): OAuthSession { return this.session; }
+
   constructor(private readonly session: OAuthSession) {
     this.did = session.did;
     this.client = new Client(session);
@@ -209,9 +212,9 @@ export class DocsStore {
   }
 
   // --- Blobs ---
-  // Images upload to the person's PDS like any blob, and are only referenced
-  // from records inside the space. They are read back through the space.
-  async uploadImage(file: File): Promise<unknown> {
+  // Images and videos upload to the person's PDS like any blob, and are only
+  // referenced from records inside the space. They are read back through it.
+  async uploadBlob(file: File): Promise<unknown> {
     const response = await this.session.fetchHandler('/xrpc/com.atproto.repo.uploadBlob', {
       method: 'POST',
       headers: { 'Content-Type': file.type || 'application/octet-stream' },
@@ -219,14 +222,15 @@ export class DocsStore {
     });
     if (response.ok) {
       const result = await response.json() as { blob?: unknown };
-      if (!result.blob) throw new Error('Your PDS did not return the uploaded image.');
+      if (!result.blob) throw new Error('Your PDS did not return the uploaded file.');
       return result.blob;
     }
     if (response.status === 401 || response.status === 403) {
-      throw new PermissionError('Docs doesn\'t have permission to upload images yet. Sign out, then sign in again and approve the permissions.');
+      throw new PermissionError('Docs doesn\'t have permission to upload this kind of file yet. Sign out, then sign in again and approve the permissions.');
     }
     const payload = await response.json().catch(() => null) as { error?: string; message?: string } | null;
-    throw new Error([payload?.error, payload?.message].filter(Boolean).join(': ') || `Image upload failed (${response.status}).`);
+    if (response.status === 413) throw new Error('That file is larger than your PDS accepts.');
+    throw new Error([payload?.error, payload?.message].filter(Boolean).join(': ') || `Upload failed (${response.status}).`);
   }
 
   blobUrl(cid: string): Promise<string | undefined> {

@@ -90,7 +90,7 @@ const store = {
   async putVersion() { /* demo: keep the seeded list stable */ },
   async getDictionary() { return { words: [], ignored: '' }; },
   async putDictionary() { /* demo */ },
-  async uploadImage() { throw new Error('Uploads are off in the demo.'); },
+  async uploadBlob() { throw new Error('Uploads are off in the demo.'); },
   async blobUrl() { return undefined; },
 } as unknown as DocsStore;
 

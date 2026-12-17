@@ -12,6 +12,7 @@ export type EditorContext = {
   blobUrl: (blob: unknown) => Promise<string | undefined>;
   pickFile: (accept: string) => Promise<File | undefined>;
   startImageUpload: (file: File, pos?: number) => void;
+  startVideoUpload: (file: File, pos?: number) => void;
   resolveBskyPostRef: (input: string) => Promise<{ uri: string; cid: string }>;
 };
 
@@ -287,29 +288,100 @@ class ImageView extends AtomView {
   destroy() { this.unsubscribe?.(); }
 }
 
-// Videos can't be uploaded in Docs (they would need storage outside the
-// person's PDS), but a document that already has one still shows it.
+// Videos upload to the person's PDS as blobs, like images. Documents can
+// also hold an older video embedded by URL, which still plays.
 class VideoView extends AtomView {
+  declare private figure: HTMLElement;
   declare private player: HTMLVideoElement;
+  declare private empty: HTMLElement;
+  declare private overlay: HTMLElement;
+  declare private shownKey: string;
+  declare private unsubscribe: (() => void) | undefined;
+
+  protected headerActions(actions: HTMLElement) {
+    actions.append(button('Replace video', 'fa-solid fa-arrow-right-arrow-left', () => void this.replace()));
+  }
   protected build() {
-    const figure = el('figure', 'doc-atom__figure');
+    this.figure = el('figure', 'doc-atom__figure');
     this.player = el('video');
     this.player.controls = true;
     this.player.preload = 'metadata';
     this.player.playsInline = true;
-    figure.append(this.player);
-    this.body.append(figure);
-    this.addField({ attr: 'alt', label: 'Description', placeholder: 'Describe this video' });
+    this.overlay = el('div', 'doc-atom__overlay');
+    this.empty = el('div', 'doc-atom__empty');
+    const pick = el('button', 'auth-signout', 'Choose a video');
+    pick.type = 'button';
+    pick.addEventListener('click', () => void this.replace());
+    this.empty.append(icon('fa-solid fa-film'), el('span', undefined, 'Drop or choose a video (up to 100 MB)'), pick);
+    this.figure.append(this.player, this.overlay);
+    this.body.append(this.figure, this.empty);
+    this.addField({ attr: 'alt', label: 'Description', placeholder: 'Describe this video', wide: true });
+    this.unsubscribe = this.ctx.uploads.onChange((entry) => {
+      if (entry.id === this.node.attrs.uploadId) this.refresh();
+    });
+  }
+  private async replace() {
+    const file = await this.ctx.pickFile('video/*');
+    const pos = this.getPos();
+    if (file && pos !== undefined) this.ctx.startVideoUpload(file, pos);
   }
   protected refresh() {
     super.refresh();
     if (!this.player) return;
-    const { url, width, height } = this.node.attrs;
-    this.player.hidden = !url;
-    if (url && this.player.getAttribute('src') !== url) this.player.src = url;
+    const { blob, url, uploadId, width, height } = this.node.attrs;
+    const upload = uploadId ? this.ctx.uploads.get(uploadId) : undefined;
+    this.overlay.replaceChildren();
+    this.overlay.hidden = true;
+    delete this.overlay.dataset.tone;
     if (width && height) this.player.style.aspectRatio = `${width} / ${height}`;
-    this.setStatus(url ? '' : 'Video unavailable');
+    else this.player.style.removeProperty('aspect-ratio');
+    const hasVideo = Boolean(blob || url || upload?.objectUrl);
+    this.empty.hidden = hasVideo;
+    this.figure.hidden = !hasVideo;
+    if (upload) {
+      this.show(`upload:${upload.id}`, async () => upload.objectUrl);
+      if (upload.status === 'uploading') {
+        this.overlay.hidden = false;
+        this.overlay.append(icon('fa-solid fa-spinner fa-spin'), el('span', undefined, ' Uploading video…'));
+        this.setStatus('Uploading…');
+      } else if (upload.status === 'error') {
+        this.overlay.hidden = false;
+        this.overlay.dataset.tone = 'error';
+        const retry = el('button', 'auth-signout', 'Retry');
+        retry.type = 'button';
+        retry.addEventListener('click', () => upload.retry());
+        const remove = el('button', 'auth-signout', 'Remove');
+        remove.type = 'button';
+        remove.addEventListener('click', () => this.remove());
+        this.overlay.append(el('span', undefined, upload.error || 'Upload failed.'), retry, remove);
+        this.setStatus('Upload failed', 'error');
+      } else {
+        this.setStatus('');
+      }
+      return;
+    }
+    if (blob) {
+      const cid = (blob as { ref?: { $link?: string } }).ref?.$link || JSON.stringify(blob);
+      this.setStatus('');
+      this.show(`blob:${cid}`, () => this.ctx.blobUrl(blob));
+      return;
+    }
+    if (url) {
+      this.setStatus('');
+      this.show(`url:${url}`, async () => url);
+      return;
+    }
+    this.setStatus('');
   }
+  private show(key: string, load: () => Promise<string | undefined>) {
+    if (this.shownKey === key) return;
+    this.shownKey = key;
+    void load().then((src) => {
+      if (this.shownKey === key && src) this.player.src = src;
+      else if (this.shownKey === key) this.setStatus('Video unavailable', 'error');
+    });
+  }
+  destroy() { this.unsubscribe?.(); }
 }
 
 class EmbedView extends AtomView {

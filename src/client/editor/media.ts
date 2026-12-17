@@ -1,4 +1,4 @@
-// Media uploads for the editor. Images upload to the person's PDS as blobs
+// Media uploads for the editor. Images and videos upload to the person's PDS as blobs
 // and are referenced from records in their private space. Pasted web images
 // are fetched straight from their site, which works when it allows it (CORS);
 // otherwise the image is left out with a notice.
@@ -16,9 +16,20 @@ export type VideoStoryboard = {
   frames: number;
 };
 
-export type ImageUploader = (file: File) => Promise<unknown>;
+export type BlobUploader = (file: File) => Promise<unknown>;
 
 export const IMAGE_MAX_BYTES = 20 * 1024 * 1024;
+// Bluesky's PDS takes blobs up to 100 MB; other PDSes may allow less.
+export const VIDEO_MAX_BYTES = 100 * 1024 * 1024;
+
+export const videoDimensions = (url: string) => new Promise<{ width: number; height: number }>((resolve) => {
+  const video = document.createElement('video');
+  video.preload = 'metadata';
+  video.muted = true;
+  video.onloadedmetadata = () => resolve({ width: video.videoWidth || 16, height: video.videoHeight || 9 });
+  video.onerror = () => resolve({ width: 16, height: 9 });
+  video.src = url;
+});
 
 export const imageDimensions = (url: string) => new Promise<{ width: number; height: number }>((resolve) => {
   const img = new Image();
@@ -44,8 +55,8 @@ export async function fetchRemoteImage(src: string): Promise<File> {
   return new File([blob], 'pasted-image', { type: blob.type });
 }
 
-export type UploadKind = 'image';
-export type UploadResult = { kind: 'image'; blob: unknown; width: number; height: number };
+export type UploadKind = 'image' | 'video';
+export type UploadResult = { kind: UploadKind; blob: unknown; width: number; height: number };
 type UploadEntry = {
   id: string;
   kind: UploadKind;
@@ -66,7 +77,7 @@ export class UploadRegistry {
   // editor never has to download an image it just sent.
   readonly blobUrls = new Map<string, string>();
 
-  constructor(private readonly uploadImage: ImageUploader) {}
+  constructor(private readonly uploadBlob: BlobUploader) {}
 
   get(id: string) { return this.entries.get(id); }
   onChange(listener: (entry: UploadEntry) => void) {
@@ -87,12 +98,18 @@ export class UploadRegistry {
       try {
         const file = typeof source === 'function' ? await source() : source;
         if (!entry.objectUrl) entry.objectUrl = URL.createObjectURL(file);
-        if (!file.type.startsWith('image/')) throw new Error('That file is not an image.');
-        if (file.size > IMAGE_MAX_BYTES) throw new Error('Images must be 20 MB or smaller.');
-        const [blob, dims] = await Promise.all([this.uploadImage(file), imageDimensions(entry.objectUrl)]);
+        if (kind === 'image') {
+          if (!file.type.startsWith('image/')) throw new Error('That file is not an image.');
+          if (file.size > IMAGE_MAX_BYTES) throw new Error('Images must be 20 MB or smaller.');
+        } else {
+          if (!file.type.startsWith('video/')) throw new Error('That file is not a video.');
+          if (file.size > VIDEO_MAX_BYTES) throw new Error('Videos must be 100 MB or smaller.');
+        }
+        const measure = kind === 'image' ? imageDimensions : videoDimensions;
+        const [blob, dims] = await Promise.all([this.uploadBlob(file), measure(entry.objectUrl)]);
         const cid = (blob as { ref?: { $link?: unknown } })?.ref?.$link;
         if (typeof cid === 'string') this.blobUrls.set(cid, entry.objectUrl);
-        entry.result = { kind: 'image', blob, ...dims };
+        entry.result = { kind, blob, ...dims };
         entry.status = 'done';
       } catch (error) {
         entry.status = 'error';

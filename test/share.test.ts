@@ -77,3 +77,15 @@ test('preview images are stored under sessions/ and the page URL without https:/
     'sessions/docs.coffeencode.cc/app/document/did:plc:abc/3l/',
   );
 });
+
+test('a comment anchor finds its own occurrence of a repeated phrase', async () => {
+  const { anchorAt, findAnchor } = await import('../src/shared/anchors.ts');
+  const text = 'The cat sat. Later, the cat ran off. Finally the cat slept.';
+  const start = text.indexOf('the cat ran');
+  const anchor = anchorAt(text, start, start + 'the cat'.length)!;
+  assert.equal(anchor.quote, 'the cat');
+  const edited = `A new opening line. ${text}`;
+  assert.equal(findAnchor(edited, anchor), edited.indexOf('the cat ran'));
+  assert.equal(findAnchor('Nothing about felines here.', anchor), -1);
+  assert.equal(anchorAt(text, 3, 4), undefined); // whitespace only
+});

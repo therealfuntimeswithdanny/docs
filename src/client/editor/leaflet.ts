@@ -10,6 +10,8 @@ const APP_HOST = new URL(APP_ORIGIN).host;
 // no DOM — so they run in the node test suite too.
 
 export const LEAFLET_FACET = 'pub.leaflet.richtext.facet';
+// Uploaded videos have no Leaflet block, so Docs uses its own.
+export const VIDEO_BLOCK = 'cc.coffeencode.docs.video';
 export type FacetFeature = Record<string, unknown> & { $type: string };
 export type Facet = { index: { byteStart: number; byteEnd: number }; features: FacetFeature[] };
 export type LeafletBlock = Record<string, unknown> & { $type: string };
@@ -231,6 +233,13 @@ export function nodeFromLeafletBlock(raw: unknown, alignmentValue?: unknown): PM
   const kind = $type.startsWith('pub.leaflet.blocks.') ? $type.slice('pub.leaflet.blocks.'.length) : '';
   const align = alignmentFromLeaflet(alignmentValue);
   const str = (value: unknown) => (typeof value === 'string' ? value : '');
+  if ($type === VIDEO_BLOCK) {
+    if (!block.video || typeof block.video !== 'object') return undefined;
+    const dims = ratio(block.aspectRatio);
+    return schema.nodes.video.create({
+      blob: block.video, alt: str(block.alt), width: dims?.width ?? null, height: dims?.height ?? null, playback: 'controls', align,
+    });
+  }
   switch (kind) {
     case 'text':
       return schema.nodes.paragraph.create({ align }, inlineFromRichText(block.plaintext, block.facets));
@@ -420,6 +429,13 @@ export function leafletBlockFromNode(node: PMNode): LeafletBlock | undefined {
       return out as LeafletBlock;
     }
     case 'video': {
+      if (attrs.blob) {
+        const out: Record<string, unknown> = { $type: VIDEO_BLOCK, video: attrs.blob };
+        if (attrs.width && attrs.height) out.aspectRatio = { width: attrs.width, height: attrs.height };
+        const alt = String(attrs.alt || '').trim();
+        if (alt) out.alt = alt;
+        return out as LeafletBlock;
+      }
       if (!attrs.url) return undefined;
       const out: Record<string, unknown> = { $type: 'pub.leaflet.blocks.iframe', url: attrs.url };
       if (attrs.width && attrs.height) out.aspectRatio = { width: attrs.width, height: attrs.height };

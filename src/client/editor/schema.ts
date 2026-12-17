@@ -145,6 +145,9 @@ const nodes: Record<string, NodeSpec> = {
     remoteSrc: { default: null },
   }, atomDOM('image')),
   video: atom('video', {
+    // An uploaded video: a blob on the author's PDS (cc.coffeencode.docs.video).
+    blob: { default: null },
+    // An older video, embedded by URL (pub.leaflet.blocks.iframe).
     url: { default: '' },
     alt: { default: '' },
     width: { default: null },

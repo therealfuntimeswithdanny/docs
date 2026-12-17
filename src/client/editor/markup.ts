@@ -4,7 +4,7 @@ export const editorMarkup = `
 <section class="doc-editor" data-doc-editor aria-labelledby="doc-editor-title">
   <h1 id="doc-editor-title" class="visually-hidden">Edit document</h1>
   <header class="doc-bar">
-    <a class="doc-bar__home" href="/" title="All documents" aria-label="All documents"><i class="fa-solid fa-file-lines" aria-hidden="true"></i></a>
+    <a class="doc-bar__home" href="/app" title="All documents" aria-label="All documents"><i class="fa-solid fa-file-lines" aria-hidden="true"></i></a>
     <div class="doc-bar__main">
       <div class="doc-bar__title-row">
         <button type="button" class="doc-bar__title" data-doc-bar-title title="Edit the title">Untitled document</button>
@@ -122,7 +122,7 @@ export const editorMarkup = `
   <section class="doc-gate" data-doc-gate hidden aria-labelledby="doc-gate-title">
     <h2 id="doc-gate-title">This document couldn't be opened</h2>
     <p data-doc-gate-message></p>
-    <p><a class="button" href="/">Back to your documents</a></p>
+    <p><a class="button" href="/app">Back to your documents</a></p>
   </section>
   <article class="doc-print" data-doc-print aria-hidden="true"></article>
   <input type="file" data-doc-import-file accept=".md,.markdown,.mdx,.docx,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>

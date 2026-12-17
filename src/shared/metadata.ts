@@ -8,7 +8,8 @@ export function clientMetadata(config: AppConfig) {
     client_id: `${config.origin}/oauth-client-metadata.json`,
     client_name: config.name,
     client_uri: config.origin,
-    redirect_uris: [`${config.origin}/`],
+    // The app (and its sign-in callback) lives under /app.
+    redirect_uris: [`${config.origin}/app`],
     scope: config.scope,
     grant_types: ['authorization_code', 'refresh_token'],
     response_types: ['code'],

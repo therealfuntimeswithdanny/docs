@@ -19,7 +19,7 @@ const isLoopback = ['127.0.0.1', '[::1]', 'localhost'].includes(window.location.
 function clientMetadata(): OAuthClientMetadataInput {
   if (isLoopback) {
     // Loopback clients must redirect to 127.0.0.1 (not localhost).
-    const redirect = `http://127.0.0.1:${window.location.port || '80'}/`;
+    const redirect = `http://127.0.0.1:${window.location.port || '80'}/app`;
     const clientId = `http://localhost?${new URLSearchParams({ redirect_uri: redirect, scope: OAUTH_SCOPE })}`;
     return atprotoLoopbackClientMetadata(clientId) as OAuthClientMetadataInput;
   }

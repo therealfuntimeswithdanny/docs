@@ -5,7 +5,8 @@ Bluesky or self-hosted PDS account and write documents that only you can read.
 Nothing is stored on our servers: every document lives in a private
 [space](https://atproto.com/guides/spaces) on your own PDS.
 
-Live at **https://docs.coffeencode.cc** (desktop browsers only).
+Live at **https://docs.coffeencode.cc**. The landing page is at `/`; the app
+(desktop browsers only) is at `/app`, with documents at `/app/document/<rkey>`.
 
 ## What it does
 
@@ -55,7 +56,7 @@ npm install
 npm run dev
 ```
 
-Then open http://127.0.0.1:8787. Use 127.0.0.1 rather than localhost:
+Then open http://127.0.0.1:8787/app. Use 127.0.0.1 rather than localhost:
 atproto OAuth allows loopback clients only on that address, and the app
 redirects you there.
 

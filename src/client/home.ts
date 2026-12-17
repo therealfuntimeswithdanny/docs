@@ -1,5 +1,6 @@
 import { APP_NAME } from './config.ts';
 import { draftEscapeHtml as esc } from './html.ts';
+import { APP_PATH, documentPath } from './routes.ts';
 import { createTid, errorMessage, type DocsStore, type StoredRecord } from './store.ts';
 
 // The home page: every document in the person's private space, newest first,
@@ -40,7 +41,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   root.innerHTML = `
     <div class="home">
       <header class="home__bar">
-        <a class="home__brand" href="/"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> ${esc(APP_NAME)}</a>
+        <a class="home__brand" href="${APP_PATH}"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> ${esc(APP_NAME)}</a>
         <label class="home__search"><span class="visually-hidden">Search documents</span><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" data-home-search placeholder="Search your documents" autocomplete="off"></label>
         <button type="button" class="home__account" data-home-account title="${esc(accountLabel ? `Signed in as ${accountLabel} — click to sign out` : 'Sign out')}" aria-label="Account">${avatarUrl ? `<img src="${esc(avatarUrl)}" alt="">` : '<i class="fa-solid fa-circle-user" aria-hidden="true"></i>'}</button>
       </header>
@@ -58,7 +59,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const status = root.querySelector<HTMLElement>('[data-home-status]')!;
   const list = root.querySelector<HTMLElement>('[data-home-list]')!;
   const search = root.querySelector<HTMLInputElement>('[data-home-search]')!;
-  root.querySelector('[data-home-new]')!.addEventListener('click', () => window.location.assign(`/d/${createTid()}`));
+  root.querySelector('[data-home-new]')!.addEventListener('click', () => window.location.assign(documentPath(createTid())));
   root.querySelector('[data-home-account]')!.addEventListener('click', () => {
     if (window.confirm(`Sign out${accountLabel ? ` of ${accountLabel}` : ''}?`)) onSignOut();
   });
@@ -72,7 +73,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       const item = document.createElement('li');
       item.className = 'doc-list__item';
       item.innerHTML = `
-        <a class="doc-list__link" href="/d/${encodeURIComponent(row.rkey)}">
+        <a class="doc-list__link" href="${documentPath(row.rkey)}">
           <i class="fa-solid fa-file-lines doc-list__icon" aria-hidden="true"></i>
           <span class="doc-list__title">${esc(row.title)}</span>
           <span class="doc-list__meta">${esc(formatUpdated(row.updatedAt))}</span>

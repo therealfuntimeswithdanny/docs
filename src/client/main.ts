@@ -2,10 +2,11 @@ import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { initAuth, loadProfile, signIn, signOut } from './auth.ts';
 import { APP_NAME } from './config.ts';
 import { draftEscapeHtml as esc } from './html.ts';
+import { APP_PATH, DOCUMENT_ROUTE } from './routes.ts';
 import { DocsStore, errorMessage, isRecordKey } from './store.ts';
 
 // Entry point: restore the session (or finish signing in), then show the
-// document list at / or the editor at /d/{rkey}.
+// document list at /app or the editor at /app/document/{rkey}.
 
 const root = document.getElementById('app')!;
 
@@ -50,16 +51,16 @@ async function showApp(session: OAuthSession) {
   const onSignOut = () => { void signOut(session).then(() => window.location.assign('/')); };
   const common = { root, store, avatarUrl: profile.avatar, accountLabel, onSignOut };
 
-  const match = window.location.pathname.match(/^\/d\/([^/]+)\/?$/);
+  const match = window.location.pathname.match(DOCUMENT_ROUTE);
   if (match) {
     const rkey = decodeURIComponent(match[1]);
-    if (!isRecordKey(rkey)) { window.location.replace('/'); return; }
+    if (!isRecordKey(rkey)) { window.location.replace(APP_PATH); return; }
     document.body.classList.add('is-editor');
     const { mountEditor } = await import('./editor/index.ts');
     await mountEditor({ ...common, rkey });
     return;
   }
-  if (window.location.pathname !== '/') window.history.replaceState(null, '', '/');
+  if (window.location.pathname !== APP_PATH) window.history.replaceState(null, '', APP_PATH);
   const { mountHome } = await import('./home.ts');
   await mountHome(common);
 }

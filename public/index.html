@@ -3,23 +3,78 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex">
-  <meta name="description" content="Docs: write documents that stay private, stored in a private space on your own AT Protocol account.">
-  <title>Docs</title>
+  <title>Docs — private documents on your own PDS</title>
+  <meta name="description" content="A private, Google Docs-style editor for Bluesky and AT Protocol accounts. Your documents live in a private space on your own PDS, not on our servers.">
+  <meta property="og:title" content="Docs — private documents on your own PDS">
+  <meta property="og:description" content="A private document editor for Bluesky and AT Protocol accounts. Your documents live in a private space on your own PDS.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://docs.coffeencode.cc/">
+  <meta property="og:image" content="https://docs.coffeencode.cc/screenshot.png">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lora:wght@400;600;700&family=Source+Sans+3:wght@400;600;700&display=swap">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
   <link rel="stylesheet" href="/assets/app.css">
-  <script type="module" src="/assets/main.js"></script>
 </head>
-<body>
-  <div id="app"><div class="app-loading"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Loading…</div></div>
-  <div class="small-screen" role="note">
-    <i class="fa-solid fa-desktop" aria-hidden="true"></i>
-    <h1>Docs works on a computer</h1>
-    <p>This screen is too small for the editor. Open Docs on a desktop or laptop browser, or make this window wider.</p>
-  </div>
+<body class="landing">
+  <header class="landing__nav">
+    <a class="landing__brand" href="/"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Docs</a>
+    <nav aria-label="Site">
+      <a href="#features">Features</a>
+      <a href="#privacy">Privacy</a>
+      <a href="https://github.com/therealfuntimeswithdanny/docs">GitHub</a>
+      <a class="button button--primary" href="/app">Open Docs</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="landing__hero">
+      <p class="landing__eyebrow"><i class="fa-solid fa-lock" aria-hidden="true"></i> Private by default</p>
+      <h1>Documents that live on <em>your</em> account.</h1>
+      <p class="landing__lede">Docs is a full document editor for Bluesky and AT Protocol accounts. Everything you write is saved to a private space on your own PDS, not on our servers.</p>
+      <div class="landing__ctas">
+        <a class="button button--primary button--large" href="/app">Start writing <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+        <a class="button button--large" href="#privacy">How it works</a>
+      </div>
+      <p class="landing__fine">Free and open source. Sign in with your Bluesky handle or any PDS. Works in desktop browsers.</p>
+      <figure class="landing__shot">
+        <img src="/screenshot.png" width="800" height="500" alt="The Docs editor: a document titled “Field notes” with headings, a bulleted list, a table and the formatting toolbar.">
+      </figure>
+    </section>
+
+    <section class="landing__section" id="features" aria-labelledby="features-title">
+      <h2 id="features-title">Everything you expect from a word processor</h2>
+      <div class="landing__grid">
+        <article><i class="fa-solid fa-pen-nib" aria-hidden="true"></i><h3>A real editor</h3><p>Headings, lists, quotes, code, tables, images, math and a slash menu for everything else. Markdown shortcuts work as you type.</p></article>
+        <article><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><h3>Version history</h3><p>Docs saves a version every minute while you write. Name the ones that matter and restore any of them.</p></article>
+        <article><i class="fa-solid fa-spell-check" aria-hidden="true"></i><h3>Spelling and grammar</h3><p>A checker that runs entirely in your browser, with a personal dictionary that stays in your private space.</p></article>
+        <article><i class="fa-solid fa-file-export" aria-hidden="true"></i><h3>Import and export</h3><p>Bring in Markdown or Word files. Download as PDF, Word, Markdown or a standalone web page.</p></article>
+        <article><i class="fa-brands fa-bluesky" aria-hidden="true"></i><h3>Made for the Atmosphere</h3><p>Mention people by handle, embed Bluesky posts, and add link cards and website embeds.</p></article>
+        <article><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><h3>Find your way around</h3><p>Search your documents, find and replace, an outline of your headings, word count and keyboard shortcuts.</p></article>
+      </div>
+    </section>
+
+    <section class="landing__section landing__privacy" id="privacy" aria-labelledby="privacy-title">
+      <h2 id="privacy-title">Where your words go</h2>
+      <ol class="landing__steps">
+        <li><strong>You sign in with your own account.</strong> Docs uses AT Protocol sign-in, so there's no new password and no Docs account.</li>
+        <li><strong>Docs makes a private space on your PDS.</strong> Your documents, versions and dictionary are stored there, using the new <a href="https://atproto.com/guides/spaces">atproto Spaces</a>. Only you can read them.</li>
+        <li><strong>Your browser talks to your PDS directly.</strong> Our server only delivers the app. It never sees or stores what you write.</li>
+      </ol>
+      <p class="landing__note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Spaces are in public beta. Space data is private through access control, not end-to-end encryption, so whoever runs your PDS could read it. Images you add are uploaded as regular blobs.</p>
+    </section>
+
+    <section class="landing__cta" aria-labelledby="cta-title">
+      <h2 id="cta-title">Your documents, your account.</h2>
+      <a class="button button--primary button--large" href="/app">Open Docs <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+    </section>
+  </main>
+
+  <footer class="landing__footer">
+    <span>Docs is <a href="https://github.com/therealfuntimeswithdanny/docs">open source</a> under the MIT license.</span>
+    <span>From the makers of <a href="https://coffeencode.cc">Coffee &amp; Code</a>.</span>
+  </footer>
 </body>
 </html>

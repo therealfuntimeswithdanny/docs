@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
 import { clientMetadata } from '../shared/metadata.ts';
+import { routeFor } from './routes.ts';
 
 // The Worker only serves the app: static assets (with security headers), the
 // OAuth client metadata document, and the single-page routes. It stores
@@ -44,7 +45,11 @@ app.get('/oauth-client-metadata.json', (c) => c.json(clientMetadata(config), 200
 app.get('/healthz', (c) => c.text('ok'));
 
 app.all('*', async (c) => {
-  const response = await c.env.ASSETS.fetch(c.req.raw);
+  const url = new URL(c.req.url);
+  const route = routeFor(url.pathname);
+  if (route && 'redirect' in route) return c.redirect(`${route.redirect}${url.search}`, 301);
+  const request = route ? new Request(new URL(route.asset, url), c.req.raw) : c.req.raw;
+  const response = await c.env.ASSETS.fetch(request);
   const headers = securityHeaders(new Headers(response.headers));
   const path = new URL(c.req.url).pathname;
   if (path.startsWith('/assets/') && response.ok) headers.set('Cache-Control', 'public, max-age=300, must-revalidate');

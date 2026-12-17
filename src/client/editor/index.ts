@@ -10,6 +10,7 @@ import {
 } from 'prosemirror-tables';
 import { EditorView } from 'prosemirror-view';
 import { APP_NAME } from '../config.ts';
+import { APP_PATH, documentPath } from '../routes.ts';
 import { draftEscapeHtml } from '../html.ts';
 import { createTid, errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
 import {
@@ -344,8 +345,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
         .catch((error) => setStatus(errorMessage(error)));
     },
     versionHistory: () => showVersions(versionsPanel?.hidden !== false),
-    newDocument: () => window.open(`/d/${createTid()}`, '_blank', 'noopener'),
-    openDocuments: () => { window.location.assign('/'); },
+    newDocument: () => window.open(documentPath(createTid()), '_blank', 'noopener'),
+    openDocuments: () => { window.location.assign(APP_PATH); },
     import: () => importInput?.click(),
     downloadPdf: printDocument,
     downloadDocx: () => void runExport('Word document', async () => {
@@ -728,7 +729,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       if (state.exists) await store.deleteDocument(rkey);
       clearBackup();
       state.savedVersion = state.version;
-      window.location.assign('/');
+      window.location.assign(APP_PATH);
     } catch (error) {
       setStatus(errorMessage(error));
     }

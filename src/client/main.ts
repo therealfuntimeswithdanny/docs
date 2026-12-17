@@ -1,47 +1,23 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
-import { initAuth, loadProfile, signIn, signOut } from './auth.ts';
-import { APP_NAME } from './config.ts';
-import { draftEscapeHtml as esc } from './html.ts';
-import { APP_PATH, DOCUMENT_ROUTE } from './routes.ts';
+import { initAuth, loadProfile, signOut } from './auth.ts';
+import { mountLogin } from './login.ts';
+import { APP_PATH, DOCUMENT_ROUTE, LOGIN_PATH, loginPath, safeNext } from './routes.ts';
 import { DocsStore, errorMessage, isRecordKey } from './store.ts';
 
 // Entry point: restore the session (or finish signing in), then show the
-// document list at /app or the editor at /app/document/{rkey}.
+// document list at /app or the editor at /app/document/{rkey}. Without a
+// session, every app page sends you to the sign-in page at /app/login.
 
 const root = document.getElementById('app')!;
 
+// Show the sign-in page at /app/login, remembering where to come back to.
 function showSignIn(message = '') {
-  document.title = `${APP_NAME} — private documents on AT Protocol`;
-  document.body.classList.remove('is-editor');
-  root.innerHTML = `
-    <main class="signin">
-      <div class="signin__card">
-        <i class="fa-solid fa-file-lines signin__logo" aria-hidden="true"></i>
-        <h1>${esc(APP_NAME)}</h1>
-        <p class="signin__lede">Write documents that stay private, stored on your own PDS.</p>
-        <form class="signin__form" data-signin>
-          <label class="visually-hidden" for="signin-handle">Your handle</label>
-          <input id="signin-handle" name="handle" placeholder="you.bsky.social" autocomplete="username" autocapitalize="none" spellcheck="false" required>
-          <button type="submit" class="button button--primary">Sign in</button>
-        </form>
-        <p class="signin__error" data-signin-error role="alert">${esc(message)}</p>
-        <p class="signin__note"><i class="fa-solid fa-lock" aria-hidden="true"></i> Your documents live in a private space on your account. Only you can read them.</p>
-      </div>
-    </main>`;
-  const form = root.querySelector<HTMLFormElement>('[data-signin]')!;
-  const error = root.querySelector<HTMLElement>('[data-signin-error]')!;
-  const input = form.querySelector<HTMLInputElement>('input')!;
-  input.focus();
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const button = form.querySelector<HTMLButtonElement>('button')!;
-    button.disabled = true;
-    error.textContent = '';
-    signIn(input.value, window.location.pathname).catch((reason) => {
-      button.disabled = false;
-      error.textContent = errorMessage(reason);
-    });
-  });
+  const here = window.location.pathname;
+  const next = here === LOGIN_PATH
+    ? safeNext(new URLSearchParams(window.location.search).get('next'))
+    : safeNext(`${here}${window.location.search}`);
+  window.history.replaceState(null, '', loginPath(next));
+  mountLogin(root, { next, message });
 }
 
 async function showApp(session: OAuthSession) {
@@ -69,6 +45,10 @@ async function start() {
   try {
     const { session, returnTo } = await initAuth();
     if (!session) { showSignIn(); return; }
+    // Already signed in on the sign-in page: go where it was headed.
+    if (!returnTo && window.location.pathname === LOGIN_PATH) {
+      window.history.replaceState(null, '', safeNext(new URLSearchParams(window.location.search).get('next')));
+    }
     if (returnTo && returnTo !== window.location.pathname) window.history.replaceState(null, '', returnTo);
     // Drop the OAuth callback parameters from the address bar.
     if (window.location.search) window.history.replaceState(null, '', window.location.pathname);

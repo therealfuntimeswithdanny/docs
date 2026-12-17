@@ -57,7 +57,10 @@
       <li><strong>Cloudflare</strong> hosts docs.coffeencode.cc and the Font Awesome icons (from cdnjs.cloudflare.com).</li>
       <li><strong>Google Fonts</strong> serves the Lora and Source Sans 3 typefaces.</li>
       <li><strong>Your PDS</strong>, wherever it's hosted, handles sign-in and stores your documents.</li>
+      <li><strong>The handle search on the sign-in page</strong> (typeahead.waow.tech) suggests accounts as you type your handle. It receives what you've typed into that field, but not who you are or anything you write.</li>
+      <li><strong>The PLC directory</strong> (plc.directory) is used at sign-in to find which PDS hosts your account, for accounts with a did:plc identity, which is most of them.</li>
       <li><strong>Bluesky's public API</strong> (public.api.bsky.app) is used to look up handles when you sign in, show your profile picture, suggest people when you type an @mention, and find posts you embed. Those lookups include the handle or post you're looking up, not your documents.</li>
+      <li><strong>Bluesky's image service</strong> (cdn.bsky.app) serves profile pictures: yours in the editor, and the ones shown in sign-in and @mention suggestions.</li>
       <li><strong>Bluesky's embed service</strong> (embed.bsky.app) shows embedded posts when you preview a document.</li>
       <li><strong>Websites you embed or link to.</strong> If you add a website embed, or an image by its web address, your browser loads it from that site.</li>
     </ul>

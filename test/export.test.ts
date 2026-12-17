@@ -49,5 +49,18 @@ test('the landing page sits at the root and the app under /app', async () => {
   assert.equal(routeFor('/'), undefined);
   assert.deepEqual(routeFor('/app'), { asset: '/app' });
   assert.deepEqual(routeFor('/app/document/3abc'), { asset: '/app' });
+  assert.deepEqual(routeFor('/app/login'), { asset: '/app' });
   assert.deepEqual(routeFor('/d/3abc'), { redirect: '/app/document/3abc' });
+});
+
+test('sign-in only returns to pages inside the app', async () => {
+  const { safeNext, loginPath } = await import('../src/client/routes.ts');
+  assert.equal(safeNext('/app/document/3abc'), '/app/document/3abc');
+  assert.equal(safeNext(undefined), '/app');
+  assert.equal(safeNext('/app'), '/app');
+  assert.equal(safeNext('https://evil.example/app/x'), '/app');
+  assert.equal(safeNext('//evil.example/app/x'), '/app');
+  assert.equal(safeNext('/app/login?next=/app/document/x'), '/app');
+  assert.equal(loginPath('/app'), '/app/login');
+  assert.equal(loginPath('/app/document/3abc'), '/app/login?next=%2Fapp%2Fdocument%2F3abc');
 });

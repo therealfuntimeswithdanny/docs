@@ -558,6 +558,11 @@ body.is-og { overflow: hidden; }
   .landing__shot img, .landing__showcase-shot img { box-shadow: 0 24px 60px rgba(0, 0, 0, .55); }
 }
 
+.not-found { margin: 0 auto; max-width: 640px; padding: 72px 24px 96px; text-align: center; }
+.not-found__code { color: var(--accent); display: block; font: 700 clamp(72px, 14vw, 120px)/1 Lora, serif; letter-spacing: -.03em; opacity: .85; }
+.not-found h1 { font: 700 clamp(28px, 4vw, 38px)/1.15 Lora, serif; margin: 14px 0 12px; }
+.not-found p { color: var(--muted); font-size: 18px; line-height: 1.55; margin: 0 auto; max-width: 520px; }
+.not-found__actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 30px !important; }
 .legal { line-height: 1.65; margin: 0 auto; max-width: 760px; padding: 48px 24px 72px; }
 .legal h1 { font: 700 clamp(34px, 5vw, 48px)/1.1 Lora, serif; letter-spacing: -.01em; margin: 0 0 8px; }
 .legal__updated { color: var(--muted); font-size: 15px; margin: 0 0 28px; }

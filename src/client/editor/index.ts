@@ -255,7 +255,10 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   };
 
   let previewOpen = false;
-  let outlineOpen = (() => { try { return localStorage.getItem(OUTLINE_PREF_KEY) === 'on'; } catch { return false; } })();
+  // Below 900px the outline and side panels float over the page instead of
+  // sitting beside it, so the outline starts closed there.
+  const narrow = window.matchMedia('(max-width: 899px)');
+  let outlineOpen = !narrow.matches && (() => { try { return localStorage.getItem(OUTLINE_PREF_KEY) === 'on'; } catch { return false; } })();
   const versionsPanel = $('[data-doc-versions]');
   const showVersions = (open: boolean) => {
     if (open) versions.openPanel(); else if (versionsPanel && !versionsPanel.hidden) versions.closePanel();
@@ -409,7 +412,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     },
     outline: () => {
       outlineOpen = !outlineOpen;
-      try { localStorage.setItem(OUTLINE_PREF_KEY, outlineOpen ? 'on' : 'off'); } catch { /* best effort */ }
+      if (!narrow.matches) { try { localStorage.setItem(OUTLINE_PREF_KEY, outlineOpen ? 'on' : 'off'); } catch { /* best effort */ } }
       renderOutline();
     },
     wordCount: () => showWordCount(),
@@ -592,6 +595,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
         view.dispatch(tr);
         (view.nodeDOM(item.pos) as HTMLElement | null)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
         view.focus();
+        if (narrow.matches) { outlineOpen = false; renderOutline(); }
       });
       outlineList.append(link);
     });

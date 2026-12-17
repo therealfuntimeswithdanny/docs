@@ -200,7 +200,11 @@ export function mountSharedComments({ shared, article, column, session, isOwner 
     if (!found) { addButton.hidden = true; return; }
     const articleRect = article.getBoundingClientRect();
     addButton.hidden = false;
-    addButton.style.top = `${window.scrollY + found.rect.top - 4}px`;
+    // Touch screens show their own copy/paste bar above a selection, so the
+    // button goes below it there.
+    const touch = window.matchMedia('(pointer: coarse)').matches;
+    addButton.classList.toggle('is-below', touch);
+    addButton.style.top = `${window.scrollY + (touch ? found.rect.bottom + 12 : found.rect.top - 4)}px`;
     addButton.style.left = `${Math.min(window.scrollX + articleRect.right - addButton.offsetWidth / 2, window.innerWidth - addButton.offsetWidth - 8)}px`;
   };
   document.addEventListener('selectionchange', () => window.requestAnimationFrame(placeButton));

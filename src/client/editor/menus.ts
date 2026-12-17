@@ -7,6 +7,9 @@ import { schema } from './schema.ts';
 
 export type SlashItem = { name: string; keywords: string; icon: string; run: (view: EditorView) => void };
 
+// True on phones and tablets, where the primary pointer is a finger.
+const coarsePointer = { get matches() { return typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches; } };
+
 const textBeforeCursor = (state: EditorState) => {
   const { $from, empty } = state.selection;
   if (!empty || !$from.parent.isTextblock) return undefined;
@@ -251,7 +254,10 @@ export const bubblePlugin = (buttons: BubbleButton[]) => {
     const left = Math.max(8, Math.min((start.left + end.left) / 2 - menu.offsetWidth / 2, window.innerWidth - menu.offsetWidth - 8));
     const above = Math.min(start.top, end.top) - menu.offsetHeight - 8;
     menu.style.left = `${left}px`;
-    menu.style.top = `${above >= 8 ? above : Math.max(start.bottom, end.bottom) + 8}px`;
+    // On touch screens the system's own copy/paste bar sits above the
+    // selection, so this menu goes below it.
+    const below = Math.max(start.bottom, end.bottom) + (coarsePointer.matches ? 36 : 8);
+    menu.style.top = `${above >= 8 && !coarsePointer.matches ? above : below}px`;
     for (const spec of buttons) {
       const element = menu.querySelector<HTMLElement>(`[data-bubble="${spec.id}"]`);
       if (element && spec.active) element.setAttribute('aria-pressed', String(spec.active(view.state)));

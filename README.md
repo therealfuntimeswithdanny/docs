@@ -6,7 +6,7 @@ Nothing is stored on our servers: every document lives in a private
 [space](https://atproto.com/guides/spaces) on your own PDS.
 
 Live at **https://docs.coffeencode.cc**. The landing page is at `/`; the app
-(desktop browsers only) is at `/app`, with documents at `/app/document/<rkey>`.
+is at `/app`, with documents at `/app/document/<rkey>`.
 
 ## What it does
 

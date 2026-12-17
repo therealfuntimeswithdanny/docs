@@ -184,7 +184,9 @@ export function buildMenubar(container: HTMLElement, handlers: MenuHandlers) {
     button.setAttribute('aria-expanded', 'false');
     button.addEventListener('mousedown', (event) => event.preventDefault());
     button.addEventListener('click', () => (openMenu?.menu === menu ? close() : open(menu, button)));
-    button.addEventListener('mouseenter', () => { if (openMenu && openMenu.menu !== menu) open(menu, button); });
+    // Hover switches menus for a mouse only: a tap also fires pointerenter, and
+    // switching there would make the tap's click close the menu it just opened.
+    button.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse' && openMenu && openMenu.menu !== menu) open(menu, button); });
     container.append(button);
   }
   document.addEventListener('mousedown', (event) => {
@@ -210,7 +212,10 @@ export function buildMenubar(container: HTMLElement, handlers: MenuHandlers) {
     }
   });
   window.addEventListener('blur', close);
-  window.addEventListener('resize', close);
+  // Phones fire resize when the on-screen keyboard or browser bar moves; close
+  // only when the width really changes.
+  let lastWidth = window.innerWidth;
+  window.addEventListener('resize', () => { if (window.innerWidth !== lastWidth) { lastWidth = window.innerWidth; close(); } });
   return { close };
 }
 
@@ -295,9 +300,9 @@ export function showTablePicker(anchor: DOMRect, onPick: (rows: number, columns:
   }
   picker.append(grid, label);
   picker.addEventListener('mousedown', (event) => event.preventDefault());
-  picker.style.left = `${Math.max(4, Math.min(anchor.left, window.innerWidth - 240))}px`;
   picker.style.top = `${anchor.bottom + 4}px`;
   document.body.append(picker);
+  picker.style.left = `${Math.max(4, Math.min(anchor.left, window.innerWidth - picker.offsetWidth - 4))}px`;
   highlight(1, 1);
   const dismiss = (event: Event) => {
     if (event instanceof KeyboardEvent && event.key !== 'Escape') return;

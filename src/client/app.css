@@ -80,16 +80,6 @@ a { color: var(--accent); }
 .doc-list__action:hover { background: var(--paper); color: var(--ink); }
 .doc-list__action--danger:hover { color: var(--danger); }
 
-/* Small screens: Docs is a desktop app for now. */
-.small-screen { display: none; }
-@media (max-width: 899px) {
-  body.app-shell:not(.is-shared) > *:not(.small-screen) { display: none !important; }
-  body.app-shell:not(.is-shared) .small-screen { align-items: center; display: flex; flex-direction: column; justify-content: center; min-height: 100vh; padding: 32px; text-align: center; }
-  .small-screen i { color: var(--accent); font-size: 44px; }
-  .small-screen h1 { font: 700 28px/1.2 Lora, serif; margin: 16px 0 8px; }
-  .small-screen p { color: var(--muted); max-width: 360px; }
-}
-
 /* Mentions and the @ picker */
 .prose-mention { color: var(--accent); font-weight: 600; text-decoration: none; }
 .prose-mention:hover { text-decoration: underline; }
@@ -447,12 +437,94 @@ body.is-shared { --doc-canvas: #ebe5d9; background: var(--doc-canvas); }
 .comment-anchor.is-active { background: rgba(244, 196, 48, .6); }
 .comment-add { align-items: center; background: var(--accent); border: 0; border-radius: 999px; box-shadow: 0 6px 16px rgba(0, 0, 0, .25); color: var(--paper); cursor: pointer; display: inline-flex; font: 600 13px var(--ui-font); gap: 6px; padding: 7px 12px; position: absolute; text-decoration: none; transform: translateY(-100%); white-space: nowrap; z-index: 50; }
 .comment-add:hover { background: var(--ink); }
+.comment-add.is-below { transform: none; }
 .doc-bar__comments { position: relative; }
 .doc-bar__badge { background: var(--accent); border-radius: 999px; color: var(--paper); font: 700 10px var(--ui-font); min-width: 16px; padding: 1px 4px; position: absolute; right: 0; top: 2px; }
 .doc-comments .comments__list { gap: 8px; }
 @media (max-width: 1220px) {
   .shared-canvas.has-comments { grid-template-columns: minmax(0, 816px); }
   .comments { max-height: none; position: static; }
+}
+
+/* Phones and tablets. Below 900px the outline and side panels float over the
+   page; below 640px the bars drop their labels to fit a phone. */
+@media (max-width: 899px) {
+  .doc-workspace.has-outline .doc-canvas,
+  .doc-workspace:has(> .doc-side:not([hidden])) .doc-canvas { margin-left: auto; margin-right: auto; }
+  .doc-workspace.is-previewing.has-outline, .doc-workspace.is-previewing:has(> .doc-side:not([hidden])) { padding-left: 8px; padding-right: 8px; }
+  .doc-workspace:has(> .doc-side:not([hidden])) .doc-version-viewer { right: 0; }
+  .doc-outline { background: var(--paper); border-right: 1px solid var(--line); box-shadow: 8px 0 30px rgba(0, 0, 0, .25); top: var(--doc-top); padding-top: 16px; width: min(300px, 85vw); z-index: 250; }
+  .doc-side { box-shadow: -8px 0 30px rgba(0, 0, 0, .25); width: min(var(--doc-side-w), 100vw); }
+  .doc-menubar { overflow-x: auto; scrollbar-width: none; }
+  .doc-menubar::-webkit-scrollbar { display: none; }
+  .doc-bar__title { max-width: 100%; }
+  .doc-find { left: 8px; right: 8px; width: auto; }
+  .doc-version-viewer { padding: 0 8px 90px; }
+}
+@media (max-width: 640px) {
+  body.is-editor { --doc-bar-h: 64px; }
+  .doc-bar { gap: 6px; padding: 0 6px 0 2px; }
+  .doc-bar__home { width: 32px; }
+  .doc-bar__private { font-size: 0; }
+  .doc-bar__private i { font-size: 12px; }
+  .doc-bar__actions { gap: 2px; }
+  .doc-bar__actions [data-action="versionHistory"], .doc-bar__actions [data-action="preview"] { display: none; }
+  .doc-bar__share { font-size: 0; gap: 0; height: 36px; justify-content: center; margin: 0; padding: 0; width: 36px; }
+  .doc-bar__share i { font-size: 14px; }
+  .doc-toolbar-wrap { padding: 6px 8px; }
+  .doc-workspace { padding-bottom: 72px; padding-top: calc(var(--doc-top) + 10px); }
+  .doc-page { padding: 24px 16px 56px; }
+  .doc-page__editor { font-size: 17px; }
+  .doc-page__editor .editor-title { font-size: 28px; }
+  .doc-page__editor h1:not(.editor-title) { font-size: 25px; }
+  .doc-page__editor h2 { font-size: 22px; }
+  .doc-page__editor h3 { font-size: 19px; }
+  .doc-page__editor ul, .doc-page__editor ol { padding-left: 22px; }
+  .doc-atom__fields { grid-template-columns: 1fr; }
+  .doc-atom__field--wide { grid-column: auto; }
+  .draft-preview { padding: 24px 16px; }
+  .doc-wordcount { bottom: 10px; left: 10px; }
+  .doc-dialog__card { padding: 20px; }
+  .doc-dialog__actions { flex-wrap: wrap; }
+  .doc-dialog__list > div { flex-direction: column; gap: 2px; }
+  .doc-dialog__list dd { text-align: left; }
+  .doc-version-viewer__bar { flex-wrap: wrap; }
+
+  .home { padding: 0 14px 48px; }
+  .home__bar { flex-wrap: wrap; gap: 10px; }
+  .home__account { margin-left: auto; }
+  .home__search { flex-basis: 100%; margin-left: 0; max-width: none; order: 1; }
+  .home__head { align-items: flex-start; flex-direction: column; margin-top: 20px; }
+  .home__actions { width: 100%; }
+  .home__actions .button { flex: 1; justify-content: center; }
+  .doc-list__link { padding: 12px 4px; }
+  .doc-list__meta { display: none; }
+
+  .shared-bar { gap: 10px; padding: 10px 12px; }
+  .shared-bar__actions .button { flex: 1; justify-content: center; }
+  .shared-canvas.has-comments { gap: 16px; }
+  .comments { padding: 0 16px 12px; }
+  .signin__form { flex-direction: column; }
+}
+/* Fingers need bigger targets than a mouse, and iOS zooms into any field with
+   text under 16px, so fields get 16px on touch screens. */
+@media (pointer: coarse) {
+  body.is-editor { --doc-tools-h: 54px; }
+  .doc-toolbar { height: 42px; }
+  .doc-toolbar button { height: 36px; min-width: 36px; }
+  .doc-toolbar__select { height: 36px; }
+  .doc-menubar__item { padding: 6px 9px; }
+  .doc-menu__item { padding: 10px 16px; }
+  .draft-select-menu button { min-height: 38px; min-width: 38px; }
+  .draft-slash-menu__item, .mention-picker__item { padding: 10px 12px; }
+  .doc-outline__item { padding: 9px 8px; }
+  .doc-atom__action, .doc-outline__header button { height: 34px; width: 34px; }
+  .doc-find button { height: 36px; min-width: 36px; }
+  .doc-find input[type="search"], .doc-find input[type="text"], .doc-atom__field input, .doc-atom__field select, .doc-atom__field textarea,
+  .comment-composer textarea, .home__search input, .share-access__select { font-size: 16px; }
+  .doc-list__action { height: 40px; width: 40px; }
+  .doc-table-picker__grid { grid-template-columns: repeat(10, 22px); }
+  .doc-table-picker__cell { height: 22px; width: 22px; }
 }
 
 /* Sharing: the 1200×630 link preview card Browser Run screenshots (?view=og) */
@@ -471,7 +543,7 @@ body.is-og { overflow: hidden; }
 @media print {
   @page { margin: 2cm; }
   :root { color-scheme: light; --ink: #000; --paper: #fff; --muted: #444; --accent: #000; --line: #bbb; }
-  body.app-shell > *:not(#app), .small-screen { display: none !important; }
+  body.app-shell > *:not(#app) { display: none !important; }
   body.is-editor .doc-editor > *:not(.doc-print) { display: none !important; }
   body.is-editor .doc-print { background: #fff; color: #000; display: block !important; font: 12pt/1.6 Georgia, 'Times New Roman', serif; }
   .doc-print h1.draft-preview__title { font: 700 24pt/1.2 Lora, Georgia, serif; margin: 0 0 18pt; }

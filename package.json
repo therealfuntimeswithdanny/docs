@@ -11,7 +11,8 @@
     "deploy": "node scripts/build.mjs && wrangler deploy",
     "lex": "lex build --lexicons ./lexicons --out ./src/client/lexicons --clear --import-ext .ts --index-file",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",
-    "test": "node --test \"test/**/*.test.ts\""
+    "test": "node --test \"test/**/*.test.ts\"",
+    "publish-lexicons": "node scripts/publish-lexicons.mjs"
   },
   "dependencies": {
     "@atproto/lex": "^0.8.3",

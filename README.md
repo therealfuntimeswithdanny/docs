@@ -5,7 +5,7 @@ Bluesky or self-hosted PDS account and write documents that only you can read.
 Nothing is stored on our servers: every document lives in a private
 [space](https://atproto.com/guides/spaces) on your own PDS.
 
-Live at **https://docs.coffeeandcode.cc** (desktop browsers only).
+Live at **https://docs.coffeencode.cc** (desktop browsers only).
 
 ## What it does
 
@@ -73,6 +73,12 @@ Docs deploys as its own Cloudflare Worker with static assets.
 1. Set the production origin in [`app.config.json`](app.config.json) and the
    matching custom domain in [`wrangler.toml`](wrangler.toml).
 2. `npm run deploy` (runs the build, then `wrangler deploy`).
+
+3. Publish the lexicons once (and after any change), so authorization servers
+   can find the space declaration. Add a DNS TXT record
+   `_lexicon.docs.coffeencode.cc` with `did=<authority DID>`, then run
+   `LEXICON_PUBLISH_HANDLE=… LEXICON_PUBLISH_PASSWORD=<app password> npm run publish-lexicons`.
+   Until this is done, sign-in fails with "Unable to retrieve space declarations".
 
 The OAuth `client_id` is `https://<origin>/oauth-client-metadata.json`,
 served by the Worker from the same config.

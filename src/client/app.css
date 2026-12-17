@@ -82,8 +82,8 @@ a { color: var(--accent); }
 /* Small screens: Docs is a desktop app for now. */
 .small-screen { display: none; }
 @media (max-width: 899px) {
-  body.app-shell > *:not(.small-screen) { display: none !important; }
-  .small-screen { align-items: center; display: flex; flex-direction: column; justify-content: center; min-height: 100vh; padding: 32px; text-align: center; }
+  body.app-shell:not(.is-shared) > *:not(.small-screen) { display: none !important; }
+  body.app-shell:not(.is-shared) .small-screen { align-items: center; display: flex; flex-direction: column; justify-content: center; min-height: 100vh; padding: 32px; text-align: center; }
   .small-screen i { color: var(--accent); font-size: 44px; }
   .small-screen h1 { font: 700 28px/1.2 Lora, serif; margin: 16px 0 8px; }
   .small-screen p { color: var(--muted); max-width: 360px; }
@@ -359,6 +359,76 @@ body.is-editor { --doc-bar-h: 58px; --doc-tools-h: 46px; --doc-top: calc(var(--d
 .mention-picker--editor { position: fixed; }
 .draft-preview { background: var(--paper); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); min-width: 0; padding: 40px; }
 
+/* Sharing: the Share button and dialog in the editor */
+.doc-bar__share { align-items: center; background: var(--accent); border: 0; border-radius: 999px; color: var(--paper); cursor: pointer; display: inline-flex; font: 600 14px var(--ui-font); gap: 8px; height: 36px; margin: 0 4px; padding: 0 18px; }
+.doc-bar__share:hover { background: var(--ink); }
+.doc-bar__private.is-shared { color: var(--accent); }
+.share-dialog { width: 520px; }
+.share-dialog__card h1 { font-size: 23px; margin-bottom: 18px; overflow-wrap: anywhere; }
+.share-dialog__heading { font: 600 15px var(--ui-font); margin: 18px 0 8px; }
+.share-person, .share-access { align-items: center; display: flex; gap: 12px; }
+.share-person__avatar, .share-access__icon { align-items: center; border-radius: 50%; color: var(--muted); display: inline-flex; flex: none; font-size: 32px; height: 36px; justify-content: center; overflow: hidden; width: 36px; }
+.share-person__avatar img { height: 36px; object-fit: cover; width: 36px; }
+.share-person__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-person__role, .share-access__role { color: var(--muted); font-size: 14px; }
+.share-access__icon { background: var(--paper-deep); color: var(--ink); font-size: 16px; }
+.share-access__icon.is-public { background: rgba(84, 130, 64, .2); color: #3f7a2b; }
+@media (prefers-color-scheme: dark) { .share-access__icon.is-public { color: #9fd18a; } }
+.share-access__main { flex: 1; min-width: 0; }
+.share-access__select { background: transparent; border: 0; border-radius: 4px; color: var(--ink); cursor: pointer; font: 600 15px var(--ui-font); margin-left: -6px; padding: 3px 4px; }
+.share-access__select:hover { background: var(--paper-deep); }
+.share-access__hint { color: var(--muted); font-size: 13px; margin: 0; }
+.share-dialog__qr { align-items: center; display: flex; flex-direction: column; margin-top: 16px; }
+.share-dialog__qr > div { background: #fff; border-radius: 8px; padding: 6px; width: 176px; }
+.share-dialog__qr svg { display: block; height: auto; width: 100%; }
+.share-dialog__qr p { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+.share-dialog__status { color: var(--muted); font-size: 13px; margin: 14px 0 0; min-height: 1.2em; }
+.share-dialog__status.is-error { color: var(--danger); }
+.share-dialog__footer { align-items: center; display: flex; gap: 8px; margin-top: 16px; }
+.share-dialog__copy, .share-dialog__qr-toggle { border-radius: 999px; }
+.share-dialog__qr-toggle[aria-pressed="true"] { background: var(--paper-deep); }
+.share-dialog__spacer { flex: 1; }
+.share-confirm__icon { align-items: center; background: var(--paper-deep); border-radius: 50%; color: var(--accent); display: inline-flex; font-size: 20px; height: 44px; justify-content: center; margin-bottom: 12px; width: 44px; }
+.share-confirm p { margin: 0 0 10px; }
+.share-confirm code { background: var(--paper-deep); border-radius: 4px; font-size: 13px; padding: 1px 5px; }
+.share-confirm__list { color: var(--muted); display: grid; font-size: 14px; gap: 6px; margin: 0; padding-left: 20px; }
+
+/* Sharing: the read-only page at /app/document/{did}/{rkey} */
+body.is-shared { --doc-canvas: #ebe5d9; background: var(--doc-canvas); }
+@media (prefers-color-scheme: dark) { body.is-shared { --doc-canvas: #1c110c; } }
+.shared-view { display: flex; flex-direction: column; min-height: 100vh; }
+.shared-bar { align-items: center; background: var(--paper); border-bottom: 1px solid var(--line); display: flex; gap: 14px; padding: 10px 18px; position: sticky; top: 0; z-index: 10; }
+.shared-bar__brand { color: var(--accent); flex: none; font-size: 26px; text-decoration: none; }
+.shared-bar__doc { flex: 1; min-width: 0; }
+.shared-bar__title { font: 600 18px Lora, serif; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shared-bar__meta { align-items: center; color: var(--muted); display: flex; flex-wrap: wrap; font-size: 13px; gap: 4px 14px; margin: 2px 0 0; }
+.shared-bar__author { align-items: center; display: inline-flex; gap: 6px; }
+.shared-bar__author img { border-radius: 50%; height: 18px; object-fit: cover; width: 18px; }
+.shared-bar__actions { display: flex; flex: none; gap: 8px; }
+.shared-status { background: var(--paper-deep); border-bottom: 1px solid var(--line); font-size: 14px; margin: 0; padding: 8px 18px; text-align: center; }
+.shared-canvas { flex: 1; padding: 32px 16px; }
+.shared-page { margin: 0 auto; max-width: 816px; min-height: 0; }
+.shared-page img { max-width: 100%; }
+.shared-footer { color: var(--muted); font-size: 13px; padding: 0 16px 32px; text-align: center; }
+@media (max-width: 640px) {
+  .shared-bar { flex-wrap: wrap; }
+  .shared-bar__actions { justify-content: flex-end; width: 100%; }
+  .shared-canvas { padding: 12px 0; }
+  .shared-page { border-left: 0; border-radius: 0; border-right: 0; padding: 24px 20px; }
+}
+
+/* Sharing: the 1200×630 link preview card Browser Run screenshots (?view=og) */
+body.is-og { overflow: hidden; }
+.shared-og { background: var(--doc-canvas); height: 630px; overflow: hidden; position: relative; width: 1200px; }
+.shared-og__page { box-shadow: 0 18px 50px rgba(0, 0, 0, .25); font-size: 19px; height: 560px; left: 90px; overflow: hidden; padding: 56px 72px; position: absolute; top: 48px; width: 1020px; }
+.shared-og__page .draft-preview__title { font-size: 46px; }
+.shared-og__page::after { background: linear-gradient(transparent, var(--paper)); bottom: 0; content: ''; height: 140px; left: 0; position: absolute; right: 0; }
+.shared-og__footer { align-items: center; bottom: 0; display: flex; font: 600 22px var(--ui-font); justify-content: space-between; left: 90px; padding: 0 72px 34px; position: absolute; right: 90px; z-index: 1; }
+.shared-og__author { align-items: center; display: inline-flex; gap: 12px; }
+.shared-og__author img { border-radius: 50%; height: 40px; object-fit: cover; width: 40px; }
+.shared-og__author i { color: var(--muted); font-size: 36px; }
+.shared-og__brand { align-items: center; color: var(--accent); display: inline-flex; font: 700 26px Lora, serif; gap: 10px; }
+
 /* Print / Save as PDF: only the document, in black on white. */
 @media print {
   @page { margin: 2cm; }
@@ -371,6 +441,13 @@ body.is-editor { --doc-bar-h: 58px; --doc-tools-h: 46px; --doc-top: calc(var(--d
   .doc-print img, .doc-print figure, .doc-print table, .doc-print pre { break-inside: avoid; max-width: 100%; }
   .doc-print iframe { display: none; }
   .doc-print a { color: #000; }
+  body.is-shared { background: #fff; }
+  .shared-bar, .shared-status, .shared-footer, .doc-menu { display: none !important; }
+  .shared-canvas { padding: 0; }
+  .shared-page { border: 0; box-shadow: none; color: #000; font: 12pt/1.6 Georgia, 'Times New Roman', serif; max-width: none; padding: 0; }
+  .shared-page h1.draft-preview__title { font: 700 24pt/1.2 Lora, Georgia, serif; margin: 0 0 18pt; }
+  .shared-page img, .shared-page figure, .shared-page table, .shared-page pre { break-inside: avoid; }
+  .shared-page iframe { display: none; }
 }
 
 /* Landing page and legal pages */

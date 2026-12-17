@@ -3,10 +3,12 @@ import { initAuth, loadProfile, signOut } from './auth.ts';
 import { mountLogin } from './login.ts';
 import { APP_PATH, DOCUMENT_ROUTE, LOGIN_PATH, loginPath, safeNext } from './routes.ts';
 import { DocsStore, errorMessage, isRecordKey } from './store.ts';
+import { SHARED_ROUTE } from '../shared/share.ts';
 
 // Entry point: restore the session (or finish signing in), then show the
 // document list at /app or the editor at /app/document/{rkey}. Without a
-// session, every app page sends you to the sign-in page at /app/login.
+// session, every app page sends you to the sign-in page at /app/login,
+// except shared documents (/app/document/{did}/{rkey}), which anyone can read.
 
 const root = document.getElementById('app')!;
 
@@ -20,7 +22,16 @@ function showSignIn(message = '') {
   mountLogin(root, { next, message });
 }
 
+async function showShared(match: RegExpMatchArray, session?: OAuthSession) {
+  const { mountShared } = await import('./shared.ts');
+  const og = new URLSearchParams(window.location.search).get('view') === 'og';
+  await mountShared({ root, did: match[1], rkey: decodeURIComponent(match[2]), session, og });
+}
+
 async function showApp(session: OAuthSession) {
+  const shared = window.location.pathname.match(SHARED_ROUTE);
+  if (shared) { await showShared(shared, session); return; }
+
   const store = new DocsStore(session);
   const profile = await loadProfile(session.did);
   const accountLabel = profile.handle ? `@${profile.handle}` : session.did;
@@ -42,9 +53,17 @@ async function showApp(session: OAuthSession) {
 }
 
 async function start() {
+  const shared = window.location.pathname.match(SHARED_ROUTE);
+  // The link preview screenshot never signs in.
+  if (shared && new URLSearchParams(window.location.search).get('view') === 'og') { await showShared(shared); return; }
   try {
     const { session, returnTo } = await initAuth();
-    if (!session) { showSignIn(); return; }
+    if (!session) {
+      const sharedHere = window.location.pathname.match(SHARED_ROUTE);
+      if (sharedHere) { await showShared(sharedHere); return; }
+      showSignIn();
+      return;
+    }
     // Already signed in on the sign-in page: go where it was headed.
     if (!returnTo && window.location.pathname === LOGIN_PATH) {
       window.history.replaceState(null, '', safeNext(new URLSearchParams(window.location.search).get('next')));
@@ -54,6 +73,9 @@ async function start() {
     if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
     await showApp(session);
   } catch (error) {
+    // A shared document is readable whether or not sign-in works.
+    const sharedHere = window.location.pathname.match(SHARED_ROUTE);
+    if (sharedHere) { await showShared(sharedHere); return; }
     showSignIn(`Sign-in failed: ${errorMessage(error)}`);
   }
 }

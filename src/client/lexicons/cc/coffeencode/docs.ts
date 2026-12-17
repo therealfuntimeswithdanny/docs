@@ -4,5 +4,6 @@
 
 export * as dictionary from "./docs/dictionary.ts";
 export * as document from "./docs/document.ts";
+export * as share from "./docs/share.ts";
 export * as space from "./docs/space.ts";
 export * as version from "./docs/version.ts";

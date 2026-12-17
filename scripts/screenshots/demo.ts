@@ -76,8 +76,12 @@ const versions: StoredRecord[] = [
   version(1500, 0, 'auto'),
 ];
 
+const shares = new Map<string, Record<string, unknown>>();
 const store = {
   did: DID,
+  async getShare(rkey: string) { return shares.get(rkey); },
+  async putShare(rkey: string, record: Record<string, unknown>) { shares.set(rkey, record); },
+  async deleteShare(rkey: string) { shares.delete(rkey); },
   async listDocuments() { return [...documents].map(([rkey, value]) => ({ rkey, value })); },
   async getDocument(rkey: string) { return documents.get(rkey); },
   async putDocument(rkey: string, record: Record<string, unknown>) { documents.set(rkey, record); },

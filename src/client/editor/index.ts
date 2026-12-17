@@ -34,6 +34,7 @@ import {
 } from './plugins.ts';
 import { documentToHtml, hydratePreviewImages } from './preview.ts';
 import { schema } from './schema.ts';
+import { createShare } from './share.ts';
 import { createSpellcheck } from './spellcheck.ts';
 import { createVersionHistory, VERSION_INTERVAL_MS } from './versions.ts';
 
@@ -334,8 +335,10 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   };
 
   let versions: ReturnType<typeof createVersionHistory>;
+  let share: ReturnType<typeof createShare>;
   const actions: Record<string, () => void> = {
     save: () => { void sync(true).catch(() => {}); },
+    share: () => share.open(),
     saveVersion: () => {
       const name = window.prompt('Name this version:', '');
       if (name === null) return;
@@ -709,11 +712,24 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       await resolvePendingPostRefs();
       const now = new Date().toISOString();
       state.createdAt = state.createdAt || now;
-      await store.putDocument(rkey, documentRecord(now));
+      const record = documentRecord(now);
+      await store.putDocument(rkey, record);
       state.exists = true;
       state.savedVersion = versionAtStart;
       if (state.version === state.savedVersion) clearBackup();
-      setStatus(`Saved privately at ${new Date().toLocaleTimeString(undefined, { timeStyle: 'short' })}`);
+      const time = new Date().toLocaleTimeString(undefined, { timeStyle: 'short' });
+      if (share.shared) {
+        // The public copy follows the private one; a failure here never
+        // undoes the private save.
+        try {
+          await share.publish(record.document as Record<string, unknown>, now);
+          setStatus(`Saved at ${time} · shared copy updated`);
+        } catch (error) {
+          setStatus(`Saved privately at ${time}, but the shared copy couldn't be updated: ${errorMessage(error)}`);
+        }
+      } else {
+        setStatus(`Saved privately at ${time}`);
+      }
     } catch (error) {
       writeBackup();
       setStatus(error instanceof Error ? error.message : 'The document could not be saved.');
@@ -876,6 +892,33 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       if (!open) view.focus();
     },
   });
+  const visibility = $('[data-doc-visibility]');
+  const shareIcon = $('[data-doc-share-icon]');
+  share = createShare({
+    store,
+    rkey,
+    page,
+    avatarUrl,
+    accountLabel,
+    title: () => docTitle(view.state.doc),
+    currentDocument: serializeDocument,
+    flush: async () => {
+      if (!state.exists) markDirty();
+      if (state.version !== state.savedVersion) await sync(true);
+    },
+    onSharedChange: (shared) => {
+      shareIcon?.setAttribute('class', `fa-solid ${shared ? 'fa-earth-americas' : 'fa-lock'}`);
+      if (!visibility) return;
+      visibility.innerHTML = shared
+        ? '<i class="fa-solid fa-earth-americas" aria-hidden="true"></i> Shared via link'
+        : '<i class="fa-solid fa-lock" aria-hidden="true"></i> Private';
+      visibility.title = shared
+        ? 'Anyone with the link can read this document. Its public copy is a record on your PDS.'
+        : 'Only you can read this document. It is stored in a private space on your own PDS.';
+      visibility.classList.toggle('is-shared', shared);
+    },
+  });
+  void share.load();
   versionsPanel?.querySelector('[data-version-close]')?.addEventListener('click', () => {
     page.querySelector('[data-action="versionHistory"]')?.setAttribute('aria-pressed', 'false');
   });

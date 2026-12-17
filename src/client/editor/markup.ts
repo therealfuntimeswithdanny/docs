@@ -1,4 +1,5 @@
 // The editor page's static markup. The editor fills it in by data attributes.
+import { shareDialogMarkup } from './share.ts';
 
 export const editorMarkup = `
 <section class="doc-editor" data-doc-editor aria-labelledby="doc-editor-title">
@@ -8,7 +9,7 @@ export const editorMarkup = `
     <div class="doc-bar__main">
       <div class="doc-bar__title-row">
         <button type="button" class="doc-bar__title" data-doc-bar-title title="Edit the title">Untitled document</button>
-        <span class="doc-bar__private" title="Only you can read this document. It is stored in a private space on your own PDS."><i class="fa-solid fa-lock" aria-hidden="true"></i> Private</span>
+        <span class="doc-bar__private" data-doc-visibility title="Only you can read this document. It is stored in a private space on your own PDS."><i class="fa-solid fa-lock" aria-hidden="true"></i> Private</span>
         <span class="doc-bar__status" data-doc-status role="status" aria-live="polite">Loading…</span>
       </div>
       <nav class="doc-menubar" data-doc-menubar aria-label="Editor menus"></nav>
@@ -16,6 +17,7 @@ export const editorMarkup = `
     <div class="doc-bar__actions">
       <button type="button" class="doc-bar__icon" data-action="versionHistory" aria-pressed="false" title="Version history" aria-label="Version history"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i></button>
       <button type="button" class="doc-bar__icon" data-action="preview" aria-pressed="false" title="Preview" aria-label="Preview"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
+      <button type="button" class="doc-bar__share" data-action="share" title="Share" aria-haspopup="dialog"><i class="fa-solid fa-lock" data-doc-share-icon aria-hidden="true"></i> Share</button>
       <button type="button" class="doc-bar__avatar" data-doc-account aria-label="Account"><img data-doc-avatar alt="" hidden><i class="fa-solid fa-circle-user" data-doc-avatar-placeholder aria-hidden="true"></i></button>
     </div>
   </header>
@@ -126,6 +128,7 @@ export const editorMarkup = `
   </section>
   <article class="doc-print" data-doc-print aria-hidden="true"></article>
   <input type="file" data-doc-import-file accept=".md,.markdown,.mdx,.docx,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+${shareDialogMarkup}
   <dialog class="doc-dialog" data-shortcuts-dialog aria-labelledby="doc-shortcuts-title">
     <div class="doc-dialog__card">
       <h1 id="doc-shortcuts-title">Keyboard shortcuts</h1>

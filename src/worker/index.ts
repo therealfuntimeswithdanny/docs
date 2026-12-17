@@ -2,12 +2,16 @@ import { Hono } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
 import { clientMetadata } from '../shared/metadata.ts';
 import { routeFor } from './routes.ts';
+import { previewImage, purgePreviewImages, sharedPage, type ShareEnv } from './share.ts';
+import { SHARED_ROUTE } from '../shared/share.ts';
 
 // The Worker only serves the app: static assets (with security headers), the
 // OAuth client metadata document, and the single-page routes. It stores
 // nothing about anyone's documents; those live in each person's own PDS.
+// Shared documents are public records it reads to write link previews, and
+// their preview images are kept in R2 (see share.ts).
 
-type Env = { ASSETS: Fetcher };
+type Env = ShareEnv;
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -44,8 +48,27 @@ app.get('/oauth-client-metadata.json', (c) => c.json(clientMetadata(config), 200
 
 app.get('/healthz', (c) => c.text('ok'));
 
+app.get('/og/:did/:file', (c) => {
+  const did = c.req.param('did');
+  const rkey = c.req.param('file').replace(/\.png$/, '');
+  if (!SHARED_ROUTE.test(`/app/document/${did}/${rkey}`)) return c.notFound();
+  return previewImage(c.env, c.req.raw, c.executionCtx, did, rkey);
+});
+
+app.delete('/og/:did/:file', (c) => {
+  const did = c.req.param('did');
+  const rkey = c.req.param('file').replace(/\.png$/, '');
+  if (!SHARED_ROUTE.test(`/app/document/${did}/${rkey}`)) return c.notFound();
+  return purgePreviewImages(c.env, c.req.raw, did, rkey);
+});
+
 app.all('*', async (c) => {
   const url = new URL(c.req.url);
+  const shared = (c.req.method === 'GET' || c.req.method === 'HEAD') ? url.pathname.match(SHARED_ROUTE) : null;
+  if (shared) {
+    const response = await sharedPage(c.env, c.req.raw, shared[1], decodeURIComponent(shared[2]));
+    return new Response(response.body, { status: response.status, headers: securityHeaders(new Headers(response.headers)) });
+  }
   const route = routeFor(url.pathname);
   if (route && 'redirect' in route) return c.redirect(`${route.redirect}${url.search}`, 301);
   const request = route ? new Request(new URL(route.asset, url), c.req.raw) : c.req.raw;

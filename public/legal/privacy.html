@@ -27,7 +27,7 @@
     <h1>Privacy policy</h1>
     <p class="legal__updated">Last updated December 17, 2026</p>
 
-    <p class="legal__summary">Docs is a document editor at docs.coffeencode.cc. The short version: your documents are saved to a private space on your own AT Protocol account (your PDS), not on our servers. Our server delivers the app and stores nothing about you or what you write. We don't use analytics, ads or tracking.</p>
+    <p class="legal__summary">Docs is a document editor at docs.coffeencode.cc. The short version: your documents are saved to a private space on your own AT Protocol account (your PDS), not on our servers. Our server delivers the app and stores nothing about you or what you write, except a preview image of any document you choose to share publicly. We don't use analytics, ads or tracking.</p>
 
     <h2>What Docs stores, and where</h2>
     <h3>On your PDS</h3>
@@ -48,8 +48,13 @@
     </ul>
     <p>Signing out ends the session. You can clear the rest by clearing this site's data in your browser.</p>
 
+    <h3>Documents you share</h3>
+    <p>Documents are private unless you share one. Choosing <strong>Anyone with the link</strong> in the Share dialog copies that document's title and content into a <strong>public record</strong> (<code>cc.coffeencode.docs.share</code>) on your PDS, and Docs updates it each time you save. Like any public AT Protocol record, anyone can read it, not only people you give the link to, and apps that index the network can find and copy it. Choosing <strong>Restricted</strong> or deleting the document deletes the record, but copies others already made may remain. Your version history is never shared.</p>
+    <p>People who open a shared link can download the document, and signed-in Docs users can make a copy of it in their own account.</p>
+
     <h3>On our server</h3>
-    <p>Nothing. Docs runs on Cloudflare Workers, which serve the app's files and the sign-in configuration. There is no database and no account on our side. Your browser talks to your PDS directly, so your documents never pass through our server.</p>
+    <p>Almost nothing. Docs runs on Cloudflare Workers, which serve the app's files and the sign-in configuration. There is no database and no account on our side. Your browser talks to your PDS directly, so your private documents never pass through our server.</p>
+    <p>The one exception is shared documents. When a shared link is opened or unfurled (for example in a Bluesky post), our server reads the public record from your PDS to add its title and first two lines to the page's link preview. It also uses Cloudflare Browser Run to take a screenshot of the shared page, and stores that image in Cloudflare R2 so it doesn't have to be taken again. A new image replaces the old one when the document changes, and the image is deleted when you stop sharing or delete the document.</p>
 
     <h2>Other services your browser talks to</h2>
     <p>Using Docs means your browser makes requests to these services. Each one receives your IP address and the usual browser details, and handles them under its own privacy policy.</p>
@@ -69,7 +74,7 @@
     <p>Docs doesn't set cookies, and it doesn't use analytics, advertising or tracking of any kind. We don't keep logs of your activity. Cloudflare, as our host, processes the requests that reach the site (including IP addresses) to deliver it and protect it from abuse, as described in <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>.</p>
 
     <h2>Removing your data</h2>
-    <p>Delete a document from the document list and Docs removes it and its saved versions from your space. Because everything lives on your own account, you stay in control of it: moving or deleting your account with your PDS host takes your Docs data with it.</p>
+    <p>Delete a document from the document list and Docs removes it and its saved versions from your space, and its public copy if you shared it. Because everything lives on your own account, you stay in control of it: moving or deleting your account with your PDS host takes your Docs data with it.</p>
 
     <h2>Open source</h2>
     <p>Docs is <a href="https://github.com/therealfuntimeswithdanny/docs">open source</a>, so you can check exactly what it stores and where it sends requests.</p>

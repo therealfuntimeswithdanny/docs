@@ -2,6 +2,7 @@ import { Client } from '@atproto/lex';
 import { SpaceClient, listSpaces, personalspace } from '@atproto/lex-space';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import * as docsSpace from './lexicons/cc/coffeencode/docs/space.ts';
+import { previewImagePath, SHARE_COLLECTION } from '../shared/share.ts';
 
 // All of a person's documents live in one private space on their own PDS:
 // at:space/{their did}/cc.coffeencode.docs.space/self, governed by a
@@ -139,6 +140,9 @@ export class DocsStore {
     return this.put({ ...record, $type: DOCUMENT_COLLECTION }, rkey);
   }
   async deleteDocument(rkey: string) {
+    // Take down the public copy first, so a deleted document is never left shared.
+    // Without the sharing permission nothing can have been shared.
+    await this.deleteShare(rkey).catch((error) => { if (!(error instanceof PermissionError)) throw error; });
     await this.remove(DOCUMENT_COLLECTION, rkey);
     // Versions belong to the document: remove them too, best effort.
     try {
@@ -165,6 +169,43 @@ export class DocsStore {
   }
   putDictionary(words: string[], ignored: string) {
     return this.put({ $type: DICTIONARY_COLLECTION, words, ignored, updatedAt: new Date().toISOString() }, 'self');
+  }
+
+  // --- Sharing ---
+  // A shared document is a public record outside the space, in the person's
+  // ordinary repo, with the document's rkey. See src/shared/share.ts.
+  private async repoCall(method: 'GET' | 'POST', nsid: string, params: Record<string, unknown>) {
+    const query = method === 'GET' ? `?${new URLSearchParams(params as Record<string, string>)}` : '';
+    const response = await this.session.fetchHandler(`/xrpc/${nsid}${query}`, method === 'GET' ? { method } : {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
+    if (response.ok) return payload || {};
+    const text = [payload?.error, payload?.message].filter((part) => typeof part === 'string').join(': ') || `${response.status}`;
+    if (isNotFound(text) || payload?.error === 'RecordNotFound') return undefined;
+    if (response.status === 401 || response.status === 403 || /scope|Forbidden|AuthMissing/i.test(text)) {
+      throw new PermissionError('Docs doesn\'t have permission to share documents yet. Sign out, then sign in again and approve the new permission.');
+    }
+    throw new Error(text);
+  }
+
+  async getShare(rkey: string): Promise<Record<string, unknown> | undefined> {
+    const result = await this.repoCall('GET', 'com.atproto.repo.getRecord', { repo: this.did, collection: SHARE_COLLECTION, rkey });
+    const value = result?.value;
+    return value && typeof value === 'object' ? value as Record<string, unknown> : undefined;
+  }
+  async putShare(rkey: string, record: Record<string, unknown>) {
+    await this.repoCall('POST', 'com.atproto.repo.putRecord', {
+      repo: this.did, collection: SHARE_COLLECTION, rkey, validate: false,
+      record: { ...record, $type: SHARE_COLLECTION },
+    });
+  }
+  async deleteShare(rkey: string) {
+    await this.repoCall('POST', 'com.atproto.repo.deleteRecord', { repo: this.did, collection: SHARE_COLLECTION, rkey });
+    // Ask the Docs server to drop its link preview images too (best effort).
+    void fetch(previewImagePath(this.did, rkey), { method: 'DELETE' }).catch(() => {});
   }
 
   // --- Blobs ---

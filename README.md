@@ -47,6 +47,35 @@ The Worker only serves the app and the OAuth client metadata. Sign-in happens
 in the browser (atproto OAuth with DPoP), and the browser talks to your PDS
 directly.
 
+## Sharing
+
+**Share** (in the editor's top bar, or File → Share) works like Google Docs'
+General access setting. Choosing **Anyone with the link** writes a public
+record, outside the private space, to your ordinary repo:
+
+| Collection | Key | What |
+| --- | --- | --- |
+| `cc.coffeencode.docs.share` | the document's rkey | Title and content, no undo history |
+
+Every save updates it while sharing is on. Choosing **Restricted**, or deleting
+the document, deletes it. Version history stays private. Before sharing, the
+dialog says plainly that this is a public atproto record: anyone can list it,
+not only people with the link.
+
+The link is `/app/document/{did}/{rkey}`. Anyone can read it without signing
+in. Readers can download the document as PDF, Word or Markdown. Signed-in
+readers can **Make a copy**, which copies the document and its images into
+their own private space. The page also offers Copy link and a QR code.
+
+For link previews, the Worker reads the record from the owner's PDS and
+writes `og:title` (the document title), `og:description` (its first two
+lines) and `og:image` into the page. The image comes from `/og/{did}/{rkey}.png`:
+[Browser Run](https://developers.cloudflare.com/browser-run/) screenshots the
+page's `?view=og` layout (1200×630), and the result is kept in the R2 bucket
+`docs-previews` at `sessions/{host}/app/document/{did}/{rkey}/{cid}.png` (the
+shared page's URL without `https://`), one object per record CID, so an edit
+gets a fresh image.
+
 ## Development
 
 You need Node 24 or later.
@@ -74,9 +103,11 @@ Docs deploys as its own Cloudflare Worker with static assets.
 
 1. Set the production origin in [`app.config.json`](app.config.json) and the
    matching custom domain in [`wrangler.toml`](wrangler.toml).
-2. `npm run deploy` (runs the build, then `wrangler deploy`).
-
-3. Publish the lexicons once (and after any change), so authorization servers
+2. Create the R2 bucket for link preview images once:
+   `npx wrangler r2 bucket create docs-previews`. Browser Run needs no setup
+   beyond the `[browser]` binding in `wrangler.toml`.
+3. `npm run deploy` (runs the build, then `wrangler deploy`).
+4. Publish the lexicons once (and after any change), so authorization servers
    can find the space declaration. Add a DNS TXT record
    `_lexicon.docs.coffeencode.cc` with `did=<authority DID>`, then run
    `LEXICON_PUBLISH_HANDLE=… LEXICON_PUBLISH_PASSWORD=<app password> npm run publish-lexicons`.
@@ -90,9 +121,10 @@ served by the Worker from the same config.
 ```
 src/client/        browser app (entry: main.ts)
   editor/          the ProseMirror editor
-  store.ts         reads and writes the private space
+  store.ts         reads and writes the private space (and share records)
+  shared.ts        the public page for a shared document
   auth.ts          atproto OAuth in the browser
-src/worker/        Cloudflare Worker (Hono)
+src/worker/        Cloudflare Worker (Hono); share.ts writes link previews
 src/shared/        code used by both
 lexicons/          lexicon definitions
 test/              unit tests

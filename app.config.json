@@ -1,5 +1,5 @@
 {
   "name": "Docs",
   "origin": "https://docs.coffeencode.cc",
-  "scope": "atproto space:cc.coffeencode.docs.space space:cc.coffeencode.docs.space?manage=create blob:image/*"
+  "scope": "atproto space:cc.coffeencode.docs.space space:cc.coffeencode.docs.space?manage=create blob:image/* repo:cc.coffeencode.docs.share"
 }

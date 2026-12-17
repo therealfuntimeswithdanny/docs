@@ -1,0 +1,29 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.docs.share",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A public, read-only copy of a Docs document, made when its owner turns on link sharing. Unlike the documents themselves it is an ordinary public repo record (not in the private space), so anyone can read it. Its rkey is the rkey of the private cc.coffeencode.docs.document it copies; Docs keeps it in step with every save and deletes it when sharing is turned off.",
+      "record": {
+        "type": "object",
+        "required": ["createdAt", "updatedAt", "document"],
+        "properties": {
+          "createdAt": { "type": "string", "format": "datetime", "description": "When sharing was turned on." },
+          "updatedAt": { "type": "string", "format": "datetime" },
+          "title": {
+            "type": "string",
+            "maxLength": 5000,
+            "maxGraphemes": 500,
+            "description": "Document title, mirrored from document.title."
+          },
+          "document": {
+            "type": "unknown",
+            "description": "The document body, in the same pub.leaflet.document shape as cc.coffeencode.docs.document#document. Images are blobs referenced from the blocks."
+          }
+        }
+      }
+    }
+  }
+}

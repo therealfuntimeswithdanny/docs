@@ -15,3 +15,13 @@ run_worker_first = true
 [dev]
 ip = "127.0.0.1"
 port = 8787
+
+# Link preview images for shared documents: Browser Run takes a screenshot of
+# the shared page and R2 keeps it, one per record version.
+#   npx wrangler r2 bucket create docs-previews
+[browser]
+binding = "BROWSER"
+
+[[r2_buckets]]
+binding = "PREVIEWS"
+bucket_name = "docs-previews"

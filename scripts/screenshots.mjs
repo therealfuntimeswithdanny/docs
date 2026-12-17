@@ -1,0 +1,106 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+
+// Takes the landing page screenshots, in light and dark, from the real editor
+// running against demo documents (scripts/screenshots/demo.ts).
+//
+//   npm run screenshots
+//   npm run screenshots -- --post https://bsky.app/profile/<handle>/post/<id>
+//
+// The --post link fills the Bluesky demo with a real post and mentions its
+// author. Output goes to public/screenshots/<name>-<light|dark>.png.
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const args = process.argv.slice(2);
+const postLink = args.includes('--post') ? args[args.indexOf('--post') + 1] || '' : '';
+
+execFileSync('node', ['scripts/build.mjs'], { cwd: root, stdio: 'inherit' });
+const demoDir = await mkdtemp(join(tmpdir(), 'docs-demo-'));
+await build({
+  entryPoints: { demo: join(root, 'scripts/screenshots/demo.ts') },
+  outdir: join(demoDir, 'assets'),
+  bundle: true, splitting: true, format: 'esm', platform: 'browser', target: 'es2022',
+  chunkNames: 'chunks/[name]-[hash]', logLevel: 'warning', external: ['fs'],
+  define: { 'process.env.NODE_ENV': '"production"' },
+});
+const shell = (await readFile(join(root, 'public/app.html'), 'utf8')).replace('/assets/main.js', '/assets/demo.js');
+await writeFile(join(demoDir, 'demo.html'), shell);
+
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.png': 'image/png' };
+const server = createServer(async (request, response) => {
+  const path = normalize(decodeURIComponent(new URL(request.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
+  for (const base of [demoDir, join(root, 'dist')]) {
+    try {
+      const body = await readFile(join(base, path));
+      response.writeHead(200, { 'Content-Type': types[extname(path)] || 'application/octet-stream' });
+      response.end(body);
+      return;
+    } catch { /* try the next folder */ }
+  }
+  response.writeHead(404).end();
+});
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const origin = `http://127.0.0.1:${server.address().port}`;
+
+// Resolve the Bluesky post link to the uri, cid and author the demo needs.
+let bsky = '';
+if (postLink) {
+  const match = postLink.match(/bsky\.app\/profile\/([^/]+)\/post\/([^/?#]+)/);
+  if (!match) throw new Error(`Not a bsky.app post link: ${postLink}`);
+  const api = 'https://public.api.bsky.app/xrpc';
+  const profile = await (await fetch(`${api}/app.bsky.actor.getProfile?actor=${encodeURIComponent(match[1])}`)).json();
+  const uri = `at://${profile.did}/app.bsky.feed.post/${match[2]}`;
+  const { posts } = await (await fetch(`${api}/app.bsky.feed.getPosts?uris=${encodeURIComponent(uri)}`)).json();
+  if (!posts?.[0]?.cid) throw new Error('That post could not be found.');
+  bsky = new URLSearchParams({ post: uri, cid: posts[0].cid, handle: profile.handle, did: profile.did }).toString();
+}
+
+const shots = [
+  { name: 'editor', doc: 'field-notes', size: [1280, 800] },
+  { name: 'history', doc: 'proposal', size: [1100, 720], act: async (page) => {
+    await page.click('.doc-bar__actions [data-action="versionHistory"]');
+    await page.waitForSelector('[data-version-list] button, [data-version-list] li');
+    await page.locator('[data-version-list] button, [data-version-list] li').nth(1).click().catch(() => {});
+  } },
+  { name: 'export', doc: 'field-notes', size: [960, 640], act: async (page) => {
+    await page.click('.doc-menubar__item >> nth=0');
+    await page.hover('text=Download as Word (.docx)');
+  } },
+  ...(bsky ? [{ name: 'atmosphere', doc: 'meetup', size: [1100, 720], query: bsky, act: async (page) => {
+    await page.click('.doc-bar__actions [data-action="preview"]');
+    await page.waitForSelector('iframe[data-bluesky-id]');
+    await page.waitForTimeout(3000);
+  } }] : []),
+];
+
+const browser = await chromium.launch();
+try {
+  for (const scheme of ['light', 'dark']) {
+    for (const shot of shots) {
+      const context = await browser.newContext({ viewport: { width: shot.size[0], height: shot.size[1] }, deviceScaleFactor: 1.5, colorScheme: scheme });
+      // Spelling marks on demo text are noise in a screenshot.
+      await context.addInitScript(() => localStorage.setItem('docs:spellcheck', 'off'));
+      const page = await context.newPage();
+      await page.goto(`${origin}/demo.html?doc=${shot.doc}${shot.query ? `&${shot.query}` : ''}`);
+      await page.waitForSelector('body[data-ready="true"]');
+      await page.evaluate(() => document.fonts.ready);
+      await page.mouse.click(5, shot.size[1] - 10);
+      if (shot.act) await shot.act(page);
+      await page.waitForTimeout(600);
+      const file = join(root, `public/screenshots/${shot.name}-${scheme}.png`);
+      await page.screenshot({ path: file });
+      console.log(`wrote ${file}`);
+      await context.close();
+    }
+  }
+} finally {
+  await browser.close();
+  server.close();
+  await rm(demoDir, { recursive: true, force: true });
+}

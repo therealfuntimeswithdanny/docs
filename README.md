@@ -66,6 +66,7 @@ Other scripts:
 - `npm test`: unit tests (`node:test`)
 - `npm run build`: bundles the client into `dist/`
 - `npm run lex`: regenerates `src/client/lexicons/` from `lexicons/`
+- `npm run screenshots -- --post <bsky.app post link>`: retakes the landing page screenshots (light and dark) from the real editor with demo documents; needs `npx playwright install chromium` once
 
 ## Deploying
 

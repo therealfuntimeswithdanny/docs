@@ -76,9 +76,12 @@ export class DocsStore {
     const space = await this.space();
     try {
       const response = await space.listRecords({ collection, limit, ...(cursor ? { cursor } : {}) } as Parameters<typeof space.listRecords>[0]);
-      const body = response.body as { records?: Array<{ uri?: string; value?: unknown }>; cursor?: string };
+      // Space listings name each record by collection and rkey (there is no
+      // at:// uri for space records).
+      const body = response.body as { records?: Array<{ rkey?: string; uri?: string; value?: unknown }>; cursor?: string };
       const records = (body.records || []).flatMap((record) => {
-        const rkey = typeof record.uri === 'string' ? record.uri.split('/').pop() : undefined;
+        const rkey = typeof record.rkey === 'string' ? record.rkey
+          : typeof record.uri === 'string' ? record.uri.split('/').pop() : undefined;
         if (!rkey || !record.value || typeof record.value !== 'object') return [];
         return [{ rkey, value: record.value as Record<string, unknown> }];
       });

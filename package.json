@@ -12,7 +12,8 @@
     "lex": "lex build --lexicons ./lexicons --out ./src/client/lexicons --clear --import-ext .ts --index-file",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",
     "test": "node --test \"test/**/*.test.ts\"",
-    "publish-lexicons": "node scripts/publish-lexicons.mjs"
+    "publish-lexicons": "node scripts/publish-lexicons.mjs",
+    "screenshots": "node scripts/screenshots.mjs"
   },
   "dependencies": {
     "@atproto/lex": "^0.8.3",
@@ -39,6 +40,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261214.1",
     "esbuild": "^0.28.2",
+    "playwright": "^1.66.0",
     "typescript": "^7.0.2",
     "wrangler": "^4.175.0"
   }

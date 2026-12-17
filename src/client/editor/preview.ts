@@ -88,6 +88,13 @@ export function blockToHtml(block: Block, alignment?: string): string {
       const alt = str(block.alt);
       return `<figure${align}><img data-blob-cid="${esc(cid)}" alt="${esc(alt)}"${style}>${alt ? `<figcaption>${esc(alt)}</figcaption>` : ''}</figure>`;
     }
+    case 'cc.coffeencode.docs.video': {
+      const cid = str((block.video as { ref?: { $link?: unknown } } | undefined)?.ref?.$link);
+      const ratio = block.aspectRatio as { width?: number; height?: number } | undefined;
+      const style = ratio?.width && ratio.height ? ` style="aspect-ratio:${ratio.width}/${ratio.height}"` : '';
+      const alt = str(block.alt);
+      return `<figure${align}><video data-blob-cid="${esc(cid)}" controls preload="metadata" playsinline${alt ? ` aria-label="${esc(alt)}"` : ''}${style}></video>${alt ? `<figcaption>${esc(alt)}</figcaption>` : ''}</figure>`;
+    }
     case 'iframe': {
       const url = str(block.url);
       if (!/^https:\/\//i.test(url)) return '';
@@ -145,7 +152,7 @@ export function documentToHtml(document: Record<string, unknown>, extras: { cove
 }
 
 export function hydratePreviewImages(root: HTMLElement, blobUrl: (cid: string) => Promise<string | undefined>) {
-  root.querySelectorAll<HTMLImageElement>('img[data-blob-cid]').forEach((img) => {
+  root.querySelectorAll<HTMLImageElement | HTMLVideoElement>('img[data-blob-cid], video[data-blob-cid]').forEach((img) => {
     const cid = img.dataset.blobCid || '';
     if (!cid) return;
     void blobUrl(cid).then((url) => { if (url) img.src = url; });

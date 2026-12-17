@@ -1,4 +1,5 @@
 // The editor page's static markup. The editor fills it in by data attributes.
+import { commentsPanelMarkup } from './comments.ts';
 import { shareDialogMarkup } from './share.ts';
 
 export const editorMarkup = `
@@ -17,6 +18,7 @@ export const editorMarkup = `
     <div class="doc-bar__actions">
       <button type="button" class="doc-bar__icon" data-action="versionHistory" aria-pressed="false" title="Version history" aria-label="Version history"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i></button>
       <button type="button" class="doc-bar__icon" data-action="preview" aria-pressed="false" title="Preview" aria-label="Preview"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
+      <button type="button" class="doc-bar__icon doc-bar__comments" data-action="comments" data-doc-comments-button hidden aria-pressed="false" title="Comments" aria-label="Comments"><i class="fa-regular fa-comment" aria-hidden="true"></i><span class="doc-bar__badge" data-doc-comments-count hidden></span></button>
       <button type="button" class="doc-bar__share" data-action="share" title="Share" aria-haspopup="dialog"><i class="fa-solid fa-lock" data-doc-share-icon aria-hidden="true"></i> Share</button>
       <button type="button" class="doc-bar__avatar" data-doc-account aria-label="Account"><img data-doc-avatar alt="" hidden><i class="fa-solid fa-circle-user" data-doc-avatar-placeholder aria-hidden="true"></i></button>
     </div>
@@ -55,6 +57,7 @@ export const editorMarkup = `
       <button type="button" data-action="indent" data-shortcut="Tab" title="Increase indent" aria-label="Increase indent"><i class="fa-solid fa-indent" aria-hidden="true"></i></button>
       <span class="doc-toolbar__sep" aria-hidden="true"></span>
       <button type="button" data-action="image" title="Insert image" aria-label="Insert image"><i class="fa-solid fa-image" aria-hidden="true"></i></button>
+      <button type="button" data-action="video" title="Insert video" aria-label="Insert video"><i class="fa-solid fa-film" aria-hidden="true"></i></button>
       <button type="button" data-action="table" title="Insert table" aria-label="Insert table"><i class="fa-solid fa-table" aria-hidden="true"></i></button>
       <button type="button" data-action="divider" title="Divider" aria-label="Divider"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
       <button type="button" data-action="embed" title="Website embed" aria-label="Website embed"><i class="fa-solid fa-window-restore" aria-hidden="true"></i></button>
@@ -119,6 +122,7 @@ export const editorMarkup = `
       <p class="doc-side__hint" data-version-status role="status" aria-live="polite"></p>
       <div class="doc-versions__list" data-version-list></div>
     </aside>
+${commentsPanelMarkup}
     <button type="button" class="doc-wordcount" data-doc-wordcount title="Word count" aria-label="Word count">0 words</button>
   </div>
   <section class="doc-gate" data-doc-gate hidden aria-labelledby="doc-gate-title">

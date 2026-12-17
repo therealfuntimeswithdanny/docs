@@ -8,6 +8,9 @@ export const SHARED_ROUTE = /^\/app\/document\/(did:[a-z0-9]+:[a-zA-Z0-9._:%-]+)
 export const sharedPath = (did: string, rkey: string) => `/app/document/${did}/${encodeURIComponent(rkey)}`;
 export const previewImagePath = (did: string, rkey: string) => `/og/${did}/${encodeURIComponent(rkey)}.png`;
 
+export const COMMENT_COLLECTION = 'cc.coffeencode.docs.comment';
+export const shareUri = (did: string, rkey: string) => `at://${did}/${SHARE_COLLECTION}/${rkey}`;
+
 export type SharedDocument = {
   did: string;
   rkey: string;
@@ -16,7 +19,15 @@ export type SharedDocument = {
   title: string;
   updatedAt?: string;
   document: Record<string, unknown>;
+  // The Commenter role: people with the link may comment.
+  allowComments?: boolean;
+  // Comments the owner removed (at:// URIs).
+  hiddenComments?: string[];
 };
+
+export const hiddenCommentsOf = (value: unknown): string[] => (Array.isArray(value)
+  ? value.filter((uri): uri is string => typeof uri === 'string' && uri.startsWith('at://')).slice(0, 1000)
+  : []);
 
 type Block = Record<string, unknown>;
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -87,6 +98,8 @@ export async function fetchSharedDocument(did: string, rkey: string, fetcher: ty
     title: shareTitle(value),
     updatedAt: str(value.updatedAt) || undefined,
     document: value.document as Record<string, unknown>,
+    allowComments: value.allowComments === true,
+    hiddenComments: hiddenCommentsOf(value.hiddenComments),
   };
 }
 

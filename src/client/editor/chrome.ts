@@ -57,6 +57,7 @@ export const MENUS: Menu[] = [
   ] },
   { id: 'insert', label: 'Insert', items: [
     { id: 'image', label: 'Image…', icon: 'fa-solid fa-image' },
+    { id: 'video', label: 'Video…', icon: 'fa-solid fa-film' },
     { id: 'table', label: 'Table…', icon: 'fa-solid fa-table' },
     'separator',
     { id: 'link', label: 'Link', shortcut: 'Mod+K', icon: 'fa-solid fa-link' },

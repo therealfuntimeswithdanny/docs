@@ -12,7 +12,7 @@ export type PasteDeps = {
 };
 
 const mediaFiles = (data: DataTransfer | null) => [...(data?.files || [])]
-  .filter((file) => file.type.startsWith('image/'));
+  .filter((file) => file.type.startsWith('image/') || file.type.startsWith('video/'));
 
 // Markdown sniffing: block markers at line starts, links, or inline
 // emphasis/code. Conservative so ordinary prose isn't converted.

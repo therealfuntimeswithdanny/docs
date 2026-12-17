@@ -66,7 +66,7 @@ async function makeCopy(session: OAuthSession, shared: SharedDocument): Promise<
       const response = await fetch(publicBlobUrl(shared.pds, shared.did, cid));
       if (!response.ok) return blob;
       const type = typeof blob.mimeType === 'string' ? blob.mimeType : response.headers.get('Content-Type') || 'application/octet-stream';
-      return await store.uploadImage(new File([await response.blob()], 'image', { type }));
+      return await store.uploadBlob(new File([await response.blob()], 'image', { type }));
     } catch { return blob; }
   }) as Record<string, unknown>;
   const title = `Copy of ${shared.title}`;
@@ -121,7 +121,9 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
           <p class="shared-bar__meta">
             <span class="shared-bar__author">${avatar}${esc(author)}</span>
             ${updated ? `<span>Updated ${esc(updated)}</span>` : ''}
-            <span title="Anyone with the link can view this document."><i class="fa-solid fa-earth-americas" aria-hidden="true"></i> View only</span>
+            ${shared.allowComments
+              ? '<span title="Anyone with the link can read and comment on this document."><i class="fa-regular fa-comment" aria-hidden="true"></i> Can comment</span>'
+              : '<span title="Anyone with the link can view this document."><i class="fa-solid fa-earth-americas" aria-hidden="true"></i> View only</span>'}
           </p>
         </div>
         <div class="shared-bar__actions">
@@ -134,8 +136,9 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
         </div>
       </header>
       <p class="shared-status" data-shared-status role="status" aria-live="polite" hidden></p>
-      <main class="shared-canvas">
-        <article class="doc-page draft-preview shared-page" aria-label="${esc(shared.title)}">${body}</article>
+      <main class="shared-canvas${shared.allowComments ? ' has-comments' : ''}">
+        <article class="doc-page draft-preview shared-page" data-shared-article aria-label="${esc(shared.title)}">${body}</article>
+        ${shared.allowComments ? '<aside class="comments" data-comments aria-label="Comments"></aside>' : ''}
       </main>
       <footer class="shared-footer">
         Shared by ${esc(byline)} with <a href="/">Docs</a>, a word processor for the AT Protocol.
@@ -143,6 +146,12 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
       </footer>
     </div>`;
   hydratePreviewImages(root, blobUrl);
+
+  const commentsColumn = root.querySelector<HTMLElement>('[data-comments]');
+  if (commentsColumn) {
+    const { mountSharedComments } = await import('./sharedComments.ts');
+    mountSharedComments({ shared, article: root.querySelector<HTMLElement>('[data-shared-article]')!, column: commentsColumn, session, isOwner });
+  }
 
   const statusEl = root.querySelector<HTMLElement>('[data-shared-status]')!;
   const setStatus = (text: string) => { statusEl.textContent = text; statusEl.hidden = !text; };

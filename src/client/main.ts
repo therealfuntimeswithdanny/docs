@@ -1,8 +1,8 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { initAuth, loadProfile, signOut } from './auth.ts';
 import { mountLogin } from './login.ts';
-import { APP_PATH, DOCUMENT_ROUTE, LOGIN_PATH, loginPath, safeNext } from './routes.ts';
-import { DocsStore, errorMessage, isRecordKey } from './store.ts';
+import { APP_PATH, DOCUMENT_ROUTE, documentPath, LOGIN_PATH, loginPath, safeNext } from './routes.ts';
+import { createTid, DocsStore, errorMessage, isRecordKey } from './store.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
 
 // Entry point: restore the session (or finish signing in), then show the
@@ -49,7 +49,19 @@ async function showApp(session: OAuthSession) {
   }
   if (window.location.pathname !== APP_PATH) window.history.replaceState(null, '', APP_PATH);
   const { mountHome } = await import('./home.ts');
-  await mountHome(common);
+  await mountHome({
+    ...common,
+    // Import opens a new document here, without a page load, so the file
+    // can be handed to the editor.
+    onImport: (file) => {
+      const rkey = createTid();
+      window.history.pushState(null, '', documentPath(rkey));
+      window.addEventListener('popstate', () => window.location.reload(), { once: true });
+      document.body.classList.add('is-editor');
+      root.innerHTML = '<div class="app-loading"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Importing…</div>';
+      void import('./editor/index.ts').then(({ mountEditor }) => mountEditor({ ...common, rkey, importFile: file }));
+    },
+  });
 }
 
 async function start() {

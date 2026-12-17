@@ -1,10 +1,11 @@
 import { APP_NAME } from './config.ts';
 import { draftEscapeHtml as esc } from './html.ts';
+import { IMPORT_ACCEPT, isImportable } from './editor/importer.ts';
 import { APP_PATH, documentPath } from './routes.ts';
 import { createTid, errorMessage, type DocsStore, type StoredRecord } from './store.ts';
 
 // The home page: every document in the person's private space, newest first,
-// with search, new, rename and delete.
+// with search, new, import, rename and delete.
 
 type Row = { rkey: string; title: string; updatedAt: string; record: Record<string, unknown> };
 
@@ -34,9 +35,11 @@ export type HomeOptions = {
   avatarUrl?: string;
   accountLabel?: string;
   onSignOut: () => void;
+  // Opens a new document with this Markdown or Word file imported.
+  onImport: (file: File) => void;
 };
 
-export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOut }: HomeOptions) {
+export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOut, onImport }: HomeOptions) {
   document.title = APP_NAME;
   root.innerHTML = `
     <div class="home">
@@ -48,7 +51,11 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       <main>
         <div class="home__head">
           <h1>Your documents</h1>
-          <button type="button" class="button button--primary" data-home-new><i class="fa-solid fa-plus" aria-hidden="true"></i> New document</button>
+          <span class="home__actions">
+            <button type="button" class="button" data-home-import title="Import a Markdown (.md) or Word (.docx) file as a new document"><i class="fa-solid fa-file-import" aria-hidden="true"></i> Import</button>
+            <button type="button" class="button button--primary" data-home-new><i class="fa-solid fa-plus" aria-hidden="true"></i> New document</button>
+          </span>
+          <input type="file" data-home-import-file accept="${IMPORT_ACCEPT}" hidden>
         </div>
         <p class="home__private"><i class="fa-solid fa-lock" aria-hidden="true"></i> Only you can read these. They're stored in a private space on your own PDS.</p>
         <p class="home__status" data-home-status role="status" aria-live="polite">Opening your private space…</p>
@@ -60,6 +67,15 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const list = root.querySelector<HTMLElement>('[data-home-list]')!;
   const search = root.querySelector<HTMLInputElement>('[data-home-search]')!;
   root.querySelector('[data-home-new]')!.addEventListener('click', () => window.location.assign(documentPath(createTid())));
+  const importInput = root.querySelector<HTMLInputElement>('[data-home-import-file]')!;
+  root.querySelector('[data-home-import]')!.addEventListener('click', () => importInput.click());
+  importInput.addEventListener('change', () => {
+    const file = importInput.files?.[0];
+    importInput.value = '';
+    if (!file) return;
+    if (!isImportable(file)) { status.textContent = 'Docs can import Markdown (.md) and Word (.docx) files.'; return; }
+    onImport(file);
+  });
   root.querySelector('[data-home-account]')!.addEventListener('click', () => {
     if (window.confirm(`Sign out${accountLabel ? ` of ${accountLabel}` : ''}?`)) onSignOut();
   });

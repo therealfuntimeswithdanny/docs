@@ -1,12 +1,13 @@
 import { draftEscapeHtml as esc } from '../html.ts';
 import { errorMessage, type DocsStore } from '../store.ts';
-import { SHARE_COLLECTION, sharedPath } from '../../shared/share.ts';
+import { hiddenCommentsOf, SHARE_COLLECTION, sharedPath } from '../../shared/share.ts';
 
 // The Share dialog, laid out like Google Docs': who has access, General
 // access (Restricted or Anyone with the link), Copy link and a QR code.
 // Sharing writes a public cc.coffeencode.docs.share record with this
 // document's rkey; while it exists every save updates it, and choosing
-// Restricted deletes it.
+// Restricted deletes it. With Anyone with the link, the role is Viewer or
+// Commenter (allowComments on the record: readers may then comment).
 
 export const shareDialogMarkup = `
   <dialog class="doc-dialog share-dialog" data-share-dialog aria-labelledby="share-dialog-title">
@@ -29,7 +30,10 @@ export const shareDialogMarkup = `
             </select>
             <p class="share-access__hint" data-share-hint>Only you can open this document.</p>
           </div>
-          <span class="share-access__role" data-share-role hidden title="People with the link can read, download and make a copy. Only you can edit.">Viewer</span>
+          <select class="share-access__select share-access__role" data-share-role hidden aria-label="Role for people with the link" title="Viewers can read, download and make a copy. Commenters can also comment. Only you can edit.">
+            <option value="viewer">Viewer</option>
+            <option value="commenter">Commenter</option>
+          </select>
         </div>
         <div class="share-dialog__qr" data-share-qr hidden>
           <div data-share-qr-code></div>
@@ -72,9 +76,11 @@ export type ShareOptions = {
   // Saves the private document first, so the two never drift apart.
   flush: () => Promise<void>;
   onSharedChange: (shared: boolean) => void;
+  // Called when the Commenter role is turned on or off.
+  onCommentsChange?: (allowed: boolean) => void;
 };
 
-export function createShare({ store, rkey, page, avatarUrl, accountLabel, title, currentDocument, flush, onSharedChange }: ShareOptions) {
+export function createShare({ store, rkey, page, avatarUrl, accountLabel, title, currentDocument, flush, onSharedChange, onCommentsChange }: ShareOptions) {
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => page.querySelector<T>(selector)!;
   const dialog = $<HTMLDialogElement>('[data-share-dialog]');
   const main = $('[data-share-main]');
@@ -82,7 +88,7 @@ export function createShare({ store, rkey, page, avatarUrl, accountLabel, title,
   const access = $<HTMLSelectElement>('[data-share-access]');
   const hint = $('[data-share-hint]');
   const icon = $('[data-share-icon]');
-  const role = $('[data-share-role]');
+  const role = $<HTMLSelectElement>('[data-share-role]');
   const status = $('[data-share-status]');
   const copyButton = $<HTMLButtonElement>('[data-share-copy]');
   const qrToggle = $<HTMLButtonElement>('[data-share-qr-toggle]');
@@ -90,6 +96,8 @@ export function createShare({ store, rkey, page, avatarUrl, accountLabel, title,
 
   let shared: boolean | undefined;
   let createdAt: string | undefined;
+  let allowComments = false;
+  let hiddenComments: string[] = [];
   let busy = false;
 
   const link = () => `${window.location.origin}${sharedPath(store.did, rkey)}`;
@@ -106,11 +114,13 @@ export function createShare({ store, rkey, page, avatarUrl, accountLabel, title,
     access.value = isShared ? 'link' : 'restricted';
     access.disabled = busy || shared === undefined;
     hint.textContent = shared === undefined ? 'Checking…'
-      : isShared ? 'Anyone on the internet with the link can view. It is a public record on your PDS.'
+      : isShared ? `Anyone on the internet with the link can ${allowComments ? 'comment' : 'view'}. It is a public record on your PDS.`
         : 'Only you can open this document.';
     icon.innerHTML = `<i class="fa-solid ${isShared ? 'fa-earth-americas' : 'fa-lock'}"></i>`;
     icon.classList.toggle('is-public', isShared);
     role.hidden = !isShared;
+    role.value = allowComments ? 'commenter' : 'viewer';
+    role.disabled = busy;
     copyButton.disabled = !isShared;
     copyButton.title = isShared ? link() : 'Choose “Anyone with the link” to get a link';
     qrToggle.disabled = !isShared;
@@ -128,7 +138,15 @@ export function createShare({ store, rkey, page, avatarUrl, accountLabel, title,
     updatedAt: now,
     title: typeof document.title === 'string' ? document.title : title(),
     document,
+    allowComments,
+    hiddenComments,
   });
+  const setComments = (allowed: boolean, hidden: string[]) => {
+    const changed = allowed !== allowComments;
+    allowComments = allowed;
+    hiddenComments = hidden;
+    if (changed) onCommentsChange?.(allowed);
+  };
 
   const setShared = (value: boolean) => {
     shared = value;
@@ -163,6 +181,7 @@ export function createShare({ store, rkey, page, avatarUrl, accountLabel, title,
     try {
       await store.deleteShare(rkey);
       createdAt = undefined;
+      setComments(false, []);
       setShared(false);
       setStatus('Sharing is off. The public record was deleted.');
     } catch (error) {
@@ -172,6 +191,31 @@ export function createShare({ store, rkey, page, avatarUrl, accountLabel, title,
       render();
     }
   };
+
+  role.addEventListener('change', async () => {
+    const allow = role.value === 'commenter';
+    busy = true;
+    render();
+    setStatus(allow ? 'Letting people with the link comment…' : 'Making people with the link viewers…');
+    try {
+      const previous = allowComments;
+      setComments(allow, hiddenComments);
+      try {
+        await store.putShare(rkey, record(new Date().toISOString()));
+      } catch (error) {
+        setComments(previous, hiddenComments);
+        throw error;
+      }
+      setStatus(allow
+        ? 'People with the link can now comment. Their comments are public records in their own accounts.'
+        : 'People with the link can view, but no longer comment.');
+    } catch (error) {
+      setStatus(`Could not change the role: ${errorMessage(error)}`, true);
+    } finally {
+      busy = false;
+      render();
+    }
+  });
 
   access.addEventListener('change', () => {
     if (access.value === 'link' && !shared) { access.value = 'restricted'; showConfirm(true); }
@@ -204,10 +248,13 @@ export function createShare({ store, rkey, page, avatarUrl, accountLabel, title,
 
   return {
     get shared() { return shared === true; },
+    get allowComments() { return shared === true && allowComments; },
+    get hiddenComments() { return hiddenComments; },
     async load() {
       try {
         const existing = await store.getShare(rkey);
         createdAt = typeof existing?.createdAt === 'string' ? existing.createdAt : undefined;
+        setComments(existing?.allowComments === true, hiddenCommentsOf(existing?.hiddenComments));
         setShared(Boolean(existing));
       } catch {
         // Without the sharing permission yet, the document can't be shared.
@@ -224,7 +271,20 @@ export function createShare({ store, rkey, page, avatarUrl, accountLabel, title,
     // Called after every successful save while shared.
     async publish(document: Record<string, unknown>, now: string) {
       if (shared !== true) return;
+      // Sharing settings can change in another tab (or on the shared page,
+      // where the owner removes comments): take them from the live record.
+      const existing = await store.getShare(rkey);
+      if (!existing) { setComments(false, []); setShared(false); return; }
+      setComments(existing.allowComments === true, hiddenCommentsOf(existing.hiddenComments));
       await store.putShare(rkey, record(now, document));
+    },
+    // Removes someone's comment from this document (hides it for everyone).
+    async hideComment(uri: string) {
+      const existing = await store.getShare(rkey);
+      if (!existing) throw new Error('This document is no longer shared.');
+      const hidden = [...new Set([...hiddenCommentsOf(existing.hiddenComments), uri])];
+      await store.putShare(rkey, { ...existing, hiddenComments: hidden });
+      setComments(existing.allowComments === true, hidden);
     },
   };
 }

@@ -1,0 +1,49 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.docs.video",
+  "defs": {
+    "main": {
+      "type": "object",
+      "description": "A video block in a Docs document body, alongside the pub.leaflet.blocks.* blocks. The video is a blob uploaded to the author's PDS.",
+      "required": [
+        "video"
+      ],
+      "properties": {
+        "video": {
+          "type": "blob",
+          "accept": [
+            "video/*"
+          ],
+          "maxSize": 104857600
+        },
+        "alt": {
+          "type": "string",
+          "maxLength": 10000,
+          "maxGraphemes": 1000,
+          "description": "A description of the video."
+        },
+        "aspectRatio": {
+          "type": "ref",
+          "ref": "#aspectRatio"
+        }
+      }
+    },
+    "aspectRatio": {
+      "type": "object",
+      "required": [
+        "width",
+        "height"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  }
+}

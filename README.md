@@ -35,8 +35,10 @@ on your PDS. Its records:
 | `cc.coffeencode.docs.version` | TID | A saved version of one document |
 | `cc.coffeencode.docs.dictionary` | `self` | Words you added to the spellchecker |
 
-Lexicons are in [`lexicons/`](lexicons). Images are uploaded as blobs and
-referenced from the document.
+Lexicons are in [`lexicons/`](lexicons). Images and videos (up to 100 MB,
+or whatever your PDS allows) are uploaded as blobs and referenced from the
+document. Leaflet has no video block, so uploaded videos use Docs' own
+`cc.coffeencode.docs.video` block.
 
 **Privacy notes.** Spaces are in public beta. Space records are private by
 access control, not end-to-end encrypted, so your PDS operator can read them.
@@ -55,12 +57,24 @@ record, outside the private space, to your ordinary repo:
 
 | Collection | Key | What |
 | --- | --- | --- |
-| `cc.coffeencode.docs.share` | the document's rkey | Title and content, no undo history |
+| `cc.coffeencode.docs.share` | the document's rkey | Title and content (no undo history), `allowComments`, `hiddenComments` |
 
 Every save updates it while sharing is on. Choosing **Restricted**, or deleting
 the document, deletes it. Version history stays private. Before sharing, the
 dialog says plainly that this is a public atproto record: anyone can list it,
 not only people with the link.
+
+The link's role is **Viewer** or **Commenter** (`allowComments`). Commenters
+sign in, select text and comment, like Google Docs. Each comment is a
+`cc.coffeencode.docs.comment` record in the *commenter's* repo, with a strong
+ref to the share record and a text-quote anchor (quote, prefix, suffix) that
+survives edits elsewhere. Docs finds comments through
+[Constellation](https://constellation.microcosm.blue)'s backlink index
+(`getBacklinks`, `source=cc.coffeencode.docs.comment:subject.uri`) and reads each
+one from its author's PDS. Authors can delete their own. The owner can remove
+any of them; since owners can't delete records in other repos, removed comments
+are listed in the share record's `hiddenComments` and Docs never shows them.
+The owner sees comments highlighted in the editor, with a Comments panel.
 
 The link is `/app/document/{did}/{rkey}`. Anyone can read it without signing
 in. Readers can download the document as PDF, Word or Markdown. Signed-in

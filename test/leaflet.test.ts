@@ -41,3 +41,19 @@ test('blocks survive a round trip through the editor', () => {
   assert.deepEqual(body.facets[0].index, { byteStart: 6, byteEnd: 11 });
   assert.equal(body.facets[0].features[0].$type, 'pub.leaflet.richtext.facet#bold');
 });
+
+test('an uploaded video round-trips as a cc.coffeencode.docs.video block', () => {
+  const blob = { $type: 'blob', ref: { $link: 'bafkreivideo' }, mimeType: 'video/mp4', size: 1234 };
+  const doc = docFromLeaflet({ title: 'Clip', pages: [{ $type: 'pub.leaflet.pages.linearDocument', blocks: [{ block: { $type: 'cc.coffeencode.docs.video', video: blob, alt: 'A wave', aspectRatio: { width: 16, height: 9 } } }] }] });
+  const video = doc.child(1);
+  assert.equal(video.type.name, 'video');
+  assert.deepEqual(video.attrs.blob, blob);
+  const [wrapper] = leafletBlocksFromDoc(doc);
+  assert.deepEqual(wrapper.block, { $type: 'cc.coffeencode.docs.video', video: blob, aspectRatio: { width: 16, height: 9 }, alt: 'A wave' });
+});
+
+test('a video embedded by URL still round-trips as an iframe block', () => {
+  const doc = docFromLeaflet({ title: 'Old', pages: [{ $type: 'pub.leaflet.pages.linearDocument', blocks: [{ block: { $type: 'pub.leaflet.blocks.iframe', url: 'https://cdn.example/video/abc.mp4', title: 'Embedded video' } }] }] });
+  assert.equal(doc.child(1).type.name, 'video');
+  assert.equal(leafletBlocksFromDoc(doc)[0].block.$type, 'pub.leaflet.blocks.iframe');
+});

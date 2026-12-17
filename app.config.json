@@ -1,0 +1,5 @@
+{
+  "name": "Docs",
+  "origin": "https://docs.coffeeandcode.cc",
+  "scope": "atproto space:cc.coffeencode.docs.space space:cc.coffeencode.docs.space?manage=create blob:image/*"
+}

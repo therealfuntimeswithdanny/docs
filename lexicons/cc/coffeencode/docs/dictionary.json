@@ -1,0 +1,28 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.docs.dictionary",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "Words a person added to their spelling dictionary, and the suggestions they chose to ignore.",
+      "record": {
+        "type": "object",
+        "required": ["words", "updatedAt"],
+        "properties": {
+          "words": {
+            "type": "array",
+            "maxLength": 5000,
+            "items": { "type": "string", "maxLength": 200 }
+          },
+          "ignored": {
+            "type": "string",
+            "maxLength": 100000,
+            "description": "Serialized list of ignored grammar suggestions, as the spellchecker stores it."
+          },
+          "updatedAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.docs.document",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A document in a person's private Docs space.",
+      "record": {
+        "type": "object",
+        "required": ["createdAt", "updatedAt", "document"],
+        "properties": {
+          "createdAt": { "type": "string", "format": "datetime" },
+          "updatedAt": { "type": "string", "format": "datetime" },
+          "title": {
+            "type": "string",
+            "maxLength": 5000,
+            "maxGraphemes": 500,
+            "description": "Document title, mirrored from document.title so documents can be listed without unwrapping the document."
+          },
+          "document": {
+            "type": "unknown",
+            "description": "A pub.leaflet.document-shaped body: pages use pub.leaflet.pages.linearDocument and pub.leaflet.blocks.* blocks, the same shape as cc.coffeencode.author.draft#document. Images are blobs referenced from the blocks."
+          },
+          "editorHistory": {
+            "type": "unknown",
+            "description": "The editor's undo history, so Ctrl+Z keeps working after a reload: { v: 1, base, events } where base is a ProseMirror document and each event lists ProseMirror steps. Oldest events are dropped to keep the record small. Clients that don't understand it should ignore it."
+          }
+        }
+      }
+    }
+  }
+}

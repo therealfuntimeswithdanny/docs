@@ -1,0 +1,44 @@
+{
+  "name": "docs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Docs: a private, Google Docs-style editor for AT Protocol accounts. Documents live in a private space on your own PDS.",
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs && wrangler dev",
+    "deploy": "node scripts/build.mjs && wrangler deploy",
+    "lex": "lex build --lexicons ./lexicons --out ./src/client/lexicons --clear --import-ext .ts --index-file",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",
+    "test": "node --test \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@atproto/lex": "^0.8.3",
+    "@atproto/lex-space": "^0.1.2",
+    "@atproto/oauth-client-browser": "^0.6.0",
+    "docx": "^9.17.0",
+    "harper.js": "^3.2.0",
+    "hono": "^5.0.3",
+    "mammoth": "^1.13.1",
+    "marked": "^18.4.2",
+    "prosemirror-commands": "^1.7.2",
+    "prosemirror-dropcursor": "^1.8.4",
+    "prosemirror-gapcursor": "^1.4.1",
+    "prosemirror-history": "^1.5.3",
+    "prosemirror-inputrules": "^1.7.0",
+    "prosemirror-keymap": "^1.2.3",
+    "prosemirror-model": "^1.25.13",
+    "prosemirror-schema-list": "^1.6.1",
+    "prosemirror-state": "^1.4.4",
+    "prosemirror-tables": "^1.8.5",
+    "prosemirror-transform": "^1.13.0",
+    "prosemirror-view": "^1.44.4"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261214.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.175.0"
+  }
+}

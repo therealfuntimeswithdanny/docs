@@ -1,0 +1,85 @@
+import {
+  BrowserOAuthClient,
+  atprotoLoopbackClientMetadata,
+  type OAuthClientMetadataInput,
+  type OAuthSession,
+} from '@atproto/oauth-client-browser';
+import { clientMetadata as clientMetadataFor } from '../shared/metadata.ts';
+import { APP_NAME, APP_ORIGIN, OAUTH_SCOPE } from './config.ts';
+
+// Sign-in with any AT Protocol account (Bluesky or any PDS) over OAuth. In
+// production the client is the metadata document served by the Worker; on
+// 127.0.0.1 it is a loopback client, so local development needs no setup.
+
+const HANDLE_RESOLVER = 'https://public.api.bsky.app';
+const LAST_ACCOUNT_KEY = 'docs:last-account';
+
+const isLoopback = ['127.0.0.1', '[::1]', 'localhost'].includes(window.location.hostname);
+
+function clientMetadata(): OAuthClientMetadataInput {
+  if (isLoopback) {
+    // Loopback clients must redirect to 127.0.0.1 (not localhost).
+    const redirect = `http://127.0.0.1:${window.location.port || '80'}/`;
+    const clientId = `http://localhost?${new URLSearchParams({ redirect_uri: redirect, scope: OAUTH_SCOPE })}`;
+    return atprotoLoopbackClientMetadata(clientId) as OAuthClientMetadataInput;
+  }
+  return clientMetadataFor({ name: APP_NAME, origin: APP_ORIGIN, scope: OAUTH_SCOPE }) as OAuthClientMetadataInput;
+}
+
+let client: BrowserOAuthClient | undefined;
+const getClient = () => {
+  if (!client) {
+    client = new BrowserOAuthClient({
+      clientMetadata: clientMetadata(),
+      handleResolver: HANDLE_RESOLVER,
+      responseMode: 'query',
+    });
+  }
+  return client;
+};
+
+export type SignInResult = { session?: OAuthSession; returnTo?: string };
+
+// Restores the current session, or finishes a sign-in that just came back
+// from the authorization server.
+export async function initAuth(): Promise<SignInResult> {
+  if (isLoopback && window.location.hostname === 'localhost') {
+    // The loopback redirect goes to 127.0.0.1; keep everything on one origin
+    // so the session storage is shared.
+    window.location.replace(window.location.href.replace('//localhost', '//127.0.0.1'));
+    return new Promise(() => {});
+  }
+  const result = await getClient().init();
+  if (!result) return {};
+  try { localStorage.setItem(LAST_ACCOUNT_KEY, result.session.did); } catch { /* best effort */ }
+  const returnTo = 'state' in result && typeof result.state === 'string' && result.state.startsWith('/') ? result.state : undefined;
+  return { session: result.session, returnTo };
+}
+
+export async function signIn(handle: string, returnTo = window.location.pathname) {
+  const input = handle.trim().replace(/^@/, '');
+  if (!input) throw new Error('Enter your handle, like you.bsky.social.');
+  await getClient().signInRedirect(input, { scope: OAUTH_SCOPE, state: returnTo });
+}
+
+export async function signOut(session: OAuthSession) {
+  try { await session.signOut(); } catch { /* the token may already be gone */ }
+  try { localStorage.removeItem(LAST_ACCOUNT_KEY); } catch { /* best effort */ }
+}
+
+export type Profile = { handle?: string; displayName?: string; avatar?: string };
+
+export async function loadProfile(did: string): Promise<Profile> {
+  try {
+    const response = await fetch(`https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(did)}`);
+    if (!response.ok) return {};
+    const data = await response.json() as { handle?: unknown; displayName?: unknown; avatar?: unknown };
+    return {
+      handle: typeof data.handle === 'string' ? data.handle : undefined,
+      displayName: typeof data.displayName === 'string' && data.displayName.trim() ? data.displayName : undefined,
+      avatar: typeof data.avatar === 'string' ? data.avatar : undefined,
+    };
+  } catch {
+    return {};
+  }
+}

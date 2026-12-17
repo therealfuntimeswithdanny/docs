@@ -1,0 +1,54 @@
+import { Hono } from 'hono';
+import config from '../../app.config.json' with { type: 'json' };
+import { clientMetadata } from '../shared/metadata.ts';
+
+// The Worker only serves the app: static assets (with security headers), the
+// OAuth client metadata document, and the single-page routes. It stores
+// nothing about anyone's documents; those live in each person's own PDS.
+
+type Env = { ASSETS: Fetcher };
+
+const app = new Hono<{ Bindings: Env }>();
+
+const securityHeaders = (headers: Headers) => {
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  headers.set('X-Frame-Options', 'DENY');
+  headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (headers.get('Content-Type')?.includes('text/html')) {
+    headers.set('Content-Security-Policy', [
+      "default-src 'self'",
+      "script-src 'self' 'wasm-unsafe-eval'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com",
+      "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com",
+      "img-src 'self' blob: data: https:",
+      "media-src 'self' blob: https:",
+      // Sign-in and storage talk to whichever PDS the person uses.
+      "connect-src 'self' https: blob: data:",
+      "frame-src https:",
+      "worker-src 'self' blob:",
+      "object-src 'none'",
+      "base-uri 'none'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ].join('; '));
+  }
+  return headers;
+};
+
+app.get('/oauth-client-metadata.json', (c) => c.json(clientMetadata(config), 200, {
+  'Cache-Control': 'public, max-age=300',
+  'Access-Control-Allow-Origin': '*',
+}));
+
+app.get('/healthz', (c) => c.text('ok'));
+
+app.all('*', async (c) => {
+  const response = await c.env.ASSETS.fetch(c.req.raw);
+  const headers = securityHeaders(new Headers(response.headers));
+  const path = new URL(c.req.url).pathname;
+  if (path.startsWith('/assets/') && response.ok) headers.set('Cache-Control', 'public, max-age=300, must-revalidate');
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+});
+
+export default app;

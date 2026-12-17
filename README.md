@@ -1,0 +1,95 @@
+# Docs
+
+A private, Google Docs–style editor for AT Protocol accounts. Sign in with any
+Bluesky or self-hosted PDS account and write documents that only you can read.
+Nothing is stored on our servers: every document lives in a private
+[space](https://atproto.com/guides/spaces) on your own PDS.
+
+Live at **https://docs.coffeeandcode.cc** (desktop browsers only).
+
+## What it does
+
+- A list of your documents with search, new, rename and delete.
+- A rich editor: headings, lists, quotes, code, tables, images, math,
+  website embeds, link cards, buttons, Bluesky posts and @mentions.
+- Find and replace, outline, word count, keyboard shortcuts, slash menu,
+  and a spelling and grammar checker that runs in your browser
+  ([Harper](https://writewithharper.com)).
+- Autosave every 15 seconds, with a local backup in case you go offline.
+- Version history: a version every minute while you write, plus named
+  versions you can view and restore.
+- Import Markdown or Word files. Download as PDF (through the print dialog),
+  Word, Markdown or a standalone web page.
+
+Not yet: sharing, collaboration and comments.
+
+## How storage works
+
+Docs keeps everything in one personal space of type `cc.coffeencode.docs.space`
+on your PDS. Its records:
+
+| Collection | Key | What |
+| --- | --- | --- |
+| `cc.coffeencode.docs.document` | TID | Title, the content as a `pub.leaflet.document`, and the editor's undo history |
+| `cc.coffeencode.docs.version` | TID | A saved version of one document |
+| `cc.coffeencode.docs.dictionary` | `self` | Words you added to the spellchecker |
+
+Lexicons are in [`lexicons/`](lexicons). Images are uploaded as blobs and
+referenced from the document.
+
+**Privacy notes.** Spaces are in public beta. Space records are private by
+access control, not end-to-end encrypted, so your PDS operator can read them.
+Image blobs are uploaded the normal way and may be fetchable by anyone who
+knows their CID. Treat Docs as private from the public, not from your host.
+
+The Worker only serves the app and the OAuth client metadata. Sign-in happens
+in the browser (atproto OAuth with DPoP), and the browser talks to your PDS
+directly.
+
+## Development
+
+You need Node 24 or later.
+
+```bash
+npm install
+npm run dev
+```
+
+Then open http://127.0.0.1:8787. Use 127.0.0.1 rather than localhost:
+atproto OAuth allows loopback clients only on that address, and the app
+redirects you there.
+
+Other scripts:
+
+- `npm run typecheck`: TypeScript for the client and the Worker
+- `npm test`: unit tests (`node:test`)
+- `npm run build`: bundles the client into `dist/`
+- `npm run lex`: regenerates `src/client/lexicons/` from `lexicons/`
+
+## Deploying
+
+Docs deploys as its own Cloudflare Worker with static assets.
+
+1. Set the production origin in [`app.config.json`](app.config.json) and the
+   matching custom domain in [`wrangler.toml`](wrangler.toml).
+2. `npm run deploy` (runs the build, then `wrangler deploy`).
+
+The OAuth `client_id` is `https://<origin>/oauth-client-metadata.json`,
+served by the Worker from the same config.
+
+## Project layout
+
+```
+src/client/        browser app (entry: main.ts)
+  editor/          the ProseMirror editor
+  store.ts         reads and writes the private space
+  auth.ts          atproto OAuth in the browser
+src/worker/        Cloudflare Worker (Hono)
+src/shared/        code used by both
+lexicons/          lexicon definitions
+test/              unit tests
+```
+
+## License
+
+MIT

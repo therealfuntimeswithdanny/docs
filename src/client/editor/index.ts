@@ -1,0 +1,989 @@
+import { dropCursor } from 'prosemirror-dropcursor';
+import { gapCursor } from 'prosemirror-gapcursor';
+import { closeHistory, redoDepth, undoDepth } from 'prosemirror-history';
+import type { Node as PMNode } from 'prosemirror-model';
+import { liftListItem, sinkListItem } from 'prosemirror-schema-list';
+import { AllSelection, EditorState, NodeSelection, TextSelection, type Command, type Transaction } from 'prosemirror-state';
+import {
+  addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, deleteRow, deleteTable,
+  isInTable, selectedRect, tableEditing,
+} from 'prosemirror-tables';
+import { EditorView } from 'prosemirror-view';
+import { APP_NAME } from '../config.ts';
+import { draftEscapeHtml } from '../html.ts';
+import { createTid, errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
+import {
+  buildMenubar, isMac, keyLabel, renderShortcutList, showContextMenu, showTablePicker, type MenuState,
+} from './chrome.ts';
+import {
+  clearFormatting, currentAlignment, currentBlockKind, editorKeymap, insertBlock, insertTable,
+  linkAtSelection, markActive, markdownInputRules, moveBlock, setAlignment, setBlock, setLink,
+  tableColumnAlign, tableToggle, toggle, type BlockKind,
+} from './commands.ts';
+import { documentToDocx, documentToHtmlPage, documentToMarkdown, download, fileName } from './export.ts';
+import { historyPlugins, redoCommand, restoreHistory, serializeHistory, undoCommand } from './history.ts';
+import { docFromLeaflet, docTitle, leafletBlocksFromDoc } from './leaflet.ts';
+import { editorMarkup } from './markup.ts';
+import { fetchRemoteImage, UploadRegistry } from './media.ts';
+import { bubblePlugin, mentionPlugin, slashMenuPlugin, type SlashItem } from './menus.ts';
+import { focusAtomField, nodeViews, type EditorContext } from './nodeViews.ts';
+import { insertBlocksAt, pastePlugin } from './paste.ts';
+import {
+  findKey, findPlugin, placeholderPlugin, replaceFindMatch, selectFindMatch, setFind, tableAlignPlugin,
+} from './plugins.ts';
+import { documentToHtml, hydratePreviewImages } from './preview.ts';
+import { schema } from './schema.ts';
+import { createSpellcheck } from './spellcheck.ts';
+import { createVersionHistory, VERSION_INTERVAL_MS } from './versions.ts';
+
+const SYNC_INTERVAL_MS = 15000;
+const OUTLINE_PREF_KEY = 'docs:editor-outline';
+
+export type EditorPageOptions = {
+  root: HTMLElement;
+  store: DocsStore;
+  rkey: string;
+  avatarUrl?: string;
+  accountLabel?: string;
+  onSignOut: () => void;
+};
+
+export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut }: EditorPageOptions) {
+  const did = store.did;
+  root.innerHTML = editorMarkup;
+  const page = root.querySelector<HTMLElement>('[data-doc-editor]')!;
+  const $ = <T extends HTMLElement = HTMLElement>(selector: string) => page.querySelector<T>(selector);
+
+  const statusEl = $('[data-doc-status]')!;
+  const workspace = $('[data-doc-workspace]')!;
+  const mount = $('[data-editor-mount]')!;
+  const toolbar = $('[data-doc-toolbar]')!;
+  const menubar = $('[data-doc-menubar]')!;
+  const previewEl = $('[data-doc-preview]')!;
+  const printEl = $('[data-doc-print]')!;
+
+  const setStatus = (text: string) => { statusEl.textContent = text; };
+  const barTitle = $('[data-doc-bar-title]');
+  const outlineEl = $('[data-doc-outline]');
+  const outlineList = $('[data-outline-list]');
+  const wordCountEl = $<HTMLButtonElement>('[data-doc-wordcount]');
+  const wordCountDialog = $<HTMLDialogElement>('[data-wordcount-dialog]');
+  const shortcutsDialog = $<HTMLDialogElement>('[data-shortcuts-dialog]');
+  const importInput = $<HTMLInputElement>('[data-doc-import-file]');
+  const blockStyle = $<HTMLSelectElement>('[data-block-style]');
+  const avatar = $<HTMLImageElement>('[data-doc-avatar]');
+  const accountButton = $<HTMLButtonElement>('[data-doc-account]');
+
+  if (avatar && avatarUrl) {
+    avatar.src = avatarUrl;
+    avatar.hidden = false;
+    $('[data-doc-avatar-placeholder]')?.setAttribute('hidden', '');
+  }
+  if (accountButton) {
+    accountButton.title = accountLabel ? `Signed in as ${accountLabel} — click to sign out` : 'Sign out';
+    accountButton.addEventListener('click', () => {
+      if (state.version !== state.savedVersion) {
+        setStatus('Saving before you sign out…');
+        void sync(true).then(onSignOut, () => { if (window.confirm('Some changes are not saved yet. Sign out anyway?')) onSignOut(); });
+        return;
+      }
+      if (window.confirm(`Sign out${accountLabel ? ` of ${accountLabel}` : ''}?`)) onSignOut();
+    });
+  }
+
+  const state = {
+    createdAt: undefined as string | undefined,
+    version: 0,
+    savedVersion: -1,
+    syncing: false,
+    exists: false,
+  };
+
+  // --- Blob display ---
+  const uploads = new UploadRegistry((file) => store.uploadImage(file));
+  const blobUrlForCid = (cid: string) => {
+    const local = uploads.blobUrls.get(cid);
+    return local ? Promise.resolve(local) : store.blobUrl(cid);
+  };
+  const blobUrl = (blob: unknown) => {
+    const cid = (blob as { ref?: { $link?: unknown } } | null)?.ref?.$link;
+    return typeof cid === 'string' ? blobUrlForCid(cid) : Promise.resolve(undefined);
+  };
+
+  // --- Editor ---
+  const pickFile = (accept: string, multiple = false) => new Promise<File[]>((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = accept;
+    input.multiple = multiple;
+    input.addEventListener('change', () => resolve([...(input.files || [])]));
+    input.click();
+  });
+
+  let view: EditorView;
+  const dispatchCommand = (command: Command) => {
+    const ok = command(view.state, view.dispatch, view);
+    view.focus();
+    return ok;
+  };
+
+  const uploadImages = (files: File[], pos: number, replaceSelection: boolean) => {
+    const nodes = files.map((file) => schema.nodes.image.create({ uploadId: uploads.start('image', file) }));
+    if (nodes.length) insertBlocksAt(view, pos, nodes, replaceSelection);
+  };
+  const setNodeAttrsWhere = (match: (node: PMNode) => boolean, attrs: (node: PMNode) => Record<string, unknown>, addToHistory = false) => {
+    const tr = view.state.tr;
+    view.state.doc.descendants((node, pos) => {
+      if (match(node)) tr.setNodeMarkup(pos, null, { ...node.attrs, ...attrs(node) });
+      return !node.isAtom;
+    });
+    if (!tr.docChanged) return;
+    if (!addToHistory) tr.setMeta('addToHistory', false);
+    view.dispatch(tr);
+  };
+
+  uploads.onChange((entry) => {
+    if (!view || entry.status !== 'done' || !entry.result) return;
+    const result = entry.result;
+    setNodeAttrsWhere((node) => node.attrs.uploadId === entry.id, () => ({
+      blob: result.blob, width: result.width, height: result.height, uploadId: null,
+    }));
+  });
+
+  // Patch nodes whose uploads already finished (redo can bring a placeholder
+  // back) and start copying images pasted from other sites.
+  const reconcileMedia = () => {
+    const finished: string[] = [];
+    const remote: Array<{ src: string }> = [];
+    view.state.doc.descendants((node) => {
+      if (node.attrs.uploadId) {
+        const entry = uploads.get(node.attrs.uploadId);
+        if (entry?.status === 'done') finished.push(entry.id);
+      } else if (node.type === schema.nodes.image && node.attrs.remoteSrc && !node.attrs.blob) {
+        remote.push({ src: node.attrs.remoteSrc });
+      }
+      return !node.isAtom;
+    });
+    for (const id of finished) {
+      const result = uploads.get(id)!.result!;
+      setNodeAttrsWhere((node) => node.attrs.uploadId === id, () => ({ blob: result.blob, width: result.width, height: result.height, uploadId: null }));
+    }
+    for (const { src } of remote) {
+      const id = uploads.start('image', () => fetchRemoteImage(src));
+      setNodeAttrsWhere((node) => node.type === schema.nodes.image && node.attrs.remoteSrc === src && !node.attrs.uploadId, () => ({ uploadId: id, remoteSrc: null }));
+    }
+  };
+  uploads.onChange((entry) => {
+    if (entry.status !== 'error' || !view) return;
+    if (/copy the image/i.test(entry.error || '')) setStatus(entry.error || 'An image could not be copied.');
+  });
+
+  const resolveBskyPostRef = async (input: string): Promise<{ uri: string; cid: string }> => {
+    let uri = input.trim();
+    const web = uri.match(/^https?:\/\/(?:www\.)?bsky\.app\/profile\/([^/]+)\/post\/([a-zA-Z0-9._~:-]+)/);
+    if (web) {
+      const profile: { did?: string } = await fetch(`https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(web[1])}`)
+        .then(async (response): Promise<{ did?: string }> => (response.ok ? await response.json() as { did?: string } : {}));
+      if (!profile.did) throw new Error(`Could not resolve the Bluesky account "${web[1]}".`);
+      uri = `at://${profile.did}/app.bsky.feed.post/${web[2]}`;
+    }
+    if (!/^at:\/\/did:[a-z0-9]+:[a-zA-Z0-9._:%-]+\/app\.bsky\.feed\.post\/[a-zA-Z0-9._~:-]+$/.test(uri)) {
+      throw new Error('Use a bsky.app post link or an at:// post URI.');
+    }
+    const posts: { posts?: Array<{ cid?: string }> } = await fetch(`https://public.api.bsky.app/xrpc/app.bsky.feed.getPosts?uris=${encodeURIComponent(uri)}`)
+      .then(async (response): Promise<{ posts?: Array<{ cid?: string }> }> => (response.ok ? await response.json() as { posts?: Array<{ cid?: string }> } : {}));
+    const cid = posts.posts?.[0]?.cid;
+    if (!cid) throw new Error('That Bluesky post could not be found.');
+    return { uri, cid };
+  };
+
+  const ctx: EditorContext = {
+    uploads,
+    blobUrl,
+    pickFile: async (accept) => (await pickFile(accept))[0],
+    startImageUpload: (file, pos) => {
+      if (pos === undefined) { uploadImages([file], view.state.selection.from, true); return; }
+      const node = view.state.doc.nodeAt(pos);
+      if (node?.type !== schema.nodes.image) return;
+      view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, uploadId: uploads.start('image', file), blob: null, remoteSrc: null }));
+    },
+    resolveBskyPostRef,
+  };
+
+  // --- Spellcheck (the personal dictionary lives in the private space) ---
+  const spell = createSpellcheck({
+    loadRemoteDictionary: () => store.getDictionary(),
+    saveRemoteDictionary: (words, ignored) => store.putDictionary(words, ignored),
+  });
+
+  // --- Actions (menus, toolbar, shortcuts) ---
+  const insertAtom = (type: keyof typeof schema.nodes) => {
+    const node = schema.nodes[type].create();
+    if (!insertBlock(node)(view.state, view.dispatch)) return;
+    const pos = view.state.selection instanceof NodeSelection ? view.state.selection.from : -1;
+    if (pos >= 0) window.setTimeout(() => focusAtomField(view, pos));
+  };
+  const promptLink = () => {
+    const current = linkAtSelection(view.state);
+    const url = window.prompt(current ? 'Edit the link (leave empty to remove it):' : 'Link URL:', current || 'https://');
+    if (url === null) { view.focus(); return; }
+    if (!url.trim() || url.trim() === 'https://') {
+      if (current) dispatchCommand(setLink(''));
+      else view.focus();
+      return;
+    }
+    dispatchCommand(setLink(url));
+  };
+  const openTablePicker = (anchor?: DOMRect) => {
+    const rect = anchor || toolbar.querySelector('[data-action="table"]')?.getBoundingClientRect() || toolbar.getBoundingClientRect();
+    showTablePicker(rect, (rows, columns) => dispatchCommand(insertTable(rows, columns)));
+  };
+
+  let previewOpen = false;
+  let outlineOpen = (() => { try { return localStorage.getItem(OUTLINE_PREF_KEY) === 'on'; } catch { return false; } })();
+  const versionsPanel = $('[data-doc-versions]');
+  const showVersions = (open: boolean) => {
+    if (open) versions.openPanel(); else if (versionsPanel && !versionsPanel.hidden) versions.closePanel();
+    page.querySelector('[data-action="versionHistory"]')?.setAttribute('aria-pressed', String(open));
+  };
+
+  const findBar = $('[data-find-bar]');
+  const findInput = findBar?.querySelector<HTMLInputElement>('[data-find-input]');
+  const replaceInput = findBar?.querySelector<HTMLInputElement>('[data-replace-input]');
+  const openFind = (withReplace: boolean) => {
+    if (!findBar || !findInput) return;
+    findBar.hidden = false;
+    findBar.querySelector<HTMLElement>('[data-replace-row]')!.hidden = !withReplace;
+    const { from, to, empty } = view.state.selection;
+    if (!empty) findInput.value = view.state.doc.textBetween(from, to, ' ').slice(0, 200);
+    view.dispatch(setFind(view.state, { query: findInput.value }));
+    findInput.focus();
+    findInput.select();
+  };
+  const closeFind = () => {
+    if (!findBar) return;
+    findBar.hidden = true;
+    view.dispatch(setFind(view.state, { query: '' }));
+    view.focus();
+  };
+
+  const tableCommand = (command: Command): Command => (s, d, v) => (isInTable(s) ? command(s, d, v) : false);
+  const blockActions: Record<string, BlockKind> = {
+    paragraph: 'paragraph', heading1: 'heading1', heading2: 'heading2', heading3: 'heading3',
+    bulletList: 'bullet_list', orderedList: 'ordered_list', quote: 'blockquote', codeBlock: 'code_block',
+  };
+  const commands: Record<string, Command> = {
+    undo: undoCommand,
+    redo: redoCommand,
+    bold: toggle(schema.marks.strong),
+    italic: toggle(schema.marks.em),
+    underline: toggle(schema.marks.underline),
+    strike: toggle(schema.marks.strike),
+    highlight: toggle(schema.marks.highlight),
+    code: toggle(schema.marks.code),
+    clear: clearFormatting,
+    alignLeft: setAlignment('left'),
+    alignCenter: setAlignment('center'),
+    alignRight: setAlignment('right'),
+    alignJustify: setAlignment('justify'),
+    indent: sinkListItem(schema.nodes.list_item),
+    outdent: liftListItem(schema.nodes.list_item),
+    moveUp: moveBlock(-1),
+    moveDown: moveBlock(1),
+    rowAbove: tableCommand(addRowBefore),
+    rowBelow: tableCommand(addRowAfter),
+    colLeft: tableCommand(addColumnBefore),
+    colRight: tableCommand(addColumnAfter),
+    deleteRow: tableCommand(deleteRow),
+    deleteCol: tableCommand(deleteColumn),
+    deleteTable: tableCommand(deleteTable),
+    colAlignLeft: tableColumnAlign('left'),
+    colAlignCenter: tableColumnAlign('center'),
+    colAlignRight: tableColumnAlign('right'),
+    headerRow: tableToggle('headerRow'),
+    borders: tableToggle('borders'),
+    striped: tableToggle('striped'),
+    selectAll: (s, d) => { if (d) d(s.tr.setSelection(new AllSelection(s.doc))); return true; },
+  };
+  for (const [id, kind] of Object.entries(blockActions)) commands[id] = setBlock(kind);
+  commands.divider = (s, d) => insertBlock(schema.nodes.horizontal_rule.create())(s, d);
+
+  const runExport = async (label: string, work: () => Promise<void>) => {
+    setStatus(`Preparing ${label}…`);
+    try {
+      await work();
+      setStatus(`Downloaded ${label}.`);
+    } catch (error) {
+      setStatus(`Could not create the ${label}: ${errorMessage(error)}`);
+    }
+  };
+  const printDocument = () => {
+    // The print view is the preview rendering, so it matches what you see.
+    printEl.innerHTML = documentToHtml(serializeDocument());
+    hydratePreviewImages(printEl, blobUrlForCid);
+    const images = [...printEl.querySelectorAll('img')];
+    const ready = Promise.race([
+      Promise.all(images.map((img) => new Promise<void>((resolve) => {
+        if (img.complete && img.src) resolve();
+        else { img.addEventListener('load', () => resolve(), { once: true }); img.addEventListener('error', () => resolve(), { once: true }); }
+      }))),
+      new Promise((resolve) => window.setTimeout(resolve, 4000)),
+    ]);
+    void ready.then(() => window.print());
+  };
+
+  let versions: ReturnType<typeof createVersionHistory>;
+  const actions: Record<string, () => void> = {
+    save: () => { void sync(true).catch(() => {}); },
+    saveVersion: () => {
+      const name = window.prompt('Name this version:', '');
+      if (name === null) return;
+      setStatus('Saving version…');
+      void versions.save('manual', name.trim() || undefined)
+        .then(() => setStatus(`Saved version${name.trim() ? ` “${name.trim()}”` : ''}.`))
+        .catch((error) => setStatus(errorMessage(error)));
+    },
+    versionHistory: () => showVersions(versionsPanel?.hidden !== false),
+    newDocument: () => window.open(`/d/${createTid()}`, '_blank', 'noopener'),
+    openDocuments: () => { window.location.assign('/'); },
+    import: () => importInput?.click(),
+    downloadPdf: printDocument,
+    downloadDocx: () => void runExport('Word document', async () => {
+      const document = serializeDocument();
+      download(await documentToDocx(document, blobUrlForCid), fileName(String(document.title), 'docx'));
+    }),
+    downloadMarkdown: () => void runExport('Markdown file', async () => {
+      const document = serializeDocument();
+      download(new Blob([documentToMarkdown(document)], { type: 'text/markdown;charset=utf-8' }), fileName(String(document.title), 'md'));
+    }),
+    downloadHtml: () => void runExport('web page', async () => {
+      const document = serializeDocument();
+      download(new Blob([await documentToHtmlPage(document, blobUrlForCid)], { type: 'text/html;charset=utf-8' }), fileName(String(document.title), 'html'));
+    }),
+    rename: () => {
+      const current = docTitle(view.state.doc);
+      const name = window.prompt('Rename document:', current);
+      if (name === null || name.trim() === current) { view.focus(); return; }
+      const title = view.state.doc.child(0);
+      const tr = view.state.tr.replaceWith(1, 1 + title.content.size, name.trim() ? schema.text(name.trim()) : []);
+      view.dispatch(tr);
+      view.focus();
+    },
+    delete: () => void deleteDocument(),
+    find: () => openFind(false),
+    findReplace: () => openFind(true),
+    preview: () => {
+      previewOpen = !previewOpen;
+      workspace.classList.toggle('is-previewing', previewOpen);
+      previewEl.hidden = !previewOpen;
+      page.querySelector('[data-action="preview"]')?.setAttribute('aria-pressed', String(previewOpen));
+      if (previewOpen) renderPreview();
+    },
+    outline: () => {
+      outlineOpen = !outlineOpen;
+      try { localStorage.setItem(OUTLINE_PREF_KEY, outlineOpen ? 'on' : 'off'); } catch { /* best effort */ }
+      renderOutline();
+    },
+    wordCount: () => showWordCount(),
+    spellcheck: () => spell.setEnabled(view, !spell.isEnabled(view.state)),
+    image: () => void pickFile('image/*', true).then((files) => { if (files.length) uploadImages(files, view.state.selection.from, false); }),
+    table: () => (isInTable(view.state) ? undefined : openTablePicker()),
+    link: promptLink,
+    embed: () => insertAtom('embed'),
+    linkCard: () => insertAtom('link_card'),
+    button: () => insertAtom('button'),
+    bskyPost: () => insertAtom('bsky_post'),
+    math: () => insertAtom('math'),
+    shortcuts: () => shortcutsDialog?.showModal(),
+  };
+  const run = (id: string) => {
+    const action = actions[id];
+    if (action) { action(); return; }
+    const command = commands[id];
+    if (command) dispatchCommand(command);
+  };
+  const menuState = (id: string): MenuState => {
+    if (!view) return { enabled: true };
+    const s = view.state;
+    switch (id) {
+      case 'undo': return { enabled: undoDepth(s) > 0 };
+      case 'redo': return { enabled: redoDepth(s) > 0 };
+      case 'preview': return { enabled: true, checked: previewOpen };
+      case 'outline': return { enabled: true, checked: outlineOpen };
+      case 'spellcheck': return { enabled: true, checked: spell.isEnabled(s) };
+      case 'table': return { enabled: !isInTable(s) };
+      case 'headerRow': case 'borders': case 'striped': {
+        if (!isInTable(s)) return { enabled: false };
+        const table = selectedRect(s).table;
+        const checked = id === 'striped' ? table.attrs.style === 'striped' : Boolean(table.attrs[id]);
+        return { enabled: true, checked };
+      }
+      default: {
+        const command = commands[id];
+        if (command) return { enabled: command(s, undefined, view) };
+        return { enabled: true };
+      }
+    }
+  };
+  const handlers = { run, state: menuState };
+  buildMenubar(menubar, handlers);
+
+  const slashItems = (): SlashItem[] => {
+    const item = (name: string, keywords: string, icon: string, id: string): SlashItem => ({ name, keywords, icon, run: () => run(id) });
+    return [
+      item('Normal text', 'paragraph text p', 'fa-solid fa-paragraph', 'paragraph'),
+      item('Heading 1', 'h1 title', 'fa-solid fa-heading', 'heading1'),
+      item('Heading 2', 'h2 subtitle', 'fa-solid fa-heading', 'heading2'),
+      item('Heading 3', 'h3 section', 'fa-solid fa-heading', 'heading3'),
+      item('Bulleted list', 'list bullet ul', 'fa-solid fa-list-ul', 'bulletList'),
+      item('Numbered list', 'list number ol', 'fa-solid fa-list-ol', 'orderedList'),
+      item('Quote', 'blockquote callout', 'fa-solid fa-quote-left', 'quote'),
+      item('Code block', 'code pre', 'fa-solid fa-file-code', 'codeBlock'),
+      item('Table', 'table grid rows columns', 'fa-solid fa-table', 'table'),
+      item('Image', 'picture photo img upload', 'fa-solid fa-image', 'image'),
+      item('Divider', 'hr rule line separator', 'fa-solid fa-minus', 'divider'),
+      item('Website embed', 'embed iframe site', 'fa-solid fa-window-restore', 'embed'),
+      item('Link card', 'website url card link', 'fa-solid fa-globe', 'linkCard'),
+      item('Button', 'cta link button', 'fa-solid fa-square-check', 'button'),
+      item('Bluesky post', 'bsky skeet bluesky', 'fa-brands fa-bluesky', 'bskyPost'),
+      item('Math', 'tex equation formula sum', 'fa-solid fa-square-root-variable', 'math'),
+    ];
+  };
+
+  const keyCommand = (id: string): Command => () => { run(id); return true; };
+  const extraKeys: Record<string, Command> = {
+    'Mod-s': keyCommand('save'),
+    'Mod-p': keyCommand('downloadPdf'),
+    'Mod-k': keyCommand('link'),
+    'Mod-f': keyCommand('find'),
+    [isMac ? 'Shift-Mod-h' : 'Mod-h']: keyCommand('findReplace'),
+    'Shift-Mod-c': keyCommand('wordCount'),
+    'Mod-/': keyCommand('shortcuts'),
+    'Shift-Alt-Mod-h': keyCommand('versionHistory'),
+  };
+  // On a Mac ⌘H hides the browser, so find & replace takes ⌘⇧H (as in Docs)
+  // and highlight moves to ⌃⌘H.
+  if (isMac) extraKeys['Ctrl-Mod-h'] = toggle(schema.marks.highlight);
+
+  const createState = (doc: PMNode) => EditorState.create({
+    doc,
+    plugins: [
+      ...historyPlugins(),
+      slashMenuPlugin(slashItems),
+      mentionPlugin(),
+      ...editorKeymap(extraKeys),
+      markdownInputRules(),
+      pastePlugin({ uploadImages }),
+      dropCursor({ color: 'var(--accent)', width: 2 }),
+      gapCursor(),
+      tableEditing(),
+      placeholderPlugin(),
+      tableAlignPlugin(),
+      findPlugin(),
+      spell.plugin,
+      bubblePlugin([
+        { id: 'bold', icon: 'fa-solid fa-bold', label: 'Bold', run: () => run('bold'), active: (s) => markActive(s, schema.marks.strong) },
+        { id: 'italic', icon: 'fa-solid fa-italic', label: 'Italic', run: () => run('italic'), active: (s) => markActive(s, schema.marks.em) },
+        { id: 'underline', icon: 'fa-solid fa-underline', label: 'Underline', run: () => run('underline'), active: (s) => markActive(s, schema.marks.underline) },
+        { id: 'strike', icon: 'fa-solid fa-strikethrough', label: 'Strikethrough', run: () => run('strike'), active: (s) => markActive(s, schema.marks.strike) },
+        { id: 'highlight', icon: 'fa-solid fa-highlighter', label: 'Highlight', run: () => run('highlight'), active: (s) => markActive(s, schema.marks.highlight) },
+        { id: 'code', icon: 'fa-solid fa-code', label: 'Inline code', run: () => run('code'), active: (s) => markActive(s, schema.marks.code) },
+        { id: 'link', icon: 'fa-solid fa-link', label: 'Link', run: () => run('link'), active: (s) => markActive(s, schema.marks.link) },
+      ]),
+    ],
+  });
+
+  // --- Dirty tracking, preview, outline, word count, toolbar state ---
+  const markDirty = () => { state.version += 1; queueBackup(); };
+  let previewQueued = false;
+  const queuePreview = () => {
+    if (!previewOpen || previewQueued) return;
+    previewQueued = true;
+    requestAnimationFrame(() => { previewQueued = false; renderPreview(); });
+  };
+
+  const bodyText = (doc: PMNode, from = 0, to = doc.content.size) => doc.textBetween(from, to, '\n', ' ');
+  const countWords = (text: string) => (text.match(/[\p{L}\p{N}][\p{L}\p{N}'’_-]*/gu) || []).length;
+  const bodyStart = (doc: PMNode) => doc.child(0).nodeSize;
+  const updateWordCount = () => {
+    if (!wordCountEl) return;
+    const doc = view.state.doc;
+    const words = countWords(bodyText(doc, bodyStart(doc)));
+    const { from, to, empty } = view.state.selection;
+    const selected = empty ? 0 : countWords(bodyText(doc, from, to));
+    wordCountEl.textContent = selected ? `${selected} of ${words} words` : `${words} ${words === 1 ? 'word' : 'words'}`;
+  };
+  const showWordCount = () => {
+    if (!wordCountDialog) return;
+    const doc = view.state.doc;
+    const text = bodyText(doc, bodyStart(doc));
+    const words = countWords(text);
+    const body = wordCountDialog.querySelector<HTMLElement>('[data-wordcount-body]');
+    const { from, to, empty } = view.state.selection;
+    const rows: Array<[string, string]> = [
+      ['Words', words.toLocaleString()],
+      ['Characters', text.replace(/\n/g, '').length.toLocaleString()],
+      ['Characters excluding spaces', text.replace(/\s/g, '').length.toLocaleString()],
+      ['Reading time', `${Math.max(1, Math.round(words / 238))} min`],
+    ];
+    if (!empty) rows.unshift(['Words in selection', countWords(bodyText(doc, from, to)).toLocaleString()]);
+    if (body) body.innerHTML = rows.map(([label, value]) => `<div><dt>${draftEscapeHtml(label)}</dt><dd>${draftEscapeHtml(value)}</dd></div>`).join('');
+    wordCountDialog.showModal();
+  };
+
+  const renderOutline = () => {
+    if (!outlineEl || !outlineList) return;
+    outlineEl.hidden = !outlineOpen;
+    workspace.classList.toggle('has-outline', outlineOpen);
+    if (!outlineOpen) return;
+    const items: Array<{ text: string; level: number; pos: number }> = [];
+    view.state.doc.forEach((node, offset) => {
+      if (node.type === schema.nodes.heading && node.textContent.trim()) items.push({ text: node.textContent.trim(), level: node.attrs.level, pos: offset });
+    });
+    const cursor = view.state.selection.from;
+    const activeIndex = items.reduce((found, item, index) => (item.pos <= cursor ? index : found), -1);
+    outlineList.replaceChildren();
+    if (!items.length) {
+      const empty = document.createElement('p');
+      empty.className = 'doc-outline__empty';
+      empty.textContent = 'Headings you add appear here.';
+      outlineList.append(empty);
+      return;
+    }
+    items.forEach((item, index) => {
+      const link = document.createElement('button');
+      link.type = 'button';
+      link.className = `doc-outline__item doc-outline__item--${Math.min(3, item.level)}`;
+      if (index === activeIndex) link.setAttribute('aria-current', 'true');
+      link.textContent = item.text;
+      link.addEventListener('click', () => {
+        const tr = view.state.tr.setSelection(TextSelection.create(view.state.doc, item.pos + 1));
+        view.dispatch(tr);
+        (view.nodeDOM(item.pos) as HTMLElement | null)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        view.focus();
+      });
+      outlineList.append(link);
+    });
+  };
+
+  const updateToolbar = () => {
+    const s = view.state;
+    const kind = currentBlockKind(s);
+    const align = currentAlignment(s) || 'left';
+    const inTable = isInTable(s);
+    toolbar.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((button) => {
+      const id = button.dataset.action || '';
+      let pressed: boolean | undefined;
+      switch (id) {
+        case 'bold': pressed = markActive(s, schema.marks.strong); break;
+        case 'italic': pressed = markActive(s, schema.marks.em); break;
+        case 'underline': pressed = markActive(s, schema.marks.underline); break;
+        case 'strike': pressed = markActive(s, schema.marks.strike); break;
+        case 'highlight': pressed = markActive(s, schema.marks.highlight); break;
+        case 'code': pressed = markActive(s, schema.marks.code); break;
+        case 'link': pressed = markActive(s, schema.marks.link); break;
+        case 'bulletList': pressed = kind === 'bullet_list'; break;
+        case 'orderedList': pressed = kind === 'ordered_list'; break;
+        case 'alignLeft': pressed = align === 'left'; break;
+        case 'alignCenter': pressed = align === 'center'; break;
+        case 'alignRight': pressed = align === 'right'; break;
+        case 'alignJustify': pressed = align === 'justify'; break;
+        case 'spellcheck': pressed = spell.isEnabled(s); break;
+        case 'undo': button.disabled = undoDepth(s) === 0; break;
+        case 'redo': button.disabled = redoDepth(s) === 0; break;
+        default: break;
+      }
+      if (pressed !== undefined) button.setAttribute('aria-pressed', String(pressed));
+    });
+    if (blockStyle) {
+      const value = kind && !['bullet_list', 'ordered_list'].includes(kind) ? kind : kind ? 'paragraph' : '';
+      const name = s.selection.$from.parent.type.name;
+      blockStyle.disabled = name === 'title' || s.selection instanceof NodeSelection;
+      blockStyle.value = value || 'paragraph';
+    }
+    toolbar.querySelectorAll<HTMLElement>('[data-table-only]').forEach((element) => { element.hidden = !inTable; });
+  };
+
+  let lastTitle = '';
+  const showTitle = (title: string) => {
+    if (barTitle) barTitle.textContent = title || 'Untitled document';
+    document.title = `${title || 'Untitled document'} — ${APP_NAME}`;
+  };
+  const afterChange = (tr: Transaction, previous: EditorState) => {
+    if (tr.docChanged) {
+      markDirty();
+      queuePreview();
+      const title = docTitle(view.state.doc);
+      if (title !== lastTitle) {
+        lastTitle = title;
+        showTitle(title);
+      }
+      window.setTimeout(reconcileMedia);
+    }
+    if (tr.docChanged || tr.selectionSet || previous.storedMarks !== view.state.storedMarks || tr.getMeta('ccSpell')) {
+      updateToolbar();
+      updateWordCount();
+      if (outlineOpen) renderOutline();
+    }
+    const find = findKey.getState(view.state);
+    const countEl = findBar?.querySelector<HTMLElement>('[data-find-count]');
+    if (countEl && find) countEl.textContent = find.query ? (find.matches.length ? `${find.current + 1} of ${find.matches.length}` : 'No results') : '';
+  };
+
+  // --- Serialization ---
+  const serializeDocument = (): Record<string, unknown> => {
+    const doc = view.state.doc;
+    return {
+      $type: 'pub.leaflet.document',
+      author: did,
+      title: docTitle(doc) || 'Untitled',
+      pages: [{ $type: 'pub.leaflet.pages.linearDocument', blocks: leafletBlocksFromDoc(doc) }],
+    };
+  };
+
+  const documentRecord = (now: string) => {
+    const content = serializeDocument();
+    const record: Record<string, unknown> = {
+      createdAt: state.createdAt || now,
+      updatedAt: now,
+      title: content.title,
+      document: content,
+    };
+    // Undo history rides along in whatever room the PDS request limit leaves.
+    const used = new TextEncoder().encode(JSON.stringify(record)).length;
+    const history = serializeHistory(view.state, RECORD_BYTE_BUDGET - used);
+    if (history) record.editorHistory = history;
+    return record;
+  };
+
+  // Local backup: unsynced changes are mirrored to localStorage so losing the
+  // session never loses writing. A successful sync clears it.
+  const backupKey = `docs:backup:${did}:${rkey}`;
+  const writeBackup = () => {
+    try {
+      localStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), record: documentRecord(new Date().toISOString()) }));
+    } catch { /* A document that can't serialize yet isn't worth backing up. */ }
+  };
+  const loadBackup = (): { savedAt: number; record: Record<string, unknown> } | undefined => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(backupKey) || 'null') as { savedAt?: unknown; record?: unknown } | null;
+      if (!parsed || typeof parsed.savedAt !== 'number' || !parsed.record || typeof parsed.record !== 'object') return undefined;
+      return { savedAt: parsed.savedAt, record: parsed.record as Record<string, unknown> };
+    } catch { return undefined; }
+  };
+  const clearBackup = () => { try { localStorage.removeItem(backupKey); } catch { /* ignore */ } };
+  let backupTimer: number | undefined;
+  const queueBackup = () => {
+    if (backupTimer) window.clearTimeout(backupTimer);
+    backupTimer = window.setTimeout(writeBackup, 1000);
+  };
+
+  const renderPreview = () => {
+    if (!previewOpen) return;
+    previewEl.innerHTML = documentToHtml(serializeDocument());
+    hydratePreviewImages(previewEl, blobUrlForCid);
+  };
+
+  // --- Sync ---
+  const resolvePendingPostRefs = async () => {
+    const pending: Array<{ url: string }> = [];
+    view.state.doc.descendants((node) => {
+      if (node.type === schema.nodes.bsky_post && node.attrs.url && !node.attrs.cid) pending.push({ url: node.attrs.url });
+      return !node.isAtom;
+    });
+    for (const { url } of pending) {
+      try {
+        const ref = await resolveBskyPostRef(url);
+        setNodeAttrsWhere((node) => node.type === schema.nodes.bsky_post && node.attrs.url === url && !node.attrs.cid, () => ref);
+      } catch { /* an unresolvable post is saved without its reference */ }
+    }
+  };
+
+  const sync = async (manual = false) => {
+    if (state.syncing) return;
+    state.syncing = true;
+    const versionAtStart = state.version;
+    setStatus('Saving…');
+    try {
+      await resolvePendingPostRefs();
+      const now = new Date().toISOString();
+      state.createdAt = state.createdAt || now;
+      await store.putDocument(rkey, documentRecord(now));
+      state.exists = true;
+      state.savedVersion = versionAtStart;
+      if (state.version === state.savedVersion) clearBackup();
+      setStatus(`Saved privately at ${new Date().toLocaleTimeString(undefined, { timeStyle: 'short' })}`);
+    } catch (error) {
+      writeBackup();
+      setStatus(error instanceof Error ? error.message : 'The document could not be saved.');
+      if (manual) throw error;
+    } finally {
+      state.syncing = false;
+    }
+  };
+
+  const deleteDocument = async () => {
+    if (!window.confirm('Delete this document and its version history? This cannot be undone.')) return;
+    try {
+      if (state.exists) await store.deleteDocument(rkey);
+      clearBackup();
+      state.savedVersion = state.version;
+      window.location.assign('/');
+    } catch (error) {
+      setStatus(errorMessage(error));
+    }
+  };
+
+  // --- Import (Markdown / Word) ---
+  const importFile = async (file: File) => {
+    setStatus(`Importing ${file.name}…`);
+    let html = '';
+    if (/\.docx$/i.test(file.name)) {
+      await import('mammoth/mammoth.browser.js');
+      const mammoth = (window as { mammoth?: { convertToHtml: (input: { arrayBuffer: ArrayBuffer }) => Promise<{ value: string }> } }).mammoth;
+      if (!mammoth) throw new Error('The Word importer failed to load.');
+      html = (await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() })).value;
+    } else {
+      const { marked } = await import('marked');
+      html = await marked.parse(await file.text());
+    }
+    const { cleanPastedHtml } = await import('./paste.ts');
+    const { DOMParser: PMDOMParser } = await import('prosemirror-model');
+    const container = document.createElement('div');
+    container.innerHTML = cleanPastedHtml(html);
+    const slice = PMDOMParser.fromSchema(schema).parseSlice(container);
+    if (!slice.content.size) throw new Error('Nothing importable was found in that file.');
+    const doc = view.state.doc;
+    const start = bodyStart(doc);
+    const bodyEmpty = doc.childCount === 2 && doc.child(1).content.size === 0 && doc.child(1).isTextblock;
+    const tr = view.state.tr;
+    if (bodyEmpty) tr.replace(start, doc.content.size, slice);
+    else tr.replace(doc.content.size, doc.content.size, slice);
+    if (!docTitle(doc)) tr.insertText(file.name.replace(/\.(md|markdown|mdx|docx)$/i, ''), 1);
+    view.dispatch(tr.scrollIntoView());
+    setStatus(`Imported ${file.name}. Press ${isMac ? '⌘Z' : 'Ctrl+Z'} to undo.`);
+  };
+  importInput?.addEventListener('change', () => {
+    const file = importInput.files?.[0];
+    importInput.value = '';
+    if (file) importFile(file).catch((error) => setStatus(errorMessage(error)));
+  });
+
+  // Dialog close buttons.
+  page.querySelectorAll<HTMLButtonElement>('[data-dialog-close]').forEach((button) => {
+    button.addEventListener('click', () => button.closest('dialog')?.close());
+  });
+  page.querySelectorAll<HTMLDialogElement>('dialog').forEach((dialog) => {
+    dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
+    dialog.addEventListener('close', () => { if (view) view.focus(); });
+  });
+  const shortcutList = shortcutsDialog?.querySelector<HTMLElement>('[data-shortcut-list]');
+  if (shortcutList) renderShortcutList(shortcutList);
+
+  // --- Load the document ---
+  let initialDoc: PMNode = docFromLeaflet({});
+  let initialHistory: unknown;
+  let restoredFromBackup = false;
+  const hydrate = (value: Record<string, unknown>) => {
+    if (typeof value.createdAt === 'string' && !state.createdAt) state.createdAt = value.createdAt;
+    initialDoc = docFromLeaflet(value.document);
+    initialHistory = value.editorHistory;
+  };
+  try {
+    setStatus('Opening your private space…');
+    const remote = await store.getDocument(rkey);
+    const backup = loadBackup();
+    if (remote) {
+      state.exists = true;
+      state.createdAt = typeof remote.createdAt === 'string' ? remote.createdAt : undefined;
+      const remoteUpdatedAt = Date.parse(typeof remote.updatedAt === 'string' ? remote.updatedAt : '') || 0;
+      if (backup && backup.savedAt > remoteUpdatedAt) {
+        restoredFromBackup = true;
+        hydrate(backup.record);
+      } else {
+        hydrate(remote);
+      }
+    } else if (backup) {
+      restoredFromBackup = true;
+      hydrate(backup.record);
+    }
+  } catch (error) {
+    setStatus(errorMessage(error));
+    const gate = $('[data-doc-gate]');
+    if (gate) {
+      gate.hidden = false;
+      const message = gate.querySelector<HTMLElement>('[data-doc-gate-message]');
+      if (message) message.textContent = error instanceof PermissionError ? error.message : `Could not open this document: ${errorMessage(error)}`;
+    }
+    return;
+  }
+
+  const restoredState = initialHistory ? restoreHistory(initialHistory, initialDoc, createState) : undefined;
+  if (initialHistory && !restoredState) console.warn('Saved undo history did not match this document; starting a fresh history.');
+  view = new EditorView(mount, {
+    state: restoredState || createState(initialDoc),
+    nodeViews: nodeViews(ctx),
+    attributes: { class: 'doc-page__editor', 'aria-label': 'Document', spellcheck: 'false' },
+    dispatchTransaction(tr) {
+      const previous = view.state;
+      view.updateState(view.state.apply(tr));
+      afterChange(tr, previous);
+    },
+    handleDOMEvents: {
+      contextmenu: (editorView, event) => {
+        if (!isInTable(editorView.state)) return false;
+        const target = event.target as HTMLElement;
+        if (!target.closest('td, th')) return false;
+        const pos = editorView.posAtCoords({ left: event.clientX, top: event.clientY });
+        if (pos && !(editorView.state.selection.from <= pos.pos && editorView.state.selection.to >= pos.pos)) {
+          editorView.dispatch(editorView.state.tr.setSelection(TextSelection.near(editorView.state.doc.resolve(pos.pos))));
+        }
+        event.preventDefault();
+        showContextMenu(event.clientX, event.clientY, [
+          { id: 'rowAbove', label: 'Insert row above' }, { id: 'rowBelow', label: 'Insert row below' },
+          { id: 'colLeft', label: 'Insert column left' }, { id: 'colRight', label: 'Insert column right' },
+          'separator',
+          { id: 'deleteRow', label: 'Delete row' }, { id: 'deleteCol', label: 'Delete column' }, { id: 'deleteTable', label: 'Delete table' },
+          'separator',
+          { id: 'colAlignLeft', label: 'Align column left' }, { id: 'colAlignCenter', label: 'Align column center' }, { id: 'colAlignRight', label: 'Align column right' },
+          'separator',
+          { id: 'headerRow', label: 'Header row' }, { id: 'borders', label: 'Borders' }, { id: 'striped', label: 'Striped rows' },
+        ], handlers);
+        return true;
+      },
+    },
+  });
+
+  versions = createVersionHistory({
+    store,
+    documentRkey: rkey,
+    currentDocument: serializeDocument,
+    restore: (document) => {
+      const restored = docFromLeaflet(document);
+      // Its own undo step, never merged with typing just before it.
+      const tr = closeHistory(view.state.tr).replaceWith(0, view.state.doc.content.size, restored.content);
+      tr.setSelection(TextSelection.near(tr.doc.resolve(1)));
+      view.dispatch(tr.scrollIntoView());
+    },
+    blobUrl: blobUrlForCid,
+    setStatus,
+    panel: versionsPanel!,
+    viewer: $('[data-version-viewer]')!,
+    onViewerToggle: (open) => {
+      workspace.classList.toggle('is-viewing-version', open);
+      // Back in the editor (after a restore too), so undo works straight away.
+      if (!open) view.focus();
+    },
+  });
+  versionsPanel?.querySelector('[data-version-close]')?.addEventListener('click', () => {
+    page.querySelector('[data-action="versionHistory"]')?.setAttribute('aria-pressed', 'false');
+  });
+
+  // Toolbar wiring.
+  toolbar.addEventListener('mousedown', (event) => {
+    if ((event.target as HTMLElement).closest('button')) event.preventDefault();
+  });
+  toolbar.addEventListener('click', (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-action]');
+    if (!button || !toolbar.contains(button)) return;
+    if (button.dataset.action === 'table') { openTablePicker(button.getBoundingClientRect()); return; }
+    run(button.dataset.action || '');
+  });
+  blockStyle?.addEventListener('change', () => {
+    run(blockStyle.value === 'blockquote' ? 'quote' : blockStyle.value === 'code_block' ? 'codeBlock' : blockStyle.value);
+  });
+  page.querySelectorAll<HTMLButtonElement>('.doc-bar [data-action], .doc-side [data-action], .doc-outline [data-action]').forEach((button) => {
+    button.addEventListener('click', () => run(button.dataset.action || ''));
+  });
+  wordCountEl?.addEventListener('click', showWordCount);
+  barTitle?.addEventListener('click', () => {
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1 + view.state.doc.child(0).content.size)));
+    view.focus();
+  });
+
+  // Find bar wiring.
+  if (findBar && findInput && replaceInput) {
+    findInput.addEventListener('input', () => view.dispatch(setFind(view.state, { query: findInput.value, current: 0 })));
+    findInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        const tr = selectFindMatch(view.state, event.shiftKey ? -1 : 1);
+        if (tr) view.dispatch(tr);
+      }
+      if (event.key === 'Escape') { event.preventDefault(); closeFind(); }
+    });
+    replaceInput.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); closeFind(); } });
+    findBar.querySelector('[data-find-next]')?.addEventListener('click', () => { const tr = selectFindMatch(view.state, 1); if (tr) view.dispatch(tr); });
+    findBar.querySelector('[data-find-prev]')?.addEventListener('click', () => { const tr = selectFindMatch(view.state, -1); if (tr) view.dispatch(tr); });
+    findBar.querySelector('[data-replace-one]')?.addEventListener('click', () => { const tr = replaceFindMatch(view.state, replaceInput.value, false); if (tr) view.dispatch(tr); });
+    findBar.querySelector('[data-replace-all]')?.addEventListener('click', () => { const tr = replaceFindMatch(view.state, replaceInput.value, true); if (tr) view.dispatch(tr); });
+    findBar.querySelector<HTMLInputElement>('[data-find-case]')?.addEventListener('change', (event) => {
+      view.dispatch(setFind(view.state, { matchCase: (event.target as HTMLInputElement).checked }));
+    });
+    findBar.querySelector('[data-find-close]')?.addEventListener('click', closeFind);
+  }
+
+  // Page-wide shortcuts that should work even when focus is in a side panel.
+  document.addEventListener('keydown', (event) => {
+    if (!(event.metaKey || event.ctrlKey)) return;
+    const inEditor = view.dom.contains(event.target as Node);
+    if (inEditor) return; // the editor keymap handles these
+    const key = event.key.toLowerCase();
+    const id = key === 's' && !event.shiftKey ? 'save'
+      : key === 'p' && !event.shiftKey ? 'downloadPdf'
+        : key === '/' ? 'shortcuts'
+          : key === 'h' && event.altKey && event.shiftKey ? 'versionHistory'
+            : key === 'c' && event.shiftKey ? 'wordCount'
+              : key === 'f' && !event.shiftKey ? 'find'
+                : undefined;
+    if (!id) return;
+    if (id === 'find' && findBar?.contains(event.target as Node)) { event.preventDefault(); findInput?.select(); return; }
+    event.preventDefault();
+    run(id);
+  });
+
+  // Keyboard hints in toolbar tooltips.
+  toolbar.querySelectorAll<HTMLElement>('[data-shortcut]').forEach((button) => {
+    button.title = `${button.title} (${keyLabel(button.dataset.shortcut || '')})`;
+  });
+
+  // Unsaved-change protection and periodic saves.
+  window.addEventListener('beforeunload', (event) => {
+    if (state.version !== state.savedVersion && !state.syncing) { event.preventDefault(); event.returnValue = ''; }
+  });
+  const timer = window.setInterval(() => { if (state.version !== state.savedVersion) void sync(); }, SYNC_INTERVAL_MS);
+  const versionTimer = window.setInterval(() => {
+    if (state.exists && !versions.saving) void versions.save('auto');
+  }, VERSION_INTERVAL_MS);
+  window.addEventListener('pagehide', () => {
+    window.clearInterval(timer);
+    window.clearInterval(versionTimer);
+    if (state.version !== state.savedVersion) writeBackup();
+  }, { once: true });
+
+  try { versions.markSaved(serializeDocument()); } catch { /* first auto version will capture it */ }
+
+  lastTitle = docTitle(view.state.doc);
+  showTitle(lastTitle);
+  if (restoredFromBackup) {
+    markDirty();
+    void sync();
+  } else if (!state.exists) {
+    // Save a new document straight away so it shows up in the list.
+    markDirty();
+    void sync();
+  } else {
+    state.savedVersion = state.version;
+  }
+  workspace.hidden = false;
+  updateToolbar();
+  updateWordCount();
+  renderOutline();
+  setStatus(restoredFromBackup
+    ? 'Restored unsaved changes from this browser — saving…'
+    : state.exists ? 'All changes saved privately' : 'New document — it saves automatically');
+  // Start in the title for a new document, otherwise at the top of the body.
+  const focusPos = docTitle(view.state.doc) ? bodyStart(view.state.doc) + 1 : 1;
+  view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(focusPos))).setMeta('addToHistory', false));
+  view.focus();
+}

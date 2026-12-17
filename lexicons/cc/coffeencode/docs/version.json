@@ -1,0 +1,44 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.docs.version",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A saved version of a document, for version history. Versions are written automatically while editing, before a restore, and when the person names one.",
+      "record": {
+        "type": "object",
+        "required": ["document", "createdAt", "kind", "content"],
+        "properties": {
+          "document": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Record key of the cc.coffeencode.docs.document this version belongs to."
+          },
+          "createdAt": { "type": "string", "format": "datetime" },
+          "kind": {
+            "type": "string",
+            "knownValues": ["auto", "manual", "restore"],
+            "description": "Why the version was saved: periodic autosave, named by the person, or the state before a restore."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 2000,
+            "maxGraphemes": 200,
+            "description": "Optional name the person gave the version."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 5000,
+            "maxGraphemes": 500,
+            "description": "The document title at this version, so the list can be shown without unwrapping the content."
+          },
+          "content": {
+            "type": "unknown",
+            "description": "The pub.leaflet.document-shaped body at this version, the same shape as cc.coffeencode.docs.document#document."
+          }
+        }
+      }
+    }
+  }
+}

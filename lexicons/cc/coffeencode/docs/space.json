@@ -1,0 +1,17 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.docs.space",
+  "defs": {
+    "main": {
+      "type": "space",
+      "key": "literal:self",
+      "title": "Docs",
+      "description": "A person's private Docs workspace. Each account has one, governed by a personalspace policy, so only that account can read it. It holds their documents, saved versions and spelling dictionary.",
+      "collections": [
+        "cc.coffeencode.docs.document",
+        "cc.coffeencode.docs.version",
+        "cc.coffeencode.docs.dictionary"
+      ]
+    }
+  }
+}

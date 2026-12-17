@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { documentToMarkdown, fileName, richTextToMarkdown } from '../src/client/editor/export.ts';
+
+const facet = (start: number, end: number, $type: string, extra: Record<string, unknown> = {}) => ({ index: { byteStart: start, byteEnd: end }, features: [{ $type, ...extra }] });
+
+test('rich text becomes Markdown', () => {
+  assert.equal(richTextToMarkdown('Bring boots', [facet(6, 11, 'pub.leaflet.richtext.facet#bold')]), 'Bring **boots**');
+  assert.equal(
+    richTextToMarkdown('See the map', [facet(8, 11, 'pub.leaflet.richtext.facet#link', { uri: 'https://example.com' })]),
+    'See the [map](https://example.com)',
+  );
+});
+
+test('a document becomes a Markdown file with its title as the heading', () => {
+  const markdown = documentToMarkdown({
+    title: 'Trip notes',
+    pages: [{ blocks: [
+      { block: { $type: 'pub.leaflet.blocks.header', level: 2, plaintext: 'Packing' } },
+      { block: { $type: 'pub.leaflet.blocks.unorderedList', children: [
+        { content: { $type: 'pub.leaflet.blocks.text', plaintext: 'socks' } },
+        { content: { $type: 'pub.leaflet.blocks.text', plaintext: 'boots' } },
+      ] } },
+      { block: { $type: 'pub.leaflet.blocks.code', plaintext: 'ls -la', language: 'sh' } },
+    ] }],
+  });
+  assert.match(markdown, /^# Trip notes\n/);
+  assert.match(markdown, /## Packing/);
+  assert.match(markdown, /- socks\n- boots/);
+  assert.match(markdown, /```sh\nls -la\n```/);
+});
+
+test('file names are safe and keep the title', () => {
+  assert.equal(fileName('Trip: notes / 2026', 'md'), 'Trip notes 2026.md');
+  assert.equal(fileName('', 'docx'), 'Untitled document.docx');
+});
+
+test('the Worker and the browser agree on OAuth client metadata', async () => {
+  const { clientMetadata } = await import('../src/shared/metadata.ts');
+  const { default: config } = await import('../app.config.json', { with: { type: 'json' } });
+  const metadata = clientMetadata(config);
+  assert.equal(metadata.client_id, `${config.origin}/oauth-client-metadata.json`);
+  assert.deepEqual(metadata.redirect_uris, [`${config.origin}/`]);
+  assert.match(metadata.scope, /space:cc\.coffeencode\.docs\.space/);
+});

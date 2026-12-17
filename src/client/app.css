@@ -65,6 +65,7 @@ a { color: var(--accent); }
 .home__account img { border-radius: 50%; height: 34px; object-fit: cover; width: 34px; }
 .home__head { align-items: center; display: flex; gap: 12px; justify-content: space-between; margin: 28px 0 10px; }
 .home__head h1 { font: 700 26px Lora, serif; margin: 0; }
+.home__actions { display: flex; gap: 10px; }
 .home__private { color: var(--muted); font-size: 14px; margin: 0 0 18px; }
 .home__status { color: var(--muted); }
 .doc-list { border-top: 1px solid var(--line); list-style: none; margin: 0; padding: 0; }

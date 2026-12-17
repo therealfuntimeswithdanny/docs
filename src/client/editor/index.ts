@@ -1,7 +1,7 @@
 import { dropCursor } from 'prosemirror-dropcursor';
 import { gapCursor } from 'prosemirror-gapcursor';
 import { closeHistory, redoDepth, undoDepth } from 'prosemirror-history';
-import type { Node as PMNode } from 'prosemirror-model';
+import { Fragment, Slice, type Node as PMNode } from 'prosemirror-model';
 import { liftListItem, sinkListItem } from 'prosemirror-schema-list';
 import { AllSelection, EditorState, NodeSelection, TextSelection, type Command, type Transaction } from 'prosemirror-state';
 import {
@@ -35,6 +35,7 @@ import {
 import { documentToHtml, hydratePreviewImages } from './preview.ts';
 import { schema } from './schema.ts';
 import { commentsPlugin, createCommentsPanel } from './comments.ts';
+import { fileToHtml, importTitle } from './importer.ts';
 import { createShare } from './share.ts';
 import { createSpellcheck } from './spellcheck.ts';
 import { createVersionHistory, VERSION_INTERVAL_MS } from './versions.ts';
@@ -49,9 +50,11 @@ export type EditorPageOptions = {
   avatarUrl?: string;
   accountLabel?: string;
   onSignOut: () => void;
+  // A file to import into this (new) document as soon as it opens.
+  importFile?: File;
 };
 
-export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut }: EditorPageOptions) {
+export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile: fileToImport }: EditorPageOptions) {
   const did = store.did;
   root.innerHTML = editorMarkup;
   const page = root.querySelector<HTMLElement>('[data-doc-editor]')!;
@@ -778,29 +781,31 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   // --- Import (Markdown / Word) ---
   const importFile = async (file: File) => {
     setStatus(`Importing ${file.name}…`);
-    let html = '';
-    if (/\.docx$/i.test(file.name)) {
-      await import('mammoth/mammoth.browser.js');
-      const mammoth = (window as { mammoth?: { convertToHtml: (input: { arrayBuffer: ArrayBuffer }) => Promise<{ value: string }> } }).mammoth;
-      if (!mammoth) throw new Error('The Word importer failed to load.');
-      html = (await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() })).value;
-    } else {
-      const { marked } = await import('marked');
-      html = await marked.parse(await file.text());
-    }
+    const html = await fileToHtml(file);
     const { cleanPastedHtml } = await import('./paste.ts');
     const { DOMParser: PMDOMParser } = await import('prosemirror-model');
     const container = document.createElement('div');
     container.innerHTML = cleanPastedHtml(html);
-    const slice = PMDOMParser.fromSchema(schema).parseSlice(container);
+    let slice = PMDOMParser.fromSchema(schema).parseSlice(container);
     if (!slice.content.size) throw new Error('Nothing importable was found in that file.');
     const doc = view.state.doc;
+    // An untitled document takes the file's opening Heading 1 as its title
+    // (otherwise the file name).
+    let title = importTitle(file);
+    const first = slice.content.firstChild;
+    if (!docTitle(doc) && slice.content.childCount > 1
+      && first?.type === schema.nodes.heading && first.attrs.level === 1 && first.textContent.trim()) {
+      title = first.textContent.trim();
+      const rest: PMNode[] = [];
+      slice.content.forEach((node, _offset, index) => { if (index > 0) rest.push(node); });
+      slice = new Slice(Fragment.from(rest), 0, slice.openEnd);
+    }
     const start = bodyStart(doc);
     const bodyEmpty = doc.childCount === 2 && doc.child(1).content.size === 0 && doc.child(1).isTextblock;
     const tr = view.state.tr;
     if (bodyEmpty) tr.replace(start, doc.content.size, slice);
     else tr.replace(doc.content.size, doc.content.size, slice);
-    if (!docTitle(doc)) tr.insertText(file.name.replace(/\.(md|markdown|mdx|docx)$/i, ''), 1);
+    if (!docTitle(doc)) tr.insertText(title, 1);
     view.dispatch(tr.scrollIntoView());
     setStatus(`Imported ${file.name}. Press ${isMac ? '⌘Z' : 'Ctrl+Z'} to undo.`);
   };
@@ -1075,4 +1080,5 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const focusPos = docTitle(view.state.doc) ? bodyStart(view.state.doc) + 1 : 1;
   view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(focusPos))).setMeta('addToHistory', false));
   view.focus();
+  if (fileToImport) await importFile(fileToImport).catch((error) => setStatus(`Could not import ${fileToImport.name}: ${errorMessage(error)}`));
 }

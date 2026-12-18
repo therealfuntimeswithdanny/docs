@@ -10,7 +10,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** A folder in a person's private CC Docs space. Folders can nest; a document names its folder with cc.coffeencode.docs.document#folder. */
+/** A folder in a person's private AT Drive: Docs space. Folders can nest; a document names its folder with cc.coffeencode.docs.document#folder. */
 type Main = { $type: "cc.coffeencode.docs.folder";"name":string;
 
   /**
@@ -20,7 +20,7 @@ type Main = { $type: "cc.coffeencode.docs.folder";"name":string;
 
 export type { Main };
 
-/** A folder in a person's private CC Docs space. Folders can nest; a document names its folder with cc.coffeencode.docs.document#folder. */
+/** A folder in a person's private AT Drive: Docs space. Folders can nest; a document names its folder with cc.coffeencode.docs.document#folder. */
 const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":1000,"maxGraphemes":100}),"parent":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"createdAt":/*#__PURE__*/ l.string({"format":"datetime"})}));
 
 export { main };

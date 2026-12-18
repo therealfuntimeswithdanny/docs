@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "tid",
-      "description": "A tag in a person's private CC Docs space. Documents list the tags they carry with cc.coffeencode.docs.document#tags.",
+      "description": "A tag in a person's private AT Drive: Docs space. Documents list the tags they carry with cc.coffeencode.docs.document#tags.",
       "record": {
         "type": "object",
         "required": ["name", "createdAt"],

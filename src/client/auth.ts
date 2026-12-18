@@ -5,7 +5,7 @@ import {
   type OAuthSession,
 } from '@atproto/oauth-client-browser';
 import { clientMetadata as clientMetadataFor } from '../shared/metadata.ts';
-import { APP_NAME, APP_ORIGIN, OAUTH_SCOPE } from './config.ts';
+import { APP_NAME, APP_ORIGIN, APP_SCOPE, OAUTH_SCOPE } from './config.ts';
 
 // Sign-in with any AT Protocol account (Bluesky or any PDS) over OAuth. In
 // production the client is the metadata document served by the Worker; on
@@ -23,7 +23,7 @@ function clientMetadata(): OAuthClientMetadataInput {
     const clientId = `http://localhost?${new URLSearchParams({ redirect_uri: redirect, scope: OAUTH_SCOPE })}`;
     return atprotoLoopbackClientMetadata(clientId) as OAuthClientMetadataInput;
   }
-  return clientMetadataFor({ name: APP_NAME, origin: APP_ORIGIN, scope: OAUTH_SCOPE }) as OAuthClientMetadataInput;
+  return clientMetadataFor({ name: APP_NAME, origin: APP_ORIGIN, scope: APP_SCOPE }) as OAuthClientMetadataInput;
 }
 
 let client: BrowserOAuthClient | undefined;

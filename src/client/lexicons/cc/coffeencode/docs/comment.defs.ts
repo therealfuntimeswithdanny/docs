@@ -10,7 +10,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** A comment on a shared CC Docs document, in the commenter's own repo. Its subject is the cc.coffeencode.docs.share record; CC Docs finds comments by their backlinks to it. CC Docs only shows comments while the document's owner allows them (allowComments on the share record), and hides any the owner removed (hiddenComments). */
+/** A comment on a shared AT Drive: Docs document, in the commenter's own repo. Its subject is the cc.coffeencode.docs.share record; AT Drive: Docs finds comments by their backlinks to it. AT Drive: Docs only shows comments while the document's owner allows them (allowComments on the share record), and hides any the owner removed (hiddenComments). */
 type Main = { $type: "cc.coffeencode.docs.comment";
 
   /**
@@ -20,7 +20,7 @@ type Main = { $type: "cc.coffeencode.docs.comment";
 
 export type { Main };
 
-/** A comment on a shared CC Docs document, in the commenter's own repo. Its subject is the cc.coffeencode.docs.share record; CC Docs finds comments by their backlinks to it. CC Docs only shows comments while the document's owner allows them (allowComments on the share record), and hides any the owner removed (hiddenComments). */
+/** A comment on a shared AT Drive: Docs document, in the commenter's own repo. Its subject is the cc.coffeencode.docs.share record; AT Drive: Docs finds comments by their backlinks to it. AT Drive: Docs only shows comments while the document's owner allows them (allowComments on the share record), and hides any the owner removed (hiddenComments). */
 const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"subject":/*#__PURE__*/ l.ref<Subject>((() => subject) as any),"text":/*#__PURE__*/ l.string({"maxLength":30000,"maxGraphemes":3000}),"anchor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Anchor>((() => anchor) as any)),"createdAt":/*#__PURE__*/ l.string({"format":"datetime"})}));
 
 export { main };

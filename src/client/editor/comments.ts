@@ -133,7 +133,7 @@ export function createCommentsPanel({ store, rkey, page, view, hidden, hide, onC
   };
 
   const remove = async (comment: DocComment, own: boolean) => {
-    const question = own ? 'Delete your comment?' : `Remove ${authorName(comment.author)}'s comment? It stays in their account, but CC Docs won't show it.`;
+    const question = own ? 'Delete your comment?' : `Remove ${authorName(comment.author)}'s comment? It stays in their account, but AT Drive: Docs won't show it.`;
     if (!window.confirm(question)) return;
     status.textContent = 'Removing…';
     try {

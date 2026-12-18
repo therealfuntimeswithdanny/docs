@@ -32,14 +32,14 @@ const formatDate = (iso?: string) => {
 };
 
 function notFound(root: HTMLElement) {
-  document.title = 'Document not available - CC Docs';
+  document.title = 'Document not available - AT Drive: Docs';
   root.innerHTML = `
     <section class="signin" aria-labelledby="shared-missing-title">
       <div class="signin__card">
         <i class="fa-solid fa-link-slash signin__logo" aria-hidden="true"></i>
         <h1 id="shared-missing-title">This document isn't shared</h1>
         <p class="signin__lede">The link may be wrong, or its owner turned off sharing or deleted the document.</p>
-        <p><a class="button" href="/">Go to CC Docs</a></p>
+        <p><a class="button" href="/">Go to AT Drive: Docs</a></p>
       </div>
     </section>`;
   root.setAttribute('data-shared-ready', '');
@@ -101,7 +101,7 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
         <article class="shared-og__page draft-preview">${body}</article>
         <div class="shared-og__footer">
           <span class="shared-og__author">${avatar}<span>${esc(author)}</span></span>
-          <span class="shared-og__brand"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> CC Docs</span>
+          <span class="shared-og__brand"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> AT Drive: Docs</span>
         </div>
       </div>`;
     hydratePreviewImages(root, blobUrl);
@@ -115,7 +115,7 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
   root.innerHTML = `
     <div class="shared-view">
       <header class="shared-bar">
-        <a class="shared-bar__brand" href="/" title="CC Docs" aria-label="CC Docs home"><i class="fa-solid fa-file-lines" aria-hidden="true"></i></a>
+        <a class="shared-bar__brand" href="/" title="AT Drive: Docs" aria-label="AT Drive: Docs home"><i class="fa-solid fa-file-lines" aria-hidden="true"></i></a>
         <div class="shared-bar__doc">
           <p class="shared-bar__title">${esc(shared.title)}</p>
           <p class="shared-bar__meta">
@@ -132,7 +132,7 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
             ? `<a class="button button--primary" href="${esc(documentPath(rkey))}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Open in editor</a>`
             : session
               ? '<button type="button" class="button button--primary" data-shared-copy><i class="fa-regular fa-copy" aria-hidden="true"></i> Make a copy</button>'
-              : `<a class="button button--primary" href="${esc(loginPath(here))}" title="Sign in to copy this document into your own private CC Docs"><i class="fa-regular fa-copy" aria-hidden="true"></i> Sign in to make a copy</a>`}
+              : `<a class="button button--primary" href="${esc(loginPath(here))}" title="Sign in to copy this document into your own private AT Drive: Docs"><i class="fa-regular fa-copy" aria-hidden="true"></i> Sign in to make a copy</a>`}
         </div>
       </header>
       <p class="shared-status" data-shared-status role="status" aria-live="polite" hidden></p>
@@ -141,7 +141,7 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
         ${shared.allowComments ? '<aside class="comments" data-comments aria-label="Comments"></aside>' : ''}
       </main>
       <footer class="shared-footer">
-        Shared by ${esc(byline)} with <a href="/">CC Docs</a>, a word processor for the AT Protocol.
+        Shared by ${esc(byline)} with <a href="/">AT Drive: Docs</a>, a word processor for the AT Protocol.
         It's a public record on their PDS. <a href="/app">Write your own</a>
       </footer>
     </div>`;
@@ -211,7 +211,7 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
   if (copyButton && session) {
     copyButton.addEventListener('click', () => {
       copyButton.disabled = true;
-      setStatus('Copying into your private CC Docs…');
+      setStatus('Copying into your private space…');
       makeCopy(session, shared).then(
         (newRkey) => window.location.assign(documentPath(newRkey)),
         (error) => { copyButton.disabled = false; setStatus(`Could not make a copy: ${errorMessage(error)}`); },

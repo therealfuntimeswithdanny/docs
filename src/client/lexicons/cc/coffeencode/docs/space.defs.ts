@@ -15,7 +15,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** A person's private CC Docs workspace. Each account has one, governed by a personalspace policy, so only that account can read it. It holds their documents, saved versions, spelling dictionary, folders and tags. */
+/** A person's private AT Drive: Docs workspace. Each account has one, governed by a personalspace policy, so only that account can read it. It holds their documents, saved versions, spelling dictionary, folders and tags. */
 const main = /*#__PURE__*/ l.space("literal:self", $nsid, [/*#__PURE__*/ l.typedRef(() => DocsDocument.main),/*#__PURE__*/ l.typedRef(() => DocsVersion.main),/*#__PURE__*/ l.typedRef(() => DocsDictionary.main),/*#__PURE__*/ l.typedRef(() => DocsFolder.main),/*#__PURE__*/ l.typedRef(() => DocsTag.main)]);
 
 export { main };

@@ -405,7 +405,7 @@ export async function documentToDocx(document: LeafletDoc, blobUrl: (cid: string
 
   const file = new Document({
     title: title || 'Untitled document',
-    creator: 'CC Docs',
+    creator: 'AT Drive: Docs',
     numbering: {
       config: [{
         reference: 'docs-numbered',

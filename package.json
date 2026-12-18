@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Docs: a private, Google Docs-style editor for AT Protocol accounts. Documents live in a private space on your own PDS.",
+  "description": "CC Docs: a private, Google Docs-style editor for AT Protocol accounts. Documents live in a private space on your own PDS.",
   "license": "MIT",
   "scripts": {
     "build": "node scripts/build.mjs",

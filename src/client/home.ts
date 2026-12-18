@@ -146,7 +146,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     const file = importInput.files?.[0];
     importInput.value = '';
     if (!file) return;
-    if (!isImportable(file)) { status.textContent = 'Docs can import Markdown (.md) and Word (.docx) files.'; return; }
+    if (!isImportable(file)) { status.textContent = 'CC Docs can import Markdown (.md) and Word (.docx) files.'; return; }
     onImport(file, currentFolder());
   });
   $('[data-home-account]').addEventListener('click', () => {

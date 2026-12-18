@@ -10,7 +10,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** A public, read-only copy of a Docs document, made when its owner turns on link sharing. Unlike the documents themselves it is an ordinary public repo record (not in the private space), so anyone can read it. Its rkey is the rkey of the private cc.coffeencode.docs.document it copies; Docs keeps it in step with every save and deletes it when sharing is turned off. */
+/** A public, read-only copy of a CC Docs document, made when its owner turns on link sharing. Unlike the documents themselves it is an ordinary public repo record (not in the private space), so anyone can read it. Its rkey is the rkey of the private cc.coffeencode.docs.document it copies; CC Docs keeps it in step with every save and deletes it when sharing is turned off. */
 type Main = { $type: "cc.coffeencode.docs.share";
 
   /**
@@ -34,13 +34,13 @@ type Main = { $type: "cc.coffeencode.docs.share";
   "allowComments"?:boolean;
 
   /**
-   * Comments the owner removed. Owners can't delete records in other people's repos, so Docs hides these.
+   * Comments the owner removed. Owners can't delete records in other people's repos, so CC Docs hides these.
    */
   "hiddenComments"?:(l.AtUriString)[] };
 
 export type { Main };
 
-/** A public, read-only copy of a Docs document, made when its owner turns on link sharing. Unlike the documents themselves it is an ordinary public repo record (not in the private space), so anyone can read it. Its rkey is the rkey of the private cc.coffeencode.docs.document it copies; Docs keeps it in step with every save and deletes it when sharing is turned off. */
+/** A public, read-only copy of a CC Docs document, made when its owner turns on link sharing. Unlike the documents themselves it is an ordinary public repo record (not in the private space), so anyone can read it. Its rkey is the rkey of the private cc.coffeencode.docs.document it copies; CC Docs keeps it in step with every save and deletes it when sharing is turned off. */
 const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500})),"document":/*#__PURE__*/ l.lexMap(),"allowComments":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hiddenComments":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"at-uri"}), {"maxLength":1000}))}));
 
 export { main };

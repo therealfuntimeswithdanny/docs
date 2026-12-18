@@ -4,7 +4,7 @@ import { COMMENT_COLLECTION, resolvePds, shareUri } from '../shared/share.ts';
 import { PermissionError } from './store.ts';
 
 // Comments on shared documents. Each one is a public cc.coffeencode.docs.comment
-// record in the commenter's own repo, pointing at the share record. Docs finds
+// record in the commenter's own repo, pointing at the share record. CC Docs finds
 // them through Constellation's backlink index, then reads each from its
 // author's PDS (so a deleted comment disappears even if the index lags).
 
@@ -119,7 +119,7 @@ async function call(session: OAuthSession, nsid: string, body: Record<string, un
   if (response.ok) return payload || {};
   const text = [payload?.error, payload?.message].filter((part) => typeof part === 'string').join(': ') || `${response.status}`;
   if (response.status === 401 || response.status === 403 || /scope|Forbidden|AuthMissing/i.test(text)) {
-    throw new PermissionError('Docs doesn\'t have permission to post comments yet. Sign out, then sign in again and approve the new permission.');
+    throw new PermissionError('CC Docs doesn\'t have permission to post comments yet. Sign out, then sign in again and approve the new permission.');
   }
   throw new Error(text);
 }

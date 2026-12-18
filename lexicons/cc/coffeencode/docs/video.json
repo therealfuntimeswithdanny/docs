@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "object",
-      "description": "A video block in a Docs document body, alongside the pub.leaflet.blocks.* blocks. The video is a blob uploaded to the author's PDS.",
+      "description": "A video block in a CC Docs document body, alongside the pub.leaflet.blocks.* blocks. The video is a blob uploaded to the author's PDS.",
       "required": [
         "video"
       ],

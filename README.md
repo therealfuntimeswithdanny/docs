@@ -1,4 +1,4 @@
-# Docs
+# CC Docs
 
 A private, Google Docs–style editor for AT Protocol accounts. Sign in with any
 Bluesky or self-hosted PDS account and write documents that only you can read.
@@ -26,7 +26,7 @@ Not yet: sharing, collaboration and comments.
 
 ## How storage works
 
-Docs keeps everything in one personal space of type `cc.coffeencode.docs.space`
+CC Docs keeps everything in one personal space of type `cc.coffeencode.docs.space`
 on your PDS. Its records:
 
 | Collection | Key | What |
@@ -39,7 +39,7 @@ on your PDS. Its records:
 
 Lexicons are in [`lexicons/`](lexicons). Images and videos (up to 100 MB,
 or whatever your PDS allows) are uploaded as blobs and referenced from the
-document. Leaflet has no video block, so uploaded videos use Docs' own
+document. Leaflet has no video block, so uploaded videos use CC Docs' own
 `cc.coffeencode.docs.video` block.
 
 **Privacy notes.** Spaces are in public beta. Space records are private by
@@ -47,8 +47,8 @@ access control, not end-to-end encrypted, so your PDS operator can read them.
 Image blobs are uploaded the normal way and may be fetchable by anyone who
 knows their CID. The spelling dictionary is the public, shared
 `cc.coffeencode.dictionary/self` record (owned by Coffee & Code), not a space
-record: Docs reads it, merges, and writes it back with `swapRecord`, and only
-ever adds words. Treat Docs as private from the public, not from your host.
+record: CC Docs reads it, merges, and writes it back with `swapRecord`, and only
+ever adds words. Treat CC Docs as private from the public, not from your host.
 
 The Worker only serves the app and the OAuth client metadata. Sign-in happens
 in the browser (atproto OAuth with DPoP), and the browser talks to your PDS
@@ -73,12 +73,12 @@ The link's role is **Viewer** or **Commenter** (`allowComments`). Commenters
 sign in, select text and comment, like Google Docs. Each comment is a
 `cc.coffeencode.docs.comment` record in the *commenter's* repo, with a strong
 ref to the share record and a text-quote anchor (quote, prefix, suffix) that
-survives edits elsewhere. Docs finds comments through
+survives edits elsewhere. CC Docs finds comments through
 [Constellation](https://constellation.microcosm.blue)'s backlink index
 (`getBacklinks`, `source=cc.coffeencode.docs.comment:subject.uri`) and reads each
 one from its author's PDS. Authors can delete their own. The owner can remove
 any of them; since owners can't delete records in other repos, removed comments
-are listed in the share record's `hiddenComments` and Docs never shows them.
+are listed in the share record's `hiddenComments` and CC Docs never shows them.
 The owner sees comments highlighted in the editor, with a Comments panel.
 
 The link is `/app/document/{did}/{rkey}`. Anyone can read it without signing
@@ -118,7 +118,7 @@ Other scripts:
 
 ## Deploying
 
-Docs deploys as its own Cloudflare Worker with static assets.
+CC Docs deploys as its own Cloudflare Worker with static assets.
 
 1. Set the production origin in [`app.config.json`](app.config.json) and the
    matching custom domain in [`wrangler.toml`](wrangler.toml).

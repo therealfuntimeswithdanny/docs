@@ -10,7 +10,7 @@ const APP_HOST = new URL(APP_ORIGIN).host;
 // no DOM — so they run in the node test suite too.
 
 export const LEAFLET_FACET = 'pub.leaflet.richtext.facet';
-// Uploaded videos have no Leaflet block, so Docs uses its own.
+// Uploaded videos have no Leaflet block, so CC Docs uses its own.
 export const VIDEO_BLOCK = 'cc.coffeencode.docs.video';
 export type FacetFeature = Record<string, unknown> & { $type: string };
 export type Facet = { index: { byteStart: number; byteEnd: number }; features: FacetFeature[] };

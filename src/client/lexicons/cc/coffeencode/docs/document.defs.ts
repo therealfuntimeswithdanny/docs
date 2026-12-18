@@ -10,7 +10,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** A document in a person's private Docs space. */
+/** A document in a person's private CC Docs space. */
 type Main = { $type: "cc.coffeencode.docs.document";"createdAt":l.DatetimeString;"updatedAt":l.DatetimeString;
 
   /**
@@ -40,7 +40,7 @@ type Main = { $type: "cc.coffeencode.docs.document";"createdAt":l.DatetimeString
 
 export type { Main };
 
-/** A document in a person's private Docs space. */
+/** A document in a person's private CC Docs space. */
 const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500})),"document":/*#__PURE__*/ l.lexMap(),"editorHistory":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"folder":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"record-key"}), {"maxLength":100}))}));
 
 export { main };

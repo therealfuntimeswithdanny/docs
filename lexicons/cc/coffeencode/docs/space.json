@@ -5,8 +5,8 @@
     "main": {
       "type": "space",
       "key": "literal:self",
-      "title": "Docs",
-      "description": "A person's private Docs workspace. Each account has one, governed by a personalspace policy, so only that account can read it. It holds their documents, saved versions, spelling dictionary, folders and tags.",
+      "title": "CC Docs",
+      "description": "A person's private CC Docs workspace. Each account has one, governed by a personalspace policy, so only that account can read it. It holds their documents, saved versions, spelling dictionary, folders and tags.",
       "collections": [
         "cc.coffeencode.docs.document",
         "cc.coffeencode.docs.version",

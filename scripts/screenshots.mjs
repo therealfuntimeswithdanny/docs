@@ -61,7 +61,9 @@ if (postLink) {
   bsky = new URLSearchParams({ post: uri, cid: posts[0].cid, handle: profile.handle, did: profile.did }).toString();
 }
 
-const shots = [
+// --only name,name takes just those shots.
+const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : undefined;
+const allShots = [
   { name: 'editor', doc: 'field-notes', size: [1280, 800] },
   { name: 'history', doc: 'proposal', size: [1100, 720], act: async (page) => {
     await page.click('.doc-bar__actions [data-action="versionHistory"]');
@@ -72,6 +74,13 @@ const shots = [
     await page.click('.doc-menubar__item >> nth=0');
     await page.hover('text=Download as Word (.docx)');
   } },
+  { name: 'organize', home: '/app', size: [1100, 720] },
+  { name: 'dictionary', doc: 'spelling', size: [1100, 720], spell: true, act: async (page) => {
+    const word = page.locator('.doc-lint--spelling', { hasText: 'Eurosky' }).first();
+    await word.waitFor({ timeout: 20000 });
+    await word.click();
+    await page.waitForSelector('.draft-spell-pop:not([hidden])');
+  } },
   ...(bsky ? [{ name: 'atmosphere', doc: 'meetup', size: [1100, 720], query: bsky, act: async (page) => {
     await page.click('.doc-bar__actions [data-action="preview"]');
     await page.waitForSelector('iframe[data-bluesky-id]');
@@ -79,15 +88,17 @@ const shots = [
   } }] : []),
 ];
 
+const shots = only ? allShots.filter((shot) => only.has(shot.name)) : allShots;
+
 const browser = await chromium.launch();
 try {
   for (const scheme of ['light', 'dark']) {
     for (const shot of shots) {
       const context = await browser.newContext({ viewport: { width: shot.size[0], height: shot.size[1] }, deviceScaleFactor: 1.5, colorScheme: scheme });
       // Spelling marks on demo text are noise in a screenshot.
-      await context.addInitScript(() => localStorage.setItem('docs:spellcheck', 'off'));
+      if (!shot.spell) await context.addInitScript(() => localStorage.setItem('docs:spellcheck', 'off'));
       const page = await context.newPage();
-      await page.goto(`${origin}/demo.html?doc=${shot.doc}${shot.query ? `&${shot.query}` : ''}`);
+      await page.goto(`${origin}/demo.html?${shot.home ? `home=${encodeURIComponent(shot.home)}` : `doc=${shot.doc}`}${shot.query ? `&${shot.query}` : ''}`);
       await page.waitForSelector('body[data-ready="true"]');
       await page.evaluate(() => document.fonts.ready);
       await page.mouse.click(5, shot.size[1] - 10);

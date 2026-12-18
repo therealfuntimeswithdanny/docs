@@ -4,7 +4,8 @@
 //
 // Query parameters: ?doc=<rkey> picks the demo document; for the Bluesky
 // demo, &post=<at-uri>&cid=<cid>&handle=<handle>&did=<did> fill in the post
-// and mention.
+// and mention. ?home=<path> shows the home page at that path instead (for
+// example /app or /app/folders/garden).
 import { DOMParser } from 'prosemirror-model';
 import { schema } from '../../src/client/editor/schema.ts';
 import { leafletBlocksFromDoc } from '../../src/client/editor/leaflet.ts';
@@ -57,13 +58,36 @@ ${postUri ? atomHtml('bsky_post', { url: `https://bsky.app/profile/${handle}`, u
 ${atomHtml('link_card', { url: 'https://atproto.com/guides/spaces', title: 'Spaces', description: 'Private, permissioned data on AT Protocol.' })}
 <p>Next meetup is the second Thursday of the month. Bring a friend.</p>`;
 
+const spelling = `
+<h1 class="editor-title">Choosing a PDS</h1>
+<p>Most people start on Bluesky's own servers, but you can move your account to a community host like Eurosky or Blacksky whenever you like.</p>
+<p>Your posts, your follows and your documents come with you, because they live in your repo, not in the app.</p>`;
+
+const simple = (title: string, body: string) => leaflet(`<h1 class="editor-title">${esc(title)}</h1><p>${esc(body)}</p>`);
+
 const now = Date.now();
 const iso = (minutesAgo: number) => new Date(now - minutesAgo * 60_000).toISOString();
 const documents = new Map<string, Record<string, unknown>>([
-  ['field-notes', { createdAt: iso(4000), updatedAt: iso(2), title: 'Field notes', document: leaflet(fieldNotes()) }],
-  ['proposal', { createdAt: iso(3000), updatedAt: iso(1), title: 'Community garden proposal', document: leaflet(proposal(3)) }],
-  ['meetup', { createdAt: iso(2000), updatedAt: iso(3), title: 'Notes from the meetup', document: leaflet(atmosphere) }],
+  ['field-notes', { createdAt: iso(4000), updatedAt: iso(2), title: 'Field notes', document: leaflet(fieldNotes()), folder: 'travel', tags: ['t-ideas'] }],
+  ['proposal', { createdAt: iso(3000), updatedAt: iso(1), title: 'Community garden proposal', document: leaflet(proposal(3)), folder: 'garden', tags: ['t-draft', 't-council'] }],
+  ['meetup', { createdAt: iso(2000), updatedAt: iso(3), title: 'Notes from the meetup', document: leaflet(atmosphere), tags: ['t-shared'] }],
+  ['spelling', { createdAt: iso(1800), updatedAt: iso(40), title: 'Choosing a PDS', document: leaflet(spelling), tags: ['t-ideas'] }],
+  ['budget', { createdAt: iso(2900), updatedAt: iso(180), title: 'Garden budget', document: simple('Garden budget', 'Lumber, soil, the shed and a rain barrel.'), folder: 'garden', tags: ['t-council'] }],
+  ['planting', { createdAt: iso(2800), updatedAt: iso(1500), title: 'Planting calendar', document: simple('Planting calendar', 'What goes in the beds each month.'), folder: 'garden-plans' }],
+  ['packing', { createdAt: iso(5000), updatedAt: iso(4300), title: 'Packing list', document: simple('Packing list', 'Boots, maps, coffee.'), folder: 'travel' }],
 ]);
+const folders: StoredRecord[] = [
+  { rkey: 'garden', value: { name: 'Garden project', createdAt: iso(3100) } },
+  { rkey: 'garden-plans', value: { name: 'Plans', parent: 'garden', createdAt: iso(3050) } },
+  { rkey: 'travel', value: { name: 'Travel', createdAt: iso(5100) } },
+  { rkey: 'work', value: { name: 'Work', createdAt: iso(6000) } },
+];
+const tags: StoredRecord[] = [
+  { rkey: 't-draft', value: { name: 'Draft', color: 'orange', createdAt: iso(6000) } },
+  { rkey: 't-council', value: { name: 'Council', color: 'green', createdAt: iso(6000) } },
+  { rkey: 't-ideas', value: { name: 'Ideas', color: 'blue', createdAt: iso(6000) } },
+  { rkey: 't-shared', value: { name: 'Shared', color: 'purple', createdAt: iso(6000) } },
+];
 const version = (minutesAgo: number, stage: number, kind: string, name?: string): StoredRecord => ({
   rkey: `v${minutesAgo}`,
   value: { document: 'proposal', createdAt: iso(minutesAgo), kind, title: 'Community garden proposal', content: leaflet(proposal(stage)), ...(name ? { name } : {}) },
@@ -85,17 +109,36 @@ const store = {
   async listDocuments() { return [...documents].map(([rkey, value]) => ({ rkey, value })); },
   async getDocument(rkey: string) { return documents.get(rkey); },
   async putDocument(rkey: string, record: Record<string, unknown>) { documents.set(rkey, record); },
+  async patchDocument(rkey: string, patch: Record<string, unknown>) {
+    const record = { ...documents.get(rkey) };
+    for (const [key, value] of Object.entries(patch)) { if (value === undefined) delete record[key]; else record[key] = value; }
+    documents.set(rkey, record);
+    return record;
+  },
+  async listFolders() { return folders; },
+  async putFolder() { /* demo */ },
+  async deleteFolder() { /* demo */ },
+  async listTags() { return tags; },
+  async putTag() { /* demo */ },
+  async deleteTag() { /* demo */ },
   async deleteDocument(rkey: string) { documents.delete(rkey); },
   async listVersions(): Promise<ListPage> { return { records: versions }; },
   async putVersion() { /* demo: keep the seeded list stable */ },
-  async getDictionary() { return { words: [], ignored: [] }; },
+  async getDictionary() { return { words: ['PDS'], ignored: [] }; },
   async updateDictionary() { /* demo */ },
   async uploadBlob() { throw new Error('Uploads are off in the demo.'); },
   async blobUrl() { return undefined; },
 } as unknown as DocsStore;
 
 const root = document.getElementById('app')!;
-document.body.classList.add('is-editor');
-const { mountEditor } = await import('../../src/client/editor/index.ts');
-await mountEditor({ root, store, rkey: params.get('doc') || 'field-notes', accountLabel: '@demo', onSignOut: () => {} });
+const home = params.get('home');
+if (home) {
+  window.history.replaceState(null, '', home);
+  const { mountHome } = await import('../../src/client/home.ts');
+  await mountHome({ root, store, accountLabel: '@demo', onSignOut: () => {}, onImport: () => {} });
+} else {
+  document.body.classList.add('is-editor');
+  const { mountEditor } = await import('../../src/client/editor/index.ts');
+  await mountEditor({ root, store, rkey: params.get('doc') || 'field-notes', accountLabel: '@demo', onSignOut: () => {} });
+}
 document.body.dataset.ready = 'true';

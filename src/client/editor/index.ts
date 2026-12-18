@@ -69,7 +69,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const previewEl = $('[data-doc-preview]')!;
   const printEl = $('[data-doc-print]')!;
 
-  const setStatus = (text: string) => { statusEl.textContent = text; };
+  // The status line is cut off when long; its tooltip has the whole message.
+  const setStatus = (text: string) => { statusEl.textContent = text; statusEl.title = text; };
   const barTitle = $('[data-doc-bar-title]');
   const outlineEl = $('[data-doc-outline]');
   const outlineList = $('[data-outline-list]');
@@ -89,7 +90,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   if (accountButton) {
     accountButton.title = accountLabel ? `Signed in as ${accountLabel} — click to sign out` : 'Sign out';
     accountButton.addEventListener('click', () => {
-      if (state.version !== state.savedVersion) {
+      // Until the document has opened (or if it couldn't), there's nothing to save.
+      if (view && state.version !== state.savedVersion) {
         setStatus('Saving before you sign out…');
         void sync(true).then(onSignOut, () => { if (window.confirm('Some changes are not saved yet. Sign out anyway?')) onSignOut(); });
         return;
@@ -103,6 +105,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     version: 0,
     savedVersion: -1,
     syncing: false,
+    // Set once the person deletes the document: nothing saves after that.
+    deleted: false,
     exists: false,
     // Where the document is filed: a folder and tags, by record key.
     folder: undefined as string | undefined,
@@ -130,6 +134,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     input.click();
   });
 
+  // Assigned once the document has loaded; undefined until then (or if it can't open).
   let view: EditorView;
   const dispatchCommand = (command: Command) => {
     const ok = command(view.state, view.dispatch, view);
@@ -780,6 +785,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   // session never loses writing. A successful sync clears it.
   const backupKey = `docs:backup:${did}:${rkey}`;
   const writeBackup = () => {
+    if (state.deleted) return;
     try {
       localStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), record: documentRecord(new Date().toISOString()) }));
     } catch { /* A document that can't serialize yet isn't worth backing up. */ }
@@ -819,13 +825,29 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     }
   };
 
-  const sync = async (manual = false) => {
-    if (state.syncing) return;
+  // One save runs at a time. An autosave that comes up while one is running
+  // skips its turn, but a save someone asked for (Save, signing out, sharing)
+  // waits for it and then saves whatever changed since, so it never returns
+  // before the latest edits are stored.
+  let inFlight: Promise<void> | undefined;
+  const sync = (manual = false): Promise<void> => {
+    if (state.deleted) return Promise.resolve();
+    if (inFlight) {
+      if (!manual) return inFlight.catch(() => {});
+      return inFlight.catch(() => {}).then(() => (state.version !== state.savedVersion ? sync(true) : undefined));
+    }
+    const run = saveOnce(manual).finally(() => { inFlight = undefined; });
+    inFlight = run;
+    return run;
+  };
+
+  const saveOnce = async (manual: boolean) => {
     state.syncing = true;
     const versionAtStart = state.version;
     setStatus('Saving…');
     try {
       await resolvePendingPostRefs();
+      if (state.deleted) return;
       const now = new Date().toISOString();
       state.createdAt = state.createdAt || now;
       const record = documentRecord(now);
@@ -834,6 +856,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       state.savedVersion = versionAtStart;
       if (state.version === state.savedVersion) clearBackup();
       const time = new Date().toLocaleTimeString(undefined, { timeStyle: 'short' });
+      // If opening couldn't tell whether the document is shared, check again,
+      // so a shared document's public copy keeps up.
+      if (!share.known) await share.load();
       if (share.shared) {
         // The public copy follows the private one; a failure here never
         // undoes the private save.
@@ -857,12 +882,20 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
 
   const deleteDocument = async () => {
     if (!window.confirm('Delete this document and its version history? This cannot be undone.')) return;
+    // Stop saving, and let a save that's already under way finish first:
+    // otherwise it could write the document, and its shared copy, back after
+    // they were deleted.
+    state.deleted = true;
+    if (backupTimer) window.clearTimeout(backupTimer);
+    setStatus('Deleting…');
     try {
+      await inFlight?.catch(() => {});
       if (state.exists) await store.deleteDocument(rkey);
       clearBackup();
       state.savedVersion = state.version;
       window.location.assign(APP_PATH);
     } catch (error) {
+      state.deleted = false;
       setStatus(errorMessage(error));
     }
   };
@@ -1050,15 +1083,19 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       else commentsPanel.clear();
     },
     onSharedChange: (shared) => {
-      shareIcon?.setAttribute('class', `fa-solid ${shared ? 'fa-earth-americas' : 'fa-lock'}`);
+      shareIcon?.setAttribute('class', `fa-solid ${shared ? 'fa-earth-americas' : shared === undefined ? 'fa-circle-question' : 'fa-lock'}`);
       if (!visibility) return;
       visibility.innerHTML = shared
         ? '<i class="fa-solid fa-earth-americas" aria-hidden="true"></i> Shared via link'
-        : '<i class="fa-solid fa-lock" aria-hidden="true"></i> Private';
+        : shared === undefined
+          ? '<i class="fa-solid fa-circle-question" aria-hidden="true"></i> Sharing unknown'
+          : '<i class="fa-solid fa-lock" aria-hidden="true"></i> Private';
       visibility.title = shared
         ? 'Anyone with the link can read this document. Its public copy is a record on your PDS.'
-        : 'Only you can read this document. It is stored in a private space on your own PDS.';
-      visibility.classList.toggle('is-shared', shared);
+        : shared === undefined
+          ? 'Couldn\'t check whether this document is shared. Saving checks again; open Share to see.'
+          : 'Only you can read this document. It is stored in a private space on your own PDS.';
+      visibility.classList.toggle('is-shared', shared === true);
     },
   });
   // Turning on comments (here or once loaded) loads them; see onCommentsChange.
@@ -1140,15 +1177,17 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   window.addEventListener('beforeunload', (event) => {
     if (state.version !== state.savedVersion && !state.syncing) { event.preventDefault(); event.returnValue = ''; }
   });
-  const timer = window.setInterval(() => { if (state.version !== state.savedVersion) void sync(); }, SYNC_INTERVAL_MS);
-  const versionTimer = window.setInterval(() => {
-    if (state.exists && !versions.saving) void versions.save('auto');
+  // The timers keep running for the life of the page. A page kept for the
+  // Back button is frozen with its timers paused, and they pick up again when
+  // it comes back; stopping them on pagehide meant a document reopened with
+  // Back never saved on its own again.
+  window.setInterval(() => { if (state.version !== state.savedVersion) void sync(); }, SYNC_INTERVAL_MS);
+  window.setInterval(() => {
+    if (state.exists && !state.deleted && !versions.saving) void versions.save('auto');
   }, VERSION_INTERVAL_MS);
   window.addEventListener('pagehide', () => {
-    window.clearInterval(timer);
-    window.clearInterval(versionTimer);
-    if (state.version !== state.savedVersion) writeBackup();
-  }, { once: true });
+    if (state.version !== state.savedVersion && !state.deleted) writeBackup();
+  });
 
   try { versions.markSaved(serializeDocument()); } catch { /* first auto version will capture it */ }
 

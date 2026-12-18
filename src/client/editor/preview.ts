@@ -1,5 +1,6 @@
 import { draftEscapeHtml as esc } from '../html.ts';
 import { LEAFLET_FACET, type Facet } from './leaflet.ts';
+import { lineHeightFrom } from './schema.ts';
 
 // Renders a Leaflet document to preview HTML — used by the side-by-side
 // preview and the version history viewer. Images are emitted with a
@@ -66,12 +67,29 @@ const listHtml = (block: Block, ordered: boolean): string => {
   return `<${tag}${start}>${items}</${tag}>`;
 };
 
-export function blockToHtml(block: Block, alignment?: string): string {
+// A paragraph's layout from its block wrapper: first-line indent and line
+// spacing (a percentage; see schema.ts), as the editor shows them.
+export type ParagraphLayout = { indent?: unknown; lineHeight?: unknown };
+
+export const paragraphCss = (alignment: string | undefined, layout: ParagraphLayout = {}) => {
+  const styles: string[] = [];
+  const alignMatch = (alignment || '').match(/#textAlign(Center|Right|Justify)$/);
+  if (alignMatch) styles.push(`text-align:${alignMatch[1].toLowerCase()}`);
+  if (layout.indent === true) styles.push('text-indent:2em');
+  const lineHeight = lineHeightFrom(layout.lineHeight);
+  if (lineHeight) styles.push(`line-height:${lineHeight / 100}`);
+  return styles.join(';');
+};
+
+export function blockToHtml(block: Block, alignment?: string, layout?: ParagraphLayout): string {
   const type = str(block.$type).replace('pub.leaflet.blocks.', '');
   const alignMatch = (alignment || '').match(/#textAlign(Center|Right|Justify)$/);
   const align = alignMatch ? ` style="text-align:${alignMatch[1].toLowerCase()}"` : '';
   switch (type) {
-    case 'text': return `<p${align}>${richTextToHtml(str(block.plaintext), block.facets)}</p>`;
+    case 'text': {
+      const style = paragraphCss(alignment, layout);
+      return `<p${style ? ` style="${style}"` : ''}>${richTextToHtml(str(block.plaintext), block.facets)}</p>`;
+    }
     case 'header': {
       const level = Math.min(3, Math.max(1, Number(block.level) || 2));
       return `<h${level}${align}>${richTextToHtml(str(block.plaintext), block.facets)}</h${level}>`;
@@ -144,8 +162,8 @@ export function documentToHtml(document: Record<string, unknown>, extras: { cove
   const parts: string[] = [];
   if (extras.coverUrl) parts.push(`<img class="draft-preview__cover" src="${esc(extras.coverUrl)}" alt="">`);
   parts.push(`<h1 class="draft-preview__title">${esc(str(document.title) || 'Untitled')}</h1>`);
-  const pages = Array.isArray(document.pages) ? document.pages as Array<{ blocks?: Array<{ block?: Block; alignment?: string }> }> : [];
-  const body = (pages[0]?.blocks || []).map((wrapper) => (wrapper?.block ? blockToHtml(wrapper.block, wrapper.alignment) : '')).join('');
+  const pages = Array.isArray(document.pages) ? document.pages as Array<{ blocks?: Array<{ block?: Block; alignment?: string } & ParagraphLayout> }> : [];
+  const body = (pages[0]?.blocks || []).map((wrapper) => (wrapper?.block ? blockToHtml(wrapper.block, wrapper.alignment, wrapper) : '')).join('');
   parts.push(body || '<p class="draft-preview__empty">Start writing to see a preview.</p>');
   if (extras.sourcesHtml) parts.push(extras.sourcesHtml);
   return parts.join('');

@@ -1,6 +1,8 @@
+import type { ILevelsOptions, INumberingOptions } from 'docx';
 import { draftEscapeHtml as esc } from '../html.ts';
 import { LEAFLET_FACET, type Facet } from './leaflet.ts';
 import { blockToHtml } from './preview.ts';
+import { lineHeightFrom, type LineHeight } from './schema.ts';
 
 // Downloads: Markdown, a standalone web page and Word (.docx), all built from
 // the Leaflet-shaped document the editor saves. PDF goes through the
@@ -64,10 +66,19 @@ export function richTextSegments(plaintext: string, facets?: unknown): Segment[]
   return segments;
 }
 
-export const blocksOf = (document: LeafletDoc): Array<{ block: Block; alignment?: string }> => {
+// Each block with its wrapper's layout: alignment, and for paragraphs a
+// first-line indent and line spacing (a percentage, as in schema.ts).
+export type BlockEntry = { block: Block; alignment?: string; indent: boolean; lineHeight: LineHeight };
+
+export const blocksOf = (document: LeafletDoc): BlockEntry[] => {
   const pages = Array.isArray(document.pages) ? document.pages as Array<{ blocks?: unknown }> : [];
-  const blocks = Array.isArray(pages[0]?.blocks) ? pages[0].blocks as Array<{ block?: Block; alignment?: string }> : [];
-  return blocks.flatMap((wrapper) => (wrapper?.block ? [{ block: wrapper.block, alignment: wrapper.alignment }] : []));
+  const blocks = Array.isArray(pages[0]?.blocks) ? pages[0].blocks as Array<{ block?: Block; alignment?: string; indent?: unknown; lineHeight?: unknown }> : [];
+  return blocks.flatMap((wrapper) => (wrapper?.block ? [{
+    block: wrapper.block,
+    alignment: wrapper.alignment,
+    indent: wrapper.indent === true,
+    lineHeight: lineHeightFrom(wrapper.lineHeight),
+  }] : []));
 };
 
 export const fileName = (title: string, extension: string) => {
@@ -193,7 +204,7 @@ const imageBytes = async (cid: string, blobUrl: (cid: string) => Promise<string 
 export async function documentToHtmlPage(document: LeafletDoc, blobUrl: (cid: string) => Promise<string | undefined>): Promise<string> {
   const title = str(document.title) || 'Untitled document';
   const container = window.document.createElement('div');
-  container.innerHTML = blocksOf(document).map(({ block, alignment }) => blockToHtml(block, alignment)).join('');
+  container.innerHTML = blocksOf(document).map(({ block, alignment, indent, lineHeight }) => blockToHtml(block, alignment, { indent, lineHeight })).join('');
   // Videos stay on the PDS (too large to inline): leave a note in their place.
   for (const video of container.querySelectorAll<HTMLVideoElement>('video[data-blob-cid]')) {
     const note = window.document.createElement('p');
@@ -291,24 +302,50 @@ export async function documentToDocx(document: LeafletDoc, blobUrl: (cid: string
   const title = str(document.title);
   if (title) children.push(new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun(title)] }));
 
-  const pushList = (items: unknown, ordered: boolean, level: number) => {
+  // Word numbers every paragraph that shares a numbering definition as one
+  // list, so each numbered list gets its own: it counts from its own start
+  // instead of carrying on from the list before it.
+  const numbering: Array<{ reference: string; levels: ILevelsOptions[] }> = [];
+  const newNumbering = (start: number) => {
+    const reference = `docs-numbered-${numbering.length + 1}`;
+    numbering.push({
+      reference,
+      levels: Array.from({ length: 9 }, (_, level) => ({
+        level,
+        format: [LevelFormat.DECIMAL, LevelFormat.LOWER_LETTER, LevelFormat.LOWER_ROMAN][level % 3],
+        text: `%${level + 1}.`,
+        alignment: AlignmentType.START,
+        start: level === 0 ? start : 1,
+        style: { paragraph: { indent: { left: 720 * (level + 1), hanging: 360 } } },
+      })),
+    });
+    return reference;
+  };
+
+  const pushList = (items: unknown, level: number, reference?: string) => {
     for (const raw of Array.isArray(items) ? items : []) {
       const item = raw as { content?: Block; children?: unknown };
       const content = item?.content || {};
       children.push(new Paragraph({
         children: runs(str(content.plaintext), content.facets),
-        ...(ordered ? { numbering: { reference: 'docs-numbered', level: Math.min(level, 8) } } : { bullet: { level: Math.min(level, 8) } }),
+        ...(reference ? { numbering: { reference, level: Math.min(level, 8) } } : { bullet: { level: Math.min(level, 8) } }),
       }));
-      if (Array.isArray(item?.children)) pushList(item.children, ordered, level + 1);
+      if (Array.isArray(item?.children)) pushList(item.children, level + 1, reference);
     }
   };
 
-  for (const { block, alignment } of blocksOf(document)) {
+  for (const { block, alignment, indent, lineHeight } of blocksOf(document)) {
     const type = str(block.$type).replace('pub.leaflet.blocks.', '');
     const align = alignmentOf(alignment);
     switch (type) {
       case 'text':
-        children.push(new Paragraph({ alignment: align, children: runs(str(block.plaintext), block.facets) }));
+        children.push(new Paragraph({
+          alignment: align,
+          // Half an inch, as Word indents a first line; spacing in 240ths of a line.
+          indent: indent ? { firstLine: 720 } : undefined,
+          spacing: lineHeight ? { line: Math.round(lineHeight * 2.4) } : undefined,
+          children: runs(str(block.plaintext), block.facets),
+        }));
         break;
       case 'header':
         children.push(new Paragraph({ alignment: align, heading: headingFor(Number(block.level) || 2), children: runs(str(block.plaintext), block.facets) }));
@@ -330,8 +367,12 @@ export async function documentToDocx(document: LeafletDoc, blobUrl: (cid: string
           }));
         }
         break;
-      case 'unorderedList': pushList(block.children, false, 0); break;
-      case 'orderedList': pushList(block.children, true, 0); break;
+      case 'unorderedList': pushList(block.children, 0); break;
+      case 'orderedList': {
+        const start = Number.isInteger(block.startIndex) && (block.startIndex as number) > 0 ? block.startIndex as number : 1;
+        pushList(block.children, 0, newNumbering(start));
+        break;
+      }
       case 'horizontalRule':
         children.push(new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'BBBBBB', space: 1 } }, children: [] }));
         break;
@@ -406,18 +447,7 @@ export async function documentToDocx(document: LeafletDoc, blobUrl: (cid: string
   const file = new Document({
     title: title || 'Untitled document',
     creator: 'AT Drive: Docs',
-    numbering: {
-      config: [{
-        reference: 'docs-numbered',
-        levels: Array.from({ length: 9 }, (_, level) => ({
-          level,
-          format: [LevelFormat.DECIMAL, LevelFormat.LOWER_LETTER, LevelFormat.LOWER_ROMAN][level % 3],
-          text: `%${level + 1}.`,
-          alignment: AlignmentType.START,
-          style: { paragraph: { indent: { left: 720 * (level + 1), hanging: 360 } } },
-        })),
-      }],
-    },
+    numbering: { config: numbering } satisfies INumberingOptions,
     sections: [{ children }],
   });
   return Packer.toBlob(file);

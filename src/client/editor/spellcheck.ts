@@ -25,9 +25,12 @@ export const spellPreference = () => {
   try { return localStorage.getItem(SPELL_PREF_KEY) !== 'off'; } catch { return true; }
 };
 
+type Dictionary = { words: string[]; ignored: string };
+
 export type SpellDeps = {
-  loadRemoteDictionary: () => Promise<{ words: string[]; ignored: string }>;
-  saveRemoteDictionary: (words: string[], ignored: string) => Promise<void>;
+  loadRemoteDictionary: () => Promise<{ words: string[]; ignored: string[] }>;
+  // Reads the stored dictionary, passes it to `merge`, and writes the result.
+  saveRemoteDictionary: (merge: (current: Dictionary) => Promise<Dictionary>) => Promise<void>;
 };
 
 const checkable = (node: PMNode) => node.isTextblock && node.type !== schema.nodes.code_block;
@@ -55,15 +58,18 @@ export function createSpellcheck(deps: SpellDeps) {
           if (ignored) await linter.importIgnoredLints(ignored);
         } catch { /* A corrupt local cache isn't worth blocking the linter for. */ }
         try {
-          // The personal dictionary is a record in the person's private space so it
-          // follows them across browsers; localStorage is the offline cache.
+          // The personal dictionary is the shared cc.coffeencode.dictionary record
+          // in the person's repo, so it follows them across browsers and apps
+          // (Coffee & Code uses it too); localStorage is the offline cache.
           const remote = await deps.loadRemoteDictionary();
           if (remote.words.length) {
             await linter.importWords(remote.words);
             const merged = [...new Set([...(await linter.exportWords()), ...remote.words])];
             try { localStorage.setItem(SPELL_WORDS_KEY, JSON.stringify(merged)); } catch { /* cache only */ }
           }
-          if (remote.ignored) await linter.importIgnoredLints(remote.ignored);
+          for (const ignored of remote.ignored) {
+            try { await linter.importIgnoredLints(ignored); } catch { /* skip one that won't parse */ }
+          }
         } catch { /* Missing record or pre-permission session — local only. */ }
         return linter as HarperLinter;
       } catch {
@@ -80,12 +86,24 @@ export function createSpellcheck(deps: SpellDeps) {
       void (async () => {
         const linter = await getLinter();
         if (!linter) return;
-        const [words, ignored] = await Promise.all([linter.exportWords(), linter.exportIgnoredLints()]);
-        try {
-          localStorage.setItem(SPELL_WORDS_KEY, JSON.stringify(words));
-          localStorage.setItem(SPELL_IGNORED_KEY, ignored);
-        } catch { /* cache only */ }
-        await deps.saveRemoteDictionary(words, ignored).catch(() => {});
+        const exportAndCache = async (): Promise<Dictionary> => {
+          const [words, ignored] = await Promise.all([linter.exportWords(), linter.exportIgnoredLints()]);
+          try {
+            localStorage.setItem(SPELL_WORDS_KEY, JSON.stringify(words));
+            localStorage.setItem(SPELL_IGNORED_KEY, ignored);
+          } catch { /* cache only */ }
+          return { words, ignored };
+        };
+        await exportAndCache();
+        // Other apps may have added words or ignored warnings since we loaded:
+        // take theirs into the linter first, so the write keeps both.
+        await deps.saveRemoteDictionary(async (current) => {
+          if (current.words.length) await linter.importWords(current.words);
+          if (current.ignored) {
+            try { await linter.importIgnoredLints(current.ignored); } catch { /* opaque to us if it won't parse */ }
+          }
+          return exportAndCache();
+        }).catch(() => {});
       })();
     }, 1500);
   };

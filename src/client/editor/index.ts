@@ -229,10 +229,10 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     resolveBskyPostRef,
   };
 
-  // --- Spellcheck (the personal dictionary lives in the private space) ---
+  // --- Spellcheck (the personal dictionary is the shared cc.coffeencode.dictionary record) ---
   const spell = createSpellcheck({
     loadRemoteDictionary: () => store.getDictionary(),
-    saveRemoteDictionary: (words, ignored) => store.putDictionary(words, ignored),
+    saveRemoteDictionary: (merge) => store.updateDictionary(merge),
   });
 
   // --- Actions (menus, toolbar, shortcuts) ---

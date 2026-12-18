@@ -35,9 +35,9 @@
     <ul>
       <li>your documents, including their title, content and recent undo history</li>
       <li>the versions Docs saves while you write, and the names you give them</li>
-      <li>your personal spelling dictionary and the words you chose to ignore</li>
     </ul>
     <p>Only your account can read the space. Spaces are private through access control, not end-to-end encryption, so whoever runs your PDS (for most people, Bluesky) can technically read the data, just as they can with the rest of your account. Spaces are still in public beta.</p>
+    <p>Your personal spelling dictionary is <strong>not</strong> in the private space. The words you add to it, and a list of hashes for the warnings you chose to ignore (not the text they were about), are kept in a <strong>public record</strong> (<code>cc.coffeencode.dictionary</code>) on your PDS, so that Coffee &amp; Code and other apps can share it. Anyone can read that record. Docs only ever adds words to it.</p>
     <p>Images and videos you add to a document are uploaded to your PDS as ordinary blobs, outside the private space. They aren't listed anywhere, but anyone who has a file's exact address can usually fetch it from your PDS.</p>
 
     <h3>In your browser</h3>

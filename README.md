@@ -33,7 +33,7 @@ on your PDS. Its records:
 | --- | --- | --- |
 | `cc.coffeencode.docs.document` | TID | Title, the content as a `pub.leaflet.document`, and the editor's undo history |
 | `cc.coffeencode.docs.version` | TID | A saved version of one document |
-| `cc.coffeencode.docs.dictionary` | `self` | Words you added to the spellchecker |
+| `cc.coffeencode.docs.dictionary` | `self` | Legacy: words added to the spellchecker before it moved to the shared dictionary (read, never written) |
 | `cc.coffeencode.docs.folder` | TID | A folder (folders can nest); documents name theirs in `folder` |
 | `cc.coffeencode.docs.tag` | TID | A tag with a name and color; documents list theirs in `tags` |
 
@@ -45,7 +45,10 @@ document. Leaflet has no video block, so uploaded videos use Docs' own
 **Privacy notes.** Spaces are in public beta. Space records are private by
 access control, not end-to-end encrypted, so your PDS operator can read them.
 Image blobs are uploaded the normal way and may be fetchable by anyone who
-knows their CID. Treat Docs as private from the public, not from your host.
+knows their CID. The spelling dictionary is the public, shared
+`cc.coffeencode.dictionary/self` record (owned by Coffee & Code), not a space
+record: Docs reads it, merges, and writes it back with `swapRecord`, and only
+ever adds words. Treat Docs as private from the public, not from your host.
 
 The Worker only serves the app and the OAuth client metadata. Sign-in happens
 in the browser (atproto OAuth with DPoP), and the browser talks to your PDS

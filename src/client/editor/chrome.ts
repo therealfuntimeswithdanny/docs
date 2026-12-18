@@ -133,7 +133,7 @@ export const MENUS: Menu[] = [
 export type MenuState = { enabled: boolean; checked?: boolean };
 export type MenuHandlers = { run: (id: string) => void; state: (id: string) => MenuState };
 
-export function buildMenubar(container: HTMLElement, handlers: MenuHandlers) {
+export function buildMenubar(container: HTMLElement, handlers: MenuHandlers, menus: Menu[] = MENUS) {
   let openMenu: { menu: Menu; button: HTMLButtonElement; panel: HTMLElement } | undefined;
   const close = () => {
     if (!openMenu) return;
@@ -185,7 +185,7 @@ export function buildMenubar(container: HTMLElement, handlers: MenuHandlers) {
     openMenu = { menu, button, panel };
     (panel.querySelector('button:not([disabled])') as HTMLElement | null)?.focus({ preventScroll: true });
   };
-  for (const menu of MENUS) {
+  for (const menu of menus) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'doc-menubar__item';
@@ -218,7 +218,7 @@ export function buildMenubar(container: HTMLElement, handlers: MenuHandlers) {
       const buttons = [...container.querySelectorAll<HTMLButtonElement>('.doc-menubar__item')];
       const index = buttons.indexOf(openMenu.button);
       const next = buttons[(index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length];
-      open(MENUS[buttons.indexOf(next)], next);
+      open(menus[buttons.indexOf(next)], next);
     }
   });
   window.addEventListener('blur', close);

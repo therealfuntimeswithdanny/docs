@@ -32,3 +32,10 @@ export function takeNewDocumentFolder(rkey: string): string | undefined {
     return folder;
   } catch { return undefined; }
 }
+
+// Spreadsheets (AT Drive: Sheets): /app/sheets lists them, /app/sheets/{rkey}
+// opens one. Shared ones are /app/sheets/{did}/{rkey} (see shared/sheetShare.ts).
+export const SHEETS_PATH = `${APP_PATH}/sheets`;
+export const sheetPath = (rkey: string) => `${SHEETS_PATH}/${encodeURIComponent(rkey)}`;
+export const SHEET_ROUTE = /^\/app\/sheets\/([^/]+)\/?$/;
+export const SHEETS_ROUTE = /^\/app\/sheets\/?$/;

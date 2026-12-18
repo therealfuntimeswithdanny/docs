@@ -1,0 +1,326 @@
+import { strToU8, strFromU8, unzipSync, zipSync } from 'fflate';
+import { CellError, Engine, isFormula, numberText, parseLiteral, shiftFormula, tokenize, type Hint, type Scalar } from './engine.ts';
+import { formatDatePattern } from './engine.ts';
+import {
+  addr, cleanTabName, colIndex, colName, DEFAULT_COL_WIDTH, MAX_COLS, MAX_ROWS, newTabId, parseAddr,
+  type CellStyle, type NumberFormat, type Tab, type Workbook,
+} from './model.ts';
+import { child, children, escapeXml, find, parseXml, type XmlNode } from './xml.ts';
+
+// Excel workbooks (.xlsx) in and out, written by hand on top of a zip
+// library: values, formulas (with their last results), bold, italic,
+// underline, strikethrough, text and fill colors, alignment, number formats,
+// column widths and frozen rows and columns.
+
+const PX_PER_CHAR = 7;
+
+// Functions newer than Excel 2007 carry a prefix in the file format.
+const XLFN = new Set(['CONCAT', 'TEXTJOIN', 'IFS', 'SWITCH', 'XOR', 'XLOOKUP', 'IFNA', 'DAYS', 'STDEV.S', 'VAR.S']);
+
+export function formulaToExcel(formula: string): string {
+  const src = formula.slice(1);
+  let tokens;
+  try { tokens = tokenize(src); } catch { return src; }
+  let out = '';
+  let last = 0;
+  for (const token of tokens) {
+    if (token.type !== 'func' || !XLFN.has(token.name)) continue;
+    out += `${src.slice(last, token.start)}_xlfn.${src.slice(token.start, token.end)}`;
+    last = token.end;
+  }
+  return out + src.slice(last);
+}
+
+export const formulaFromExcel = (text: string) => `=${text.replace(/_xl(?:fn|ws)\./gi, '')}`;
+
+// --- Number formats ---
+function numFmtCode(fmt: NumberFormat, dp: number | undefined): string | undefined {
+  const decimals = (n: number) => (n > 0 ? `.${'0'.repeat(n)}` : '');
+  switch (fmt) {
+    case 'number': return `#,##0${decimals(dp ?? 2)}`;
+    case 'currency': return `"$"#,##0${decimals(dp ?? 2)}`;
+    case 'percent': return `0${decimals(dp ?? 2)}%`;
+    case 'date': return 'yyyy-mm-dd';
+    case 'datetime': return 'yyyy-mm-dd hh:mm';
+    case 'text': return '@';
+    default: return dp !== undefined ? `0${decimals(dp)}` : undefined;
+  }
+}
+
+const BUILTIN_FORMATS: Record<number, string> = {
+  1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 5: '"$"#,##0', 6: '"$"#,##0', 7: '"$"#,##0.00', 8: '"$"#,##0.00',
+  9: '0%', 10: '0.00%', 14: 'yyyy-mm-dd', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 22: 'yyyy-mm-dd hh:mm',
+  37: '#,##0', 38: '#,##0', 39: '#,##0.00', 40: '#,##0.00', 44: '"$"#,##0.00', 49: '@',
+};
+
+export function formatFromCode(code: string): { fmt?: NumberFormat; dp?: number } {
+  const plain = code.split(';')[0].replace(/"[^"]*"|\\.|\[[^\]]*\]/g, (m) => (/[$€£¥]/.test(m) ? '$' : ''));
+  if (plain === '@') return { fmt: 'text' };
+  const dot = /\.(0+)/.exec(plain);
+  const dp = dot ? dot[1].length : /0/.test(plain) ? 0 : undefined;
+  if (/[ymd]/i.test(plain) && !/[#0]/.test(plain)) return { fmt: /h/i.test(plain) ? 'datetime' : 'date' };
+  if (/%/.test(plain)) return { fmt: 'percent', dp };
+  if (/[$€£¥]/.test(plain)) return { fmt: 'currency', dp };
+  if (/#,##0/.test(plain)) return { fmt: 'number', dp };
+  if (/^0(\.0+)?$/.test(plain.trim())) return { dp };
+  return {};
+}
+
+// --- Writing ---
+type XlsxCell = { ref: string; value: Scalar; formula?: string; style?: CellStyle };
+
+const colorAttr = (hex: string) => `FF${hex.slice(1).toUpperCase()}`;
+
+class StyleTable {
+  fonts = ['<font><sz val="11"/><name val="Calibri"/></font>'];
+  fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'];
+  numFmts: string[] = [];
+  xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'];
+  private index = new Map<string, number>();
+
+  id(style: CellStyle | undefined): number {
+    if (!style || !Object.keys(style).length) return 0;
+    const key = JSON.stringify(style);
+    const known = this.index.get(key);
+    if (known !== undefined) return known;
+    const font = `<font>${style.b ? '<b/>' : ''}${style.i ? '<i/>' : ''}${style.s ? '<strike/>' : ''}${style.u ? '<u/>' : ''}<sz val="11"/>${style.color ? `<color rgb="${colorAttr(style.color)}"/>` : ''}<name val="Calibri"/></font>`;
+    let fontId = this.fonts.indexOf(font);
+    if (fontId < 0) fontId = this.fonts.push(font) - 1;
+    let fillId = 0;
+    if (style.fill) {
+      const fill = `<fill><patternFill patternType="solid"><fgColor rgb="${colorAttr(style.fill)}"/><bgColor indexed="64"/></patternFill></fill>`;
+      fillId = this.fills.indexOf(fill);
+      if (fillId < 0) fillId = this.fills.push(fill) - 1;
+    }
+    let numFmtId = 0;
+    const code = numFmtCode(style.fmt || 'auto', style.dp);
+    if (code === '@') numFmtId = 49;
+    else if (code) {
+      let i = this.numFmts.indexOf(code);
+      if (i < 0) i = this.numFmts.push(code) - 1;
+      numFmtId = 164 + i;
+    }
+    const align = style.align ? `<alignment horizontal="${style.align}"/>` : '';
+    const xf = `<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="0" xfId="0"${numFmtId ? ' applyNumberFormat="1"' : ''}${fontId ? ' applyFont="1"' : ''}${fillId ? ' applyFill="1"' : ''}${align ? ' applyAlignment="1">' + align + '</xf>' : '/>'}`;
+    const id = this.xfs.push(xf) - 1;
+    this.index.set(key, id);
+    return id;
+  }
+
+  xml(): string {
+    const numFmts = this.numFmts.length
+      ? `<numFmts count="${this.numFmts.length}">${this.numFmts.map((code, i) => `<numFmt numFmtId="${164 + i}" formatCode="${escapeXml(code)}"/>`).join('')}</numFmts>` : '';
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${numFmts}<fonts count="${this.fonts.length}">${this.fonts.join('')}</fonts><fills count="${this.fills.length}">${this.fills.join('')}</fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${this.xfs.length}">${this.xfs.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  }
+}
+
+// The style a cell is written with: its own, plus the format its value
+// suggested ($1,200 is currency) when it has none.
+const withHint = (style: CellStyle | undefined, hint: Hint | undefined): CellStyle | undefined => {
+  if (!hint || style?.fmt) return style;
+  return { ...style, fmt: hint.fmt, ...(hint.dp !== undefined && style?.dp === undefined ? { dp: hint.dp } : {}) };
+};
+
+function cellXml(cell: XlsxCell, styleId: number): string {
+  const s = styleId ? ` s="${styleId}"` : '';
+  const f = cell.formula !== undefined ? `<f>${escapeXml(cell.formula)}</f>` : '';
+  const v = cell.value;
+  if (v === null) return f ? `<c r="${cell.ref}"${s}>${f}</c>` : `<c r="${cell.ref}"${s}/>`;
+  if (v instanceof CellError) return `<c r="${cell.ref}"${s} t="e">${f}<v>${escapeXml(v.code === '#CIRC!' || v.code === '#ERROR!' ? '#VALUE!' : v.code)}</v></c>`;
+  if (typeof v === 'boolean') return `<c r="${cell.ref}"${s} t="b">${f}<v>${v ? 1 : 0}</v></c>`;
+  if (typeof v === 'number') return `<c r="${cell.ref}"${s}>${f}<v>${numberText(v)}</v></c>`;
+  if (f) return `<c r="${cell.ref}"${s} t="str">${f}<v>${escapeXml(v)}</v></c>`;
+  return `<c r="${cell.ref}"${s} t="inlineStr"><is><t xml:space="preserve">${escapeXml(v)}</t></is></c>`;
+}
+
+function sheetXml(tab: Tab, tabIndex: number, engine: Engine, styles: StyleTable): string {
+  const rows = new Map<number, string[]>();
+  const keys = Object.keys(tab.cells)
+    .map((key) => ({ key, at: parseAddr(key)! }))
+    .filter((entry) => entry.at)
+    .sort((a, b) => a.at.row - b.at.row || a.at.col - b.at.col);
+  for (const { key, at } of keys) {
+    const cell = tab.cells[key];
+    const formula = isFormula(cell.v) && cell.s?.fmt !== 'text';
+    const result = engine.result(tabIndex, at.row, at.col);
+    const style = withHint(cell.s, result.hint);
+    const xml = cellXml({ ref: key, value: result.value, formula: formula ? formulaToExcel(cell.v) : undefined }, styles.id(style));
+    if (!rows.has(at.row)) rows.set(at.row, []);
+    rows.get(at.row)!.push(xml);
+  }
+  const cols = Object.entries(tab.cols || {})
+    .map(([name, width]) => ({ index: colIndex(name), width }))
+    .sort((a, b) => a.index - b.index)
+    .map(({ index, width }) => `<col min="${index + 1}" max="${index + 1}" width="${(width / PX_PER_CHAR).toFixed(2)}" customWidth="1"/>`)
+    .join('');
+  const fr = tab.frozenRows || 0;
+  const fc = tab.frozenCols || 0;
+  const pane = fr || fc
+    ? `<pane${fc ? ` xSplit="${fc}"` : ''}${fr ? ` ySplit="${fr}"` : ''} topLeftCell="${addr(fr, fc)}" activePane="${fr && fc ? 'bottomRight' : fr ? 'bottomLeft' : 'topRight'}" state="frozen"/>` : '';
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0"${tabIndex === 0 ? ' tabSelected="1"' : ''}>${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/>${cols ? `<cols>${cols}</cols>` : ''}<sheetData>${[...rows.entries()].map(([row, cells]) => `<row r="${row + 1}">${cells.join('')}</row>`).join('')}</sheetData></worksheet>`;
+}
+
+export function workbookToXlsx(workbook: Workbook, title = 'Spreadsheet'): Uint8Array {
+  const engine = new Engine(workbook);
+  const styles = new StyleTable();
+  const files: Record<string, Uint8Array> = {};
+  workbook.tabs.forEach((tab, i) => { files[`xl/worksheets/sheet${i + 1}.xml`] = strToU8(sheetXml(tab, i, engine, styles)); });
+  const sheetList = workbook.tabs.map((tab, i) => `<sheet name="${escapeXml(tab.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('');
+  const rels = workbook.tabs.map((_tab, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('');
+  const n = workbook.tabs.length;
+  files['[Content_Types].xml'] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${workbook.tabs.map((_t, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`);
+  files['_rels/.rels'] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`);
+  files['docProps/core.xml'] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${escapeXml(title)}</dc:title></cp:coreProperties>`);
+  files['xl/workbook.xml'] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView activeTab="0"/></bookViews><sheets>${sheetList}</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`);
+  files['xl/_rels/workbook.xml.rels'] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels}<Relationship Id="rId${n + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`);
+  files['xl/styles.xml'] = strToU8(styles.xml());
+  return zipSync(files, { level: 6 });
+}
+
+// --- Reading ---
+const colorFrom = (node: XmlNode | undefined) => {
+  const rgb = node?.attrs.rgb;
+  return rgb && /^[0-9a-fA-F]{8}$/.test(rgb) ? `#${rgb.slice(2).toLowerCase()}` : rgb && /^[0-9a-fA-F]{6}$/.test(rgb) ? `#${rgb.toLowerCase()}` : undefined;
+};
+const on = (node: XmlNode | undefined) => Boolean(node) && node!.attrs.val !== '0' && node!.attrs.val !== 'false' && node!.attrs.val !== 'none';
+
+function readStyles(xml: string | undefined): Array<CellStyle | undefined> {
+  if (!xml) return [];
+  const root = child(parseXml(xml), 'styleSheet');
+  const codes: Record<number, string> = { ...BUILTIN_FORMATS };
+  for (const fmt of children(child(root, 'numFmts'), 'numFmt')) codes[Number(fmt.attrs.numFmtId)] = fmt.attrs.formatCode || '';
+  const fonts = children(child(root, 'fonts'), 'font').map((font) => {
+    const style: CellStyle = {};
+    if (on(child(font, 'b'))) style.b = true;
+    if (on(child(font, 'i'))) style.i = true;
+    if (on(child(font, 'strike'))) style.s = true;
+    if (on(child(font, 'u'))) style.u = true;
+    const color = colorFrom(child(font, 'color'));
+    if (color && color !== '#000000') style.color = color;
+    return style;
+  });
+  const fills = children(child(root, 'fills'), 'fill').map((fill) => {
+    const pattern = child(fill, 'patternFill');
+    return pattern?.attrs.patternType === 'solid' ? colorFrom(child(pattern, 'fgColor')) : undefined;
+  });
+  return children(child(root, 'cellXfs'), 'xf').map((xf) => {
+    const style: CellStyle = { ...(fonts[Number(xf.attrs.fontId)] || {}) };
+    const fill = fills[Number(xf.attrs.fillId)];
+    if (fill && fill !== '#ffffff') style.fill = fill;
+    const code = codes[Number(xf.attrs.numFmtId)];
+    if (code) {
+      const { fmt, dp } = formatFromCode(code);
+      if (fmt) style.fmt = fmt;
+      if (dp !== undefined && fmt !== 'date' && fmt !== 'datetime') style.dp = dp;
+    }
+    const horizontal = child(xf, 'alignment')?.attrs.horizontal;
+    if (horizontal === 'left' || horizontal === 'center' || horizontal === 'right') style.align = horizontal;
+    return Object.keys(style).length ? style : undefined;
+  });
+}
+
+const stringItem = (si: XmlNode) => {
+  const t = child(si, 't');
+  if (t) return t.text;
+  return children(si, 'r').map((r) => child(r, 't')?.text || '').join('');
+};
+
+// Text that would otherwise be read as a number, date or formula keeps a leading '.
+const asText = (text: string) => (text !== '' && (text.startsWith('=') || text.startsWith("'") || typeof parseLiteral(text).value !== 'string') ? `'${text}` : text);
+
+export type ImportResult = { tabs: Tab[]; truncated: boolean };
+
+export function xlsxToTabs(bytes: Uint8Array): ImportResult {
+  let files: Record<string, Uint8Array>;
+  try { files = unzipSync(bytes); } catch { throw new Error('That file is not a valid Excel workbook (.xlsx).'); }
+  const text = (path: string) => (files[path] ? strFromU8(files[path]) : undefined);
+  const workbookXml = text('xl/workbook.xml');
+  if (!workbookXml) throw new Error('That file is not a valid Excel workbook (.xlsx).');
+  const rels = new Map<string, string>();
+  for (const rel of children(child(parseXml(text('xl/_rels/workbook.xml.rels') || ''), 'Relationships'), 'Relationship')) {
+    const target = rel.attrs.Target || '';
+    rels.set(rel.attrs.Id, target.startsWith('/') ? target.slice(1) : `xl/${target}`);
+  }
+  const shared = children(child(parseXml(text('xl/sharedStrings.xml') || ''), 'sst'), 'si').map(stringItem);
+  const styles = readStyles(text('xl/styles.xml'));
+  const tabs: Tab[] = [];
+  let truncated = false;
+  const names = new Set<string>();
+  for (const sheet of children(find(parseXml(workbookXml), 'workbook', 'sheets'), 'sheet')) {
+    const path = rels.get(sheet.attrs['r:id'] || '');
+    const xml = path ? text(path.replace(/\/\.\//g, '/')) : undefined;
+    if (!xml) continue;
+    let name = cleanTabName(sheet.attrs.name || `Sheet${tabs.length + 1}`);
+    while (names.has(name.toLowerCase())) name = `${name.slice(0, 28)} ${tabs.length + 1}`;
+    names.add(name.toLowerCase());
+    const tab: Tab = { id: newTabId(), name, cells: {} };
+    const ws = child(parseXml(xml), 'worksheet');
+    const sharedFormulas = new Map<string, { formula: string; row: number; col: number }>();
+    for (const row of children(child(ws, 'sheetData'), 'row')) {
+      for (const c of children(row, 'c')) {
+        const at = parseAddr(c.attrs.r || '');
+        if (!at) { truncated = true; continue; }
+        if (at.row >= MAX_ROWS || at.col >= MAX_COLS) { truncated = true; continue; }
+        const style = c.attrs.s ? styles[Number(c.attrs.s)] : undefined;
+        const f = child(c, 'f');
+        const v = child(c, 'v')?.text ?? '';
+        const type = c.attrs.t || 'n';
+        let raw = '';
+        if (f && (f.text || f.attrs.t === 'shared')) {
+          if (f.attrs.t === 'shared' && f.attrs.si !== undefined) {
+            if (f.text) {
+              raw = formulaFromExcel(f.text);
+              sharedFormulas.set(f.attrs.si, { formula: raw, row: at.row, col: at.col });
+            } else {
+              const master = sharedFormulas.get(f.attrs.si);
+              if (master) raw = shiftFormula(master.formula, at.row - master.row, at.col - master.col);
+            }
+          } else raw = formulaFromExcel(f.text);
+        }
+        if (!raw) {
+          if (type === 's') raw = asText(shared[Number(v)] ?? '');
+          else if (type === 'inlineStr') raw = asText(stringItem(child(c, 'is') || { name: '', attrs: {}, children: [], text: '' }));
+          else if (type === 'str') raw = asText(v);
+          else if (type === 'b') raw = v === '1' ? 'TRUE' : 'FALSE';
+          else if (type === 'e') raw = v;
+          else if (v !== '') {
+            const n = Number(v);
+            if (!Number.isFinite(n)) raw = v;
+            else if (style?.fmt === 'date' || style?.fmt === 'datetime') {
+              raw = formatDatePattern(n, Number.isInteger(n) ? 'yyyy-mm-dd' : 'yyyy-mm-dd hh:mm');
+            } else raw = numberText(n);
+          }
+        }
+        if (raw || style) tab.cells[addr(at.row, at.col)] = style ? { v: raw, s: style } : { v: raw };
+      }
+    }
+    const cols: Record<string, number> = {};
+    for (const col of children(child(ws, 'cols'), 'col')) {
+      const width = Number(col.attrs.width);
+      if (!col.attrs.customWidth && !col.attrs.width) continue;
+      if (!Number.isFinite(width) || col.attrs.hidden === '1') continue;
+      const px = Math.round(Math.min(1000, Math.max(24, width * PX_PER_CHAR)));
+      const min = Number(col.attrs.min);
+      const max = Math.min(Number(col.attrs.max), MAX_COLS, min + 50);
+      for (let i = min; i <= max; i += 1) if (px !== DEFAULT_COL_WIDTH) cols[colName(i - 1)] = px;
+    }
+    if (Object.keys(cols).length) tab.cols = cols;
+    const pane = find(ws, 'sheetViews', 'sheetView', 'pane');
+    if (pane?.attrs.state === 'frozen' || pane?.attrs.state === 'frozenSplit') {
+      const ys = Math.floor(Number(pane.attrs.ySplit) || 0);
+      const xs = Math.floor(Number(pane.attrs.xSplit) || 0);
+      if (ys > 0 && ys <= 20) tab.frozenRows = ys;
+      if (xs > 0 && xs <= 10) tab.frozenCols = xs;
+    }
+    tabs.push(tab);
+  }
+  if (!tabs.length) throw new Error('That workbook has no sheets AT Drive could read.');
+  return { tabs, truncated };
+}

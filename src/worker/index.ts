@@ -4,6 +4,7 @@ import { clientMetadata } from '../shared/metadata.ts';
 import { routeFor } from './routes.ts';
 import { previewImage, purgePreviewImages, sharedPage, type ShareEnv } from './share.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
+import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
 
 // The Worker only serves the app: static assets (with security headers), the
 // OAuth client metadata document, and the single-page routes. It stores
@@ -62,11 +63,28 @@ app.delete('/og/:did/:file', (c) => {
   return purgePreviewImages(c.env, c.req.raw, did, rkey);
 });
 
+app.get('/og/sheet/:did/:file', (c) => {
+  const did = c.req.param('did');
+  const rkey = c.req.param('file').replace(/\.png$/, '');
+  if (!SHARED_SHEET_ROUTE.test(`/app/sheets/${did}/${rkey}`)) return c.notFound();
+  return previewImage(c.env, c.req.raw, c.executionCtx, did, rkey, 'sheet');
+});
+
+app.delete('/og/sheet/:did/:file', (c) => {
+  const did = c.req.param('did');
+  const rkey = c.req.param('file').replace(/\.png$/, '');
+  if (!SHARED_SHEET_ROUTE.test(`/app/sheets/${did}/${rkey}`)) return c.notFound();
+  return purgePreviewImages(c.env, c.req.raw, did, rkey, 'sheet');
+});
+
 app.all('*', async (c) => {
   const url = new URL(c.req.url);
-  const shared = (c.req.method === 'GET' || c.req.method === 'HEAD') ? url.pathname.match(SHARED_ROUTE) : null;
+  const reading = c.req.method === 'GET' || c.req.method === 'HEAD';
+  const sharedDoc = reading ? url.pathname.match(SHARED_ROUTE) : null;
+  const sharedSheet = reading && !sharedDoc ? url.pathname.match(SHARED_SHEET_ROUTE) : null;
+  const shared = sharedDoc || sharedSheet;
   if (shared) {
-    const response = await sharedPage(c.env, c.req.raw, shared[1], decodeURIComponent(shared[2]));
+    const response = await sharedPage(c.env, c.req.raw, shared[1], decodeURIComponent(shared[2]), sharedSheet ? 'sheet' : 'document');
     return new Response(response.body, { status: response.status, headers: securityHeaders(new Headers(response.headers)) });
   }
   const route = routeFor(url.pathname);

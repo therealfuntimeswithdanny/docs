@@ -6,22 +6,54 @@ import {
   effectiveParent, nextTagColor, openTagManager, saveFolder, saveTag, showFolderPicker, showTagPicker, sortByName,
   tagChip, tagFrom, type Folder, type Tag,
 } from './organize.ts';
-import { APP_PATH, documentPath, folderPath, FOLDERS_ROUTE, rememberNewDocumentFolder } from './routes.ts';
+import {
+  APP_PATH, documentPath, folderPath, FOLDERS_ROUTE, rememberNewDocumentFolder, sheetPath, SHEETS_PATH, SHEETS_ROUTE,
+} from './routes.ts';
+import { isSheetImportable, SHEET_IMPORT_ACCEPT } from './sheets/files.ts';
 import { copyOfRecord } from './copy.ts';
 import { documentText, highlightHtml, parseQuery, searchDocument, type SearchQuery } from './search.ts';
 import { createTid, errorMessage, PermissionError, type DocsStore, type StoredRecord } from './store.ts';
 
-// The home page, in two tabs. Documents: every document in the person's
+// The home page, in three tabs. Documents: every document in the person's
 // private space, newest first (or by title, or by date created), with search
 // over titles and text, a tag filter, new, import, move, tag, rename, make a
-// copy and delete. Folders (/app/folders/…): one folder at a time, its
-// subfolders and its documents; the top level also lists documents that
-// aren't in any folder.
+// copy and delete. Sheets (/app/sheets): the same for spreadsheets. Folders
+// (/app/folders/…): one folder at a time, its subfolders, documents and
+// spreadsheets; the top level also lists those that aren't in any folder.
 
+type Kind = 'document' | 'sheet';
 type Row = {
-  rkey: string; title: string; updatedAt: string; record: Record<string, unknown>;
+  kind: Kind; rkey: string; title: string; updatedAt: string; record: Record<string, unknown>;
   folder: string | undefined; tags: string[]; saving?: Promise<unknown>;
 };
+
+const sheetRowFrom = ({ rkey, value }: StoredRecord): Row => {
+  const updatedAt = typeof value.updatedAt === 'string' && Number.isFinite(Date.parse(value.updatedAt))
+    ? value.updatedAt
+    : typeof value.createdAt === 'string' ? value.createdAt : '';
+  const title = typeof value.title === 'string' && value.title.trim() ? value.title.trim() : 'Untitled spreadsheet';
+  return { kind: 'sheet', rkey, title, updatedAt, record: value, folder: docFolder(value), tags: docTags(value) };
+};
+
+// The text of a spreadsheet's cells, for search. Formulas are left out.
+const sheetText = (workbook: unknown) => {
+  const tabs = workbook && typeof workbook === 'object' && Array.isArray((workbook as { tabs?: unknown }).tabs) ? (workbook as { tabs: unknown[] }).tabs : [];
+  const parts: string[] = [];
+  for (const tab of tabs) {
+    if (!tab || typeof tab !== 'object') continue;
+    const { name, cells } = tab as { name?: unknown; cells?: unknown };
+    if (typeof name === 'string') parts.push(name);
+    if (!cells || typeof cells !== 'object') continue;
+    for (const cell of Object.values(cells as Record<string, { v?: unknown }>)) {
+      const v = cell?.v;
+      if (typeof v === 'string' && v && !v.startsWith('=')) parts.push(v.replace(/^'/, ''));
+    }
+  }
+  return parts.join(' ');
+};
+
+const linkOf = (row: Row) => (row.kind === 'sheet' ? sheetPath(row.rkey) : documentPath(row.rkey));
+const backupKeyOf = (did: string, row: Row) => (row.kind === 'sheet' ? `docs:sheet-backup:${did}:${row.rkey}` : `docs:backup:${did}:${row.rkey}`);
 
 const rowFrom = ({ rkey, value }: StoredRecord): Row => {
   const content = value.document as Record<string, unknown> | undefined;
@@ -31,7 +63,7 @@ const rowFrom = ({ rkey, value }: StoredRecord): Row => {
   const updatedAt = typeof value.updatedAt === 'string' && Number.isFinite(Date.parse(value.updatedAt))
     ? value.updatedAt
     : typeof value.createdAt === 'string' ? value.createdAt : '';
-  return { rkey, title, updatedAt, record: value, folder: docFolder(value), tags: docTags(value) };
+  return { kind: 'document', rkey, title, updatedAt, record: value, folder: docFolder(value), tags: docTags(value) };
 };
 
 const formatUpdated = (iso: string) => {
@@ -67,11 +99,11 @@ const sortRows = (rows: Row[], sort: SortKey) => [...rows].sort(
       : (a, b) => time(b.updatedAt) - time(a.updatedAt),
 );
 
-// A document's text for search, worked out once per saved version of it.
+// A document's or spreadsheet's text for search, worked out once per saved version of it.
 const textCache = new WeakMap<Record<string, unknown>, string>();
 const textOf = (row: Row) => {
   let text = textCache.get(row.record);
-  if (text === undefined) { text = documentText(row.record.document); textCache.set(row.record, text); }
+  if (text === undefined) { text = row.kind === 'sheet' ? sheetText(row.record.workbook) : documentText(row.record.document); textCache.set(row.record, text); }
   return text;
 };
 
@@ -84,28 +116,32 @@ export type HomeOptions = {
   // Opens a new document with this Markdown or Word file imported, inside
   // this folder if one is given.
   onImport: (file: File, folder?: string) => void;
+  // The same for a CSV or Excel file, as a new spreadsheet.
+  onImportSheet: (file: File, folder?: string) => void;
 };
 
-type View = { tab: 'documents' } | { tab: 'folders'; folder?: string };
+type View = { tab: 'documents' } | { tab: 'sheets' } | { tab: 'folders'; folder?: string };
 
 const viewFromLocation = (): View => {
+  if (SHEETS_ROUTE.test(window.location.pathname)) return { tab: 'sheets' };
   const match = window.location.pathname.match(FOLDERS_ROUTE);
   if (!match) return { tab: 'documents' };
   return { tab: 'folders', folder: match[1] ? decodeURIComponent(match[1]) : undefined };
 };
 
-export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOut, onImport }: HomeOptions) {
+export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOut, onImport, onImportSheet }: HomeOptions) {
   document.title = APP_NAME;
   root.innerHTML = `
     <div class="home">
       <header class="home__bar">
-        <a class="home__brand" href="${APP_PATH}"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> ${esc(APP_NAME)}</a>
-        <label class="home__search"><span class="visually-hidden">Search documents</span><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" data-home-search placeholder="Search your documents" autocomplete="off"></label>
+        <a class="home__brand" href="${APP_PATH}" data-home-brand><i class="fa-solid fa-file-lines" aria-hidden="true"></i> <span>${esc(APP_NAME)}</span></a>
+        <label class="home__search"><span class="visually-hidden">Search</span><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" data-home-search placeholder="Search your documents" autocomplete="off"></label>
         <button type="button" class="home__account" data-home-account title="${esc(accountLabel ? `Signed in as ${accountLabel} — click to sign out` : 'Sign out')}" aria-label="Account">${avatarUrl ? `<img src="${esc(avatarUrl)}" alt="">` : '<i class="fa-solid fa-circle-user" aria-hidden="true"></i>'}</button>
       </header>
       <main>
         <nav class="home__tabs" aria-label="Views">
           <a class="home__tab" href="${APP_PATH}" data-home-tab="documents"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Documents</a>
+          <a class="home__tab" href="${SHEETS_PATH}" data-home-tab="sheets"><i class="fa-solid fa-table" aria-hidden="true"></i> Sheets</a>
           <a class="home__tab" href="${folderPath()}" data-home-tab="folders"><i class="fa-solid fa-folder" aria-hidden="true"></i> Folders</a>
         </nav>
         <nav class="home__crumbs" data-home-crumbs aria-label="Folder path" hidden></nav>
@@ -113,8 +149,9 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
           <h1 data-home-heading>Your documents</h1>
           <span class="home__actions">
             <label class="home__sort" title="Sort documents"><i class="fa-solid fa-arrow-down-wide-short" aria-hidden="true"></i><span class="visually-hidden">Sort documents by</span><select data-home-sort>${Object.entries(SORTS).map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select></label>
-            <button type="button" class="button" data-home-import title="Import a Markdown (.md) or Word (.docx) file as a new document"><i class="fa-solid fa-file-import" aria-hidden="true"></i> Import</button>
+            <button type="button" class="button" data-home-import title="Import a file"><i class="fa-solid fa-file-import" aria-hidden="true"></i> Import</button>
             <button type="button" class="button" data-home-new-folder hidden><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New folder</button>
+            <button type="button" class="button" data-home-new-sheet hidden><i class="fa-solid fa-table" aria-hidden="true"></i> New spreadsheet</button>
             <button type="button" class="button button--primary" data-home-new><i class="fa-solid fa-plus" aria-hidden="true"></i> New document</button>
           </span>
           <input type="file" data-home-import-file accept="${IMPORT_ACCEPT}" hidden>
@@ -136,6 +173,10 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const folderGrid = $('[data-home-folders]');
   const newFolderButton = $<HTMLButtonElement>('[data-home-new-folder]');
   const sortSelect = $<HTMLSelectElement>('[data-home-sort]');
+  const newDocButton = $<HTMLButtonElement>('[data-home-new]');
+  const newSheetButton = $<HTMLButtonElement>('[data-home-new-sheet]');
+  const importButton = $<HTMLButtonElement>('[data-home-import]');
+  const brand = $<HTMLAnchorElement>('[data-home-brand]');
 
   let sort = savedSort();
   sortSelect.value = sort;
@@ -176,20 +217,26 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   root.querySelectorAll<HTMLAnchorElement>('[data-home-tab]').forEach((tab) => { tab.dataset.nav = ''; });
 
   // --- New / import / account ---
-  $('[data-home-new]').addEventListener('click', () => {
+  const newFile = (kind: Kind) => {
     const rkey = createTid();
     const folder = currentFolder();
     if (folder) rememberNewDocumentFolder(rkey, folder);
-    window.location.assign(documentPath(rkey));
-  });
+    window.location.assign(kind === 'sheet' ? sheetPath(rkey) : documentPath(rkey));
+  };
+  newDocButton.addEventListener('click', () => newFile(view.tab === 'sheets' ? 'sheet' : 'document'));
+  newSheetButton.addEventListener('click', () => newFile('sheet'));
   const importInput = $<HTMLInputElement>('[data-home-import-file]');
-  $('[data-home-import]').addEventListener('click', () => importInput.click());
+  importButton.addEventListener('click', () => importInput.click());
   importInput.addEventListener('change', () => {
     const file = importInput.files?.[0];
     importInput.value = '';
     if (!file) return;
-    if (!isImportable(file)) { status.textContent = 'AT Drive: Docs can import Markdown (.md) and Word (.docx) files.'; return; }
-    onImport(file, currentFolder());
+    // Each tab imports its own kind of file; a folder takes either.
+    if (view.tab !== 'documents' && isSheetImportable(file)) { onImportSheet(file, currentFolder()); return; }
+    if (view.tab !== 'sheets' && isImportable(file)) { onImport(file, currentFolder()); return; }
+    status.textContent = view.tab === 'sheets' ? 'AT Drive: Sheets can import CSV (.csv, .tsv) and Excel (.xlsx) files.'
+      : view.tab === 'documents' ? 'AT Drive: Docs can import Markdown (.md) and Word (.docx) files.'
+        : 'AT Drive can import Markdown (.md) and Word (.docx) files as documents, and CSV (.csv, .tsv) and Excel (.xlsx) files as spreadsheets.';
   });
   $('[data-home-account]').addEventListener('click', () => {
     if (window.confirm(`Sign out${accountLabel ? ` of ${accountLabel}` : ''}?`)) onSignOut();
@@ -205,7 +252,8 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   // row's latest folder and tags, so quick clicks never undo each other.
   const saveRow = (row: Row) => {
     row.saving = (row.saving || Promise.resolve()).catch(() => {}).then(async () => {
-      row.record = await store.patchDocument(row.rkey, { folder: row.folder, tags: row.tags.length ? row.tags : undefined });
+      const patch = { folder: row.folder, tags: row.tags.length ? row.tags : undefined };
+      row.record = row.kind === 'sheet' ? await store.patchSheet(row.rkey, patch) : await store.patchDocument(row.rkey, patch);
     });
     row.saving.catch(showError);
     return row.saving;
@@ -253,11 +301,14 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     const item = document.createElement('li');
     item.className = 'doc-list__item';
     item.dataset.rkey = row.rkey;
+    item.dataset.kind = row.kind;
     const folder = row.folder ? folders.get(row.folder) : undefined;
     const date = sort === 'created' ? String(row.record.createdAt || row.updatedAt) : row.updatedAt;
     item.innerHTML = `
-      <a class="doc-list__link" href="${documentPath(row.rkey)}">
-        <i class="fa-solid fa-file-lines doc-list__icon" aria-hidden="true"></i>
+      <a class="doc-list__link" href="${linkOf(row)}">
+        ${row.kind === 'sheet'
+          ? '<i class="fa-solid fa-table doc-list__icon doc-list__icon--sheet" aria-hidden="true" title="Spreadsheet"></i>'
+          : '<i class="fa-solid fa-file-lines doc-list__icon" aria-hidden="true" title="Document"></i>'}
         <span class="doc-list__text">
           <span class="doc-list__title">${highlightHtml(row.title, query)}</span>
           ${snippet ? `<span class="doc-list__snippet">${highlightHtml(snippet, query)}</span>` : ''}
@@ -273,8 +324,8 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         <button type="button" class="doc-list__action doc-list__action--danger" data-delete title="Delete" aria-label="Delete ${esc(row.title)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </span>`;
     const labels = item.querySelector<HTMLElement>('[data-labels]')!;
-    // The Documents tab says where each document is; inside a folder that's obvious.
-    if (folder && view.tab === 'documents') {
+    // The Documents and Sheets tabs say where each file is; inside a folder that's obvious.
+    if (folder && view.tab !== 'folders') {
       const where = document.createElement('span');
       where.className = 'doc-list__folder';
       where.title = `In ${folderAncestors(folders, folder.rkey).map((f) => f.name).join(' › ')}`;
@@ -317,9 +368,12 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     const item = document.createElement('li');
     item.className = 'folder-card';
     const inside = folderDescendants(folders, folder.rkey);
-    const docCount = rows.filter((row) => row.folder && inside.has(row.folder)).length;
+    const contained = rows.filter((row) => row.folder && inside.has(row.folder));
+    const docCount = contained.filter((row) => row.kind === 'document').length;
+    const sheetCount = contained.length - docCount;
     const subCount = folderChildren(folders, folder.rkey).length;
-    const detail = [subCount ? plural(subCount, 'folder') : '', plural(docCount, 'document')].filter(Boolean).join(' · ');
+    const detail = [subCount ? plural(subCount, 'folder') : '', docCount || !sheetCount ? plural(docCount, 'document') : '', sheetCount ? plural(sheetCount, 'spreadsheet') : '']
+      .filter(Boolean).join(' · ');
     item.innerHTML = `
       <a class="folder-card__link" href="${folderPath(folder.rkey)}" data-nav>
         <i class="fa-solid fa-folder folder-card__icon" aria-hidden="true"></i>
@@ -384,7 +438,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     const manage = document.createElement('button');
     manage.type = 'button';
     manage.className = 'home__tags-link';
-    manage.innerHTML = `<i class="fa-solid fa-${all.length ? 'pen' : 'tag'}" aria-hidden="true"></i> ${all.length ? 'Edit tags' : 'Make tags to sort your documents'}`;
+    manage.innerHTML = `<i class="fa-solid fa-${all.length ? 'pen' : 'tag'}" aria-hidden="true"></i> ${all.length ? 'Edit tags' : `Make tags to sort your ${view.tab === 'sheets' ? 'spreadsheets' : 'documents'}`}`;
     manage.addEventListener('click', manageTags);
     tagBar.append(manage);
   };
@@ -426,17 +480,33 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     let shownFolders: Folder[] = [];
     let empty: string;
 
-    if (view.tab === 'documents') {
-      document.title = APP_NAME;
-      heading.textContent = 'Your documents';
+    const sheets = view.tab === 'sheets';
+    const appName = sheets ? 'AT Drive: Sheets' : APP_NAME;
+    brand.href = sheets ? SHEETS_PATH : APP_PATH;
+    brand.querySelector('i')!.className = `fa-solid ${sheets ? 'fa-table' : 'fa-file-lines'}`;
+    brand.querySelector('span')!.textContent = appName;
+    search.placeholder = sheets ? 'Search your spreadsheets' : view.tab === 'folders' ? 'Search this folder' : 'Search your documents';
+    newDocButton.innerHTML = `<i class="fa-solid fa-plus" aria-hidden="true"></i> ${sheets ? 'New spreadsheet' : 'New document'}`;
+    newSheetButton.hidden = view.tab !== 'folders';
+    importInput.accept = sheets ? SHEET_IMPORT_ACCEPT : view.tab === 'folders' ? `${IMPORT_ACCEPT},${SHEET_IMPORT_ACCEPT}` : IMPORT_ACCEPT;
+    importButton.title = sheets ? 'Import a CSV or Excel (.xlsx) file as a new spreadsheet'
+      : view.tab === 'folders' ? 'Import a Markdown, Word, CSV or Excel file into this folder'
+        : 'Import a Markdown (.md) or Word (.docx) file as a new document';
+
+    if (view.tab !== 'folders') {
+      const kind: Kind = sheets ? 'sheet' : 'document';
+      const noun = sheets ? 'spreadsheets' : 'documents';
+      document.title = appName;
+      heading.textContent = `Your ${noun}`;
       crumbs.hidden = true;
       newFolderButton.hidden = true;
       tagBar.hidden = !loaded;
       renderTagBar();
-      docs = rows.filter((row) => [...tagFilter].every((key) => row.tags.includes(key)) && docMatches(row));
-      empty = !rows.length ? 'You have no documents yet. Start a new one.'
-        : searching ? `No documents match “${search.value.trim()}”${tagFilter.size ? ' with those tags' : ''}.`
-          : 'No documents have all of those tags.';
+      const ofKind = rows.filter((row) => row.kind === kind);
+      docs = ofKind.filter((row) => [...tagFilter].every((key) => row.tags.includes(key)) && docMatches(row));
+      empty = !ofKind.length ? `You have no ${noun} yet. Start a new one.`
+        : searching ? `No ${noun} match “${search.value.trim()}”${tagFilter.size ? ' with those tags' : ''}.`
+          : `No ${noun} have all of those tags.`;
     } else {
       const folder = currentFolder();
       const missing = view.folder && loaded && !folder;
@@ -452,8 +522,8 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         && docMatches(row));
       empty = missing ? 'That folder no longer exists.'
         : searching ? `Nothing here matches “${search.value.trim()}”.`
-          : folder ? 'This folder is empty. Move documents here with the folder button on a document, or start a new one.'
-            : !folders.size ? 'You have no folders yet. Make one to sort your documents.' : '';
+          : folder ? 'This folder is empty. Move documents and spreadsheets here with the folder button on one, or start a new one.'
+            : !folders.size ? 'You have no folders yet. Make one to sort your documents and spreadsheets.' : '';
     }
 
     folderGrid.replaceChildren(...shownFolders.map(folderItem));
@@ -467,6 +537,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
 
   // --- Document actions ---
   const rename = async (row: Row) => {
+    if (row.kind === 'sheet') { await renameSheet(row); return; }
     const name = window.prompt('Rename document:', row.title === 'Untitled document' ? '' : row.title);
     if (name === null) return;
     const title = name.trim();
@@ -492,6 +563,31 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     }
   };
 
+  const renameSheet = async (row: Row) => {
+    const name = window.prompt('Rename spreadsheet:', row.title === 'Untitled spreadsheet' ? '' : row.title);
+    if (name === null) return;
+    const title = name.trim();
+    try {
+      const updatedAt = new Date().toISOString();
+      const record = await store.patchSheet(row.rkey, { title, updatedAt });
+      try { localStorage.removeItem(backupKeyOf(store.did, row)); } catch { /* best effort */ }
+      row.title = title || 'Untitled spreadsheet';
+      row.record = record;
+      row.updatedAt = updatedAt;
+      let sharedError = '';
+      try {
+        const existing = await store.getShare(row.rkey, 'sheet');
+        if (existing) await store.putShare(row.rkey, { ...existing, title, updatedAt }, 'sheet');
+      } catch (error) {
+        sharedError = error instanceof PermissionError ? '' : errorMessage(error);
+      }
+      if (sharedError) notice = `Renamed, but the shared copy still has the old title: ${sharedError}`;
+      render();
+    } catch (error) {
+      showError(error);
+    }
+  };
+
   // Retitles the public copy, if the document is shared. Returns why it
   // couldn't, if it couldn't. Without the sharing permission nothing can be
   // shared, so there's nothing to update.
@@ -510,14 +606,22 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const makeCopy = async (row: Row, button: HTMLButtonElement) => {
     button.disabled = true;
     try {
-      const latest = await store.getDocument(row.rkey) || row.record;
       const rkey = createTid();
-      const record = copyOfRecord(latest, new Date().toISOString());
-      await store.putDocument(rkey, record);
-      rows.unshift(rowFrom({ rkey, value: record }));
+      const now = new Date().toISOString();
+      if (row.kind === 'sheet') {
+        const latest = await store.getSheet(row.rkey) || row.record;
+        const record = { ...latest, createdAt: now, updatedAt: now, title: `Copy of ${row.title}` };
+        await store.putSheet(rkey, record);
+        rows.unshift(sheetRowFrom({ rkey, value: record }));
+      } else {
+        const latest = await store.getDocument(row.rkey) || row.record;
+        const record = copyOfRecord(latest, now);
+        await store.putDocument(rkey, record);
+        rows.unshift(rowFrom({ rkey, value: record }));
+      }
       notice = '';
       render();
-      const item = list.querySelector<HTMLElement>(`[data-rkey="${CSS.escape(rkey)}"]`);
+      const item = list.querySelector<HTMLElement>(`[data-kind="${row.kind}"][data-rkey="${CSS.escape(rkey)}"]`);
       item?.classList.add('is-new');
       item?.scrollIntoView({ block: 'nearest' });
       item?.querySelector<HTMLElement>('.doc-list__link')?.focus({ preventScroll: true });
@@ -532,9 +636,9 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     if (!window.confirm(`Delete “${row.title}” and its version history? This cannot be undone.`)) return;
     item.querySelectorAll('button').forEach((button) => { button.disabled = true; });
     try {
-      await store.deleteDocument(row.rkey);
-      try { localStorage.removeItem(`docs:backup:${store.did}:${row.rkey}`); } catch { /* best effort */ }
-      rows = rows.filter((other) => other.rkey !== row.rkey);
+      if (row.kind === 'sheet') await store.deleteSheet(row.rkey); else await store.deleteDocument(row.rkey);
+      try { localStorage.removeItem(backupKeyOf(store.did, row)); } catch { /* best effort */ }
+      rows = rows.filter((other) => other !== row);
       render();
     } catch (error) {
       showError(error);
@@ -549,7 +653,10 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     const where = parent ? `“${folders.get(parent)!.name}”` : 'the top level';
     const docs = rows.filter((row) => row.folder === folder.rkey);
     const subfolders = folderChildren(folders, folder.rkey);
-    const contents = [subfolders.length ? plural(subfolders.length, 'folder') : '', docs.length ? plural(docs.length, 'document') : ''].filter(Boolean).join(' and ');
+    const docCount = docs.filter((row) => row.kind === 'document').length;
+    const sheetCount = docs.length - docCount;
+    const parts = [subfolders.length ? plural(subfolders.length, 'folder') : '', docCount ? plural(docCount, 'document') : '', sheetCount ? plural(sheetCount, 'spreadsheet') : ''].filter(Boolean);
+    const contents = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts.join('');
     if (!window.confirm(`Delete the folder “${folder.name}”?${contents ? ` Its ${contents} will move to ${where}.` : ''}`)) return;
     try {
       for (const child of subfolders) child.parent = parent;
@@ -569,9 +676,10 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   // --- Load ---
   const load = async () => {
     try {
-      // Folders and tags are extras: if they can't load, the documents still do.
-      const [docs, folderRecords, tagRecords] = await Promise.all([
+      // Spreadsheets, folders and tags are extras: if they can't load, the documents still do.
+      const [docs, sheetRecords, folderRecords, tagRecords] = await Promise.all([
         store.listDocuments(),
+        store.listSheets().catch((error) => { notice = `Spreadsheets couldn't load: ${errorMessage(error)}`; return []; }),
         store.listFolders().catch((error) => { notice = `Folders couldn't load: ${errorMessage(error)}`; return undefined; }),
         store.listTags().catch((error) => { notice = `Tags couldn't load: ${errorMessage(error)}`; return undefined; }),
       ]);
@@ -583,7 +691,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         tags.clear();
         for (const tag of tagRecords.map(tagFrom)) tags.set(tag.rkey, tag);
       }
-      rows = docs.map(rowFrom).sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+      rows = [...docs.map(rowFrom), ...sheetRecords.map(sheetRowFrom)].sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
       loaded = true;
       render();
     } catch (error) {

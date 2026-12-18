@@ -769,3 +769,119 @@ body.is-og { overflow: hidden; }
   .doc-list__action { width: 30px; }
   .folder-grid { grid-template-columns: 1fr; }
 }
+
+/* AT Drive: Sheets — the spreadsheet editor at /app/sheets/{rkey}. It shares
+   the document editor's bar, toolbar, side panel and dialogs. */
+:root { --grid-line: rgba(111, 99, 53, .2); --grid-head: #f3ece0; --grid-sel: rgba(111, 99, 53, .14); --grid-match: rgba(217, 164, 65, .35); }
+@media (prefers-color-scheme: dark) { :root { --grid-line: rgba(178, 172, 136, .2); --grid-head: #33241a; --grid-sel: rgba(178, 172, 136, .2); } }
+body.is-sheet { --sheet-formula-h: 34px; --sheet-tabs-h: 38px; --sheet-top: calc(var(--doc-top) + var(--sheet-formula-h)); overflow: hidden; }
+.sheet-bar__title { field-sizing: content; font: 600 17px Lora, serif; max-width: 40vw; min-width: 160px; }
+.sheet-bar__title:focus { border-color: var(--accent); outline: none; }
+.sheet-bar__title::placeholder { color: var(--muted); opacity: 1; }
+.sheet-toolbar__text { font: 600 12px var(--ui-font) !important; gap: 1px; }
+.sheet-toolbar__text i { font-size: 8px; }
+.sheet-toolbar__format { width: 118px; }
+.sheet-color { align-items: center; border-radius: 4px; cursor: pointer; display: inline-flex; flex: none; flex-direction: column; font-size: 13px; gap: 1px; height: 28px; justify-content: center; position: relative; width: 30px; }
+.sheet-color:hover { background: rgba(178, 172, 136, .18); }
+.sheet-color__bar { border: 1px solid var(--line); border-radius: 1px; height: 4px; width: 16px; }
+.sheet-color input { border: 0; cursor: pointer; height: 100%; inset: 0; opacity: 0; padding: 0; position: absolute; width: 100%; }
+
+.sheet-formula { align-items: stretch; background: var(--paper); border-bottom: 1px solid var(--line); border-top: 1px solid var(--line); display: flex; height: var(--sheet-formula-h); left: 0; position: fixed; right: 0; top: var(--doc-top); z-index: 285; }
+.sheet-formula__name { background: transparent; border: 0; border-right: 1px solid var(--line); color: var(--ink); font: 600 13px var(--ui-font); padding: 0 10px; text-align: center; width: 104px; }
+.sheet-formula__name:focus, .sheet-formula__input:focus { box-shadow: inset 0 -2px 0 var(--accent); outline: none; }
+.sheet-formula__fx { align-items: center; border-right: 1px solid var(--line); color: var(--muted); display: flex; font: italic 600 14px Lora, serif; padding: 0 10px; }
+.sheet-formula__input { background: transparent; border: 0; color: var(--ink); flex: 1; font: 14px/32px var(--ui-font); height: 100%; overflow: hidden; padding: 0 10px; resize: none; white-space: pre; }
+
+.sheet-body.doc-workspace { background: var(--paper); bottom: var(--sheet-tabs-h); left: 0; min-height: 0; padding: 0; position: fixed; right: 0; top: var(--sheet-top); }
+.sheet-editor.has-side .sheet-body.doc-workspace { right: var(--doc-side-w); }
+.sheet-editor .doc-side { bottom: var(--sheet-tabs-h); top: var(--sheet-top); }
+.sheet-grid-box { inset: 0; position: absolute; }
+.sheet-find { top: calc(var(--sheet-top) + 8px); }
+
+.sheet-scroll { background: var(--paper); overflow: auto; overscroll-behavior: contain; position: relative; }
+.sheet-scroll:focus { outline: none; }
+.sheet-grid { border-collapse: separate; border-spacing: 0; color: var(--ink); font: 13px var(--ui-font); table-layout: fixed; user-select: none; }
+.sheet-grid td, .sheet-grid th { background-color: var(--paper); border-bottom: 1px solid var(--grid-line); border-right: 1px solid var(--grid-line); height: 24px; line-height: 23px; overflow: hidden; padding: 0 5px; white-space: nowrap; }
+.sheet-grid th { background-color: var(--grid-head); color: var(--muted); font-size: 12px; font-weight: 600; text-align: center; }
+.sheet-grid thead th { position: sticky; top: 0; z-index: 3; }
+.sheet-grid th[scope="row"] { left: 0; padding: 0 2px; position: sticky; z-index: 2; }
+.sheet-grid thead th[scope="row"] { z-index: 4; }
+.sheet-grid thead td { position: sticky; z-index: 2; }
+.sheet-grid td.is-frozen-col { position: sticky; z-index: 1; }
+.sheet-grid thead td.is-frozen-col { z-index: 3; }
+.sheet-grid thead th.is-frozen-col { z-index: 4; }
+.sheet-grid .sheet-grid__corner { left: 0; z-index: 5; }
+.sheet-grid .is-frozen-edge-row { border-bottom: 2px solid var(--line-strong); }
+.sheet-grid .is-frozen-edge-col { border-right: 2px solid var(--line-strong); }
+.sheet-grid th.is-sel { background-color: var(--paper-deep); box-shadow: inset 0 -2px 0 var(--accent); color: var(--ink); }
+.sheet-grid th[scope="row"].is-sel { box-shadow: inset -2px 0 0 var(--accent); }
+.sheet-grid td.is-sel { background-image: linear-gradient(var(--grid-sel), var(--grid-sel)); }
+.sheet-grid td.is-active { box-shadow: inset 0 0 0 2px var(--accent); }
+.sheet-grid td.is-error { color: var(--danger); cursor: help; font-weight: 600; }
+.sheet-grid td.is-match { background-image: linear-gradient(var(--grid-match), var(--grid-match)); }
+.sheet-grid td.is-current-match { background-image: linear-gradient(rgba(217, 164, 65, .75), rgba(217, 164, 65, .75)); }
+.sheet-grid__spacer td { background: transparent; border: 0; padding: 0; }
+.sheet-grid__resize { bottom: 0; cursor: col-resize; position: absolute; right: 0; top: 0; width: 6px; }
+.sheet-grid__resize:hover { background: var(--accent); }
+body.is-resizing-col, body.is-resizing-col * { cursor: col-resize !important; user-select: none; }
+
+.sheet-cell-editor { background: var(--paper); border: 2px solid var(--accent); box-shadow: 0 4px 14px rgba(0, 0, 0, .25); color: var(--ink); field-sizing: content; font: 13px/20px var(--ui-font); max-height: 240px; outline: none; padding: 0 4px; position: absolute; resize: none; white-space: pre; z-index: 6; }
+.sheet-suggest { background: var(--paper); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 12px 32px rgba(0, 0, 0, .35); list-style: none; margin: 0; max-width: min(460px, calc(100vw - 16px)); padding: 4px; position: absolute; z-index: 320; }
+.sheet-suggest li { border-radius: 5px; cursor: pointer; display: grid; gap: 1px; padding: 5px 9px; }
+.sheet-suggest li[aria-selected="true"], .sheet-suggest li:hover { background: var(--paper-deep); }
+.sheet-suggest strong { font: 600 13px ui-monospace, monospace; }
+.sheet-suggest span { color: var(--muted); font-size: 12px; }
+
+.sheet-tabs { align-items: center; background: var(--grid-head); border-top: 1px solid var(--line); bottom: 0; display: flex; gap: 6px; height: var(--sheet-tabs-h); left: 0; padding: 0 8px; position: fixed; right: 0; z-index: 290; }
+.sheet-tabs__add { align-items: center; background: transparent; border: 0; border-radius: 50%; color: var(--ink); cursor: pointer; display: inline-flex; flex: none; height: 30px; justify-content: center; width: 30px; }
+.sheet-tabs__add:hover { background: var(--paper-deep); }
+.sheet-tabs__list { display: flex; flex: 1; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.sheet-tabs__list::-webkit-scrollbar { display: none; }
+.sheet-tab { align-items: center; background: transparent; border: 0; border-radius: 0 0 6px 6px; color: var(--muted); cursor: pointer; display: inline-flex; flex: none; font: 600 13px var(--ui-font); gap: 6px; height: 30px; padding: 0 12px; white-space: nowrap; }
+.sheet-tab:hover { background: var(--paper-deep); color: var(--ink); }
+.sheet-tab[aria-selected="true"] { background: var(--paper); box-shadow: inset 0 2px 0 var(--accent); color: var(--accent); }
+.sheet-tab__menu { border-radius: 3px; font-size: 11px; opacity: .65; padding: 0 3px; }
+.sheet-tab__menu:hover { background: var(--paper-deep); opacity: 1; }
+.sheet-tabs__summary { color: var(--muted); flex: none; font-size: 13px; max-width: 50vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.sheet-version-viewer.doc-version-viewer { background: var(--paper); bottom: var(--sheet-tabs-h); display: flex; flex-direction: column; left: 0; padding: 0; position: fixed; right: var(--doc-side-w); top: var(--sheet-top); z-index: 250; }
+.sheet-version-viewer .doc-version-viewer__bar { border-bottom: 1px solid var(--line); padding: 8px 12px; }
+.sheet-version-viewer__body { flex: 1; min-height: 0; position: relative; }
+.sheet-viewer { display: flex; flex-direction: column; height: 100%; }
+.sheet-viewer__grid { flex: 1; min-height: 0; }
+.sheet-viewer__tabs { background: var(--grid-head); border-top: 1px solid var(--line); flex: none; padding: 2px 8px 4px; }
+
+.sheet-functions .doc-dialog__card { display: flex; flex-direction: column; max-height: min(640px, calc(100vh - 48px)); }
+.sheet-functions__search { background: var(--paper-deep); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font: inherit; margin-bottom: 10px; padding: 8px 10px; }
+.sheet-functions__list { flex: 1; list-style: none; margin: 0; min-height: 0; overflow-y: auto; padding: 0; }
+.sheet-functions__list button { background: transparent; border: 0; border-bottom: 1px solid var(--line); color: var(--ink); cursor: pointer; display: grid; gap: 2px; padding: 8px 6px; text-align: left; width: 100%; }
+.sheet-functions__list button:hover { background: var(--paper-deep); }
+.sheet-functions__list code { font: 600 13px ui-monospace, monospace; }
+.sheet-functions__list span { color: var(--muted); font-size: 13px; }
+
+/* The home page lists spreadsheets with a table icon. */
+.doc-list__icon--sheet { color: #3f7d4e; }
+@media (prefers-color-scheme: dark) { .doc-list__icon--sheet { color: #8fcf9b; } }
+
+/* A shared spreadsheet: /app/sheets/{did}/{rkey} */
+body.is-shared-sheet { overflow: hidden; }
+.shared-sheet { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+.shared-sheet__view { flex: 1; min-height: 0; }
+.shared-sheet .shared-bar { flex: none; }
+.shared-sheet__cell { align-items: stretch; border-bottom: 1px solid var(--line); border-top: 1px solid var(--line); display: flex; flex: none; height: 30px; }
+.shared-sheet__cell span { align-items: center; display: flex; padding: 0 10px; }
+.shared-sheet__cell [data-shared-cell-name] { border-right: 1px solid var(--line); font-weight: 600; justify-content: center; width: 90px; }
+.shared-sheet__cell [data-shared-cell-value] { color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shared-sheet.is-og .shared-bar__actions, .shared-sheet.is-og .shared-sheet__cell { display: none; }
+
+@media (max-width: 899px) {
+  .sheet-editor.has-side .sheet-body.doc-workspace { right: 0; }
+  .sheet-version-viewer.doc-version-viewer { right: 0; }
+  .sheet-formula__name { width: 72px; }
+  .sheet-bar__title { max-width: 100%; min-width: 80px; }
+  .sheet-tabs__summary { display: none; }
+}
+@media (pointer: coarse) {
+  .sheet-color { height: 36px; width: 36px; }
+  .sheet-formula__input, .sheet-formula__name, .sheet-cell-editor { font-size: 16px; }
+}

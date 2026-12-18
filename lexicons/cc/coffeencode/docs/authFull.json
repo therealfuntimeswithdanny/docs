@@ -5,14 +5,19 @@
     "main": {
       "type": "permission-set",
       "title": "AT Drive: Docs",
-      "detail": "Share documents, comment on shared documents, and keep folders and tags.",
+      "detail": "Share documents and spreadsheets, comment on shared documents, and keep folders and tags.",
       "permissions": [
         {
           "type": "permission",
           "resource": "repo",
-          "action": ["create", "update", "delete"],
+          "action": [
+            "create",
+            "update",
+            "delete"
+          ],
           "collection": [
             "cc.coffeencode.docs.share",
+            "cc.coffeencode.docs.sheetShare",
             "cc.coffeencode.docs.comment",
             "cc.coffeencode.docs.folder",
             "cc.coffeencode.docs.tag"

@@ -1,7 +1,10 @@
 import config from '../../app.config.json' with { type: 'json' };
 import {
-  fetchSharedDocument, previewImagePath, sharedPath, shareDescription, type SharedDocument,
+  fetchSharedDocument, previewImagePath, sharedPath, shareDescription,
 } from '../shared/share.ts';
+import {
+  fetchSharedSheet, sharedSheetPath, sheetPreviewImagePath, sheetShareDescription,
+} from '../shared/sheetShare.ts';
 
 // Shared documents, as the Worker serves them:
 // - /app/document/{did}/{rkey} is the app shell with link preview tags (title,
@@ -10,6 +13,8 @@ import {
 // - /og/{did}/{rkey}.png is that screenshot: Browser Run renders the page in
 //   its ?view=og layout, and R2 keeps one image per record version (CID),
 //   under sessions/{the shared page's URL without https://}/{cid}.png.
+// Shared spreadsheets work the same way, at /app/sheets/{did}/{rkey} and
+// /og/sheet/{did}/{rkey}.png.
 
 export type ShareEnv = { ASSETS: Fetcher; BROWSER?: BrowserRun; PREVIEWS?: R2Bucket };
 
@@ -25,14 +30,47 @@ export const inlineJson = (value: unknown) => JSON.stringify(value)
   .replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')
   .replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 
-export function previewTags(shared: SharedDocument, origin: string): string {
-  const description = shareDescription(shared.document) || `A document shared with ${config.name}.`;
+export type ShareKind = 'document' | 'sheet';
+
+// What the Worker needs to know about one shared record, of either kind.
+type Shared = { did: string; rkey: string; cid?: string; title: string } & Record<string, unknown>;
+
+type KindInfo = {
+  siteName: string;
+  fetch: (did: string, rkey: string) => Promise<Shared | undefined>;
+  describe: (shared: Shared) => string;
+  path: (did: string, rkey: string) => string;
+  imagePath: (did: string, rkey: string) => string;
+};
+
+const SHEETS_NAME = 'AT Drive: Sheets';
+
+const KINDS: Record<ShareKind, KindInfo> = {
+  document: {
+    siteName: config.name,
+    fetch: fetchSharedDocument,
+    describe: (shared) => shareDescription(shared.document as Record<string, unknown>) || `A document shared with ${config.name}.`,
+    path: sharedPath,
+    imagePath: previewImagePath,
+  },
+  sheet: {
+    siteName: SHEETS_NAME,
+    fetch: fetchSharedSheet,
+    describe: (shared) => sheetShareDescription(shared.workbook as Record<string, unknown>) || `A spreadsheet shared with ${SHEETS_NAME}.`,
+    path: sharedSheetPath,
+    imagePath: sheetPreviewImagePath,
+  },
+};
+
+export function previewTags(shared: Shared, origin: string, kind: ShareKind = 'document'): string {
+  const info = KINDS[kind];
+  const description = info.describe(shared);
   const version = shared.cid ? `?v=${encodeURIComponent(shared.cid.slice(-12))}` : '';
-  const image = `${origin}${previewImagePath(shared.did, shared.rkey)}${version}`;
-  const url = `${origin}${sharedPath(shared.did, shared.rkey)}`;
+  const image = `${origin}${info.imagePath(shared.did, shared.rkey)}${version}`;
+  const url = `${origin}${info.path(shared.did, shared.rkey)}`;
   const tags: Array<[string, string, string]> = [
     ['property', 'og:type', 'article'],
-    ['property', 'og:site_name', config.name],
+    ['property', 'og:site_name', info.siteName],
     ['property', 'og:title', shared.title],
     ['property', 'og:description', description],
     ['property', 'og:url', url],
@@ -51,24 +89,24 @@ export function previewTags(shared: SharedDocument, origin: string): string {
   ].join('\n  ');
 }
 
-export async function sharedPage(env: ShareEnv, request: Request, did: string, rkey: string): Promise<Response> {
+export async function sharedPage(env: ShareEnv, request: Request, did: string, rkey: string, kind: ShareKind = 'document'): Promise<Response> {
   const url = new URL(request.url);
+  const info = KINDS[kind];
   const [shared, shell] = await Promise.all([
-    fetchSharedDocument(did, rkey).catch(() => undefined),
+    info.fetch(did, rkey).catch(() => undefined),
     env.ASSETS.fetch(new Request(new URL('/app', url), request)),
   ]);
   const data = shared ? { ...shared } : null;
   let rewriter = new HTMLRewriter().on('head', {
     element(head) {
       head.append(`<script type="application/json" id="docs-shared">${inlineJson(data)}</script>`, { html: true });
-      if (shared) head.append(previewTags(shared, url.origin), { html: true });
+      if (shared) head.append(previewTags(shared, url.origin, kind), { html: true });
     },
   });
   if (shared) {
-    const description = shareDescription(shared.document) || `A document shared with ${config.name}.`;
     rewriter = rewriter
-      .on('title', { element(title) { title.setInnerContent(`${shared.title} - ${config.name}`); } })
-      .on('meta[name="description"]', { element(meta) { meta.setAttribute('content', description); } });
+      .on('title', { element(title) { title.setInnerContent(`${shared.title} - ${info.siteName}`); } })
+      .on('meta[name="description"]', { element(meta) { meta.setAttribute('content', info.describe(shared)); } });
   }
   const response = rewriter.transform(shell);
   const headers = new Headers(response.headers);
@@ -78,21 +116,25 @@ export async function sharedPage(env: ShareEnv, request: Request, did: string, r
 }
 
 // R2 folder for one shared document's images, e.g.
-// sessions/docs.coffeencode.cc/app/document/did:plc:abc/3l/
-export const previewImagePrefix = (url: URL, did: string, rkey: string) =>
-  `sessions/${url.host}${sharedPath(did, rkey)}/`;
+// sessions/docs.coffeencode.cc/app/document/did:plc:abc/3l/ (or
+// …/app/sheets/did:plc:abc/3l/ for a spreadsheet).
+export const previewImagePrefix = (url: URL, did: string, rkey: string, kind: ShareKind = 'document') =>
+  `sessions/${url.host}${KINDS[kind].path(did, rkey)}/`;
 
 const fallback = (url: URL) => Response.redirect(new URL(FALLBACK_IMAGE, url).toString(), 302);
 
-export async function previewImage(env: ShareEnv, request: Request, ctx: { waitUntil(promise: Promise<unknown>): void }, did: string, rkey: string): Promise<Response> {
+export async function previewImage(
+  env: ShareEnv, request: Request, ctx: { waitUntil(promise: Promise<unknown>): void }, did: string, rkey: string, kind: ShareKind = 'document',
+): Promise<Response> {
   const url = new URL(request.url);
-  const shared = await fetchSharedDocument(did, rkey).catch(() => undefined);
+  const info = KINDS[kind];
+  const shared = await info.fetch(did, rkey).catch(() => undefined);
   if (!shared) {
-    ctx.waitUntil(purgePreviewImages(env, request, did, rkey).catch(() => {}));
+    ctx.waitUntil(purgePreviewImages(env, request, did, rkey, kind).catch(() => {}));
     return new Response('Not found', { status: 404 });
   }
 
-  const prefix = previewImagePrefix(url, did, rkey);
+  const prefix = previewImagePrefix(url, did, rkey, kind);
   const key = `${prefix}${shared.cid || 'latest'}.png`;
   const headers = new Headers({
     'Content-Type': 'image/png',
@@ -105,7 +147,7 @@ export async function previewImage(env: ShareEnv, request: Request, ctx: { waitU
 
   try {
     const shot = await env.BROWSER.quickAction('screenshot', {
-      url: `${url.origin}${sharedPath(did, rkey)}?view=og`,
+      url: `${url.origin}${info.path(did, rkey)}?view=og`,
       viewport: { width: OG_WIDTH, height: OG_HEIGHT },
       gotoOptions: { waitUntil: 'networkidle0', timeout: 20000 },
       waitForSelector: { selector: '[data-shared-ready]', timeout: 15000 },
@@ -131,10 +173,10 @@ export async function previewImage(env: ShareEnv, request: Request, ctx: { waitU
 
 // Deletes a document's preview images once it is no longer shared. Anyone
 // may ask, since it only acts when the public record is gone.
-export async function purgePreviewImages(env: ShareEnv, request: Request, did: string, rkey: string): Promise<Response> {
-  if (await fetchSharedDocument(did, rkey).catch(() => undefined)) return new Response('Still shared', { status: 409 });
+export async function purgePreviewImages(env: ShareEnv, request: Request, did: string, rkey: string, kind: ShareKind = 'document'): Promise<Response> {
+  if (await KINDS[kind].fetch(did, rkey).catch(() => undefined)) return new Response('Still shared', { status: 409 });
   if (env.PREVIEWS) {
-    const listed = await env.PREVIEWS.list({ prefix: previewImagePrefix(new URL(request.url), did, rkey) });
+    const listed = await env.PREVIEWS.list({ prefix: previewImagePrefix(new URL(request.url), did, rkey, kind) });
     const keys = listed.objects.map((object) => object.key);
     if (keys.length) await env.PREVIEWS.delete(keys);
   }

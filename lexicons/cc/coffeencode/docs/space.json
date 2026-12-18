@@ -6,13 +6,15 @@
       "type": "space",
       "key": "literal:self",
       "title": "AT Drive: Docs",
-      "description": "A person's private AT Drive: Docs workspace. Each account has one, governed by a personalspace policy, so only that account can read it. It holds their documents, saved versions, spelling dictionary, folders and tags.",
+      "description": "A person's private AT Drive workspace. Each account has one, governed by a personalspace policy, so only that account can read it. It holds their documents and spreadsheets, saved versions, spelling dictionary, folders and tags.",
       "collections": [
         "cc.coffeencode.docs.document",
         "cc.coffeencode.docs.version",
         "cc.coffeencode.docs.dictionary",
         "cc.coffeencode.docs.folder",
-        "cc.coffeencode.docs.tag"
+        "cc.coffeencode.docs.tag",
+        "cc.coffeencode.docs.sheet",
+        "cc.coffeencode.docs.sheetVersion"
       ]
     }
   }

@@ -20,17 +20,25 @@ const parseAlign = (dom: HTMLElement): Alignment => {
 
 // Paragraph layout for prose: a first-line indent, and line spacing where null
 // keeps the editor's default. Only paragraphs carry these.
-export const LINE_HEIGHTS = [1.15, 1.5, 2] as const;
+// Line spacing is a percentage of the font size (115 means 1.15 lines). It is
+// a whole number because AT Protocol records can't hold decimals: a PDS
+// rejects any record with one, so 1.15 or 1.5 would make every save fail.
+export const LINE_HEIGHTS = [115, 150, 200] as const;
 export type LineHeight = typeof LINE_HEIGHTS[number] | null;
-const parseLineHeight = (dom: HTMLElement): LineHeight => {
-  const value = Number.parseFloat(dom.style?.lineHeight);
-  return (LINE_HEIGHTS as readonly number[]).includes(value) ? value as LineHeight : null;
+// Reads a stored percentage, a multiplier (1.15, from documents saved before
+// spacing became a percentage), or a CSS line-height ("1.5", "150%").
+export const lineHeightFrom = (value: unknown): LineHeight => {
+  const number = typeof value === 'number' ? value : typeof value === 'string' ? Number.parseFloat(value) : Number.NaN;
+  if (!Number.isFinite(number) || number <= 0) return null;
+  const isPercent = typeof value === 'string' ? value.trim().endsWith('%') : number > 4;
+  const percent = Math.round(isPercent ? number : number * 100);
+  return (LINE_HEIGHTS as readonly number[]).includes(percent) ? percent as LineHeight : null;
 };
 const paragraphStyle = (node: PMNode) => {
   const styles: string[] = [];
   if (node.attrs.align && node.attrs.align !== 'left') styles.push(`text-align:${node.attrs.align}`);
   if (node.attrs.indent) styles.push('text-indent:2em');
-  if (node.attrs.lineHeight) styles.push(`line-height:${node.attrs.lineHeight}`);
+  if (node.attrs.lineHeight) styles.push(`line-height:${node.attrs.lineHeight / 100}`);
   return styles.length ? { style: styles.join(';') } : {};
 };
 
@@ -85,7 +93,7 @@ const nodes: Record<string, NodeSpec> = {
       tag: 'p',
       getAttrs: (dom) => {
         const el = dom as HTMLElement;
-        return { align: parseAlign(el), indent: el.style?.textIndent === '2em', lineHeight: parseLineHeight(el) };
+        return { align: parseAlign(el), indent: el.style?.textIndent === '2em', lineHeight: lineHeightFrom(el.style?.lineHeight) };
       },
     }],
   },

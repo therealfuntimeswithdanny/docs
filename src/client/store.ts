@@ -11,7 +11,7 @@ import { previewImagePath, SHARE_COLLECTION } from '../shared/share.ts';
 
 export const DOCUMENT_COLLECTION = 'cc.coffeencode.docs.document';
 export const VERSION_COLLECTION = 'cc.coffeencode.docs.version';
-// Legacy: CC Docs' own private dictionary. Read once for older accounts, never written.
+// Legacy: the app's own private dictionary. Read once for older accounts, never written.
 export const DICTIONARY_COLLECTION = 'cc.coffeencode.docs.dictionary';
 // The shared personal dictionary (public, in the ordinary repo), owned by
 // Coffee & Code: https://github.com/therealfuntimeswithdanny/coffee-and-code/blob/main/lexicons/cc/coffeencode/dictionary.json
@@ -48,7 +48,7 @@ export class PermissionError extends Error {}
 const wrap = (error: unknown): Error => {
   const text = errorText(error);
   if (/AuthMissing|Forbidden|InsufficientScope|scope|401|403/i.test(text)) {
-    return new PermissionError('CC Docs doesn\'t have permission to use your private space yet. Sign out, then sign in again and approve the permissions.');
+    return new PermissionError('AT Drive: Docs doesn\'t have permission to use your private space yet. Sign out, then sign in again and approve the permissions.');
   }
   return error instanceof Error ? error : new Error(text);
 };
@@ -67,7 +67,7 @@ export class DocsStore {
     this.client = new Client(session);
   }
 
-  // Open the person's CC Docs space, creating it the first time they sign in.
+  // Open the person's AT Drive: Docs space, creating it the first time they sign in.
   space(): Promise<SpaceClient<typeof docsSpace.main>> {
     if (!this.spacePromise) {
       this.spacePromise = this.openOrCreateSpace().catch((error) => {
@@ -204,7 +204,7 @@ export class DocsStore {
   // The dictionary is the public cc.coffeencode.dictionary/self record in the
   // person's repo, shared with Coffee & Code and any other app. Several apps
   // write it, so writes always read, merge and swap (see updateDictionary).
-  // Older CC Docs accounts kept it in the private space, and older Coffee & Code
+  // Older AT Drive: Docs accounts kept it in the private space, and older Coffee & Code
   // accounts in cc.coffeencode.author.dictionary: both are read, never written.
   private async getRepoDictionary(collection: string): Promise<{ value?: Record<string, unknown>; cid?: string }> {
     const result = await this.repoCall('GET', 'com.atproto.repo.getRecord', { repo: this.did, collection, rkey: 'self' });
@@ -228,7 +228,7 @@ export class DocsStore {
     };
   }
 
-  // Read the shared record, let `build` merge it with what CC Docs knows, then
+  // Read the shared record, let `build` merge it with what AT Drive: Docs knows, then
   // write the result back with swapRecord so a concurrent write by another app
   // isn't lost (on a conflict, read again and retry).
   async updateDictionary(build: (current: { words: string[]; ignored: string }) => Promise<{ words: string[]; ignored: string }>) {
@@ -240,7 +240,7 @@ export class DocsStore {
       const words = [...new Set([...currentWords, ...next.words])]
         .filter((word) => word.length > 0 && word.length <= DICTIONARY_WORD_MAX)
         .slice(0, DICTIONARY_WORDS_MAX);
-      // CC Docs uses Harper too, so its export already includes what it read.
+      // AT Drive: Docs uses Harper too, so its export already includes what it read.
       // If it would break the limit, keep the stored value as it was.
       const ignored = next.ignored && next.ignored.length <= DICTIONARY_IGNORED_MAX ? next.ignored : currentIgnored;
       try {
@@ -278,7 +278,7 @@ export class DocsStore {
     const text = [payload?.error, payload?.message].filter((part) => typeof part === 'string').join(': ') || `${response.status}`;
     if (isNotFound(text) || payload?.error === 'RecordNotFound') return undefined;
     if (response.status === 401 || response.status === 403 || /scope|Forbidden|AuthMissing/i.test(text)) {
-      throw new PermissionError('CC Docs doesn\'t have permission to share documents yet. Sign out, then sign in again and approve the new permission.');
+      throw new PermissionError('AT Drive: Docs doesn\'t have permission to share documents yet. Sign out, then sign in again and approve the new permission.');
     }
     throw new Error(text);
   }
@@ -296,7 +296,7 @@ export class DocsStore {
   }
   async deleteShare(rkey: string) {
     await this.repoCall('POST', 'com.atproto.repo.deleteRecord', { repo: this.did, collection: SHARE_COLLECTION, rkey });
-    // Ask the CC Docs server to drop its link preview images too (best effort).
+    // Ask the AT Drive: Docs server to drop its link preview images too (best effort).
     void fetch(previewImagePath(this.did, rkey), { method: 'DELETE' }).catch(() => {});
   }
 
@@ -315,7 +315,7 @@ export class DocsStore {
       return result.blob;
     }
     if (response.status === 401 || response.status === 403) {
-      throw new PermissionError('CC Docs doesn\'t have permission to upload this kind of file yet. Sign out, then sign in again and approve the permissions.');
+      throw new PermissionError('AT Drive: Docs doesn\'t have permission to upload this kind of file yet. Sign out, then sign in again and approve the permissions.');
     }
     const payload = await response.json().catch(() => null) as { error?: string; message?: string } | null;
     if (response.status === 413) throw new Error('That file is larger than your PDS accepts.');

@@ -18,7 +18,7 @@ async function loadMammoth(): Promise<Mammoth> {
 }
 
 export async function fileToHtml(file: File): Promise<string> {
-  if (!isImportable(file)) throw new Error('CC Docs can import Markdown (.md) and Word (.docx) files.');
+  if (!isImportable(file)) throw new Error('AT Drive: Docs can import Markdown (.md) and Word (.docx) files.');
   if (/\.docx$/i.test(file.name)) {
     const mammoth = await loadMammoth();
     return (await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() })).value;

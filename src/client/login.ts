@@ -51,7 +51,7 @@ export function mountLogin(root: HTMLElement, { next, message = '' }: { next: st
           <button type="submit" class="button button--primary">Sign in</button>
         </form>
         <p class="signin__error" data-signin-error role="alert">${esc(message)}</p>
-        <p class="signin__note"><i class="fa-solid fa-lock" aria-hidden="true"></i> No new account or password. You approve CC Docs on your own PDS. <a href="/legal/privacy">Privacy policy</a></p>
+        <p class="signin__note"><i class="fa-solid fa-lock" aria-hidden="true"></i> No new account or password. You approve AT Drive: Docs on your own PDS. <a href="/legal/privacy">Privacy policy</a></p>
       </div>
     </main>`;
 

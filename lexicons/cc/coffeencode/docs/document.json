@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "tid",
-      "description": "A document in a person's private CC Docs space.",
+      "description": "A document in a person's private AT Drive: Docs space.",
       "record": {
         "type": "object",
         "required": ["createdAt", "updatedAt", "document"],

@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "tid",
-      "description": "A folder in a person's private CC Docs space. Folders can nest; a document names its folder with cc.coffeencode.docs.document#folder.",
+      "description": "A folder in a person's private AT Drive: Docs space. Folders can nest; a document names its folder with cc.coffeencode.docs.document#folder.",
       "record": {
         "type": "object",
         "required": ["name", "createdAt"],

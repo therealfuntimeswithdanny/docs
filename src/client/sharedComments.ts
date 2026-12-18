@@ -163,7 +163,7 @@ export function mountSharedComments({ shared, article, column, session, isOwner 
   const remove = async (comment: DocComment, how: 'delete' | 'hide') => {
     const question = how === 'delete'
       ? 'Delete your comment? This deletes the record from your account.'
-      : `Remove ${authorName(comment.author)}'s comment from your document? It stays in their account, but CC Docs won't show it.`;
+      : `Remove ${authorName(comment.author)}'s comment from your document? It stays in their account, but AT Drive: Docs won't show it.`;
     if (!window.confirm(question) || !session) return;
     setStatus(how === 'delete' ? 'Deleting…' : 'Removing…');
     try {

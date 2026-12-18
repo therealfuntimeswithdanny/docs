@@ -10,7 +10,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** A video block in a CC Docs document body, alongside the pub.leaflet.blocks.* blocks. The video is a blob uploaded to the author's PDS. */
+/** A video block in a AT Drive: Docs document body, alongside the pub.leaflet.blocks.* blocks. The video is a blob uploaded to the author's PDS. */
 type Main = { $type?: "cc.coffeencode.docs.video";"video":l.BlobRef;
 
   /**
@@ -20,7 +20,7 @@ type Main = { $type?: "cc.coffeencode.docs.video";"video":l.BlobRef;
 
 export type { Main };
 
-/** A video block in a CC Docs document body, alongside the pub.leaflet.blocks.* blocks. The video is a blob uploaded to the author's PDS. */
+/** A video block in a AT Drive: Docs document body, alongside the pub.leaflet.blocks.* blocks. The video is a blob uploaded to the author's PDS. */
 const main = /*#__PURE__*/ l.typedObject<Main>($nsid, "main", /*#__PURE__*/ l.object({"video":/*#__PURE__*/ l.blob({"accept":["video/*"],"maxSize":104857600}),"alt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":10000,"maxGraphemes":1000})),"aspectRatio":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<AspectRatio>((() => aspectRatio) as any))}));
 
 export { main };

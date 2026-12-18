@@ -10,7 +10,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** A tag in a person's private CC Docs space. Documents list the tags they carry with cc.coffeencode.docs.document#tags. */
+/** A tag in a person's private AT Drive: Docs space. Documents list the tags they carry with cc.coffeencode.docs.document#tags. */
 type Main = { $type: "cc.coffeencode.docs.tag";"name":string;
 
   /**
@@ -20,7 +20,7 @@ type Main = { $type: "cc.coffeencode.docs.tag";"name":string;
 
 export type { Main };
 
-/** A tag in a person's private CC Docs space. Documents list the tags they carry with cc.coffeencode.docs.document#tags. */
+/** A tag in a person's private AT Drive: Docs space. Documents list the tags they carry with cc.coffeencode.docs.document#tags. */
 const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":500,"maxGraphemes":50}),"color":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["gray","red","orange","yellow","green","teal","blue","purple","pink"]}>()),"createdAt":/*#__PURE__*/ l.string({"format":"datetime"})}));
 
 export { main };

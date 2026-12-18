@@ -1,5 +1,5 @@
 {
   "name": "AT Drive: Docs",
   "origin": "https://docs.coffeencode.cc",
-  "scope": "atproto space:cc.coffeencode.docs.space space:cc.coffeencode.docs.space?manage=create blob:image/* blob:video/* repo:cc.coffeencode.dictionary?action=create&action=update"
+  "scope": "atproto space:cc.coffeencode.docs.space space:cc.coffeencode.docs.space?manage=create blob:image/* blob:video/* repo:cc.coffeencode.dictionary?action=create&action=update repo:cc.coffeencode.docs.share repo:cc.coffeencode.docs.comment repo:cc.coffeencode.docs.folder repo:cc.coffeencode.docs.tag"
 }

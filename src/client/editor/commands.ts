@@ -8,7 +8,7 @@ import {
   addColumnAfter, addRowAfter, CellSelection, goToNextCell, isInTable, selectedRect,
 } from 'prosemirror-tables';
 import { redoCommand, undoCommand } from './history.ts';
-import { schema, type Alignment } from './schema.ts';
+import { schema, type Alignment, type LineHeight } from './schema.ts';
 
 // Editing commands shared by the keymap, the menus and the toolbar.
 
@@ -160,6 +160,32 @@ export const setAlignment = (align: Alignment): Command => (state, dispatch) => 
     if (!('align' in node.attrs)) return;
     const next = node.attrs.align === align || align === 'left' ? null : align;
     tr.setNodeAttribute(offset, 'align', next);
+    changed = true;
+  });
+  if (!changed) return false;
+  if (dispatch) dispatch(tr);
+  return true;
+};
+
+// Applies a paragraph layout change to every paragraph the selection touches.
+// `indent` toggles (off when the first selected paragraph is already indented);
+// `lineHeight` sets spacing, with null meaning the editor default.
+export const setParagraphFormat = (change: { indent: true } | { lineHeight: LineHeight }): Command => (state, dispatch) => {
+  if (inTitleArea(state)) return false;
+  const { from, to } = state.selection;
+  const tr = state.tr;
+  let first: PMNode | undefined;
+  let changed = false;
+  state.doc.forEach((node, offset) => {
+    const end = offset + node.nodeSize;
+    if (end < from || offset > to) return;
+    if (node.type !== nodes.paragraph) return;
+    first ??= node;
+    if ('indent' in change) {
+      tr.setNodeAttribute(offset, 'indent', !first.attrs.indent);
+    } else {
+      tr.setNodeAttribute(offset, 'lineHeight', change.lineHeight);
+    }
     changed = true;
   });
   if (!changed) return false;

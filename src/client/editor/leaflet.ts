@@ -1,6 +1,6 @@
 import { Fragment, Mark, type Node as PMNode } from 'prosemirror-model';
 import { APP_ORIGIN } from '../config.ts';
-import { schema, type Alignment } from './schema.ts';
+import { LINE_HEIGHTS, schema, type Alignment, type LineHeight } from './schema.ts';
 
 const APP_HOST = new URL(APP_ORIGIN).host;
 
@@ -15,7 +15,8 @@ export const VIDEO_BLOCK = 'cc.coffeencode.docs.video';
 export type FacetFeature = Record<string, unknown> & { $type: string };
 export type Facet = { index: { byteStart: number; byteEnd: number }; features: FacetFeature[] };
 export type LeafletBlock = Record<string, unknown> & { $type: string };
-export type LeafletBlockWrapper = { block: LeafletBlock; alignment?: string };
+// Paragraph layout rides on the wrapper as extra keys, like alignment does.
+export type LeafletBlockWrapper = { block: LeafletBlock; alignment?: string; indent?: true; lineHeight?: number };
 
 const DID_PATTERN = /^did:[a-z0-9]+:[a-zA-Z0-9._:%-]+$/;
 const encoder = new TextEncoder();
@@ -348,8 +349,12 @@ export function docFromLeaflet(document: unknown): PMNode {
     && Array.isArray((page as Record<string, unknown>).blocks)) as { blocks: unknown[] } | undefined;
   const blocks: PMNode[] = [];
   for (const wrapper of linear?.blocks || []) {
-    const entry = wrapper as { block?: unknown; alignment?: unknown } | undefined;
-    const node = nodeFromLeafletBlock(entry?.block, entry?.alignment);
+    const entry = wrapper as { block?: unknown; alignment?: unknown; indent?: unknown; lineHeight?: unknown } | undefined;
+    let node = nodeFromLeafletBlock(entry?.block, entry?.alignment);
+    if (node?.type === schema.nodes.paragraph) {
+      const lineHeight = (LINE_HEIGHTS as readonly unknown[]).includes(entry?.lineHeight) ? entry?.lineHeight as LineHeight : null;
+      node = node.type.create({ ...node.attrs, indent: entry?.indent === true, lineHeight }, node.content);
+    }
     if (node) blocks.push(node);
   }
   if (!blocks.length) blocks.push(schema.nodes.paragraph.create());
@@ -525,7 +530,10 @@ export function leafletBlocksFromDoc(doc: PMNode): LeafletBlockWrapper[] {
     const block = leafletBlockFromNode(node);
     if (!block) return;
     const align = node.attrs.align as Alignment;
-    out.push({ block, ...(align && align !== 'left' ? { alignment: ALIGN_TO_LEAFLET[align] } : {}) });
+    const layout = node.type === schema.nodes.paragraph
+      ? { ...(node.attrs.indent ? { indent: true as const } : {}), ...(node.attrs.lineHeight ? { lineHeight: node.attrs.lineHeight as number } : {}) }
+      : {};
+    out.push({ block, ...(align && align !== 'left' ? { alignment: ALIGN_TO_LEAFLET[align] } : {}), ...layout });
   });
   return out;
 }

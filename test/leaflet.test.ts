@@ -57,3 +57,29 @@ test('a video embedded by URL still round-trips as an iframe block', () => {
   assert.equal(doc.child(1).type.name, 'video');
   assert.equal(leafletBlocksFromDoc(doc)[0].block.$type, 'pub.leaflet.blocks.iframe');
 });
+
+test('paragraph indent and line spacing survive a save and reload', () => {
+  const doc = docFromLeaflet({
+    pages: [{
+      $type: 'pub.leaflet.pages.linearDocument',
+      blocks: [
+        { block: text('It was a dark night.'), indent: true, lineHeight: 2 },
+        { block: text('Rain.'), lineHeight: 1.5 },
+        { block: text('Plain.') },
+        { block: text('Bogus.'), lineHeight: 9 },
+      ],
+    }],
+  });
+  const [first, second, third, fourth] = [doc.child(1), doc.child(2), doc.child(3), doc.child(4)];
+  assert.deepEqual([first.attrs.indent, first.attrs.lineHeight], [true, 2]);
+  assert.deepEqual([second.attrs.indent, second.attrs.lineHeight], [false, 1.5]);
+  assert.deepEqual([third.attrs.indent, third.attrs.lineHeight], [false, null]);
+  assert.equal(fourth.attrs.lineHeight, null);
+
+  const saved = leafletBlocksFromDoc(doc);
+  assert.equal(saved[0].indent, true);
+  assert.equal(saved[0].lineHeight, 2);
+  assert.equal(saved[1].indent, undefined);
+  assert.equal(saved[1].lineHeight, 1.5);
+  assert.equal('lineHeight' in saved[2], false);
+});

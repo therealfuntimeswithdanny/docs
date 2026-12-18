@@ -19,7 +19,7 @@ import {
 } from './chrome.ts';
 import {
   clearFormatting, currentAlignment, currentBlockKind, editorKeymap, insertBlock, insertTable,
-  linkAtSelection, markActive, markdownInputRules, moveBlock, setAlignment, setBlock, setLink,
+  linkAtSelection, markActive, markdownInputRules, moveBlock, setAlignment, setBlock, setLink, setParagraphFormat,
   tableColumnAlign, tableToggle, toggle, type BlockKind,
 } from './commands.ts';
 import { documentToDocx, documentToHtmlPage, documentToMarkdown, download, fileName } from './export.ts';
@@ -308,6 +308,11 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     alignCenter: setAlignment('center'),
     alignRight: setAlignment('right'),
     alignJustify: setAlignment('justify'),
+    firstLineIndent: setParagraphFormat({ indent: true }),
+    lineSpacingDefault: setParagraphFormat({ lineHeight: null }),
+    lineSpacing115: setParagraphFormat({ lineHeight: 1.15 }),
+    lineSpacing15: setParagraphFormat({ lineHeight: 1.5 }),
+    lineSpacingDouble: setParagraphFormat({ lineHeight: 2 }),
     indent: sinkListItem(schema.nodes.list_item),
     outdent: liftListItem(schema.nodes.list_item),
     moveUp: moveBlock(-1),

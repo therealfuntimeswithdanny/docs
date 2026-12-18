@@ -18,6 +18,22 @@ const parseAlign = (dom: HTMLElement): Alignment => {
   return (ALIGNMENTS as readonly string[]).includes(value) ? value as Alignment : null;
 };
 
+// Paragraph layout for prose: a first-line indent, and line spacing where null
+// keeps the editor's default. Only paragraphs carry these.
+export const LINE_HEIGHTS = [1.15, 1.5, 2] as const;
+export type LineHeight = typeof LINE_HEIGHTS[number] | null;
+const parseLineHeight = (dom: HTMLElement): LineHeight => {
+  const value = Number.parseFloat(dom.style?.lineHeight);
+  return (LINE_HEIGHTS as readonly number[]).includes(value) ? value as LineHeight : null;
+};
+const paragraphStyle = (node: PMNode) => {
+  const styles: string[] = [];
+  if (node.attrs.align && node.attrs.align !== 'left') styles.push(`text-align:${node.attrs.align}`);
+  if (node.attrs.indent) styles.push('text-indent:2em');
+  if (node.attrs.lineHeight) styles.push(`line-height:${node.attrs.lineHeight}`);
+  return styles.length ? { style: styles.join(';') } : {};
+};
+
 // Media and embed blocks are atoms edited through node views; their data
 // lives entirely in attrs so every change goes through a transaction (and so
 // through undo). toDOM is only used for copy/paste and the plain renderer.
@@ -63,9 +79,15 @@ const nodes: Record<string, NodeSpec> = {
   paragraph: {
     group: 'block',
     content: 'inline*',
-    attrs: { ...alignAttr },
-    toDOM: (node) => ['p', alignStyle(node), 0],
-    parseDOM: [{ tag: 'p', getAttrs: (dom) => ({ align: parseAlign(dom as HTMLElement) }) }],
+    attrs: { ...alignAttr, indent: { default: false }, lineHeight: { default: null as LineHeight } },
+    toDOM: (node) => ['p', paragraphStyle(node), 0],
+    parseDOM: [{
+      tag: 'p',
+      getAttrs: (dom) => {
+        const el = dom as HTMLElement;
+        return { align: parseAlign(el), indent: el.style?.textIndent === '2em', lineHeight: parseLineHeight(el) };
+      },
+    }],
   },
   heading: {
     group: 'block',

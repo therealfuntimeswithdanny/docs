@@ -5,7 +5,9 @@
 export * as comment from "./docs/comment.ts";
 export * as dictionary from "./docs/dictionary.ts";
 export * as document from "./docs/document.ts";
+export * as folder from "./docs/folder.ts";
 export * as share from "./docs/share.ts";
 export * as space from "./docs/space.ts";
-export * as video from "./docs/video.ts";
+export * as tag from "./docs/tag.ts";
 export * as version from "./docs/version.ts";
+export * as video from "./docs/video.ts";

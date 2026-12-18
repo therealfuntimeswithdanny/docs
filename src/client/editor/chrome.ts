@@ -21,6 +21,9 @@ export const MENUS: Menu[] = [
   { id: 'file', label: 'File', items: [
     { id: 'share', label: 'Share…', icon: 'fa-solid fa-user-plus' },
     'separator',
+    { id: 'moveToFolder', label: 'Move to folder…', icon: 'fa-solid fa-folder-tree' },
+    { id: 'tags', label: 'Tags…', icon: 'fa-solid fa-tag' },
+    'separator',
     { id: 'save', label: 'Save now', shortcut: 'Mod+S', icon: 'fa-solid fa-floppy-disk' },
     { id: 'saveVersion', label: 'Name this version…', icon: 'fa-solid fa-bookmark' },
     { id: 'versionHistory', label: 'Version history', shortcut: 'Mod+Alt+Shift+H', icon: 'fa-solid fa-clock-rotate-left' },

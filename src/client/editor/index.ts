@@ -10,7 +10,8 @@ import {
 } from 'prosemirror-tables';
 import { EditorView } from 'prosemirror-view';
 import { APP_NAME } from '../config.ts';
-import { APP_PATH, documentPath } from '../routes.ts';
+import { APP_PATH, documentPath, takeNewDocumentFolder } from '../routes.ts';
+import { createFolder, createTag, docFolder, docTags, folderAncestors, folderFrom, nextTagColor, showFolderPicker, showTagPicker, tagChip, tagFrom, type Folder, type Tag } from '../organize.ts';
 import { draftEscapeHtml } from '../html.ts';
 import { createTid, errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
 import {
@@ -103,6 +104,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     savedVersion: -1,
     syncing: false,
     exists: false,
+    // Where the document is filed: a folder and tags, by record key.
+    folder: undefined as string | undefined,
+    tags: [] as string[],
   };
 
   // --- Blob display ---
@@ -350,12 +354,86 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     void ready.then(() => window.print());
   };
 
+  // --- Folder and tags ---
+  // The person's folders and tags load in the background; the pickers wait
+  // for them. Filing a document saves it like an edit does.
+  const folders = new Map<string, Folder>();
+  const tags = new Map<string, Tag>();
+  const folderButton = $<HTMLButtonElement>('[data-doc-folder]');
+  const folderName = $('[data-doc-folder-name]');
+  const tagButton = $<HTMLButtonElement>('[data-doc-tag-button]');
+  const tagList = $('[data-doc-tags]');
+  let organizeLoad: Promise<void> | undefined;
+  const loadOrganize = () => {
+    organizeLoad ??= Promise.all([store.listFolders(), store.listTags()]).then(([folderRecords, tagRecords]) => {
+      for (const folder of folderRecords.map(folderFrom)) folders.set(folder.rkey, folder);
+      for (const tag of tagRecords.map(tagFrom)) tags.set(tag.rkey, tag);
+      renderOrganize();
+    }, (error) => {
+      organizeLoad = undefined;
+      throw error;
+    });
+    return organizeLoad;
+  };
+  const renderOrganize = () => {
+    const path = folderAncestors(folders, state.folder);
+    const folder = path[path.length - 1];
+    if (folderName) {
+      folderName.textContent = folder?.name || '';
+      folderName.hidden = !folder;
+    }
+    if (folderButton) {
+      folderButton.title = folder ? `In ${path.map((f) => f.name).join(' › ')}. Move to another folder` : 'Move to folder';
+      folderButton.setAttribute('aria-label', folder ? `In folder ${folder.name}. Move to another folder` : 'Move to folder');
+    }
+    if (tagList) {
+      tagList.replaceChildren(...state.tags.flatMap((key) => {
+        const tag = tags.get(key);
+        return tag ? [tagChip(tag, { onRemove: () => setTags(state.tags.filter((t) => t !== key)) })] : [];
+      }));
+    }
+  };
+  const fileDocument = () => {
+    renderOrganize();
+    markDirty();
+    void sync();
+  };
+  const setTags = (next: string[]) => { state.tags = next; fileDocument(); };
+  const openFolderPicker = async () => {
+    if (!folderButton) return;
+    try { await loadOrganize(); } catch (error) { setStatus(`Folders couldn't load: ${errorMessage(error)}`); return; }
+    showFolderPicker(folderButton, {
+      folders,
+      current: state.folder && folders.has(state.folder) ? state.folder : undefined,
+      onPick: (folder) => { state.folder = folder; fileDocument(); },
+      onCreate: async (name) => { const folder = await createFolder(store, name); folders.set(folder.rkey, folder); return folder; },
+      onError: (error) => setStatus(errorMessage(error)),
+    });
+  };
+  const openTagPicker = async () => {
+    if (!tagButton) return;
+    try { await loadOrganize(); } catch (error) { setStatus(`Tags couldn't load: ${errorMessage(error)}`); return; }
+    showTagPicker(tagButton, {
+      tags: () => [...tags.values()],
+      selected: () => new Set(state.tags),
+      onToggle: (key, on) => setTags(on ? [...state.tags.filter((t) => t !== key), key] : state.tags.filter((t) => t !== key)),
+      onCreate: async (name) => {
+        const tag = await createTag(store, name, nextTagColor([...tags.values()]));
+        tags.set(tag.rkey, tag);
+        return tag;
+      },
+      onError: (error) => setStatus(errorMessage(error)),
+    });
+  };
+
   let versions: ReturnType<typeof createVersionHistory>;
   let share: ReturnType<typeof createShare>;
   let commentsPanel: ReturnType<typeof createCommentsPanel>;
   const actions: Record<string, () => void> = {
     save: () => { void sync(true).catch(() => {}); },
     share: () => share.open(),
+    moveToFolder: () => void openFolderPicker(),
+    tags: () => void openTagPicker(),
     comments: () => {
       const open = !commentsPanel.isOpen;
       if (open) showVersions(false);
@@ -684,6 +762,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       title: content.title,
       document: content,
     };
+    if (state.folder) record.folder = state.folder;
+    if (state.tags.length) record.tags = state.tags;
     // Undo history rides along in whatever room the PDS request limit leaves.
     const used = new TextEncoder().encode(JSON.stringify(record)).length;
     const history = serializeHistory(view.state, RECORD_BYTE_BUDGET - used);
@@ -838,6 +918,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     if (typeof value.createdAt === 'string' && !state.createdAt) state.createdAt = value.createdAt;
     initialDoc = docFromLeaflet(value.document);
     initialHistory = value.editorHistory;
+    state.folder = docFolder(value);
+    state.tags = docTags(value);
   };
   try {
     setStatus('Opening your private space…');
@@ -856,6 +938,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     } else if (backup) {
       restoredFromBackup = true;
       hydrate(backup.record);
+    } else {
+      // A new document started from inside a folder on the home page.
+      state.folder = takeNewDocumentFolder(rkey);
     }
   } catch (error) {
     setStatus(errorMessage(error));
@@ -973,6 +1058,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   });
   // Turning on comments (here or once loaded) loads them; see onCommentsChange.
   void share.load();
+  void loadOrganize().catch(() => { /* the pickers retry and report it */ });
   versionsPanel?.querySelector('[data-version-close]')?.addEventListener('click', () => {
     page.querySelector('[data-action="versionHistory"]')?.setAttribute('aria-pressed', 'false');
   });

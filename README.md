@@ -34,6 +34,8 @@ on your PDS. Its records:
 | `cc.coffeencode.docs.document` | TID | Title, the content as a `pub.leaflet.document`, and the editor's undo history |
 | `cc.coffeencode.docs.version` | TID | A saved version of one document |
 | `cc.coffeencode.docs.dictionary` | `self` | Words you added to the spellchecker |
+| `cc.coffeencode.docs.folder` | TID | A folder (folders can nest); documents name theirs in `folder` |
+| `cc.coffeencode.docs.tag` | TID | A tag with a name and color; documents list theirs in `tags` |
 
 Lexicons are in [`lexicons/`](lexicons). Images and videos (up to 100 MB,
 or whatever your PDS allows) are uploaded as blobs and referenced from the

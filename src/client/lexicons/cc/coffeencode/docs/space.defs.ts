@@ -5,6 +5,8 @@
 import { l } from "@atproto/lex";
 import * as DocsDocument from "./document.defs.ts";
 import * as DocsDictionary from "./dictionary.defs.ts";
+import * as DocsFolder from "./folder.defs.ts";
+import * as DocsTag from "./tag.defs.ts";
 import * as DocsVersion from "./version.defs.ts";
 
 const $nsid = "cc.coffeencode.docs.space";
@@ -13,8 +15,8 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** A person's private Docs workspace. Each account has one, governed by a personalspace policy, so only that account can read it. It holds their documents, saved versions and spelling dictionary. */
-const main = /*#__PURE__*/ l.space("literal:self", $nsid, [/*#__PURE__*/ l.typedRef(() => DocsDocument.main),/*#__PURE__*/ l.typedRef(() => DocsVersion.main),/*#__PURE__*/ l.typedRef(() => DocsDictionary.main)]);
+/** A person's private Docs workspace. Each account has one, governed by a personalspace policy, so only that account can read it. It holds their documents, saved versions, spelling dictionary, folders and tags. */
+const main = /*#__PURE__*/ l.space("literal:self", $nsid, [/*#__PURE__*/ l.typedRef(() => DocsDocument.main),/*#__PURE__*/ l.typedRef(() => DocsVersion.main),/*#__PURE__*/ l.typedRef(() => DocsDictionary.main),/*#__PURE__*/ l.typedRef(() => DocsFolder.main),/*#__PURE__*/ l.typedRef(() => DocsTag.main)]);
 
 export { main };
 

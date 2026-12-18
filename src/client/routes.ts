@@ -13,3 +13,22 @@ export function safeNext(value: string | null | undefined): string {
 }
 
 export const loginPath = (next: string) => (next === APP_PATH ? LOGIN_PATH : `${LOGIN_PATH}?next=${encodeURIComponent(next)}`);
+
+// The Folders tab: /app/folders is the top level, /app/folders/{rkey} one folder.
+export const FOLDERS_PATH = `${APP_PATH}/folders`;
+export const folderPath = (rkey?: string) => (rkey ? `${FOLDERS_PATH}/${encodeURIComponent(rkey)}` : FOLDERS_PATH);
+export const FOLDERS_ROUTE = /^\/app\/folders(?:\/([^/]+))?\/?$/;
+
+// A new document started inside a folder learns its folder from here (the
+// sign-in flow drops query strings, so it can't ride in the URL).
+const newFolderKey = (rkey: string) => `docs:new-folder:${rkey}`;
+export function rememberNewDocumentFolder(rkey: string, folder: string) {
+  try { sessionStorage.setItem(newFolderKey(rkey), folder); } catch { /* best effort */ }
+}
+export function takeNewDocumentFolder(rkey: string): string | undefined {
+  try {
+    const folder = sessionStorage.getItem(newFolderKey(rkey)) || undefined;
+    sessionStorage.removeItem(newFolderKey(rkey));
+    return folder;
+  } catch { return undefined; }
+}

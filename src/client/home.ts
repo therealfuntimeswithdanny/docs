@@ -1,13 +1,24 @@
 import { APP_NAME } from './config.ts';
 import { draftEscapeHtml as esc } from './html.ts';
 import { IMPORT_ACCEPT, isImportable } from './editor/importer.ts';
-import { APP_PATH, documentPath } from './routes.ts';
+import {
+  createFolder, createTag, docFolder, docTags, folderAncestors, folderChildren, folderDescendants, folderFrom,
+  effectiveParent, nextTagColor, openTagManager, saveFolder, saveTag, showFolderPicker, showTagPicker, sortByName,
+  tagChip, tagFrom, type Folder, type Tag,
+} from './organize.ts';
+import { APP_PATH, documentPath, folderPath, FOLDERS_ROUTE, rememberNewDocumentFolder } from './routes.ts';
 import { createTid, errorMessage, type DocsStore, type StoredRecord } from './store.ts';
 
-// The home page: every document in the person's private space, newest first,
-// with search, new, import, rename and delete.
+// The home page, in two tabs. Documents: every document in the person's
+// private space, newest first, with search, a tag filter, new, import, move,
+// tag, rename and delete. Folders (/app/folders/…): one folder at a time, its
+// subfolders and its documents; the top level also lists documents that
+// aren't in any folder.
 
-type Row = { rkey: string; title: string; updatedAt: string; record: Record<string, unknown> };
+type Row = {
+  rkey: string; title: string; updatedAt: string; record: Record<string, unknown>;
+  folder: string | undefined; tags: string[]; saving?: Promise<unknown>;
+};
 
 const rowFrom = ({ rkey, value }: StoredRecord): Row => {
   const content = value.document as Record<string, unknown> | undefined;
@@ -17,7 +28,7 @@ const rowFrom = ({ rkey, value }: StoredRecord): Row => {
   const updatedAt = typeof value.updatedAt === 'string' && Number.isFinite(Date.parse(value.updatedAt))
     ? value.updatedAt
     : typeof value.createdAt === 'string' ? value.createdAt : '';
-  return { rkey, title, updatedAt, record: value };
+  return { rkey, title, updatedAt, record: value, folder: docFolder(value), tags: docTags(value) };
 };
 
 const formatUpdated = (iso: string) => {
@@ -29,14 +40,25 @@ const formatUpdated = (iso: string) => {
     : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 };
 
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
 export type HomeOptions = {
   root: HTMLElement;
   store: DocsStore;
   avatarUrl?: string;
   accountLabel?: string;
   onSignOut: () => void;
-  // Opens a new document with this Markdown or Word file imported.
-  onImport: (file: File) => void;
+  // Opens a new document with this Markdown or Word file imported, inside
+  // this folder if one is given.
+  onImport: (file: File, folder?: string) => void;
+};
+
+type View = { tab: 'documents' } | { tab: 'folders'; folder?: string };
+
+const viewFromLocation = (): View => {
+  const match = window.location.pathname.match(FOLDERS_ROUTE);
+  if (!match) return { tab: 'documents' };
+  return { tab: 'folders', folder: match[1] ? decodeURIComponent(match[1]) : undefined };
 };
 
 export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOut, onImport }: HomeOptions) {
@@ -49,65 +71,346 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         <button type="button" class="home__account" data-home-account title="${esc(accountLabel ? `Signed in as ${accountLabel} — click to sign out` : 'Sign out')}" aria-label="Account">${avatarUrl ? `<img src="${esc(avatarUrl)}" alt="">` : '<i class="fa-solid fa-circle-user" aria-hidden="true"></i>'}</button>
       </header>
       <main>
+        <nav class="home__tabs" aria-label="Views">
+          <a class="home__tab" href="${APP_PATH}" data-home-tab="documents"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Documents</a>
+          <a class="home__tab" href="${folderPath()}" data-home-tab="folders"><i class="fa-solid fa-folder" aria-hidden="true"></i> Folders</a>
+        </nav>
+        <nav class="home__crumbs" data-home-crumbs aria-label="Folder path" hidden></nav>
         <div class="home__head">
-          <h1>Your documents</h1>
+          <h1 data-home-heading>Your documents</h1>
           <span class="home__actions">
             <button type="button" class="button" data-home-import title="Import a Markdown (.md) or Word (.docx) file as a new document"><i class="fa-solid fa-file-import" aria-hidden="true"></i> Import</button>
+            <button type="button" class="button" data-home-new-folder hidden><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New folder</button>
             <button type="button" class="button button--primary" data-home-new><i class="fa-solid fa-plus" aria-hidden="true"></i> New document</button>
           </span>
           <input type="file" data-home-import-file accept="${IMPORT_ACCEPT}" hidden>
         </div>
         <p class="home__private"><i class="fa-solid fa-lock" aria-hidden="true"></i> Only you can read these. They're stored in a private space on your own PDS.</p>
+        <div class="home__tags" data-home-tags hidden></div>
+        <ul class="folder-grid" data-home-folders hidden></ul>
         <p class="home__status" data-home-status role="status" aria-live="polite">Opening your private space…</p>
         <ul class="doc-list" data-home-list></ul>
       </main>
     </div>`;
 
-  const status = root.querySelector<HTMLElement>('[data-home-status]')!;
-  const list = root.querySelector<HTMLElement>('[data-home-list]')!;
-  const search = root.querySelector<HTMLInputElement>('[data-home-search]')!;
-  root.querySelector('[data-home-new]')!.addEventListener('click', () => window.location.assign(documentPath(createTid())));
-  const importInput = root.querySelector<HTMLInputElement>('[data-home-import-file]')!;
-  root.querySelector('[data-home-import]')!.addEventListener('click', () => importInput.click());
+  const $ = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
+  const status = $('[data-home-status]');
+  const list = $('[data-home-list]');
+  const search = $<HTMLInputElement>('[data-home-search]');
+  const heading = $('[data-home-heading]');
+  const crumbs = $('[data-home-crumbs]');
+  const tagBar = $('[data-home-tags]');
+  const folderGrid = $('[data-home-folders]');
+  const newFolderButton = $<HTMLButtonElement>('[data-home-new-folder]');
+
+  let view = viewFromLocation();
+  let rows: Row[] = [];
+  const folders = new Map<string, Folder>();
+  const tags = new Map<string, Tag>();
+  const tagFilter = new Set<string>();
+  let loaded = false;
+  // An error to show in place of an empty-list message.
+  let notice = '';
+
+  const showError = (error: unknown) => { notice = errorMessage(error); status.textContent = notice; };
+  const currentFolder = () => (view.tab === 'folders' && view.folder && folders.has(view.folder) ? view.folder : undefined);
+
+  // --- Navigation between tabs and folders, without page loads ---
+  const go = (path: string) => {
+    if (path !== window.location.pathname) window.history.pushState(null, '', path);
+    view = viewFromLocation();
+    search.value = '';
+    notice = '';
+    render();
+    window.scrollTo(0, 0);
+  };
+  window.addEventListener('popstate', () => { view = viewFromLocation(); notice = ''; render(); });
+  root.addEventListener('click', (event) => {
+    const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-nav]');
+    if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+    event.preventDefault();
+    go(link.pathname);
+  });
+  root.querySelectorAll<HTMLAnchorElement>('[data-home-tab]').forEach((tab) => { tab.dataset.nav = ''; });
+
+  // --- New / import / account ---
+  $('[data-home-new]').addEventListener('click', () => {
+    const rkey = createTid();
+    const folder = currentFolder();
+    if (folder) rememberNewDocumentFolder(rkey, folder);
+    window.location.assign(documentPath(rkey));
+  });
+  const importInput = $<HTMLInputElement>('[data-home-import-file]');
+  $('[data-home-import]').addEventListener('click', () => importInput.click());
   importInput.addEventListener('change', () => {
     const file = importInput.files?.[0];
     importInput.value = '';
     if (!file) return;
     if (!isImportable(file)) { status.textContent = 'Docs can import Markdown (.md) and Word (.docx) files.'; return; }
-    onImport(file);
+    onImport(file, currentFolder());
   });
-  root.querySelector('[data-home-account]')!.addEventListener('click', () => {
+  $('[data-home-account]').addEventListener('click', () => {
     if (window.confirm(`Sign out${accountLabel ? ` of ${accountLabel}` : ''}?`)) onSignOut();
   });
+  newFolderButton.addEventListener('click', () => {
+    const name = window.prompt('Folder name:')?.trim();
+    if (!name) return;
+    createFolder(store, name, currentFolder()).then((folder) => { folders.set(folder.rkey, folder); render(); }, showError);
+  });
 
-  let rows: Row[] = [];
-  const render = () => {
-    const query = search.value.trim().toLowerCase();
-    const visible = query ? rows.filter((row) => row.title.toLowerCase().includes(query)) : rows;
-    list.replaceChildren();
-    for (const row of visible) {
-      const item = document.createElement('li');
-      item.className = 'doc-list__item';
-      item.innerHTML = `
-        <a class="doc-list__link" href="${documentPath(row.rkey)}">
-          <i class="fa-solid fa-file-lines doc-list__icon" aria-hidden="true"></i>
-          <span class="doc-list__title">${esc(row.title)}</span>
-          <span class="doc-list__meta">${esc(formatUpdated(row.updatedAt))}</span>
-        </a>
-        <span class="doc-list__actions">
-          <button type="button" class="doc-list__action" data-rename title="Rename" aria-label="Rename ${esc(row.title)}"><i class="fa-solid fa-i-cursor" aria-hidden="true"></i></button>
-          <button type="button" class="doc-list__action doc-list__action--danger" data-delete title="Delete" aria-label="Delete ${esc(row.title)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
-        </span>`;
-      item.querySelector('[data-rename]')!.addEventListener('click', () => void rename(row));
-      item.querySelector('[data-delete]')!.addEventListener('click', () => void remove(row, item));
-      list.append(item);
-    }
-    status.textContent = rows.length
-      ? (visible.length ? '' : `No documents match “${search.value.trim()}”.`)
-      : 'You have no documents yet. Start a new one.';
+  // --- Saving a document's folder and tags ---
+  // Changes to one document are written one after another, each with the
+  // row's latest folder and tags, so quick clicks never undo each other.
+  const saveRow = (row: Row) => {
+    row.saving = (row.saving || Promise.resolve()).catch(() => {}).then(async () => {
+      row.record = await store.patchDocument(row.rkey, { folder: row.folder, tags: row.tags.length ? row.tags : undefined });
+    });
+    row.saving.catch(showError);
+    return row.saving;
   };
-  search.addEventListener('input', render);
 
+  const pickFolderFor = (anchor: HTMLElement, current: string | undefined, onPick: (folder: string | undefined) => void, exclude?: Set<string>, title?: string) => {
+    showFolderPicker(anchor, {
+      title,
+      folders,
+      current,
+      exclude,
+      onPick,
+      onCreate: async (name) => { const folder = await createFolder(store, name); folders.set(folder.rkey, folder); return folder; },
+      onError: showError,
+    });
+  };
+
+  const newTag = async (name: string) => {
+    const tag = await createTag(store, name, nextTagColor([...tags.values()]));
+    tags.set(tag.rkey, tag);
+    return tag;
+  };
+
+  const manageTags = () => {
+    openTagManager({
+      tags: () => [...tags.values()],
+      onSave: async (tag) => { await saveTag(store, tag); render(); },
+      onCreate: async (name) => { const tag = await newTag(name); render(); return tag; },
+      onDelete: async (tag) => {
+        // Take the tag off its documents first, so none is left pointing at it.
+        const carrying = rows.filter((row) => row.tags.includes(tag.rkey));
+        for (const row of carrying) row.tags = row.tags.filter((key) => key !== tag.rkey);
+        await Promise.all(carrying.map(saveRow));
+        await store.deleteTag(tag.rkey);
+        tags.delete(tag.rkey);
+        tagFilter.delete(tag.rkey);
+        render();
+      },
+      onError: showError,
+    });
+  };
+
+  // --- Rendering ---
+  const docItem = (row: Row) => {
+    const item = document.createElement('li');
+    item.className = 'doc-list__item';
+    const folder = row.folder ? folders.get(row.folder) : undefined;
+    item.innerHTML = `
+      <a class="doc-list__link" href="${documentPath(row.rkey)}">
+        <i class="fa-solid fa-file-lines doc-list__icon" aria-hidden="true"></i>
+        <span class="doc-list__text">
+          <span class="doc-list__title">${esc(row.title)}</span>
+          <span class="doc-list__labels" data-labels></span>
+        </span>
+        <span class="doc-list__meta">${esc(formatUpdated(row.updatedAt))}</span>
+      </a>
+      <span class="doc-list__actions">
+        <button type="button" class="doc-list__action" data-move title="Move to folder" aria-label="Move ${esc(row.title)} to a folder" aria-haspopup="dialog"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i></button>
+        <button type="button" class="doc-list__action" data-tags title="Tags" aria-label="Tags for ${esc(row.title)}" aria-haspopup="dialog"><i class="fa-solid fa-tag" aria-hidden="true"></i></button>
+        <button type="button" class="doc-list__action" data-rename title="Rename" aria-label="Rename ${esc(row.title)}"><i class="fa-solid fa-i-cursor" aria-hidden="true"></i></button>
+        <button type="button" class="doc-list__action doc-list__action--danger" data-delete title="Delete" aria-label="Delete ${esc(row.title)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+      </span>`;
+    const labels = item.querySelector<HTMLElement>('[data-labels]')!;
+    // The Documents tab says where each document is; inside a folder that's obvious.
+    if (folder && view.tab === 'documents') {
+      const where = document.createElement('span');
+      where.className = 'doc-list__folder';
+      where.title = `In ${folderAncestors(folders, folder.rkey).map((f) => f.name).join(' › ')}`;
+      where.innerHTML = '<i class="fa-solid fa-folder" aria-hidden="true"></i>';
+      where.append(folder.name);
+      labels.append(where);
+    }
+    for (const key of row.tags) {
+      const tag = tags.get(key);
+      if (tag) labels.append(tagChip(tag));
+    }
+    if (!labels.childElementCount) labels.remove();
+    item.querySelector<HTMLElement>('[data-move]')!.addEventListener('click', (event) => {
+      pickFolderFor(event.currentTarget as HTMLElement, row.folder, (folder) => {
+        row.folder = folder;
+        render();
+        void saveRow(row);
+      });
+    });
+    item.querySelector<HTMLElement>('[data-tags]')!.addEventListener('click', (event) => {
+      showTagPicker(event.currentTarget as HTMLElement, {
+        tags: () => [...tags.values()],
+        selected: () => new Set(row.tags),
+        onToggle: (key, on) => {
+          row.tags = on ? [...row.tags.filter((t) => t !== key), key] : row.tags.filter((t) => t !== key);
+          render();
+          void saveRow(row);
+        },
+        onCreate: newTag,
+        onError: showError,
+      });
+    });
+    item.querySelector('[data-rename]')!.addEventListener('click', () => void rename(row));
+    item.querySelector('[data-delete]')!.addEventListener('click', () => void remove(row, item));
+    return item;
+  };
+
+  const folderItem = (folder: Folder) => {
+    const item = document.createElement('li');
+    item.className = 'folder-card';
+    const inside = folderDescendants(folders, folder.rkey);
+    const docCount = rows.filter((row) => row.folder && inside.has(row.folder)).length;
+    const subCount = folderChildren(folders, folder.rkey).length;
+    const detail = [subCount ? plural(subCount, 'folder') : '', plural(docCount, 'document')].filter(Boolean).join(' · ');
+    item.innerHTML = `
+      <a class="folder-card__link" href="${folderPath(folder.rkey)}" data-nav>
+        <i class="fa-solid fa-folder folder-card__icon" aria-hidden="true"></i>
+        <span class="folder-card__text"><span class="folder-card__name">${esc(folder.name)}</span><span class="folder-card__meta">${esc(detail)}</span></span>
+      </a>
+      <span class="folder-card__actions">
+        <button type="button" class="doc-list__action" data-move title="Move folder" aria-label="Move folder ${esc(folder.name)}" aria-haspopup="dialog"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i></button>
+        <button type="button" class="doc-list__action" data-rename title="Rename folder" aria-label="Rename folder ${esc(folder.name)}"><i class="fa-solid fa-i-cursor" aria-hidden="true"></i></button>
+        <button type="button" class="doc-list__action doc-list__action--danger" data-delete title="Delete folder" aria-label="Delete folder ${esc(folder.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+      </span>`;
+    item.querySelector<HTMLElement>('[data-move]')!.addEventListener('click', (event) => {
+      pickFolderFor(event.currentTarget as HTMLElement, effectiveParent(folders, folder.rkey), (parent) => {
+        const previous = folder.parent;
+        folder.parent = parent;
+        render();
+        saveFolder(store, folder).catch((error) => { folder.parent = previous; render(); showError(error); });
+      }, folderDescendants(folders, folder.rkey), 'Move folder to');
+    });
+    item.querySelector('[data-rename]')!.addEventListener('click', () => {
+      const name = window.prompt('Rename folder:', folder.name)?.trim();
+      if (!name || name === folder.name) return;
+      const previous = folder.name;
+      folder.name = name;
+      render();
+      saveFolder(store, folder).catch((error) => { folder.name = previous; render(); showError(error); });
+    });
+    item.querySelector('[data-delete]')!.addEventListener('click', () => void removeFolder(folder));
+    return item;
+  };
+
+  const renderTagBar = () => {
+    tagBar.replaceChildren();
+    const all = sortByName([...tags.values()]);
+    for (const key of [...tagFilter]) if (!tags.has(key)) tagFilter.delete(key);
+    if (all.length) {
+      const label = document.createElement('span');
+      label.className = 'home__tags-label';
+      label.textContent = 'Filter by tag:';
+      tagBar.append(label);
+    }
+    for (const tag of all) {
+      const on = tagFilter.has(tag.rkey);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'tag-filter';
+      button.setAttribute('aria-pressed', String(on));
+      button.append(tagChip(tag));
+      button.addEventListener('click', () => {
+        if (on) tagFilter.delete(tag.rkey); else tagFilter.add(tag.rkey);
+        render();
+      });
+      tagBar.append(button);
+    }
+    if (tagFilter.size) {
+      const clear = document.createElement('button');
+      clear.type = 'button';
+      clear.className = 'home__tags-link';
+      clear.textContent = 'Clear';
+      clear.addEventListener('click', () => { tagFilter.clear(); render(); });
+      tagBar.append(clear);
+    }
+    const manage = document.createElement('button');
+    manage.type = 'button';
+    manage.className = 'home__tags-link';
+    manage.innerHTML = `<i class="fa-solid fa-${all.length ? 'pen' : 'tag'}" aria-hidden="true"></i> ${all.length ? 'Edit tags' : 'Make tags to sort your documents'}`;
+    manage.addEventListener('click', manageTags);
+    tagBar.append(manage);
+  };
+
+  const renderCrumbs = (folder: string | undefined) => {
+    crumbs.replaceChildren();
+    const path = folderAncestors(folders, folder);
+    const link = (label: string, href: string) => {
+      const a = document.createElement('a');
+      a.href = href;
+      a.dataset.nav = '';
+      a.textContent = label;
+      return a;
+    };
+    crumbs.append(link('Folders', folderPath()));
+    for (const step of path.slice(0, -1)) {
+      crumbs.append(Object.assign(document.createElement('span'), { className: 'home__crumb-sep', textContent: '›' }));
+      crumbs.append(link(step.name, folderPath(step.rkey)));
+    }
+  };
+
+  const render = () => {
+    root.querySelectorAll<HTMLElement>('[data-home-tab]').forEach((tab) => {
+      const current = tab.dataset.homeTab === view.tab;
+      tab.classList.toggle('is-current', current);
+      if (current) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current');
+    });
+    const query = search.value.trim().toLowerCase();
+    const matches = (title: string) => !query || title.toLowerCase().includes(query);
+    let docs: Row[];
+    let shownFolders: Folder[] = [];
+    let empty: string;
+
+    if (view.tab === 'documents') {
+      document.title = APP_NAME;
+      heading.textContent = 'Your documents';
+      crumbs.hidden = true;
+      newFolderButton.hidden = true;
+      tagBar.hidden = !loaded;
+      renderTagBar();
+      docs = rows.filter((row) => matches(row.title) && [...tagFilter].every((key) => row.tags.includes(key)));
+      empty = !rows.length ? 'You have no documents yet. Start a new one.'
+        : query ? `No documents match “${search.value.trim()}”${tagFilter.size ? ' with those tags' : ''}.`
+          : 'No documents have all of those tags.';
+    } else {
+      const folder = currentFolder();
+      const missing = view.folder && loaded && !folder;
+      heading.textContent = folder ? folders.get(folder)!.name : 'Folders';
+      document.title = folder ? `${folders.get(folder)!.name} – ${APP_NAME}` : `Folders – ${APP_NAME}`;
+      crumbs.hidden = !folder;
+      if (folder) renderCrumbs(folder);
+      newFolderButton.hidden = false;
+      tagBar.hidden = true;
+      shownFolders = folderChildren(folders, folder).filter((f) => matches(f.name));
+      // The top level lists the documents that aren't in any (existing) folder.
+      docs = rows.filter((row) => matches(row.title)
+        && (folder ? row.folder === folder : !row.folder || !folders.has(row.folder)));
+      empty = missing ? 'That folder no longer exists.'
+        : query ? `Nothing here matches “${search.value.trim()}”.`
+          : folder ? 'This folder is empty. Move documents here with the folder button on a document, or start a new one.'
+            : !folders.size ? 'You have no folders yet. Make one to sort your documents.' : '';
+    }
+
+    folderGrid.replaceChildren(...shownFolders.map(folderItem));
+    folderGrid.hidden = !shownFolders.length;
+    list.replaceChildren(...docs.map(docItem));
+    list.hidden = !docs.length;
+    if (!loaded) return;
+    status.textContent = notice || (docs.length || shownFolders.length ? '' : empty);
+  };
+  search.addEventListener('input', () => { notice = ''; render(); });
+
+  // --- Document actions ---
   const rename = async (row: Row) => {
     const name = window.prompt('Rename document:', row.title === 'Untitled document' ? '' : row.title);
     if (name === null) return;
@@ -127,7 +430,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       rows.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
       render();
     } catch (error) {
-      status.textContent = errorMessage(error);
+      showError(error);
     }
   };
 
@@ -140,16 +443,52 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       rows = rows.filter((other) => other.rkey !== row.rkey);
       render();
     } catch (error) {
-      status.textContent = errorMessage(error);
+      showError(error);
       item.querySelectorAll('button').forEach((button) => { button.disabled = false; });
     }
   };
 
+  // Deleting a folder keeps what's in it: its documents and folders move up
+  // to the folder it was in.
+  const removeFolder = async (folder: Folder) => {
+    const parent = effectiveParent(folders, folder.rkey);
+    const where = parent ? `“${folders.get(parent)!.name}”` : 'the top level';
+    const docs = rows.filter((row) => row.folder === folder.rkey);
+    const subfolders = folderChildren(folders, folder.rkey);
+    const contents = [subfolders.length ? plural(subfolders.length, 'folder') : '', docs.length ? plural(docs.length, 'document') : ''].filter(Boolean).join(' and ');
+    if (!window.confirm(`Delete the folder “${folder.name}”?${contents ? ` Its ${contents} will move to ${where}.` : ''}`)) return;
+    try {
+      for (const child of subfolders) child.parent = parent;
+      await Promise.all(subfolders.map((child) => saveFolder(store, child)));
+      for (const row of docs) row.folder = parent;
+      await Promise.all(docs.map(saveRow));
+      await store.deleteFolder(folder.rkey);
+      folders.delete(folder.rkey);
+      if (view.tab === 'folders' && view.folder === folder.rkey) go(folderPath(parent));
+      else render();
+    } catch (error) {
+      showError(error);
+      render();
+    }
+  };
+
+  // --- Load ---
+  render();
   try {
-    rows = (await store.listDocuments()).map(rowFrom)
-      .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+    // Folders and tags are extras: if they can't load, the documents still do.
+    const [docs, folderRecords, tagRecords] = await Promise.all([
+      store.listDocuments(),
+      store.listFolders().catch((error) => { notice = `Folders couldn't load: ${errorMessage(error)}`; return []; }),
+      store.listTags().catch((error) => { notice = `Tags couldn't load: ${errorMessage(error)}`; return []; }),
+    ]);
+    for (const folder of folderRecords.map(folderFrom)) folders.set(folder.rkey, folder);
+    for (const tag of tagRecords.map(tagFrom)) tags.set(tag.rkey, tag);
+    rows = docs.map(rowFrom).sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+    loaded = true;
     render();
   } catch (error) {
-    status.textContent = errorMessage(error);
+    loaded = true;
+    render();
+    showError(error);
   }
 }

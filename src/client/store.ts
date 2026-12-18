@@ -12,6 +12,8 @@ import { previewImagePath, SHARE_COLLECTION } from '../shared/share.ts';
 export const DOCUMENT_COLLECTION = 'cc.coffeencode.docs.document';
 export const VERSION_COLLECTION = 'cc.coffeencode.docs.version';
 export const DICTIONARY_COLLECTION = 'cc.coffeencode.docs.dictionary';
+export const FOLDER_COLLECTION = 'cc.coffeencode.docs.folder';
+export const TAG_COLLECTION = 'cc.coffeencode.docs.tag';
 export const SPACE_TYPE = docsSpace.$spaceType;
 
 // The reference PDS rejects JSON request bodies over 150 KB; leave headroom
@@ -155,6 +157,32 @@ export class DocsStore {
       }
     } catch { /* orphaned versions are harmless */ }
   }
+
+  // Change some fields of a saved document (its folder or tags) without
+  // touching its contents, so its undo history stays valid.
+  async patchDocument(rkey: string, patch: Record<string, unknown>) {
+    const latest = await this.getDocument(rkey);
+    if (!latest) throw new Error('That document no longer exists.');
+    const record: Record<string, unknown> = { ...latest };
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === undefined) delete record[key];
+      else record[key] = value;
+    }
+    await this.putDocument(rkey, record);
+    return record;
+  }
+
+  // --- Folders and tags ---
+  listFolders() { return this.listAll(FOLDER_COLLECTION); }
+  putFolder(rkey: string, record: Record<string, unknown>) {
+    return this.put({ ...record, $type: FOLDER_COLLECTION }, rkey);
+  }
+  deleteFolder(rkey: string) { return this.remove(FOLDER_COLLECTION, rkey); }
+  listTags() { return this.listAll(TAG_COLLECTION); }
+  putTag(rkey: string, record: Record<string, unknown>) {
+    return this.put({ ...record, $type: TAG_COLLECTION }, rkey);
+  }
+  deleteTag(rkey: string) { return this.remove(TAG_COLLECTION, rkey); }
 
   // --- Versions ---
   listVersions(cursor?: string) { return this.list(VERSION_COLLECTION, cursor); }

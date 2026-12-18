@@ -1,7 +1,7 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { initAuth, loadProfile, signOut } from './auth.ts';
 import { mountLogin } from './login.ts';
-import { APP_PATH, DOCUMENT_ROUTE, documentPath, LOGIN_PATH, loginPath, safeNext } from './routes.ts';
+import { APP_PATH, DOCUMENT_ROUTE, documentPath, FOLDERS_ROUTE, LOGIN_PATH, loginPath, rememberNewDocumentFolder, safeNext } from './routes.ts';
 import { createTid, DocsStore, errorMessage, isRecordKey } from './store.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
 
@@ -47,14 +47,15 @@ async function showApp(session: OAuthSession) {
     await mountEditor({ ...common, rkey });
     return;
   }
-  if (window.location.pathname !== APP_PATH) window.history.replaceState(null, '', APP_PATH);
+  if (window.location.pathname !== APP_PATH && !FOLDERS_ROUTE.test(window.location.pathname)) window.history.replaceState(null, '', APP_PATH);
   const { mountHome } = await import('./home.ts');
   await mountHome({
     ...common,
     // Import opens a new document here, without a page load, so the file
     // can be handed to the editor.
-    onImport: (file) => {
+    onImport: (file, folder) => {
       const rkey = createTid();
+      if (folder) rememberNewDocumentFolder(rkey, folder);
       window.history.pushState(null, '', documentPath(rkey));
       window.addEventListener('popstate', () => window.location.reload(), { once: true });
       document.body.classList.add('is-editor');

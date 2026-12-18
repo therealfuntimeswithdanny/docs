@@ -26,12 +26,22 @@ type Main = { $type: "cc.coffeencode.docs.document";"createdAt":l.DatetimeString
   /**
    * The editor's undo history, so Ctrl+Z keeps working after a reload: { v: 1, base, events } where base is a ProseMirror document and each event lists ProseMirror steps. Oldest events are dropped to keep the record small. Clients that don't understand it should ignore it.
    */
-  "editorHistory"?:l.LexMap };
+  "editorHistory"?:l.LexMap;
+
+  /**
+   * Record key of the cc.coffeencode.docs.folder this document sits in. Absent (or naming a folder that no longer exists) means it is not in a folder.
+   */
+  "folder"?:l.RecordKeyString;
+
+  /**
+   * Record keys of the cc.coffeencode.docs.tag records on this document. Keys of deleted tags are ignored.
+   */
+  "tags"?:(l.RecordKeyString)[] };
 
 export type { Main };
 
 /** A document in a person's private Docs space. */
-const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500})),"document":/*#__PURE__*/ l.lexMap(),"editorHistory":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap())}));
+const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500})),"document":/*#__PURE__*/ l.lexMap(),"editorHistory":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"folder":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"record-key"}), {"maxLength":100}))}));
 
 export { main };
 

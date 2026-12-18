@@ -1,0 +1,24 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.docs.tag",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A tag in a person's private Docs space. Documents list the tags they carry with cc.coffeencode.docs.document#tags.",
+      "record": {
+        "type": "object",
+        "required": ["name", "createdAt"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 500, "maxGraphemes": 50 },
+          "color": {
+            "type": "string",
+            "knownValues": ["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"],
+            "description": "One of a fixed set of colors; clients show unknown values as gray."
+          },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

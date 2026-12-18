@@ -10,6 +10,6 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-const main = /*#__PURE__*/ l.permissionSet($nsid, [/*#__PURE__*/ l.permission("repo", {"action":["create","update","delete"],"collection":["cc.coffeencode.docs.share","cc.coffeencode.docs.sheetShare","cc.coffeencode.docs.comment","cc.coffeencode.docs.folder","cc.coffeencode.docs.tag"]})], {"title":"AT Drive: Docs","detail":"Share documents and spreadsheets, comment on shared documents, and keep folders and tags."});
+const main = /*#__PURE__*/ l.permissionSet($nsid, [/*#__PURE__*/ l.permission("repo", {"action":["create","update","delete"],"collection":["cc.coffeencode.drive.sheet","cc.coffeencode.docs.document","cc.coffeencode.docs.version","cc.coffeencode.docs.dictionary","cc.coffeencode.docs.share","cc.coffeencode.docs.sheetShare","cc.coffeencode.docs.comment","cc.coffeencode.docs.folder","cc.coffeencode.docs.tag"]})], {"title":"AT Drive: Docs","detail":"Keep your documents, spreadsheets, versions and dictionary, share documents and spreadsheets, comment on shared documents, and keep folders and tags."});
 
 export { main };

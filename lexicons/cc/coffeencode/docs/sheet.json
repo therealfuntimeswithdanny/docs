@@ -1,0 +1,40 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.docs.sheet",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A spreadsheet in a person's private AT Drive space (AT Drive: Sheets).",
+      "record": {
+        "type": "object",
+        "required": ["createdAt", "updatedAt", "workbook"],
+        "properties": {
+          "createdAt": { "type": "string", "format": "datetime" },
+          "updatedAt": { "type": "string", "format": "datetime" },
+          "title": {
+            "type": "string",
+            "maxLength": 5000,
+            "maxGraphemes": 500,
+            "description": "The spreadsheet's title."
+          },
+          "workbook": {
+            "type": "unknown",
+            "description": "The spreadsheet's contents: { tabs: [{ id, name, cells, cols?, frozenRows?, frozenCols? }] }. cells maps an A1 address to { v, s? }: v is the text as typed (a number, text, or a formula starting with \"=\"), so no floats are stored; s is the cell's formatting ({ b, i, u, s, color, fill, align, fmt, dp }). cols maps a column letter to its width in pixels."
+          },
+          "folder": {
+            "type": "string",
+            "format": "record-key",
+            "description": "Record key of the cc.coffeencode.docs.folder this spreadsheet sits in."
+          },
+          "tags": {
+            "type": "array",
+            "maxLength": 100,
+            "items": { "type": "string", "format": "record-key" },
+            "description": "Record keys of the cc.coffeencode.docs.tag records on this spreadsheet."
+          }
+        }
+      }
+    }
+  }
+}

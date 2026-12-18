@@ -1,5 +1,5 @@
 import { draftEscapeHtml as esc } from '../html.ts';
-import { createTid, type DocsStore } from '../store.ts';
+import { createTid, type DocsStore, type ListPage } from '../store.ts';
 import { documentToHtml, hydratePreviewImages } from './preview.ts';
 
 // Version history: snapshots of a document stored as
@@ -35,10 +35,24 @@ export type VersionDeps = {
   panel: HTMLElement;
   viewer: HTMLElement;
   onViewerToggle: (open: boolean) => void;
+  // Spreadsheets keep their versions in their own collection and show them
+  // their own way; documents use the defaults.
+  versions?: {
+    put: (rkey: string, record: Record<string, unknown>) => Promise<void>;
+    list: (cursor?: string) => Promise<ListPage>;
+    // The field naming what the version belongs to.
+    owner: string;
+    title: () => string;
+    render: (body: HTMLElement, content: Record<string, unknown>) => void;
+    empty: string;
+  };
 };
 
 export function createVersionHistory(deps: VersionDeps) {
   const { store, documentRkey, panel, viewer } = deps;
+  const put = deps.versions?.put ?? ((rkey: string, record: Record<string, unknown>) => store.putVersion(rkey, record));
+  const listPage = deps.versions?.list ?? ((cursor?: string) => store.listVersions(cursor));
+  const owner = deps.versions?.owner ?? 'document';
   let lastSavedJson = '';
   let saving = false;
   let unavailable = false;
@@ -56,9 +70,9 @@ export function createVersionHistory(deps: VersionDeps) {
     try {
       const rkey = createTid();
       const createdAt = new Date().toISOString();
-      const title = typeof document.title === 'string' ? document.title : 'Untitled';
-      await store.putVersion(rkey, {
-        document: documentRkey,
+      const title = deps.versions ? deps.versions.title() : typeof document.title === 'string' ? document.title : 'Untitled';
+      await put(rkey, {
+        [owner]: documentRkey,
         createdAt,
         kind,
         title,
@@ -91,10 +105,10 @@ export function createVersionHistory(deps: VersionDeps) {
     // this document has a screenful.
     let found = 0;
     for (let page = 0; page < 5 && !listDone && found < 30; page += 1) {
-      const page = await store.listVersions(listCursor);
+      const page = await listPage(listCursor);
       for (const record of page.records) {
         const value = record.value;
-        if (value.document !== documentRkey || !value.content || typeof value.content !== 'object') continue;
+        if (value[owner] !== documentRkey || !value.content || typeof value.content !== 'object') continue;
         if (versions.some((version) => version.rkey === record.rkey)) continue;
         versions.push({
           rkey: record.rkey,
@@ -162,7 +176,7 @@ export function createVersionHistory(deps: VersionDeps) {
       });
       list.append(more);
     }
-    listStatus.textContent = versions.length ? '' : listDone ? 'No versions yet. One is saved every minute while you write.' : '';
+    listStatus.textContent = versions.length ? '' : listDone ? (deps.versions?.empty ?? 'No versions yet. One is saved every minute while you write.') : '';
   };
 
   const viewerBody = viewer.querySelector<HTMLElement>('[data-version-viewer-body]')!;
@@ -177,8 +191,11 @@ export function createVersionHistory(deps: VersionDeps) {
   const openVersion = (version: DraftVersion) => {
     selected = version;
     viewerTitle.textContent = `${version.name || KIND_LABELS[version.kind]} · ${formatDay(version.createdAt)} ${formatTime(version.createdAt)}`;
-    viewerBody.innerHTML = documentToHtml(version.document);
-    hydratePreviewImages(viewerBody, deps.blobUrl);
+    if (deps.versions) deps.versions.render(viewerBody, version.document);
+    else {
+      viewerBody.innerHTML = documentToHtml(version.document);
+      hydratePreviewImages(viewerBody, deps.blobUrl);
+    }
     viewer.hidden = false;
     deps.onViewerToggle(true);
     renderList();

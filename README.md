@@ -6,7 +6,9 @@ Nothing is stored on our servers: every document lives in a private
 [space](https://atproto.com/guides/spaces) on your own PDS.
 
 Live at **https://docs.coffeencode.cc**. The landing page is at `/`; the app
-is at `/app`, with documents at `/app/document/<rkey>`.
+is at `/app`, with documents at `/app/document/<rkey>`. **AT Drive: Sheets**,
+the spreadsheet side, lists your spreadsheets at `/app/sheets` and opens one at
+`/app/sheets/<rkey>`.
 
 ## What it does
 
@@ -24,7 +26,30 @@ is at `/app`, with documents at `/app/document/<rkey>`.
 - Import Markdown or Word files. Download as PDF (through the print dialog),
   Word, Markdown or a standalone web page.
 
-Not yet: sharing, collaboration and comments.
+### AT Drive: Sheets
+
+- A Sheets tab on the home page with the same new, import, move, tag, rename,
+  copy, delete and search (over titles and cell text). Folders and tags are
+  shared with documents, and a folder shows both.
+- A grid with formulas: about 95 functions (`SUM`, `AVERAGE`, `IF`, `IFS`,
+  `VLOOKUP`, `XLOOKUP`, `INDEX`/`MATCH`, `SUMIFS`, `COUNTIFS`, `TEXT`, dates and
+  more), references to other sheets (`'Sheet 2'!A1:B9`), autocomplete with help
+  for each function, and click-to-reference while typing a formula. Errors show
+  as `#DIV/0!`, `#REF!`, `#NAME?`, `#CIRC!` and so on.
+- Formatting: bold, italic, underline, strikethrough, text and fill color,
+  alignment, number formats (number, currency, percent, date, time, text) with
+  more or fewer decimals, column widths and frozen rows and columns.
+- Multiple sheets (tabs): add, rename, duplicate, reorder and delete. Inserting
+  or deleting rows and columns, sorting, copy and paste, fill down and right
+  all rewrite formulas the way you'd expect.
+- Find and replace, undo and redo, keyboard shortcuts, a Sum / Average / Count
+  of the selection, and the same autosave, local backup and version history as
+  documents.
+- Import CSV, TSV or Excel (`.xlsx`) files; download as Excel (all sheets, with
+  formulas and formatting) or the current sheet as CSV.
+- Share by link, read-only, like documents (below).
+
+Not yet: real-time collaboration, charts, and comments on spreadsheets.
 
 ## How storage works
 
@@ -38,6 +63,12 @@ on your PDS. Its records:
 | `cc.coffeencode.docs.dictionary` | `self` | Legacy: words added to the spellchecker before it moved to the shared dictionary (read, never written) |
 | `cc.coffeencode.docs.folder` | TID | A folder (folders can nest); documents name theirs in `folder` |
 | `cc.coffeencode.docs.tag` | TID | A tag with a name and color; documents list theirs in `tags` |
+| `cc.coffeencode.docs.sheet` | TID | A spreadsheet: title, `folder`, `tags` and the `workbook` (its sheets, each with cells keyed by address such as `B7`, column widths and frozen panes) |
+| `cc.coffeencode.docs.sheetVersion` | TID | A saved version of one spreadsheet |
+
+Records can't hold floating-point numbers, so each cell keeps what was typed
+as a string (`{ "v": "12.5" }` or `{ "v": "=SUM(A1:A9)" }`), with an optional
+style. Formula results are worked out in the browser and never stored.
 
 Lexicons are in [`lexicons/`](lexicons). Images and videos (up to 100 MB,
 or whatever your PDS allows) are uploaded as blobs and referenced from the
@@ -65,6 +96,7 @@ record, outside the private space, to your ordinary repo:
 | Collection | Key | What |
 | --- | --- | --- |
 | `cc.coffeencode.docs.share` | the document's rkey | Title and content (no undo history), `allowComments`, `hiddenComments` |
+| `cc.coffeencode.docs.sheetShare` | the spreadsheet's rkey | Title and workbook of a shared spreadsheet |
 
 Every save updates it while sharing is on. Choosing **Restricted**, or deleting
 the document, deletes it. Version history stays private. Before sharing, the
@@ -96,6 +128,11 @@ page's `?view=og` layout (1200×630), and the result is kept in the R2 bucket
 `docs-previews` at `sessions/{host}/app/document/{did}/{rkey}/{cid}.png` (the
 shared page's URL without `https://`), one object per record CID, so an edit
 gets a fresh image.
+
+Shared spreadsheets work the same way, view only: the link is
+`/app/sheets/{did}/{rkey}`, readers can download it as Excel or CSV and make a
+copy, and the preview image is `/og/sheet/{did}/{rkey}.png`. The description is
+the first few filled cells of the first sheet.
 
 ## Development
 
@@ -133,6 +170,10 @@ AT Drive: Docs deploys as its own Cloudflare Worker with static assets.
    `_lexicon.docs.coffeencode.cc` with `did=<authority DID>`, then run
    `LEXICON_PUBLISH_HANDLE=… LEXICON_PUBLISH_PASSWORD=<app password> npm run publish-lexicons`.
    Until this is done, sign-in fails with "Unable to retrieve space declarations".
+   The space now also declares the spreadsheet collections and the permission
+   set includes `cc.coffeencode.docs.sheetShare`, so republish after deploying
+   this version. People who signed in before need to sign in again to grant
+   the new permission; until then sharing a spreadsheet says so.
 
 The OAuth `client_id` is `https://<origin>/oauth-client-metadata.json`,
 served by the Worker from the same config.
@@ -144,6 +185,9 @@ src/client/        browser app (entry: main.ts)
   editor/          the ProseMirror editor
   store.ts         reads and writes the private space (and share records)
   shared.ts        the public page for a shared document
+  sheets/          AT Drive: Sheets: engine.ts (formulas), grid.ts, editor.ts,
+                   ops.ts (rows, columns, tabs, paste), xlsx.ts and csv.ts,
+                   shared.ts (the public page for a shared spreadsheet)
   auth.ts          atproto OAuth in the browser
 src/worker/        Cloudflare Worker (Hono); share.ts writes link previews
 src/shared/        code used by both

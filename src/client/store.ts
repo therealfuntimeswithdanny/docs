@@ -3,6 +3,7 @@ import { SpaceClient, listSpaces, personalspace } from '@atproto/lex-space';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import * as docsSpace from './lexicons/cc/coffeencode/docs/space.ts';
 import { previewImagePath, SHARE_COLLECTION } from '../shared/share.ts';
+import { SHEET_SHARE_COLLECTION, sheetPreviewImagePath } from '../shared/sheetShare.ts';
 
 // All of a person's documents live in one private space on their own PDS:
 // at:space/{their did}/cc.coffeencode.docs.space/self, governed by a
@@ -24,6 +25,9 @@ const dictionaryWords = (words: unknown): string[] =>
   Array.isArray(words) ? words.filter((word): word is string => typeof word === 'string') : [];
 export const FOLDER_COLLECTION = 'cc.coffeencode.docs.folder';
 export const TAG_COLLECTION = 'cc.coffeencode.docs.tag';
+// Spreadsheets (AT Drive: Sheets) and their saved versions.
+export const SHEET_COLLECTION = 'cc.coffeencode.docs.sheet';
+export const SHEET_VERSION_COLLECTION = 'cc.coffeencode.docs.sheetVersion';
 export const SPACE_TYPE = docsSpace.$spaceType;
 
 // The reference PDS rejects JSON request bodies over 150 KB; leave headroom
@@ -173,13 +177,37 @@ export class DocsStore {
   async patchDocument(rkey: string, patch: Record<string, unknown>) {
     const latest = await this.getDocument(rkey);
     if (!latest) throw new Error('That document no longer exists.');
-    const record: Record<string, unknown> = { ...latest };
-    for (const [key, value] of Object.entries(patch)) {
-      if (value === undefined) delete record[key];
-      else record[key] = value;
-    }
+    const record = applyPatch(latest, patch);
     await this.putDocument(rkey, record);
     return record;
+  }
+
+  // --- Spreadsheets ---
+  listSheets() { return this.listAll(SHEET_COLLECTION); }
+  getSheet(rkey: string) { return this.get(SHEET_COLLECTION, rkey); }
+  putSheet(rkey: string, record: Record<string, unknown>) {
+    return this.put({ ...record, $type: SHEET_COLLECTION }, rkey);
+  }
+  async patchSheet(rkey: string, patch: Record<string, unknown>) {
+    const latest = await this.getSheet(rkey);
+    if (!latest) throw new Error('That spreadsheet no longer exists.');
+    const record = applyPatch(latest, patch);
+    await this.putSheet(rkey, record);
+    return record;
+  }
+  async deleteSheet(rkey: string) {
+    await this.deleteShare(rkey, 'sheet').catch((error) => { if (!(error instanceof PermissionError)) throw error; });
+    await this.remove(SHEET_COLLECTION, rkey);
+    try {
+      const versions = await this.listAll(SHEET_VERSION_COLLECTION);
+      for (const version of versions) {
+        if (version.value.sheet === rkey) await this.remove(SHEET_VERSION_COLLECTION, version.rkey);
+      }
+    } catch { /* orphaned versions are harmless */ }
+  }
+  listSheetVersions(cursor?: string) { return this.list(SHEET_VERSION_COLLECTION, cursor); }
+  putSheetVersion(rkey: string, record: Record<string, unknown>) {
+    return this.put({ ...record, $type: SHEET_VERSION_COLLECTION }, rkey);
   }
 
   // --- Folders and tags ---
@@ -278,26 +306,29 @@ export class DocsStore {
     const text = [payload?.error, payload?.message].filter((part) => typeof part === 'string').join(': ') || `${response.status}`;
     if (isNotFound(text) || payload?.error === 'RecordNotFound') return undefined;
     if (response.status === 401 || response.status === 403 || /scope|Forbidden|AuthMissing/i.test(text)) {
-      throw new PermissionError('AT Drive: Docs doesn\'t have permission to share documents yet. Sign out, then sign in again and approve the new permission.');
+      throw new PermissionError('AT Drive: Docs doesn\'t have permission to share yet. Sign out, then sign in again and approve the new permission.');
     }
     throw new Error(text);
   }
 
-  async getShare(rkey: string): Promise<Record<string, unknown> | undefined> {
-    const result = await this.repoCall('GET', 'com.atproto.repo.getRecord', { repo: this.did, collection: SHARE_COLLECTION, rkey });
+  // A document's public copy is a cc.coffeencode.docs.share record; a
+  // spreadsheet's is a cc.coffeencode.docs.sheetShare record.
+  async getShare(rkey: string, kind: ShareKind = 'document'): Promise<Record<string, unknown> | undefined> {
+    const result = await this.repoCall('GET', 'com.atproto.repo.getRecord', { repo: this.did, collection: shareCollection(kind), rkey });
     const value = result?.value;
     return value && typeof value === 'object' ? value as Record<string, unknown> : undefined;
   }
-  async putShare(rkey: string, record: Record<string, unknown>) {
+  async putShare(rkey: string, record: Record<string, unknown>, kind: ShareKind = 'document') {
     await this.repoCall('POST', 'com.atproto.repo.putRecord', {
-      repo: this.did, collection: SHARE_COLLECTION, rkey, validate: false,
-      record: { ...record, $type: SHARE_COLLECTION },
+      repo: this.did, collection: shareCollection(kind), rkey, validate: false,
+      record: { ...record, $type: shareCollection(kind) },
     });
   }
-  async deleteShare(rkey: string) {
-    await this.repoCall('POST', 'com.atproto.repo.deleteRecord', { repo: this.did, collection: SHARE_COLLECTION, rkey });
-    // Ask the AT Drive: Docs server to drop its link preview images too (best effort).
-    void fetch(previewImagePath(this.did, rkey), { method: 'DELETE' }).catch(() => {});
+  async deleteShare(rkey: string, kind: ShareKind = 'document') {
+    await this.repoCall('POST', 'com.atproto.repo.deleteRecord', { repo: this.did, collection: shareCollection(kind), rkey });
+    // Ask the AT Drive server to drop its link preview images too (best effort).
+    const image = kind === 'sheet' ? sheetPreviewImagePath(this.did, rkey) : previewImagePath(this.did, rkey);
+    void fetch(image, { method: 'DELETE' }).catch(() => {});
   }
 
   // --- Blobs ---
@@ -340,6 +371,18 @@ export class DocsStore {
     }
     return pending;
   }
+}
+
+export type ShareKind = 'document' | 'sheet';
+const shareCollection = (kind: ShareKind) => (kind === 'sheet' ? SHEET_SHARE_COLLECTION : SHARE_COLLECTION);
+
+function applyPatch(latest: Record<string, unknown>, patch: Record<string, unknown>) {
+  const record: Record<string, unknown> = { ...latest };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) delete record[key];
+    else record[key] = value;
+  }
+  return record;
 }
 
 export function createTid() {

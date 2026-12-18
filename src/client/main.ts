@@ -1,14 +1,19 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { initAuth, loadProfile, signOut } from './auth.ts';
 import { mountLogin } from './login.ts';
-import { APP_PATH, DOCUMENT_ROUTE, documentPath, FOLDERS_ROUTE, LOGIN_PATH, loginPath, rememberNewDocumentFolder, safeNext } from './routes.ts';
+import {
+  APP_PATH, DOCUMENT_ROUTE, documentPath, FOLDERS_ROUTE, LOGIN_PATH, loginPath, rememberNewDocumentFolder, safeNext, SHEET_ROUTE, sheetPath, SHEETS_ROUTE,
+} from './routes.ts';
 import { createTid, DocsStore, errorMessage, isRecordKey } from './store.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
+import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
 
 // Entry point: restore the session (or finish signing in), then show the
-// document list at /app or the editor at /app/document/{rkey}. Without a
-// session, every app page sends you to the sign-in page at /app/login,
-// except shared documents (/app/document/{did}/{rkey}), which anyone can read.
+// document list at /app, the editor at /app/document/{rkey}, the spreadsheet
+// list at /app/sheets or a spreadsheet at /app/sheets/{rkey}. Without a
+// session, every app page sends you to the sign-in page at /app/login, except
+// shared documents and spreadsheets (/app/document/{did}/{rkey},
+// /app/sheets/{did}/{rkey}), which anyone can read.
 
 const root = document.getElementById('app')!;
 
@@ -28,9 +33,24 @@ async function showShared(match: RegExpMatchArray, session?: OAuthSession) {
   await mountShared({ root, did: match[1], rkey: decodeURIComponent(match[2]), session, og });
 }
 
+async function showSharedSheet(match: RegExpMatchArray, session?: OAuthSession) {
+  const { mountSharedSheet } = await import('./sheets/shared.ts');
+  const og = new URLSearchParams(window.location.search).get('view') === 'og';
+  await mountSharedSheet({ root, did: match[1], rkey: decodeURIComponent(match[2]), session, og });
+}
+
+// A shared document or spreadsheet, if this is the address of one.
+function sharedHere(session?: OAuthSession): Promise<void> | undefined {
+  const doc = window.location.pathname.match(SHARED_ROUTE);
+  if (doc) return showShared(doc, session);
+  const sheet = window.location.pathname.match(SHARED_SHEET_ROUTE);
+  if (sheet) return showSharedSheet(sheet, session);
+  return undefined;
+}
+
 async function showApp(session: OAuthSession) {
-  const shared = window.location.pathname.match(SHARED_ROUTE);
-  if (shared) { await showShared(shared, session); return; }
+  const shared = sharedHere(session);
+  if (shared) { await shared; return; }
 
   const store = new DocsStore(session);
   const profile = await loadProfile(session.did);
@@ -47,7 +67,17 @@ async function showApp(session: OAuthSession) {
     await mountEditor({ ...common, rkey });
     return;
   }
-  if (window.location.pathname !== APP_PATH && !FOLDERS_ROUTE.test(window.location.pathname)) window.history.replaceState(null, '', APP_PATH);
+  const sheet = window.location.pathname.match(SHEET_ROUTE);
+  if (sheet) {
+    const rkey = decodeURIComponent(sheet[1]);
+    if (!isRecordKey(rkey)) { window.location.replace(APP_PATH); return; }
+    document.body.classList.add('is-editor', 'is-sheet');
+    const { mountSheetEditor } = await import('./sheets/editor.ts');
+    await mountSheetEditor({ ...common, rkey });
+    return;
+  }
+  const path = window.location.pathname;
+  if (path !== APP_PATH && !FOLDERS_ROUTE.test(path) && !SHEETS_ROUTE.test(path)) window.history.replaceState(null, '', APP_PATH);
   const { mountHome } = await import('./home.ts');
   await mountHome({
     ...common,
@@ -62,18 +92,30 @@ async function showApp(session: OAuthSession) {
       root.innerHTML = '<div class="app-loading"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Importing…</div>';
       void import('./editor/index.ts').then(({ mountEditor }) => mountEditor({ ...common, rkey, importFile: file }));
     },
+    // The same for a CSV or Excel file, as a new spreadsheet.
+    onImportSheet: (file, folder) => {
+      const rkey = createTid();
+      if (folder) rememberNewDocumentFolder(rkey, folder);
+      window.history.pushState(null, '', sheetPath(rkey));
+      window.addEventListener('popstate', () => window.location.reload(), { once: true });
+      document.body.classList.add('is-editor', 'is-sheet');
+      root.innerHTML = '<div class="app-loading"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Importing…</div>';
+      void import('./sheets/editor.ts').then(({ mountSheetEditor }) => mountSheetEditor({ ...common, rkey, importFile: file }));
+    },
   });
 }
 
 async function start() {
-  const shared = window.location.pathname.match(SHARED_ROUTE);
   // The link preview screenshot never signs in.
-  if (shared && new URLSearchParams(window.location.search).get('view') === 'og') { await showShared(shared); return; }
+  if (new URLSearchParams(window.location.search).get('view') === 'og') {
+    const shared = sharedHere();
+    if (shared) { await shared; return; }
+  }
   try {
     const { session, returnTo } = await initAuth();
     if (!session) {
-      const sharedHere = window.location.pathname.match(SHARED_ROUTE);
-      if (sharedHere) { await showShared(sharedHere); return; }
+      const shared = sharedHere();
+      if (shared) { await shared; return; }
       showSignIn();
       return;
     }
@@ -87,8 +129,8 @@ async function start() {
     await showApp(session);
   } catch (error) {
     // A shared document is readable whether or not sign-in works.
-    const sharedHere = window.location.pathname.match(SHARED_ROUTE);
-    if (sharedHere) { await showShared(sharedHere); return; }
+    const shared = sharedHere();
+    if (shared) { await shared; return; }
     showSignIn(`Sign-in failed: ${errorMessage(error)}`);
   }
 }

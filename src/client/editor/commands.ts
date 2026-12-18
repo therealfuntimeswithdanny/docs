@@ -171,26 +171,28 @@ export const setAlignment = (align: Alignment): Command => (state, dispatch) => 
 // `indent` toggles (off when the first selected paragraph is already indented);
 // `lineHeight` sets spacing, with null meaning the editor default.
 export const setParagraphFormat = (change: { indent: true } | { lineHeight: LineHeight }): Command => (state, dispatch) => {
-  if (inTitleArea(state)) return false;
-  const { from, to } = state.selection;
+  const paragraphs = selectedParagraphs(state);
+  if (!paragraphs.length) return false;
   const tr = state.tr;
-  let first: PMNode | undefined;
-  let changed = false;
-  state.doc.forEach((node, offset) => {
-    const end = offset + node.nodeSize;
-    if (end < from || offset > to) return;
-    if (node.type !== nodes.paragraph) return;
-    first ??= node;
-    if ('indent' in change) {
-      tr.setNodeAttribute(offset, 'indent', !first.attrs.indent);
-    } else {
-      tr.setNodeAttribute(offset, 'lineHeight', change.lineHeight);
-    }
-    changed = true;
-  });
-  if (!changed) return false;
+  const first = paragraphs[0].node;
+  for (const { offset } of paragraphs) {
+    if ('indent' in change) tr.setNodeAttribute(offset, 'indent', !first.attrs.indent);
+    else tr.setNodeAttribute(offset, 'lineHeight', change.lineHeight);
+  }
   if (dispatch) dispatch(tr);
   return true;
+};
+
+// The body paragraphs the selection touches, which paragraph layout applies to.
+export const selectedParagraphs = (state: EditorState): Array<{ node: PMNode; offset: number }> => {
+  if (inTitleArea(state)) return [];
+  const { from, to } = state.selection;
+  const found: Array<{ node: PMNode; offset: number }> = [];
+  state.doc.forEach((node, offset) => {
+    if (offset + node.nodeSize < from || offset > to || node.type !== nodes.paragraph) return;
+    found.push({ node, offset });
+  });
+  return found;
 };
 
 export const clearFormatting: Command = (state, dispatch) => {

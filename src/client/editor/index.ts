@@ -10,6 +10,7 @@ import {
 } from 'prosemirror-tables';
 import { EditorView } from 'prosemirror-view';
 import { APP_NAME } from '../config.ts';
+import { copyOfRecord } from '../copy.ts';
 import { APP_PATH, documentPath, takeNewDocumentFolder } from '../routes.ts';
 import { createFolder, createTag, docFolder, docTags, folderAncestors, folderFrom, nextTagColor, showFolderPicker, showTagPicker, tagChip, tagFrom, type Folder, type Tag } from '../organize.ts';
 import { draftEscapeHtml } from '../html.ts';
@@ -19,8 +20,8 @@ import {
 } from './chrome.ts';
 import {
   clearFormatting, currentAlignment, currentBlockKind, editorKeymap, insertBlock, insertTable,
-  linkAtSelection, markActive, markdownInputRules, moveBlock, setAlignment, setBlock, setLink, setParagraphFormat,
-  tableColumnAlign, tableToggle, toggle, type BlockKind,
+  linkAtSelection, markActive, markdownInputRules, moveBlock, selectedParagraphs, setAlignment, setBlock, setLink,
+  setParagraphFormat, tableColumnAlign, tableToggle, toggle, type BlockKind,
 } from './commands.ts';
 import { documentToDocx, documentToHtmlPage, documentToMarkdown, download, fileName } from './export.ts';
 import { historyPlugins, redoCommand, restoreHistory, serializeHistory, undoCommand } from './history.ts';
@@ -34,7 +35,7 @@ import {
   findKey, findPlugin, placeholderPlugin, replaceFindMatch, selectFindMatch, setFind, tableAlignPlugin,
 } from './plugins.ts';
 import { documentToHtml, hydratePreviewImages } from './preview.ts';
-import { schema } from './schema.ts';
+import { schema, type LineHeight } from './schema.ts';
 import { commentsPlugin, createCommentsPanel } from './comments.ts';
 import { fileToHtml, importTitle } from './importer.ts';
 import { createShare } from './share.ts';
@@ -42,6 +43,8 @@ import { createSpellcheck } from './spellcheck.ts';
 import { createVersionHistory, VERSION_INTERVAL_MS } from './versions.ts';
 
 const SYNC_INTERVAL_MS = 15000;
+// The Format menu's line spacing items and the spacing each sets (see schema.ts).
+const LINE_SPACING_ITEMS: Record<string, LineHeight> = { lineSpacingDefault: null, lineSpacing115: 115, lineSpacing15: 150, lineSpacingDouble: 200 };
 const OUTLINE_PREF_KEY = 'docs:editor-outline';
 
 export type EditorPageOptions = {
@@ -314,10 +317,10 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     alignRight: setAlignment('right'),
     alignJustify: setAlignment('justify'),
     firstLineIndent: setParagraphFormat({ indent: true }),
-    lineSpacingDefault: setParagraphFormat({ lineHeight: null }),
-    lineSpacing115: setParagraphFormat({ lineHeight: 115 }),
-    lineSpacing15: setParagraphFormat({ lineHeight: 150 }),
-    lineSpacingDouble: setParagraphFormat({ lineHeight: 200 }),
+    lineSpacingDefault: setParagraphFormat({ lineHeight: LINE_SPACING_ITEMS.lineSpacingDefault }),
+    lineSpacing115: setParagraphFormat({ lineHeight: LINE_SPACING_ITEMS.lineSpacing115 }),
+    lineSpacing15: setParagraphFormat({ lineHeight: LINE_SPACING_ITEMS.lineSpacing15 }),
+    lineSpacingDouble: setParagraphFormat({ lineHeight: LINE_SPACING_ITEMS.lineSpacingDouble }),
     indent: sinkListItem(schema.nodes.list_item),
     outdent: liftListItem(schema.nodes.list_item),
     moveUp: moveBlock(-1),
@@ -464,6 +467,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       showVersions(open);
     },
     newDocument: () => window.open(documentPath(createTid()), '_blank', 'noopener'),
+    makeCopy: () => void makeCopy(),
     openDocuments: () => { window.location.assign(APP_PATH); },
     import: () => importInput?.click(),
     downloadPdf: printDocument,
@@ -537,6 +541,15 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
         const table = selectedRect(s).table;
         const checked = id === 'striped' ? table.attrs.style === 'striped' : Boolean(table.attrs[id]);
         return { enabled: true, checked };
+      }
+      // Ticked when every selected paragraph has it (indent follows the first,
+      // as the command toggles from it).
+      case 'firstLineIndent': case 'lineSpacingDefault': case 'lineSpacing115': case 'lineSpacing15': case 'lineSpacingDouble': {
+        const paragraphs = selectedParagraphs(s).map(({ node }) => node);
+        if (!paragraphs.length) return { enabled: false };
+        if (id === 'firstLineIndent') return { enabled: true, checked: Boolean(paragraphs[0].attrs.indent) };
+        const value = LINE_SPACING_ITEMS[id];
+        return { enabled: true, checked: paragraphs.every((node) => (node.attrs.lineHeight ?? null) === value) };
       }
       default: {
         const command = commands[id];
@@ -877,6 +890,20 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       if (manual) throw error;
     } finally {
       state.syncing = false;
+    }
+  };
+
+  // Saves this document, then makes a copy of it (see copy.ts) and opens the
+  // copy here; Back returns to this one.
+  const makeCopy = async () => {
+    try {
+      if (!state.exists || state.version !== state.savedVersion) await sync(true);
+      setStatus('Making a copy…');
+      const rkey = createTid();
+      await store.putDocument(rkey, copyOfRecord(documentRecord(new Date().toISOString()), new Date().toISOString()));
+      window.location.assign(documentPath(rkey));
+    } catch (error) {
+      setStatus(`Could not make a copy: ${errorMessage(error)}`);
     }
   };
 

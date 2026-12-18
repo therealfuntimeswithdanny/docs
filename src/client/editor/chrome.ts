@@ -29,6 +29,7 @@ export const MENUS: Menu[] = [
     { id: 'versionHistory', label: 'Version history', shortcut: 'Mod+Alt+Shift+H', icon: 'fa-solid fa-clock-rotate-left' },
     'separator',
     { id: 'newDocument', label: 'New document', icon: 'fa-solid fa-file-circle-plus' },
+    { id: 'makeCopy', label: 'Make a copy', icon: 'fa-solid fa-copy' },
     { id: 'openDocuments', label: 'Open all documents', icon: 'fa-solid fa-folder-open' },
     'separator',
     { id: 'import', label: 'Import Markdown or Word…', icon: 'fa-solid fa-file-import' },

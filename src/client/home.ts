@@ -152,6 +152,22 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
           <span class="home__actions">
             <label class="home__sort" title="Sort documents"><i class="fa-solid fa-arrow-down-wide-short" aria-hidden="true"></i><span class="visually-hidden">Sort documents by</span><select data-home-sort>${Object.entries(SORTS).map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select></label>
             <button type="button" class="button" data-home-import title="Import a file"><i class="fa-solid fa-file-import" aria-hidden="true"></i> Import</button>
+            <span class="home__menus" data-home-all-actions hidden>
+              <span class="menu-wrap">
+                <button type="button" class="button" data-menu-button="import" aria-haspopup="menu" aria-expanded="false"><i class="fa-solid fa-file-import" aria-hidden="true"></i> Import <i class="fa-solid fa-chevron-down menu-wrap__caret" aria-hidden="true"></i></button>
+                <ul class="menu-wrap__menu" role="menu" hidden>
+                  <li role="none"><button type="button" role="menuitem" data-import-kind="document"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Document <small>.md, .docx</small></button></li>
+                  <li role="none"><button type="button" role="menuitem" data-import-kind="sheet"><i class="fa-solid fa-table" aria-hidden="true"></i> Spreadsheet <small>.csv, .xlsx</small></button></li>
+                </ul>
+              </span>
+              <span class="menu-wrap">
+                <button type="button" class="button button--primary" data-menu-button="new" aria-haspopup="menu" aria-expanded="false"><i class="fa-solid fa-plus" aria-hidden="true"></i> New <i class="fa-solid fa-chevron-down menu-wrap__caret" aria-hidden="true"></i></button>
+                <ul class="menu-wrap__menu" role="menu" hidden>
+                  <li role="none"><button type="button" role="menuitem" data-new-kind="document"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Document</button></li>
+                  <li role="none"><button type="button" role="menuitem" data-new-kind="sheet"><i class="fa-solid fa-table" aria-hidden="true"></i> Spreadsheet</button></li>
+                </ul>
+              </span>
+            </span>
             <button type="button" class="button" data-home-new-folder hidden><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New folder</button>
             <button type="button" class="button" data-home-new-sheet hidden><i class="fa-solid fa-table" aria-hidden="true"></i> New spreadsheet</button>
             <button type="button" class="button button--primary" data-home-new><i class="fa-solid fa-plus" aria-hidden="true"></i> New document</button>
@@ -178,6 +194,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const newDocButton = $<HTMLButtonElement>('[data-home-new]');
   const newSheetButton = $<HTMLButtonElement>('[data-home-new-sheet]');
   const importButton = $<HTMLButtonElement>('[data-home-import]');
+  const allActions = $('[data-home-all-actions]');
   const brand = $<HTMLAnchorElement>('[data-home-brand]');
 
   let sort = savedSort();
@@ -229,10 +246,52 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   newSheetButton.addEventListener('click', () => newFile('sheet'));
   const importInput = $<HTMLInputElement>('[data-home-import-file]');
   importButton.addEventListener('click', () => importInput.click());
+  // The All files menus pick the kind of file themselves.
+  let forcedImport: Kind | undefined;
+  const closeMenus = () => {
+    allActions.querySelectorAll<HTMLElement>('.menu-wrap__menu').forEach((menu) => { menu.hidden = true; });
+    allActions.querySelectorAll('[data-menu-button]').forEach((button) => button.setAttribute('aria-expanded', 'false'));
+  };
+  allActions.querySelectorAll<HTMLButtonElement>('[data-menu-button]').forEach((button) => {
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const menu = button.nextElementSibling as HTMLElement;
+      const open = menu.hidden;
+      closeMenus();
+      menu.hidden = !open;
+      button.setAttribute('aria-expanded', String(open));
+      if (open) menu.querySelector<HTMLButtonElement>('button')?.focus();
+    });
+  });
+  document.addEventListener('click', closeMenus);
+  allActions.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { closeMenus(); allActions.querySelector<HTMLElement>('[data-menu-button]:focus, [data-menu-button]')?.focus(); }
+  });
+  allActions.querySelectorAll<HTMLButtonElement>('[data-new-kind]').forEach((item) => {
+    item.addEventListener('click', () => newFile(item.dataset.newKind as Kind));
+  });
+  allActions.querySelectorAll<HTMLButtonElement>('[data-import-kind]').forEach((item) => {
+    item.addEventListener('click', () => {
+      forcedImport = item.dataset.importKind as Kind;
+      importInput.accept = forcedImport === 'sheet' ? SHEET_IMPORT_ACCEPT : IMPORT_ACCEPT;
+      closeMenus();
+      importInput.click();
+    });
+  });
   importInput.addEventListener('change', () => {
     const file = importInput.files?.[0];
     importInput.value = '';
+    const forced = forcedImport;
+    forcedImport = undefined;
     if (!file) return;
+    if (forced === 'sheet') {
+      if (isSheetImportable(file)) onImportSheet(file, currentFolder()); else status.textContent = 'AT Drive: Sheets can import CSV (.csv, .tsv) and Excel (.xlsx) files.';
+      return;
+    }
+    if (forced === 'document') {
+      if (isImportable(file)) onImport(file, currentFolder()); else status.textContent = 'AT Drive: Docs can import Markdown (.md) and Word (.docx) files.';
+      return;
+    }
     // Each tab imports its own kind of file; a folder takes either.
     if (view.tab !== 'documents' && isSheetImportable(file)) { onImportSheet(file, currentFolder()); return; }
     if (view.tab !== 'sheets' && isImportable(file)) { onImport(file, currentFolder()); return; }
@@ -490,7 +549,12 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     brand.querySelector('span')!.textContent = appName;
     search.placeholder = sheets ? 'Search your spreadsheets' : all ? 'Search your files' : view.tab === 'folders' ? 'Search this folder' : 'Search your documents';
     newDocButton.innerHTML = `<i class="fa-solid fa-plus" aria-hidden="true"></i> ${sheets ? 'New spreadsheet' : 'New document'}`;
-    newSheetButton.hidden = view.tab !== 'folders' && view.tab !== 'all';
+    newSheetButton.hidden = view.tab !== 'folders';
+    // All files has dropdown menus in place of the single New and Import buttons.
+    allActions.hidden = view.tab !== 'all';
+    newDocButton.hidden = view.tab === 'all';
+    importButton.hidden = view.tab === 'all';
+    if (view.tab !== 'all') closeMenus();
     importInput.accept = sheets ? SHEET_IMPORT_ACCEPT : view.tab === 'folders' || view.tab === 'all' ? `${IMPORT_ACCEPT},${SHEET_IMPORT_ACCEPT}` : IMPORT_ACCEPT;
     importButton.title = sheets ? 'Import a CSV or Excel (.xlsx) file as a new spreadsheet'
       : view.tab === 'folders' ? 'Import a Markdown, Word, CSV or Excel file into this folder'

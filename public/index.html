@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AT Drive: Docs — a word processor for the AT Protocol</title>
-  <meta name="description" content="A full document editor that signs in with Bluesky or any AT Protocol account and saves your documents to a private space on your own PDS.">
-  <meta property="og:title" content="AT Drive: Docs — a word processor for the AT Protocol">
-  <meta property="og:description" content="Sign in with Bluesky or any PDS. Your documents live in a private space on your own account.">
+  <title>AT Drive — your personal drive for the AT Protocol</title>
+  <meta name="description" content="AT Drive is your personal drive for the AT Protocol. Write in AT Docs, calculate in AT Sheets, and keep it all in a private space on your own PDS.">
+  <meta property="og:title" content="AT Drive — your personal drive for the AT Protocol">
+  <meta property="og:description" content="Sign in with Bluesky or any PDS. Your docs and sheets live in a private space on your own account.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://docs.coffeencode.cc/">
   <meta property="og:image" content="https://docs.coffeencode.cc/screenshots/editor-light.png">
@@ -20,41 +20,67 @@
 </head>
 <body class="landing">
   <header class="landing__nav">
-    <a class="landing__brand" href="/"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> AT Drive: Docs</a>
+    <a class="landing__brand" href="/"><i class="fa-solid fa-hard-drive" aria-hidden="true"></i> AT Drive</a>
     <nav aria-label="Site">
-      <a href="#features">Features</a>
+      <a href="#features" data-scroll="features">Features</a>
       <a href="/legal/privacy">Privacy</a>
       <a href="https://github.com/therealfuntimeswithdanny/docs">GitHub</a>
-      <a class="button button--primary" href="/app">Open AT Drive: Docs</a>
+      <a class="button button--primary" href="/app">Open AT Drive</a>
     </nav>
   </header>
 
   <main>
     <section class="landing__hero">
       <p class="landing__eyebrow"><i class="fa-solid fa-at" aria-hidden="true"></i> Build on the AT Protocol</p>
-      <h1>A word processor for the AT&nbsp;Protocol</h1>
-      <p class="landing__lede">Write, format and export documents with the account you already have. Sign in with Bluesky or any PDS, and AT Drive: Docs saves your work to a private space on that account.</p>
+      <h1>Your personal drive for the AT&nbsp;Protocol</h1>
+      <p class="landing__lede">AT Drive keeps your documents and spreadsheets on the account you already have. Sign in with Bluesky or any PDS, and everything you make is saved to a private space that belongs to you.</p>
       <div class="landing__ctas">
-        <a class="button button--primary button--large" href="/app">Start writing <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
-        <a class="button button--large" href="#features">See what it does</a>
+        <a class="button button--primary button--large" href="/app">Open AT Drive <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+        <a class="button button--large" href="#features" data-scroll="features">See what it does</a>
       </div>
       <p class="landing__fine">Free and open source. No new account or password. Works in any modern browser, on a computer or a phone.</p>
-      <figure class="landing__shot">
-        <picture>
-          <source srcset="/screenshots/editor-dark.png" media="(prefers-color-scheme: dark)">
-          <img src="/screenshots/editor-light.png" width="1280" height="800" alt="The AT Drive: Docs editor: a document titled “Field notes” with headings, a bulleted list, a table and the formatting toolbar.">
-        </picture>
-      </figure>
+
+      <div class="landing__tabs">
+        <input type="radio" name="apps" id="tab-docs" class="landing__tab-input" checked>
+        <input type="radio" name="apps" id="tab-sheets" class="landing__tab-input">
+        <div class="landing__tablist" role="group" aria-label="Apps in AT Drive">
+          <label for="tab-docs"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> AT Docs</label>
+          <label for="tab-sheets"><i class="fa-solid fa-table-cells" aria-hidden="true"></i> AT Sheets <span class="beta-tag">Beta</span></label>
+        </div>
+
+        <div class="landing__panel landing__panel--docs">
+          <p class="landing__panel-text"><strong>AT Docs</strong> is a word processor with headings, tables, images, math, version history and export to PDF, Word and Markdown.</p>
+          <figure class="landing__shot">
+            <picture>
+              <source srcset="/screenshots/editor-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/editor-light.png" width="1280" height="800" alt="AT Docs: a document titled “Field notes” with headings, a bulleted list, a table and the formatting toolbar.">
+            </picture>
+          </figure>
+          <p><a class="button" href="/app/docs">Open AT Docs <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></p>
+        </div>
+
+        <div class="landing__panel landing__panel--sheets">
+          <p class="landing__panel-text"><strong>AT Sheets</strong> <span class="beta-tag">Beta</span> is a spreadsheet editor with formulas, formatting, and CSV and Excel import and export, saved to your own PDS.</p>
+          <figure class="landing__shot">
+            <picture>
+              <source srcset="/screenshots/sheets-editor-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/sheets-editor-light.png" width="1280" height="800" alt="AT Sheets: a garden budget with formatted headers, currency columns, a SUM total and a formula bar.">
+            </picture>
+          </figure>
+          <p><a class="button" href="/app/sheets">Open AT Sheets <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></p>
+        </div>
+      </div>
     </section>
 
-    <section class="landing__section" id="features" aria-labelledby="features-title">
+    <section class="landing__section landing__only-docs" id="features-docs" data-features aria-labelledby="features-title">
       <h2 id="features-title">Everything you expect from a word processor</h2>
+      <p class="landing__section-note">A closer look at AT Docs.</p>
 
       <article class="landing__showcase reveal">
         <div class="landing__showcase-text">
           <p class="landing__kicker"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Version history</p>
           <h3>Go back to any earlier draft</h3>
-          <p>AT Drive: Docs saves a version about every minute while you write. Name the ones that matter, look through any of them side by side with your work, and restore one with a click.</p>
+          <p>AT Docs saves a version about every minute while you write. Name the ones that matter, look through any of them side by side with your work, and restore one with a click.</p>
         </div>
         <picture class="landing__showcase-shot">
           <source srcset="/screenshots/history-dark.png" media="(prefers-color-scheme: dark)">
@@ -117,23 +143,62 @@
       </div>
     </section>
 
+    <section class="landing__section landing__only-sheets" id="features-sheets" data-features aria-labelledby="sheets-features-title">
+      <h2 id="sheets-features-title">A spreadsheet that lives on your account</h2>
+      <p class="landing__section-note">A closer look at AT Sheets.</p>
+      <article class="landing__showcase reveal">
+        <div class="landing__showcase-text">
+          <p class="landing__kicker"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Version history</p>
+          <h3>Look back at any earlier version</h3>
+          <p>AT Sheets saves a version about every minute while you work. Name the ones that matter, view any of them as a read-only sheet, and restore one with a click.</p>
+        </div>
+        <picture class="landing__showcase-shot">
+          <source srcset="/screenshots/sheets-history-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="/screenshots/sheets-history-light.png" width="1100" height="720" loading="lazy" alt="The version history panel beside a spreadsheet, with a named version “Sent to the council” and autosaved ones.">
+        </picture>
+      </article>
+
+      <article class="landing__showcase landing__showcase--flip reveal">
+        <div class="landing__showcase-text">
+          <p class="landing__kicker"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> One drive</p>
+          <h3>Spreadsheets next to your documents</h3>
+          <p>Sheets and docs share the same folders and colored tags. See everything in one place, or switch to just the spreadsheets.</p>
+        </div>
+        <picture class="landing__showcase-shot">
+          <source srcset="/screenshots/sheets-files-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="/screenshots/sheets-files-light.png" width="1100" height="720" loading="lazy" alt="The All files page listing folders, documents and a spreadsheet with their folders and tags.">
+        </picture>
+      </article>
+
+      <div class="landing__grid">
+        <article class="reveal"><i class="fa-solid fa-square-root-variable" aria-hidden="true"></i><h3>A real formula engine</h3><p>About 95 functions, references across sheets, error values and cycle detection. Formulas follow along when you insert, delete, sort, paste or fill.</p></article>
+        <article class="reveal"><i class="fa-solid fa-table-cells" aria-hidden="true"></i><h3>A grid that keeps up</h3><p>Smooth scrolling through big sheets, with number formats, column widths, frozen panes and multiple tabs.</p></article>
+        <article class="reveal"><i class="fa-solid fa-file-csv" aria-hidden="true"></i><h3>CSV and Excel</h3><p>Bring in CSV, TSV or .xlsx files, and download your sheet as CSV or Excel whenever you like.</p></article>
+        <article class="reveal"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><h3>Version history</h3><p>Every sheet keeps earlier versions, so you can look back and restore one.</p></article>
+        <article class="reveal"><i class="fa-solid fa-link" aria-hidden="true"></i><h3>Share a read-only link</h3><p>Turn on a public link for any sheet, with a link preview when you post it.</p></article>
+        <article class="reveal"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i><h3>Folders and tags</h3><p>Sheets sit beside your documents and share the same folders and colored tags, all saved in your private space.</p></article>
+      </div>
+      <p class="landing__section-note landing__section-note--after"><a class="button button--primary button--large" href="/app/sheets">Open AT Sheets <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></p>
+    </section>
+
     <section class="landing__section landing__privacy reveal" aria-labelledby="privacy-title">
       <div>
-        <h2 id="privacy-title">Your documents stay on your account</h2>
-        <p>AT Drive: Docs saves your documents, folders and tags to a private space on your own PDS, using atproto Spaces. Your browser talks to your PDS directly, so our server never sees what you write.</p>
+        <h2 id="privacy-title">Your files stay on your account</h2>
+        <p>AT Drive saves your documents, spreadsheets, folders and tags to a private space on your own PDS, using atproto Spaces. Your browser talks to your PDS directly, so our server never sees what you write.</p>
         <a href="/legal/privacy">Read the privacy policy <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
       </div>
     </section>
 
     <section class="landing__cta reveal" aria-labelledby="cta-title">
-      <h2 id="cta-title">Start your first document.</h2>
-      <a class="button button--primary button--large" href="/app">Open AT Drive: Docs <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+      <h2 id="cta-title">Start with your own drive.</h2>
+      <a class="button button--primary button--large" href="/app">Open AT Drive <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
     </section>
   </main>
 
   <footer class="landing__footer">
-    <span>AT Drive: Docs is <a href="https://github.com/therealfuntimeswithdanny/docs">open source</a> under the MIT license. <a class="landing__footer-link" href="/legal/privacy">Privacy policy</a></span>
+    <span>AT Drive is <a href="https://github.com/therealfuntimeswithdanny/docs">open source</a> under the MIT license. <a class="landing__footer-link" href="/legal/privacy">Privacy policy</a></span>
     <span>From the makers of <a href="https://coffeencode.cc">Coffee &amp; Code</a>.</span>
   </footer>
+  <script src="/landing.js" defer></script>
 </body>
 </html>

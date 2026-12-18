@@ -74,7 +74,14 @@ const allShots = [
     await page.click('.doc-menubar__item >> nth=0');
     await page.hover('text=Download as Word (.docx)');
   } },
-  { name: 'organize', home: '/app', size: [1100, 720] },
+  { name: 'organize', home: '/app/docs', size: [1100, 720] },
+  { name: 'sheets-editor', sheet: 'garden-budget', size: [1280, 800] },
+  { name: 'sheets-history', sheet: 'garden-budget', size: [1100, 720], act: async (page) => {
+    await page.click('.doc-bar__actions [data-action="versionHistory"]');
+    await page.waitForSelector('[data-version-list] button, [data-version-list] li');
+    await page.locator('[data-version-list] button, [data-version-list] li').nth(1).click().catch(() => {});
+  } },
+  { name: 'sheets-files', home: '/app', size: [1100, 720] },
   { name: 'dictionary', doc: 'spelling', size: [1100, 720], spell: true, act: async (page) => {
     const word = page.locator('.doc-lint--spelling', { hasText: 'Eurosky' }).first();
     await word.waitFor({ timeout: 20000 });
@@ -98,7 +105,7 @@ try {
       // Spelling marks on demo text are noise in a screenshot.
       if (!shot.spell) await context.addInitScript(() => localStorage.setItem('docs:spellcheck', 'off'));
       const page = await context.newPage();
-      await page.goto(`${origin}/demo.html?${shot.home ? `home=${encodeURIComponent(shot.home)}` : `doc=${shot.doc}`}${shot.query ? `&${shot.query}` : ''}`);
+      await page.goto(`${origin}/demo.html?${shot.home ? `home=${encodeURIComponent(shot.home)}` : shot.sheet ? `sheet=${shot.sheet}` : `doc=${shot.doc}`}${shot.query ? `&${shot.query}` : ''}`);
       await page.waitForSelector('body[data-ready="true"]');
       await page.evaluate(() => document.fonts.ready);
       await page.mouse.click(5, shot.size[1] - 10);

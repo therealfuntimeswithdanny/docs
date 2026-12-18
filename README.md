@@ -6,7 +6,7 @@ Nothing is stored on our servers: every document lives in a private
 [space](https://atproto.com/guides/spaces) on your own PDS.
 
 Live at **https://docs.coffeencode.cc**. The landing page is at `/`; the app
-is at `/app`, with documents at `/app/document/<rkey>`. **AT Drive: Sheets**,
+is at `/app/docs`, with `/app` listing every file and folder, and documents at `/app/document/<rkey>`. **AT Drive: Sheets**,
 the spreadsheet side, lists your spreadsheets at `/app/sheets` and opens one at
 `/app/sheets/<rkey>`.
 

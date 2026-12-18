@@ -14,6 +14,10 @@ export function safeNext(value: string | null | undefined): string {
 
 export const loginPath = (next: string) => (next === APP_PATH ? LOGIN_PATH : `${LOGIN_PATH}?next=${encodeURIComponent(next)}`);
 
+// /app lists everything; /app/docs lists just the documents.
+export const DOCS_PATH = `${APP_PATH}/docs`;
+export const DOCS_ROUTE = /^\/app\/docs\/?$/;
+
 // The Folders tab: /app/folders is the top level, /app/folders/{rkey} one folder.
 export const FOLDERS_PATH = `${APP_PATH}/folders`;
 export const folderPath = (rkey?: string) => (rkey ? `${FOLDERS_PATH}/${encodeURIComponent(rkey)}` : FOLDERS_PATH);

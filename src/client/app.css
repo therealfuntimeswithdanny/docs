@@ -885,3 +885,34 @@ body.is-shared-sheet { overflow: hidden; }
   .sheet-color { height: 36px; width: 36px; }
   .sheet-formula__input, .sheet-formula__name, .sheet-cell-editor { font-size: 16px; }
 }
+
+/* Landing: AT Docs / AT Sheets tabs (CSS-only, no script needed) */
+.landing__section-note { color: var(--muted); margin: -40px 0 56px; text-align: center; }
+.landing__tabs { margin: 48px auto 0; max-width: 1040px; }
+.landing__tab-input { opacity: 0; position: absolute; pointer-events: none; }
+.landing__tablist { background: var(--paper-deep); border: 1px solid var(--line); border-radius: 999px; display: inline-flex; gap: 4px; padding: 4px; }
+.landing__tablist label { border-radius: 999px; color: var(--muted); cursor: pointer; font-weight: 700; padding: 8px 20px; }
+.landing__tablist label i { margin-right: 6px; }
+#tab-docs:checked ~ .landing__tablist label[for="tab-docs"], #tab-sheets:checked ~ .landing__tablist label[for="tab-sheets"] { background: var(--accent); color: var(--paper); }
+#tab-docs:focus-visible ~ .landing__tablist label[for="tab-docs"], #tab-sheets:focus-visible ~ .landing__tablist label[for="tab-sheets"] { outline: 2px solid var(--ink); outline-offset: 2px; }
+.landing__panel { display: none; }
+.landing__panel-text { color: var(--muted); font-size: 18px; margin: 20px auto 0; max-width: 640px; }
+.landing__panel-text strong { color: var(--ink); }
+#tab-docs:checked ~ .landing__panel--docs, #tab-sheets:checked ~ .landing__panel--sheets { display: block; }
+.landing__sheet { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 60px rgba(0, 0, 0, .22); overflow: hidden; text-align: left; }
+.landing__sheet-bar { align-items: center; background: var(--paper-deep); border-bottom: 1px solid var(--line); display: flex; gap: 12px; padding: 10px 14px; }
+.landing__sheet-bar span { color: var(--accent); font: italic 700 15px Lora, serif; }
+.landing__sheet-bar code { font: 15px ui-monospace, monospace; }
+.landing__sheet table { border-collapse: collapse; font-size: 16px; width: 100%; }
+.landing__sheet th, .landing__sheet td { border: 1px solid var(--line); padding: 10px 14px; }
+.landing__sheet thead th, .landing__sheet tbody th { background: var(--paper-deep); color: var(--muted); font-weight: 600; text-align: center; width: 48px; }
+.landing__sheet td.n { font-variant-numeric: tabular-nums; text-align: right; }
+.landing__sheet tr.total td { background: var(--paper-deep); }
+.landing__sheet tr.total td:nth-child(3) { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (prefers-color-scheme: dark) { .landing__sheet { box-shadow: 0 24px 60px rgba(0, 0, 0, .55); } }
+body:has(#tab-sheets:checked) .landing__only-docs, body:has(#tab-docs:checked) .landing__only-sheets { display: none; }
+.landing__section-note--after { margin: 48px 0 0; }
+
+.beta-tag { background: var(--paper-deep); border: 1px solid var(--line-strong); border-radius: 999px; color: var(--accent); font: 700 10px/1 var(--ui-font, inherit); letter-spacing: .06em; margin-left: 6px; padding: 3px 7px; text-transform: uppercase; vertical-align: middle; }
+.landing__tablist label .beta-tag { margin-left: 4px; }
+#tab-sheets:checked ~ .landing__tablist label[for="tab-sheets"] .beta-tag { background: transparent; border-color: currentColor; color: var(--paper); }

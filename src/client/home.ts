@@ -7,7 +7,7 @@ import {
   tagChip, tagFrom, type Folder, type Tag,
 } from './organize.ts';
 import {
-  APP_PATH, documentPath, folderPath, FOLDERS_ROUTE, rememberNewDocumentFolder, sheetPath, SHEETS_PATH, SHEETS_ROUTE,
+  APP_PATH, DOCS_PATH, DOCS_ROUTE, documentPath, folderPath, FOLDERS_ROUTE, rememberNewDocumentFolder, sheetPath, SHEETS_PATH, SHEETS_ROUTE,
 } from './routes.ts';
 import { isSheetImportable, SHEET_IMPORT_ACCEPT } from './sheets/files.ts';
 import { copyOfRecord } from './copy.ts';
@@ -120,12 +120,13 @@ export type HomeOptions = {
   onImportSheet: (file: File, folder?: string) => void;
 };
 
-type View = { tab: 'documents' } | { tab: 'sheets' } | { tab: 'folders'; folder?: string };
+type View = { tab: 'all' } | { tab: 'documents' } | { tab: 'sheets' } | { tab: 'folders'; folder?: string };
 
 const viewFromLocation = (): View => {
   if (SHEETS_ROUTE.test(window.location.pathname)) return { tab: 'sheets' };
   const match = window.location.pathname.match(FOLDERS_ROUTE);
-  if (!match) return { tab: 'documents' };
+  if (DOCS_ROUTE.test(window.location.pathname)) return { tab: 'documents' };
+  if (!match) return { tab: 'all' };
   return { tab: 'folders', folder: match[1] ? decodeURIComponent(match[1]) : undefined };
 };
 
@@ -140,8 +141,9 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       </header>
       <main>
         <nav class="home__tabs" aria-label="Views">
-          <a class="home__tab" href="${APP_PATH}" data-home-tab="documents"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Documents</a>
-          <a class="home__tab" href="${SHEETS_PATH}" data-home-tab="sheets"><i class="fa-solid fa-table" aria-hidden="true"></i> Sheets</a>
+          <a class="home__tab" href="${APP_PATH}" data-home-tab="all"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> All files</a>
+          <a class="home__tab" href="${DOCS_PATH}" data-home-tab="documents"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Documents</a>
+          <a class="home__tab" href="${SHEETS_PATH}" data-home-tab="sheets"><i class="fa-solid fa-table" aria-hidden="true"></i> Sheets <span class="beta-tag">Beta</span></a>
           <a class="home__tab" href="${folderPath()}" data-home-tab="folders"><i class="fa-solid fa-folder" aria-hidden="true"></i> Folders</a>
         </nav>
         <nav class="home__crumbs" data-home-crumbs aria-label="Folder path" hidden></nav>
@@ -481,19 +483,33 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     let empty: string;
 
     const sheets = view.tab === 'sheets';
-    const appName = sheets ? 'AT Drive: Sheets' : APP_NAME;
+    const all = view.tab === 'all';
+    const appName = sheets ? 'AT Drive: Sheets' : all ? 'AT Drive' : APP_NAME;
     brand.href = sheets ? SHEETS_PATH : APP_PATH;
-    brand.querySelector('i')!.className = `fa-solid ${sheets ? 'fa-table' : 'fa-file-lines'}`;
+    brand.querySelector('i')!.className = `fa-solid ${sheets ? 'fa-table' : all ? 'fa-hard-drive' : 'fa-file-lines'}`;
     brand.querySelector('span')!.textContent = appName;
-    search.placeholder = sheets ? 'Search your spreadsheets' : view.tab === 'folders' ? 'Search this folder' : 'Search your documents';
+    search.placeholder = sheets ? 'Search your spreadsheets' : all ? 'Search your files' : view.tab === 'folders' ? 'Search this folder' : 'Search your documents';
     newDocButton.innerHTML = `<i class="fa-solid fa-plus" aria-hidden="true"></i> ${sheets ? 'New spreadsheet' : 'New document'}`;
-    newSheetButton.hidden = view.tab !== 'folders';
-    importInput.accept = sheets ? SHEET_IMPORT_ACCEPT : view.tab === 'folders' ? `${IMPORT_ACCEPT},${SHEET_IMPORT_ACCEPT}` : IMPORT_ACCEPT;
+    newSheetButton.hidden = view.tab !== 'folders' && view.tab !== 'all';
+    importInput.accept = sheets ? SHEET_IMPORT_ACCEPT : view.tab === 'folders' || view.tab === 'all' ? `${IMPORT_ACCEPT},${SHEET_IMPORT_ACCEPT}` : IMPORT_ACCEPT;
     importButton.title = sheets ? 'Import a CSV or Excel (.xlsx) file as a new spreadsheet'
       : view.tab === 'folders' ? 'Import a Markdown, Word, CSV or Excel file into this folder'
+        : view.tab === 'all' ? 'Import a Markdown, Word, CSV or Excel file'
         : 'Import a Markdown (.md) or Word (.docx) file as a new document';
 
-    if (view.tab !== 'folders') {
+    if (view.tab === 'all') {
+      document.title = appName;
+      heading.textContent = 'All files';
+      crumbs.hidden = true;
+      newFolderButton.hidden = false;
+      tagBar.hidden = !loaded;
+      renderTagBar();
+      shownFolders = folderChildren(folders, undefined).filter((f) => matches(f.name));
+      docs = rows.filter((row) => [...tagFilter].every((key) => row.tags.includes(key)) && docMatches(row));
+      empty = !rows.length && !folders.size ? 'You have nothing here yet. Start a new document or spreadsheet.'
+        : searching ? `Nothing matches “${search.value.trim()}”${tagFilter.size ? ' with those tags' : ''}.`
+          : tagFilter.size ? 'No files have all of those tags.' : '';
+    } else if (view.tab !== 'folders') {
       const kind: Kind = sheets ? 'sheet' : 'document';
       const noun = sheets ? 'spreadsheets' : 'documents';
       document.title = appName;

@@ -2,14 +2,14 @@ import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { initAuth, loadProfile, signOut } from './auth.ts';
 import { mountLogin } from './login.ts';
 import {
-  APP_PATH, DOCUMENT_ROUTE, documentPath, FOLDERS_ROUTE, LOGIN_PATH, loginPath, rememberNewDocumentFolder, safeNext, SHEET_ROUTE, sheetPath, SHEETS_ROUTE,
+  APP_PATH, DOCS_ROUTE, DOCUMENT_ROUTE, documentPath, FOLDERS_ROUTE, LOGIN_PATH, loginPath, rememberNewDocumentFolder, safeNext, SHEET_ROUTE, sheetPath, SHEETS_ROUTE,
 } from './routes.ts';
 import { createTid, DocsStore, errorMessage, isRecordKey } from './store.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
 import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
 
 // Entry point: restore the session (or finish signing in), then show the
-// document list at /app, the editor at /app/document/{rkey}, the spreadsheet
+// list of everything at /app, the document list at /app/docs, the editor at /app/document/{rkey}, the spreadsheet
 // list at /app/sheets or a spreadsheet at /app/sheets/{rkey}. Without a
 // session, every app page sends you to the sign-in page at /app/login, except
 // shared documents and spreadsheets (/app/document/{did}/{rkey},
@@ -77,7 +77,7 @@ async function showApp(session: OAuthSession) {
     return;
   }
   const path = window.location.pathname;
-  if (path !== APP_PATH && !FOLDERS_ROUTE.test(path) && !SHEETS_ROUTE.test(path)) window.history.replaceState(null, '', APP_PATH);
+  if (path !== APP_PATH && !DOCS_ROUTE.test(path) && !FOLDERS_ROUTE.test(path) && !SHEETS_ROUTE.test(path)) window.history.replaceState(null, '', APP_PATH);
   const { mountHome } = await import('./home.ts');
   await mountHome({
     ...common,

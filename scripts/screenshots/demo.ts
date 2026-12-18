@@ -5,7 +5,7 @@
 // Query parameters: ?doc=<rkey> picks the demo document; for the Bluesky
 // demo, &post=<at-uri>&cid=<cid>&handle=<handle>&did=<did> fill in the post
 // and mention. ?home=<path> shows the home page at that path instead (for
-// example /app or /app/folders/garden).
+// example /app or /app/folders/garden). ?sheet=<rkey> opens a demo spreadsheet.
 import { DOMParser } from 'prosemirror-model';
 import { schema } from '../../src/client/editor/schema.ts';
 import { leafletBlocksFromDoc } from '../../src/client/editor/leaflet.ts';
@@ -100,6 +100,57 @@ const versions: StoredRecord[] = [
   version(1500, 0, 'auto'),
 ];
 
+// --- Spreadsheets ---
+type DemoCell = { v: string; s?: Record<string, unknown> };
+const head = { b: true, fill: '#e9e2cf', color: '#2b1d12' };
+const money = { fmt: 'currency', dp: 2 };
+const budgetCells = (stage: number): Record<string, DemoCell> => {
+  const cells: Record<string, DemoCell> = {};
+  const header = ['Item', 'Category', 'Qty', 'Unit cost', 'Total'];
+  header.forEach((text, i) => { cells[`${'ABCDE'[i]}1`] = { v: text, s: { ...head, ...(i > 1 ? { align: 'right' } : {}) } }; });
+  const lines: Array<[string, string, string, string]> = [
+    ['Lumber for beds', 'Build', '12', '48'], ['Soil and compost', 'Build', '30', '26.5'], ['Tool shed', 'Build', '1', '650'],
+    ['Rain barrel', 'Water', '2', '85'], ['Seed starter kit', 'Plants', '6', '19.99'], ['Gloves and tools', 'Plants', '10', '14.25'],
+    ['Signs and paint', 'Community', '1', '120'],
+  ].slice(0, stage > 0 ? 7 : 4) as Array<[string, string, string, string]>;
+  lines.forEach(([item, cat, qty, cost], i) => {
+    const row = i + 2;
+    cells[`A${row}`] = { v: item };
+    cells[`B${row}`] = { v: cat };
+    cells[`C${row}`] = { v: qty };
+    cells[`D${row}`] = { v: cost, s: money };
+    cells[`E${row}`] = { v: `=C${row}*D${row}`, s: money };
+  });
+  const last = lines.length + 1;
+  const total = last + 1;
+  cells[`A${total}`] = { v: 'Total', s: { b: true } };
+  cells[`E${total}`] = { v: `=SUM(E2:E${last})`, s: { ...money, b: true, fill: '#f3ecdc' } };
+  cells[`A${total + 1}`] = { v: 'Grant covers', s: { i: true } };
+  cells[`E${total + 1}`] = { v: '2500', s: { ...money, i: true } };
+  cells[`A${total + 2}`] = { v: 'Still to raise', s: { b: true } };
+  cells[`E${total + 2}`] = { v: `=MAX(0,E${total}-E${total + 1})`, s: { ...money, b: true, color: '#a63d2a' } };
+  return cells;
+};
+const workbookOf = (stage: number) => ({ tabs: [
+  { id: 'budget', name: 'Budget', cells: budgetCells(stage), cols: { A: 190, B: 120, C: 70, D: 110, E: 120 }, frozenRows: 1 },
+  { id: 'schedule', name: 'Schedule', cells: { A1: { v: 'Task', s: head }, B1: { v: 'Due', s: head }, A2: { v: 'Council meeting' }, B2: { v: '2027-03-09' } } },
+] });
+const sheets = new Map<string, Record<string, unknown>>([
+  ['garden-budget', { createdAt: iso(2600), updatedAt: iso(2), title: 'Garden budget', workbook: workbookOf(2), folder: 'garden', tags: ['t-council'] }],
+  ['volunteers', { createdAt: iso(2400), updatedAt: iso(300), title: 'Volunteer roster', workbook: { tabs: [{ id: 'v', name: 'Roster', cells: { A1: { v: 'Name', s: head } } }] }, folder: 'garden', tags: ['t-draft'] }],
+  ['trip-costs', { createdAt: iso(5200), updatedAt: iso(4000), title: 'Trip costs', workbook: { tabs: [{ id: 't', name: 'Costs', cells: { A1: { v: 'Item', s: head } } }] }, folder: 'travel' }],
+]);
+const sheetVersion = (minutesAgo: number, stage: number, kind: string, name?: string): StoredRecord => ({
+  rkey: `sv${minutesAgo}`,
+  value: { sheet: 'garden-budget', createdAt: iso(minutesAgo), kind, title: 'Garden budget', content: workbookOf(stage), ...(name ? { name } : {}) },
+});
+const sheetVersions: StoredRecord[] = [
+  sheetVersion(5, 2, 'manual', 'Sent to the council'),
+  sheetVersion(41, 2, 'auto'),
+  sheetVersion(120, 1, 'manual', 'Added the shed'),
+  sheetVersion(1500, 0, 'auto'),
+];
+
 const shares = new Map<string, Record<string, unknown>>();
 const store = {
   did: DID,
@@ -115,6 +166,17 @@ const store = {
     documents.set(rkey, record);
     return record;
   },
+  async listSheets() { return [...sheets].map(([rkey, value]) => ({ rkey, value })); },
+  async getSheet(rkey: string) { return sheets.get(rkey); },
+  async putSheet(rkey: string, record: Record<string, unknown>) { sheets.set(rkey, record); },
+  async patchSheet(rkey: string, patch: Record<string, unknown>) {
+    const record = { ...sheets.get(rkey), ...patch };
+    sheets.set(rkey, record);
+    return record;
+  },
+  async deleteSheet(rkey: string) { sheets.delete(rkey); },
+  async listSheetVersions(): Promise<ListPage> { return { records: sheetVersions }; },
+  async putSheetVersion() { /* demo: keep the seeded list stable */ },
   async listFolders() { return folders; },
   async putFolder() { /* demo */ },
   async deleteFolder() { /* demo */ },
@@ -136,6 +198,10 @@ if (home) {
   window.history.replaceState(null, '', home);
   const { mountHome } = await import('../../src/client/home.ts');
   await mountHome({ root, store, accountLabel: '@demo', onSignOut: () => {}, onImport: () => {} });
+} else if (params.get('sheet')) {
+  document.body.classList.add('is-editor', 'is-sheet');
+  const { mountSheetEditor } = await import('../../src/client/sheets/editor.ts');
+  await mountSheetEditor({ root, store, rkey: params.get('sheet')!, accountLabel: '@demo', onSignOut: () => {} });
 } else {
   document.body.classList.add('is-editor');
   const { mountEditor } = await import('../../src/client/editor/index.ts');

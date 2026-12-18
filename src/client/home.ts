@@ -85,7 +85,6 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
           </span>
           <input type="file" data-home-import-file accept="${IMPORT_ACCEPT}" hidden>
         </div>
-        <p class="home__private"><i class="fa-solid fa-lock" aria-hidden="true"></i> Only you can read these. They're stored in a private space on your own PDS.</p>
         <div class="home__tags" data-home-tags hidden></div>
         <ul class="folder-grid" data-home-folders hidden></ul>
         <p class="home__status" data-home-status role="status" aria-live="polite">Opening your private space…</p>

@@ -10,7 +10,9 @@ is at `/app`, with documents at `/app/document/<rkey>`.
 
 ## What it does
 
-- A list of your documents with search, new, rename and delete.
+- A list of your documents with new, rename, make a copy and delete; search
+  over titles and text (with a snippet of each match); and sorting by last
+  modified, title or date created.
 - A rich editor: headings, lists, quotes, code, tables, images, math,
   website embeds, link cards, buttons, Bluesky posts and @mentions.
 - Find and replace, outline, word count, keyboard shortcuts, slash menu,

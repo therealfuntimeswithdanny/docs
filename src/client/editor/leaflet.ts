@@ -1,6 +1,6 @@
 import { Fragment, Mark, type Node as PMNode } from 'prosemirror-model';
 import { APP_ORIGIN } from '../config.ts';
-import { LINE_HEIGHTS, schema, type Alignment, type LineHeight } from './schema.ts';
+import { lineHeightFrom, schema, type Alignment } from './schema.ts';
 
 const APP_HOST = new URL(APP_ORIGIN).host;
 
@@ -16,6 +16,7 @@ export type FacetFeature = Record<string, unknown> & { $type: string };
 export type Facet = { index: { byteStart: number; byteEnd: number }; features: FacetFeature[] };
 export type LeafletBlock = Record<string, unknown> & { $type: string };
 // Paragraph layout rides on the wrapper as extra keys, like alignment does.
+// lineHeight is a whole-number percentage (150 = 1.5 lines); see schema.ts.
 export type LeafletBlockWrapper = { block: LeafletBlock; alignment?: string; indent?: true; lineHeight?: number };
 
 const DID_PATTERN = /^did:[a-z0-9]+:[a-zA-Z0-9._:%-]+$/;
@@ -352,8 +353,7 @@ export function docFromLeaflet(document: unknown): PMNode {
     const entry = wrapper as { block?: unknown; alignment?: unknown; indent?: unknown; lineHeight?: unknown } | undefined;
     let node = nodeFromLeafletBlock(entry?.block, entry?.alignment);
     if (node?.type === schema.nodes.paragraph) {
-      const lineHeight = (LINE_HEIGHTS as readonly unknown[]).includes(entry?.lineHeight) ? entry?.lineHeight as LineHeight : null;
-      node = node.type.create({ ...node.attrs, indent: entry?.indent === true, lineHeight }, node.content);
+      node = node.type.create({ ...node.attrs, indent: entry?.indent === true, lineHeight: lineHeightFrom(entry?.lineHeight) }, node.content);
     }
     if (node) blocks.push(node);
   }

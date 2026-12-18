@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { docFromLeaflet, docTitle, leafletBlocksFromDoc } from '../src/client/editor/leaflet.ts';
-import { schema } from '../src/client/editor/schema.ts';
+import { LINE_HEIGHTS, lineHeightFrom, schema } from '../src/client/editor/schema.ts';
 
 const text = (plaintext: string, facets?: unknown[]) => ({ $type: 'pub.leaflet.blocks.text', plaintext, ...(facets ? { facets } : {}) });
 const sample = {
@@ -63,23 +63,64 @@ test('paragraph indent and line spacing survive a save and reload', () => {
     pages: [{
       $type: 'pub.leaflet.pages.linearDocument',
       blocks: [
-        { block: text('It was a dark night.'), indent: true, lineHeight: 2 },
-        { block: text('Rain.'), lineHeight: 1.5 },
+        { block: text('It was a dark night.'), indent: true, lineHeight: 200 },
+        { block: text('Rain.'), lineHeight: 150 },
         { block: text('Plain.') },
-        { block: text('Bogus.'), lineHeight: 9 },
+        { block: text('Bogus.'), lineHeight: 900 },
       ],
     }],
   });
   const [first, second, third, fourth] = [doc.child(1), doc.child(2), doc.child(3), doc.child(4)];
-  assert.deepEqual([first.attrs.indent, first.attrs.lineHeight], [true, 2]);
-  assert.deepEqual([second.attrs.indent, second.attrs.lineHeight], [false, 1.5]);
+  assert.deepEqual([first.attrs.indent, first.attrs.lineHeight], [true, 200]);
+  assert.deepEqual([second.attrs.indent, second.attrs.lineHeight], [false, 150]);
   assert.deepEqual([third.attrs.indent, third.attrs.lineHeight], [false, null]);
   assert.equal(fourth.attrs.lineHeight, null);
 
   const saved = leafletBlocksFromDoc(doc);
   assert.equal(saved[0].indent, true);
-  assert.equal(saved[0].lineHeight, 2);
+  assert.equal(saved[0].lineHeight, 200);
   assert.equal(saved[1].indent, undefined);
-  assert.equal(saved[1].lineHeight, 1.5);
+  assert.equal(saved[1].lineHeight, 150);
   assert.equal('lineHeight' in saved[2], false);
+});
+
+test('line spacing saved as a multiplier (before it became a percentage) still loads', () => {
+  const doc = docFromLeaflet({
+    pages: [{
+      $type: 'pub.leaflet.pages.linearDocument',
+      blocks: [{ block: text('a'), lineHeight: 2 }, { block: text('b'), lineHeight: 1.15 }, { block: text('c'), lineHeight: 1.5 }],
+    }],
+  });
+  assert.deepEqual([doc.child(1), doc.child(2), doc.child(3)].map((node) => node.attrs.lineHeight), [200, 115, 150]);
+});
+
+test('pasted line spacing is read from CSS', () => {
+  assert.equal(lineHeightFrom('1.15'), 115);
+  assert.equal(lineHeightFrom('150%'), 150);
+  assert.equal(lineHeightFrom('2'), 200);
+  assert.equal(lineHeightFrom('24px'), null);
+  assert.equal(lineHeightFrom('normal'), null);
+  assert.equal(lineHeightFrom(undefined), null);
+});
+
+// AT Protocol records can't hold decimals (@atproto/lex-cbor throws "Non-integer
+// numbers are not supported"), so a PDS rejects a record that has one. The
+// document body and the undo history (ProseMirror JSON) both go into the record.
+const decimals = (value: unknown, path = '$'): string[] => {
+  if (typeof value === 'number') return Number.isSafeInteger(value) ? [] : [`${path} = ${value}`];
+  if (Array.isArray(value)) return value.flatMap((item, index) => decimals(item, `${path}[${index}]`));
+  if (value && typeof value === 'object') return Object.entries(value).flatMap(([key, item]) => decimals(item, `${path}.${key}`));
+  return [];
+};
+
+test('a saved document holds only whole numbers, as AT Protocol requires', () => {
+  const { nodes } = schema;
+  const doc = nodes.doc.create(null, [
+    nodes.title.create(null, schema.text('Spacing')),
+    ...LINE_HEIGHTS.map((lineHeight) => nodes.paragraph.create({ lineHeight, indent: true, align: 'justify' }, schema.text(`At ${lineHeight}%`))),
+    nodes.image.create({ blob: { $type: 'blob', ref: { $link: 'bafkreiimage' }, mimeType: 'image/png', size: 10 }, width: 640, height: 480 }),
+    nodes.ordered_list.create({ start: 3 }, [nodes.list_item.create(null, [nodes.paragraph.create(null, schema.text('three'))])]),
+  ]);
+  assert.deepEqual(decimals(leafletBlocksFromDoc(doc)), []);
+  assert.deepEqual(decimals(doc.toJSON()), []);
 });

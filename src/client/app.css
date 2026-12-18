@@ -78,6 +78,18 @@ a { color: var(--accent); }
 .doc-list__action { background: transparent; border: 0; border-radius: 50%; color: var(--muted); cursor: pointer; height: 34px; width: 34px; }
 .doc-list__action:hover { background: var(--paper); color: var(--ink); }
 .doc-list__action--danger:hover { color: var(--danger); }
+.doc-list__action:disabled { cursor: default; opacity: .5; }
+/* Search: the words found, and a line of the text around them */
+.doc-list mark { background: rgba(217, 164, 65, .35); border-radius: 2px; color: inherit; }
+.doc-list__snippet { -webkit-box-orient: vertical; color: var(--muted); display: -webkit-box; font-size: 13px; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+/* A copy just made flashes once */
+@keyframes doc-list-new { from { background: rgba(217, 164, 65, .35); } }
+.doc-list__item.is-new { animation: doc-list-new 2.4s ease-out; }
+/* Sort order */
+.home__sort { align-items: center; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--muted); display: inline-flex; gap: 6px; padding: 0 0 0 10px; }
+.home__sort:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.home__sort select { appearance: none; background: transparent; border: 0; color: var(--ink); cursor: pointer; font: 600 14px var(--ui-font); height: 100%; outline: none; padding: 8px 12px 8px 0; }
+.home__sort select option { background: var(--paper); color: var(--ink); }
 
 /* Mentions and the @ picker */
 .prose-mention { color: var(--accent); font-weight: 600; text-decoration: none; }
@@ -494,8 +506,10 @@ body.is-shared { --doc-canvas: #ebe5d9; background: var(--doc-canvas); }
   .home__account { margin-left: auto; }
   .home__search { flex-basis: 100%; margin-left: 0; max-width: none; order: 1; }
   .home__head { align-items: flex-start; flex-direction: column; margin-top: 20px; }
-  .home__actions { width: 100%; }
+  .home__actions { flex-wrap: wrap; width: 100%; }
   .home__actions .button { flex: 1; justify-content: center; }
+  .home__sort { flex-basis: 100%; }
+  .home__sort select { flex: 1; }
   .doc-list__link { padding: 12px 4px; }
   .doc-list__meta { display: none; }
 

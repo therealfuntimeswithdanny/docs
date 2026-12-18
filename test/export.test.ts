@@ -30,6 +30,21 @@ test('a document becomes a Markdown file with its title as the heading', () => {
   assert.match(markdown, /```sh\nls -la\n```/);
 });
 
+test('previews, prints and web pages keep first-line indent and line spacing', async () => {
+  const { documentToHtml } = await import('../src/client/editor/preview.ts');
+  const html = documentToHtml({
+    title: 'Story',
+    pages: [{ blocks: [
+      { block: { $type: 'pub.leaflet.blocks.text', plaintext: 'Indented' }, indent: true, lineHeight: 150, alignment: 'pub.leaflet.pages.linearDocument#textAlignJustify' },
+      { block: { $type: 'pub.leaflet.blocks.text', plaintext: 'Older double spacing' }, lineHeight: 2 },
+      { block: { $type: 'pub.leaflet.blocks.text', plaintext: 'Plain' } },
+    ] }],
+  });
+  assert.match(html, /<p style="text-align:justify;text-indent:2em;line-height:1.5">Indented<\/p>/);
+  assert.match(html, /<p style="line-height:2">Older double spacing<\/p>/);
+  assert.match(html, /<p>Plain<\/p>/);
+});
+
 test('file names are safe and keep the title', () => {
   assert.equal(fileName('Trip: notes / 2026', 'md'), 'Trip notes 2026.md');
   assert.equal(fileName('', 'docx'), 'Untitled document.docx');

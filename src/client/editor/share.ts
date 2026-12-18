@@ -1,5 +1,5 @@
 import { draftEscapeHtml as esc } from '../html.ts';
-import { errorMessage, type DocsStore } from '../store.ts';
+import { errorMessage, PermissionError, type DocsStore } from '../store.ts';
 import { hiddenCommentsOf, SHARE_COLLECTION, sharedPath } from '../../shared/share.ts';
 
 // The Share dialog, laid out like Google Docs': who has access, General
@@ -75,7 +75,8 @@ export type ShareOptions = {
   currentDocument: () => Record<string, unknown>;
   // Saves the private document first, so the two never drift apart.
   flush: () => Promise<void>;
-  onSharedChange: (shared: boolean) => void;
+  // undefined: it couldn't be checked (a network error, say).
+  onSharedChange: (shared: boolean | undefined) => void;
   // Called when the Commenter role is turned on or off.
   onCommentsChange?: (allowed: boolean) => void;
 };
@@ -99,6 +100,8 @@ export function createShare({ store, rkey, page, avatarUrl, accountLabel, title,
   let allowComments = false;
   let hiddenComments: string[] = [];
   let busy = false;
+  // Why the last check of whether the document is shared failed, if it did.
+  let loadError = '';
 
   const link = () => `${window.location.origin}${sharedPath(store.did, rkey)}`;
   const setStatus = (text: string, isError = false) => {
@@ -113,7 +116,7 @@ export function createShare({ store, rkey, page, avatarUrl, accountLabel, title,
     const isShared = shared === true;
     access.value = isShared ? 'link' : 'restricted';
     access.disabled = busy || shared === undefined;
-    hint.textContent = shared === undefined ? 'Checking…'
+    hint.textContent = shared === undefined ? (loadError ? `Couldn't check whether this document is shared: ${loadError}` : 'Checking…')
       : isShared ? `Anyone on the internet with the link can ${allowComments ? 'comment' : 'view'}. It is a public record on your PDS.`
         : 'Only you can open this document.';
     icon.innerHTML = `<i class="fa-solid ${isShared ? 'fa-earth-americas' : 'fa-lock'}"></i>`;
@@ -148,7 +151,7 @@ export function createShare({ store, rkey, page, avatarUrl, accountLabel, title,
     if (changed) onCommentsChange?.(allowed);
   };
 
-  const setShared = (value: boolean) => {
+  const setShared = (value: boolean | undefined) => {
     shared = value;
     render();
     onSharedChange(value);
@@ -198,12 +201,21 @@ export function createShare({ store, rkey, page, avatarUrl, accountLabel, title,
     render();
     setStatus(allow ? 'Letting people with the link comment…' : 'Making people with the link viewers…');
     try {
-      const previous = allowComments;
-      setComments(allow, hiddenComments);
+      // Change only the role, on the live record: comments removed on the
+      // shared page (or in another tab) since this page opened stay removed,
+      // and the public copy keeps the last saved text.
+      const existing = await store.getShare(rkey);
+      if (!existing) {
+        setComments(false, []);
+        setShared(false);
+        throw new Error('This document is no longer shared.');
+      }
+      const previous = { allowed: allowComments, hidden: hiddenComments };
+      setComments(allow, hiddenCommentsOf(existing.hiddenComments));
       try {
-        await store.putShare(rkey, record(new Date().toISOString()));
+        await store.putShare(rkey, { ...existing, allowComments: allow });
       } catch (error) {
-        setComments(previous, hiddenComments);
+        setComments(previous.allowed, previous.hidden);
         throw error;
       }
       setStatus(allow
@@ -250,19 +262,28 @@ export function createShare({ store, rkey, page, avatarUrl, accountLabel, title,
     get shared() { return shared === true; },
     get allowComments() { return shared === true && allowComments; },
     get hiddenComments() { return hiddenComments; },
+    // Whether it's known if the document is shared (see load).
+    get known() { return shared !== undefined; },
+    // Finds out whether the document is shared; it never throws. Without the
+    // sharing permission it can't be. Any other failure leaves it unknown,
+    // rather than calling a shared document private (and leaving its public
+    // copy behind as it's edited): saving and opening the dialog check again.
     async load() {
       try {
         const existing = await store.getShare(rkey);
+        loadError = '';
         createdAt = typeof existing?.createdAt === 'string' ? existing.createdAt : undefined;
         setComments(existing?.allowComments === true, hiddenCommentsOf(existing?.hiddenComments));
         setShared(Boolean(existing));
-      } catch {
-        // Without the sharing permission yet, the document can't be shared.
-        setShared(false);
+      } catch (error) {
+        if (error instanceof PermissionError) { loadError = ''; setShared(false); return; }
+        loadError = errorMessage(error);
+        setShared(undefined);
       }
     },
     open() {
       $('[data-share-title]').textContent = title() || 'Untitled document';
+      if (shared === undefined) loadError = ''; // checking again, below
       render();
       showConfirm(false);
       dialog.showModal();

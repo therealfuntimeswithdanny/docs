@@ -7,11 +7,14 @@ import {
   tagChip, tagFrom, type Folder, type Tag,
 } from './organize.ts';
 import { APP_PATH, documentPath, folderPath, FOLDERS_ROUTE, rememberNewDocumentFolder } from './routes.ts';
-import { createTid, errorMessage, type DocsStore, type StoredRecord } from './store.ts';
+import { copyOfRecord } from './copy.ts';
+import { documentText, highlightHtml, parseQuery, searchDocument, type SearchQuery } from './search.ts';
+import { createTid, errorMessage, PermissionError, type DocsStore, type StoredRecord } from './store.ts';
 
 // The home page, in two tabs. Documents: every document in the person's
-// private space, newest first, with search, a tag filter, new, import, move,
-// tag, rename and delete. Folders (/app/folders/…): one folder at a time, its
+// private space, newest first (or by title, or by date created), with search
+// over titles and text, a tag filter, new, import, move, tag, rename, make a
+// copy and delete. Folders (/app/folders/…): one folder at a time, its
 // subfolders and its documents; the top level also lists documents that
 // aren't in any folder.
 
@@ -41,6 +44,36 @@ const formatUpdated = (iso: string) => {
 };
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+// How the document lists are ordered; the choice is remembered in this browser.
+const SORTS = {
+  updated: 'Last modified',
+  title: 'Title',
+  created: 'Date created',
+} as const;
+type SortKey = keyof typeof SORTS;
+const SORT_PREF_KEY = 'docs:home-sort';
+const savedSort = (): SortKey => {
+  try {
+    const value = localStorage.getItem(SORT_PREF_KEY);
+    return value && value in SORTS ? value as SortKey : 'updated';
+  } catch { return 'updated'; }
+};
+const time = (iso: unknown) => (typeof iso === 'string' ? Date.parse(iso) || 0 : 0);
+const titleOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const sortRows = (rows: Row[], sort: SortKey) => [...rows].sort(
+  sort === 'title' ? (a, b) => titleOrder.compare(a.title, b.title) || time(b.updatedAt) - time(a.updatedAt)
+    : sort === 'created' ? (a, b) => (time(b.record.createdAt) || time(b.updatedAt)) - (time(a.record.createdAt) || time(a.updatedAt))
+      : (a, b) => time(b.updatedAt) - time(a.updatedAt),
+);
+
+// A document's text for search, worked out once per saved version of it.
+const textCache = new WeakMap<Record<string, unknown>, string>();
+const textOf = (row: Row) => {
+  let text = textCache.get(row.record);
+  if (text === undefined) { text = documentText(row.record.document); textCache.set(row.record, text); }
+  return text;
+};
 
 export type HomeOptions = {
   root: HTMLElement;
@@ -79,6 +112,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         <div class="home__head">
           <h1 data-home-heading>Your documents</h1>
           <span class="home__actions">
+            <label class="home__sort" title="Sort documents"><i class="fa-solid fa-arrow-down-wide-short" aria-hidden="true"></i><span class="visually-hidden">Sort documents by</span><select data-home-sort>${Object.entries(SORTS).map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select></label>
             <button type="button" class="button" data-home-import title="Import a Markdown (.md) or Word (.docx) file as a new document"><i class="fa-solid fa-file-import" aria-hidden="true"></i> Import</button>
             <button type="button" class="button" data-home-new-folder hidden><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New folder</button>
             <button type="button" class="button button--primary" data-home-new><i class="fa-solid fa-plus" aria-hidden="true"></i> New document</button>
@@ -101,6 +135,15 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const tagBar = $('[data-home-tags]');
   const folderGrid = $('[data-home-folders]');
   const newFolderButton = $<HTMLButtonElement>('[data-home-new-folder]');
+  const sortSelect = $<HTMLSelectElement>('[data-home-sort]');
+
+  let sort = savedSort();
+  sortSelect.value = sort;
+  sortSelect.addEventListener('change', () => {
+    sort = sortSelect.value in SORTS ? sortSelect.value as SortKey : 'updated';
+    try { localStorage.setItem(SORT_PREF_KEY, sort); } catch { /* best effort */ }
+    render();
+  });
 
   let view = viewFromLocation();
   let rows: Row[] = [];
@@ -206,23 +249,27 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   };
 
   // --- Rendering ---
-  const docItem = (row: Row) => {
+  const docItem = (row: Row, query: SearchQuery, snippet = '') => {
     const item = document.createElement('li');
     item.className = 'doc-list__item';
+    item.dataset.rkey = row.rkey;
     const folder = row.folder ? folders.get(row.folder) : undefined;
+    const date = sort === 'created' ? String(row.record.createdAt || row.updatedAt) : row.updatedAt;
     item.innerHTML = `
       <a class="doc-list__link" href="${documentPath(row.rkey)}">
         <i class="fa-solid fa-file-lines doc-list__icon" aria-hidden="true"></i>
         <span class="doc-list__text">
-          <span class="doc-list__title">${esc(row.title)}</span>
+          <span class="doc-list__title">${highlightHtml(row.title, query)}</span>
+          ${snippet ? `<span class="doc-list__snippet">${highlightHtml(snippet, query)}</span>` : ''}
           <span class="doc-list__labels" data-labels></span>
         </span>
-        <span class="doc-list__meta">${esc(formatUpdated(row.updatedAt))}</span>
+        <span class="doc-list__meta" title="${sort === 'created' ? 'Created' : 'Last modified'}">${esc(formatUpdated(date))}</span>
       </a>
       <span class="doc-list__actions">
         <button type="button" class="doc-list__action" data-move title="Move to folder" aria-label="Move ${esc(row.title)} to a folder" aria-haspopup="dialog"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i></button>
         <button type="button" class="doc-list__action" data-tags title="Tags" aria-label="Tags for ${esc(row.title)}" aria-haspopup="dialog"><i class="fa-solid fa-tag" aria-hidden="true"></i></button>
         <button type="button" class="doc-list__action" data-rename title="Rename" aria-label="Rename ${esc(row.title)}"><i class="fa-solid fa-i-cursor" aria-hidden="true"></i></button>
+        <button type="button" class="doc-list__action" data-copy title="Make a copy" aria-label="Make a copy of ${esc(row.title)}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>
         <button type="button" class="doc-list__action doc-list__action--danger" data-delete title="Delete" aria-label="Delete ${esc(row.title)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </span>`;
     const labels = item.querySelector<HTMLElement>('[data-labels]')!;
@@ -261,6 +308,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       });
     });
     item.querySelector('[data-rename]')!.addEventListener('click', () => void rename(row));
+    item.querySelector('[data-copy]')!.addEventListener('click', (event) => void makeCopy(row, event.currentTarget as HTMLButtonElement));
     item.querySelector('[data-delete]')!.addEventListener('click', () => void remove(row, item));
     return item;
   };
@@ -364,8 +412,16 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       tab.classList.toggle('is-current', current);
       if (current) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current');
     });
-    const query = search.value.trim().toLowerCase();
-    const matches = (title: string) => !query || title.toLowerCase().includes(query);
+    const query = parseQuery(search.value);
+    const searching = query.terms.length > 0;
+    // Folders match by name; documents by title or text, with a snippet.
+    const matches = (name: string) => searchDocument(name, '', query) !== undefined;
+    const snippets = new Map<Row, string>();
+    const docMatches = (row: Row) => {
+      const hit = searchDocument(row.title, searching ? textOf(row) : '', query);
+      if (hit?.snippet) snippets.set(row, hit.snippet);
+      return hit !== undefined;
+    };
     let docs: Row[];
     let shownFolders: Folder[] = [];
     let empty: string;
@@ -377,9 +433,9 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       newFolderButton.hidden = true;
       tagBar.hidden = !loaded;
       renderTagBar();
-      docs = rows.filter((row) => matches(row.title) && [...tagFilter].every((key) => row.tags.includes(key)));
+      docs = rows.filter((row) => [...tagFilter].every((key) => row.tags.includes(key)) && docMatches(row));
       empty = !rows.length ? 'You have no documents yet. Start a new one.'
-        : query ? `No documents match “${search.value.trim()}”${tagFilter.size ? ' with those tags' : ''}.`
+        : searching ? `No documents match “${search.value.trim()}”${tagFilter.size ? ' with those tags' : ''}.`
           : 'No documents have all of those tags.';
     } else {
       const folder = currentFolder();
@@ -392,17 +448,17 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       tagBar.hidden = true;
       shownFolders = folderChildren(folders, folder).filter((f) => matches(f.name));
       // The top level lists the documents that aren't in any (existing) folder.
-      docs = rows.filter((row) => matches(row.title)
-        && (folder ? row.folder === folder : !row.folder || !folders.has(row.folder)));
+      docs = rows.filter((row) => (folder ? row.folder === folder : !row.folder || !folders.has(row.folder))
+        && docMatches(row));
       empty = missing ? 'That folder no longer exists.'
-        : query ? `Nothing here matches “${search.value.trim()}”.`
+        : searching ? `Nothing here matches “${search.value.trim()}”.`
           : folder ? 'This folder is empty. Move documents here with the folder button on a document, or start a new one.'
             : !folders.size ? 'You have no folders yet. Make one to sort your documents.' : '';
     }
 
     folderGrid.replaceChildren(...shownFolders.map(folderItem));
     folderGrid.hidden = !shownFolders.length;
-    list.replaceChildren(...docs.map(docItem));
+    list.replaceChildren(...sortRows(docs, sort).map((row) => docItem(row, query, snippets.get(row))));
     list.hidden = !docs.length;
     if (!loaded) return;
     status.textContent = notice || (docs.length || shownFolders.length ? '' : empty);
@@ -427,9 +483,48 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       row.record = record;
       row.updatedAt = record.updatedAt;
       rows.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+      // A shared document's public copy carries the title too.
+      const sharedError = await renameShared(row.rkey, title || 'Untitled', record.updatedAt);
+      if (sharedError) notice = `Renamed, but the shared copy still has the old title: ${sharedError}`;
       render();
     } catch (error) {
       showError(error);
+    }
+  };
+
+  // Retitles the public copy, if the document is shared. Returns why it
+  // couldn't, if it couldn't. Without the sharing permission nothing can be
+  // shared, so there's nothing to update.
+  const renameShared = async (rkey: string, title: string, now: string) => {
+    try {
+      const existing = await store.getShare(rkey);
+      if (!existing) return '';
+      const document = existing.document && typeof existing.document === 'object' ? existing.document as Record<string, unknown> : {};
+      await store.putShare(rkey, { ...existing, title, document: { ...document, title }, updatedAt: now });
+      return '';
+    } catch (error) {
+      return error instanceof PermissionError ? '' : errorMessage(error);
+    }
+  };
+
+  const makeCopy = async (row: Row, button: HTMLButtonElement) => {
+    button.disabled = true;
+    try {
+      const latest = await store.getDocument(row.rkey) || row.record;
+      const rkey = createTid();
+      const record = copyOfRecord(latest, new Date().toISOString());
+      await store.putDocument(rkey, record);
+      rows.unshift(rowFrom({ rkey, value: record }));
+      notice = '';
+      render();
+      const item = list.querySelector<HTMLElement>(`[data-rkey="${CSS.escape(rkey)}"]`);
+      item?.classList.add('is-new');
+      item?.scrollIntoView({ block: 'nearest' });
+      item?.querySelector<HTMLElement>('.doc-list__link')?.focus({ preventScroll: true });
+    } catch (error) {
+      showError(error);
+    } finally {
+      button.disabled = false;
     }
   };
 
@@ -472,22 +567,34 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   };
 
   // --- Load ---
+  const load = async () => {
+    try {
+      // Folders and tags are extras: if they can't load, the documents still do.
+      const [docs, folderRecords, tagRecords] = await Promise.all([
+        store.listDocuments(),
+        store.listFolders().catch((error) => { notice = `Folders couldn't load: ${errorMessage(error)}`; return undefined; }),
+        store.listTags().catch((error) => { notice = `Tags couldn't load: ${errorMessage(error)}`; return undefined; }),
+      ]);
+      if (folderRecords) {
+        folders.clear();
+        for (const folder of folderRecords.map(folderFrom)) folders.set(folder.rkey, folder);
+      }
+      if (tagRecords) {
+        tags.clear();
+        for (const tag of tagRecords.map(tagFrom)) tags.set(tag.rkey, tag);
+      }
+      rows = docs.map(rowFrom).sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+      loaded = true;
+      render();
+    } catch (error) {
+      loaded = true;
+      render();
+      showError(error);
+    }
+  };
   render();
-  try {
-    // Folders and tags are extras: if they can't load, the documents still do.
-    const [docs, folderRecords, tagRecords] = await Promise.all([
-      store.listDocuments(),
-      store.listFolders().catch((error) => { notice = `Folders couldn't load: ${errorMessage(error)}`; return []; }),
-      store.listTags().catch((error) => { notice = `Tags couldn't load: ${errorMessage(error)}`; return []; }),
-    ]);
-    for (const folder of folderRecords.map(folderFrom)) folders.set(folder.rkey, folder);
-    for (const tag of tagRecords.map(tagFrom)) tags.set(tag.rkey, tag);
-    rows = docs.map(rowFrom).sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
-    loaded = true;
-    render();
-  } catch (error) {
-    loaded = true;
-    render();
-    showError(error);
-  }
+  await load();
+  // Back from a document can show this page just as it was left, from the
+  // browser's memory: list again, since titles and dates may have changed.
+  window.addEventListener('pageshow', (event) => { if (event.persisted) void load(); });
 }

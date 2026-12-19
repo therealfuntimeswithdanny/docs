@@ -1,4 +1,5 @@
 import { APP_NAME } from '../config.ts';
+import { buildMenubar, type Menu } from '../editor/chrome.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
 import {
   createFolder, createTag, docFolder, docTags, folderAncestors, folderFrom, nextTagColor, showFolderPicker, showTagPicker, tagChip, tagFrom,
@@ -35,18 +36,22 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   document.title = `AT Forms — ${APP_NAME}`;
   root.innerHTML = `
     <div class="form-editor">
-      <header class="form-bar">
-        <a class="form-bar__home" href="${FORMS_PATH}" title="All forms" aria-label="All forms"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i></a>
-        <div class="form-bar__main">
-          <input class="form-bar__title" data-form-title type="text" placeholder="Untitled form" aria-label="Form title" autocomplete="off">
-          <button type="button" class="doc-bar__folder" data-form-folder aria-haspopup="dialog" title="Move to folder" aria-label="Move to folder"><i class="fa-regular fa-folder" aria-hidden="true"></i><span data-form-folder-name hidden></span></button>
-          <span class="doc-bar__tags" data-form-tags></span>
-          <button type="button" class="doc-bar__tag-add" data-form-tag-button aria-haspopup="dialog" title="Tags" aria-label="Tags"><i class="fa-solid fa-tag" aria-hidden="true"></i></button>
-          <span class="form-bar__status" data-form-status role="status" aria-live="polite">Loading…</span>
+      <header class="doc-bar">
+        <a class="doc-bar__home" href="${FORMS_PATH}" title="All forms" aria-label="All forms"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i></a>
+        <div class="doc-bar__main">
+          <div class="doc-bar__title-row">
+            <input class="doc-bar__title" data-form-title type="text" placeholder="Untitled form" aria-label="Form title" autocomplete="off" spellcheck="false">
+            <button type="button" class="doc-bar__folder" data-form-folder aria-haspopup="dialog" title="Move to folder" aria-label="Move to folder"><i class="fa-regular fa-folder" aria-hidden="true"></i><span data-form-folder-name hidden></span></button>
+            <span class="doc-bar__tags" data-form-tags></span>
+            <button type="button" class="doc-bar__tag-add" data-form-tag-button aria-haspopup="dialog" title="Tags" aria-label="Tags"><i class="fa-solid fa-tag" aria-hidden="true"></i></button>
+            <span class="doc-bar__private" data-form-visibility><i class="fa-solid fa-lock" aria-hidden="true"></i> Private</span>
+            <span class="doc-bar__status" data-form-status role="status" aria-live="polite">Loading…</span>
+          </div>
+          <nav class="doc-menubar" data-form-menubar aria-label="Form menus"></nav>
         </div>
-        <div class="form-bar__actions">
-          <button type="button" class="form-bar__icon" data-form-preview title="Preview" aria-label="Preview"><i class="fa-regular fa-eye" aria-hidden="true"></i></button>
-          <button type="button" class="button button--primary" data-form-send><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send</button>
+        <div class="doc-bar__actions">
+          <button type="button" class="doc-bar__icon" data-form-preview title="Preview" aria-label="Preview"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
+          <button type="button" class="doc-bar__share" data-form-send title="Send" aria-label="Send" aria-haspopup="dialog"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send</button>
           <button type="button" class="doc-bar__avatar" data-form-account aria-label="Account">${avatarUrl ? `<img src="${esc(avatarUrl)}" alt="">` : '<i class="fa-solid fa-circle-user" aria-hidden="true"></i>'}</button>
         </div>
       </header>
@@ -229,6 +234,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     markDirty();
   };
   titleInput.addEventListener('input', () => setTitle(titleInput.value, titleInput));
+  titleInput.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === 'Escape') { event.preventDefault(); titleInput.blur(); } });
   headingInput.addEventListener('input', () => setTitle(headingInput.value, headingInput));
   const autosize = (area: HTMLTextAreaElement) => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight}px`; };
   descriptionInput.addEventListener('input', () => { state.description = descriptionInput.value; autosize(descriptionInput); markDirty(); });
@@ -562,11 +568,63 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     });
   });
 
+  // --- Private / shared badge ---
+  // A form is private until it is sent: then anyone with the link can see its
+  // questions (never the answers).
+  const visibility = $('[data-form-visibility]');
+  const renderVisibility = () => {
+    visibility.innerHTML = state.published
+      ? '<i class="fa-solid fa-earth-americas" aria-hidden="true"></i> Shared via link'
+      : '<i class="fa-solid fa-lock" aria-hidden="true"></i> Private';
+    visibility.title = state.published
+      ? 'Anyone with the link can see the questions and answer. Only you can read the answers.'
+      : 'Only you can see this form. Send it to get a link people can answer.';
+    visibility.classList.toggle('is-shared', state.published);
+  };
+  renderVisibility();
+
+  // --- Menus ---
+  const MENUS: Menu[] = [
+    { id: 'file', label: 'File', items: [
+      { id: 'send', label: 'Send…', icon: 'fa-solid fa-paper-plane' },
+      { id: 'preview', label: 'Preview', icon: 'fa-solid fa-eye' },
+      'separator',
+      { id: 'moveToFolder', label: 'Move to folder…', icon: 'fa-solid fa-folder-tree' },
+      { id: 'tags', label: 'Tags…', icon: 'fa-solid fa-tag' },
+      'separator',
+      { id: 'save', label: 'Save now', shortcut: 'Mod+S', icon: 'fa-solid fa-floppy-disk' },
+    ] },
+    { id: 'view', label: 'View', items: [
+      { id: 'tab:questions', label: 'Questions' },
+      { id: 'tab:responses', label: 'Responses' },
+      { id: 'tab:settings', label: 'Settings' },
+    ] },
+  ];
+  const currentTab = () => root.querySelector<HTMLElement>('[data-form-tab][aria-selected="true"]')?.dataset.formTab;
+  buildMenubar($('[data-form-menubar]'), {
+    state: (id) => (id.startsWith('tab:') ? { enabled: true, checked: currentTab() === id.slice(4) } : { enabled: true }),
+    run: (id) => {
+      if (id.startsWith('tab:')) { showTab(id.slice(4) as Tab); return; }
+      if (id === 'send') openSend();
+      else if (id === 'preview') $('[data-form-preview]').click();
+      else if (id === 'moveToFolder') folderButton.click();
+      else if (id === 'tags') tagButton.click();
+      else if (id === 'save') void save().catch(() => {});
+    },
+  }, MENUS);
+  document.addEventListener('keydown', (event) => {
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      void save().catch(() => {});
+    }
+  });
+
   // --- Send ---
   const dialog = $<HTMLDialogElement>('[data-form-send-dialog]');
   const sendStatus = $('[data-send-status]');
   const link = () => `${window.location.origin}${respondPath(store.did, rkey)}`;
   const renderSend = () => {
+    renderVisibility();
     $('[data-send-unpublished]').hidden = state.published;
     $('[data-send-published]').hidden = !state.published;
     $<HTMLInputElement>('[data-send-link]').value = link();
@@ -707,6 +765,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   renderItems();
   renderSettings();
   renderOrganize();
+  renderVisibility();
   loaded = true;
   setStatus(state.exists ? (state.published ? 'Saved · Live' : 'Saved') : 'New form');
   if (!state.exists) { version += 1; void save(); headingInput.focus(); }

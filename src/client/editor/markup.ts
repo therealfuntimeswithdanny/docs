@@ -9,7 +9,7 @@ export const editorMarkup = `
     <a class="doc-bar__home" href="/app" title="All documents" aria-label="All documents"><i class="fa-solid fa-file-lines" aria-hidden="true"></i></a>
     <div class="doc-bar__main">
       <div class="doc-bar__title-row">
-        <button type="button" class="doc-bar__title" data-doc-bar-title title="Edit the title">Untitled document</button>
+        <input class="doc-bar__title" data-doc-bar-title type="text" placeholder="Untitled document" aria-label="Document title" autocomplete="off" spellcheck="false">
         <button type="button" class="doc-bar__folder" data-action="moveToFolder" data-doc-folder aria-haspopup="dialog" title="Move to folder" aria-label="Move to folder"><i class="fa-regular fa-folder" aria-hidden="true"></i><span data-doc-folder-name hidden></span></button>
         <span class="doc-bar__tags" data-doc-tags></span>
         <button type="button" class="doc-bar__tag-add" data-action="tags" data-doc-tag-button aria-haspopup="dialog" title="Tags" aria-label="Tags"><i class="fa-solid fa-tag" aria-hidden="true"></i></button>

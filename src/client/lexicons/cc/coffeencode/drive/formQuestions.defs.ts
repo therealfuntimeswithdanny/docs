@@ -4,28 +4,28 @@
 
 import { l } from "@atproto/lex";
 
-const $nsid = "cc.coffeencode.docs.formQuestions";
+const $nsid = "cc.coffeencode.drive.formQuestions";
 
 type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** What respondents see of a published form, in its cc.coffeencode.docs.formSpace. AT Forms keeps it in step with every save of the owner's cc.coffeencode.docs.form. */
-type Main = { $type: "cc.coffeencode.docs.formQuestions";"updatedAt":l.DatetimeString;"title"?:string;"description"?:string;
+/** What respondents see of a published form, in its cc.coffeencode.drive.formSpace. AT Forms keeps it in step with every save of the owner's cc.coffeencode.drive.form. */
+type Main = { $type: "cc.coffeencode.drive.formQuestions";"updatedAt":l.DatetimeString;"title"?:string;"description"?:string;
 
   /**
-   * The same shape as cc.coffeencode.docs.form#items.
+   * The same shape as cc.coffeencode.drive.form#items.
    */
   "items":l.LexMap;
 
   /**
-   * The same shape as cc.coffeencode.docs.form#settings.
+   * The same shape as cc.coffeencode.drive.form#settings.
    */
   "settings"?:l.LexMap };
 
 export type { Main };
 
-/** What respondents see of a published form, in its cc.coffeencode.docs.formSpace. AT Forms keeps it in step with every save of the owner's cc.coffeencode.docs.form. */
+/** What respondents see of a published form, in its cc.coffeencode.drive.formSpace. AT Forms keeps it in step with every save of the owner's cc.coffeencode.drive.form. */
 const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500})),"description":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":20000,"maxGraphemes":5000})),"items":/*#__PURE__*/ l.lexMap(),"settings":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap())}));
 
 export { main };

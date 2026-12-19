@@ -1,11 +1,11 @@
 {
   "lexicon": 1,
-  "id": "cc.coffeencode.docs.form",
+  "id": "cc.coffeencode.drive.form",
   "defs": {
     "main": {
       "type": "record",
       "key": "tid",
-      "description": "A form in a person's private AT Drive space (AT Forms): the owner's working copy of its questions and settings. Publishing it creates two spaces keyed by the same rkey: a cc.coffeencode.docs.formSpace that anyone with the link can read (the questions) and a cc.coffeencode.docs.responseSpace that anyone can write to but only the owner can read (the answers).",
+      "description": "A form in a person's private AT Drive space (AT Forms): the owner's working copy of its questions and settings. Publishing it creates two spaces keyed by the same rkey: a cc.coffeencode.drive.formSpace that anyone with the link can read (the questions) and a cc.coffeencode.drive.formResponseSpace that anyone can write to but only the owner can read (the answers).",
       "record": {
         "type": "object",
         "required": ["createdAt", "updatedAt", "items"],

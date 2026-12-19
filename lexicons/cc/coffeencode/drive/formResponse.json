@@ -1,11 +1,11 @@
 {
   "lexicon": 1,
-  "id": "cc.coffeencode.docs.formResponse",
+  "id": "cc.coffeencode.drive.formResponse",
   "defs": {
     "main": {
       "type": "record",
       "key": "any",
-      "description": "One response to a form, in the respondent's own repo inside the form's cc.coffeencode.docs.responseSpace. Its rkey is 'self' when the form takes one response per account, otherwise a TID.",
+      "description": "One response to a form, in the respondent's own repo inside the form's cc.coffeencode.drive.formResponseSpace. Its rkey is 'self' when the form takes one response per account, otherwise a TID.",
       "record": {
         "type": "object",
         "required": ["createdAt", "updatedAt", "answers"],

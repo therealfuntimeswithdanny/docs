@@ -3,8 +3,10 @@
 // the space declaration (cc.coffeencode.docs.space) from those records before
 // they grant the space: scope, so sign-in fails until this has run.
 //
-// Resolution needs a DNS TXT record for the NSID authority:
-//   _lexicon.docs.coffeencode.cc  TXT  "did=did:plc:z7hzwpuv5ytin56wecfxa4mx"
+// Resolution needs a DNS TXT record for each NSID authority, both pointing
+// at the account below:
+//   _lexicon.docs.coffeencode.cc   TXT  "did=did:plc:z7hzwpuv5ytin56wecfxa4mx"
+//   _lexicon.drive.coffeencode.cc  TXT  "did=did:plc:z7hzwpuv5ytin56wecfxa4mx"  (AT Forms)
 // Any lexicon change only takes effect for new sign-ins after running this.
 //
 // Usage:
@@ -53,7 +55,7 @@ async function xrpc(endpoint, body, accessJwt) {
 
 const session = await xrpc('com.atproto.server.createSession', { identifier: handle, password });
 if (session.did !== AUTHORITY_DID) {
-  console.error(`Signed in as ${session.did}, but the lexicon authority for docs.coffeencode.cc is ${AUTHORITY_DID}.`);
+  console.error(`Signed in as ${session.did}, but the lexicon authority for docs.coffeencode.cc and drive.coffeencode.cc is ${AUTHORITY_DID}.`);
   process.exit(1);
 }
 const accessJwt = session.accessJwt;

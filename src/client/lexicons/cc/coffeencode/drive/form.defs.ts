@@ -4,14 +4,14 @@
 
 import { l } from "@atproto/lex";
 
-const $nsid = "cc.coffeencode.docs.form";
+const $nsid = "cc.coffeencode.drive.form";
 
 type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** A form in a person's private AT Drive space (AT Forms): the owner's working copy of its questions and settings. Publishing it creates two spaces keyed by the same rkey: a cc.coffeencode.docs.formSpace that anyone with the link can read (the questions) and a cc.coffeencode.docs.responseSpace that anyone can write to but only the owner can read (the answers). */
-type Main = { $type: "cc.coffeencode.docs.form";"createdAt":l.DatetimeString;"updatedAt":l.DatetimeString;
+/** A form in a person's private AT Drive space (AT Forms): the owner's working copy of its questions and settings. Publishing it creates two spaces keyed by the same rkey: a cc.coffeencode.drive.formSpace that anyone with the link can read (the questions) and a cc.coffeencode.drive.formResponseSpace that anyone can write to but only the owner can read (the answers). */
+type Main = { $type: "cc.coffeencode.drive.form";"createdAt":l.DatetimeString;"updatedAt":l.DatetimeString;
 
   /**
    * The form's title.
@@ -60,7 +60,7 @@ type Main = { $type: "cc.coffeencode.docs.form";"createdAt":l.DatetimeString;"up
 
 export type { Main };
 
-/** A form in a person's private AT Drive space (AT Forms): the owner's working copy of its questions and settings. Publishing it creates two spaces keyed by the same rkey: a cc.coffeencode.docs.formSpace that anyone with the link can read (the questions) and a cc.coffeencode.docs.responseSpace that anyone can write to but only the owner can read (the answers). */
+/** A form in a person's private AT Drive space (AT Forms): the owner's working copy of its questions and settings. Publishing it creates two spaces keyed by the same rkey: a cc.coffeencode.drive.formSpace that anyone with the link can read (the questions) and a cc.coffeencode.drive.formResponseSpace that anyone can write to but only the owner can read (the answers). */
 const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500})),"description":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":20000,"maxGraphemes":5000})),"items":/*#__PURE__*/ l.lexMap(),"settings":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"published":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hiddenResponses":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"maxLength":600}), {"maxLength":10000})),"sheet":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"folder":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"record-key"}), {"maxLength":100}))}));
 
 export { main };

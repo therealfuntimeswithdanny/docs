@@ -34,7 +34,7 @@ type Main = { $type: "cc.coffeencode.docs.sheet";"createdAt":l.DatetimeString;"u
   "tags"?:(l.RecordKeyString)[];
 
   /**
-   * Record key of the cc.coffeencode.docs.form whose responses this spreadsheet collects (AT Forms). Opening the spreadsheet adds the form's new responses to it.
+   * Record key of the cc.coffeencode.drive.form whose responses this spreadsheet collects (AT Forms). Opening the spreadsheet adds the form's new responses to it.
    */
   "form"?:l.RecordKeyString };
 

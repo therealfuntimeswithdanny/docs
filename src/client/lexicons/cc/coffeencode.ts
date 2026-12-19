@@ -3,3 +3,4 @@
  */
 
 export * as docs from "./coffeencode/docs.ts";
+export * as drive from "./coffeencode/drive.ts";

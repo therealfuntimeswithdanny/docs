@@ -1,28 +1,28 @@
 import { Client } from '@atproto/lex';
 import { memberspace, SpaceClient, SpaceManager } from '@atproto/lex-space';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
-import * as formSpace from '../lexicons/cc/coffeencode/docs/formSpace.ts';
-import * as responseSpace from '../lexicons/cc/coffeencode/docs/responseSpace.ts';
+import * as formSpace from '../lexicons/cc/coffeencode/drive/formSpace.ts';
+import * as responseSpace from '../lexicons/cc/coffeencode/drive/formResponseSpace.ts';
 import { responseFrom, type FormResponse } from './model.ts';
 
 // The two spaces of a published form, both with the form owner as their
 // authority and the form's rkey as their key:
 //
-// - at:space/{owner}/cc.coffeencode.docs.formSpace/{rkey} holds the questions
-//   (one cc.coffeencode.docs.formQuestions record, "self"). Its memberspace
+// - at:space/{owner}/cc.coffeencode.drive.formSpace/{rkey} holds the questions
+//   (one cc.coffeencode.drive.formQuestions record, "self"). Its memberspace
 //   policy has publicRead, so anyone signed in with the link can read it, and
 //   only the owner writes to it.
-// - at:space/{owner}/cc.coffeencode.docs.responseSpace/{rkey} holds the
+// - at:space/{owner}/cc.coffeencode.drive.formResponseSpace/{rkey} holds the
 //   answers. Its policy has publicWrite and not publicRead: any account can
-//   add a cc.coffeencode.docs.formResponse to its own repo in the space, and
+//   add a cc.coffeencode.drive.formResponse to its own repo in the space, and
 //   only the owner can read them. Each person writes only to their own repo,
 //   so nobody can change anyone else's response.
 //
 // Space records never reach the public firehose, so neither the questions
 // nor the answers can be listed by anyone else.
 
-export const QUESTIONS_COLLECTION = 'cc.coffeencode.docs.formQuestions';
-export const RESPONSE_COLLECTION = 'cc.coffeencode.docs.formResponse';
+export const QUESTIONS_COLLECTION = 'cc.coffeencode.drive.formQuestions';
+export const RESPONSE_COLLECTION = 'cc.coffeencode.drive.formResponse';
 
 type Did = `did:${string}:${string}`;
 type Nsid = `${string}.${string}.${string}`;

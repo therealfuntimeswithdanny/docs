@@ -126,9 +126,18 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     const local = uploads.blobUrls.get(cid);
     return local ? Promise.resolve(local) : store.blobUrl(cid);
   };
+  // On screen, an image that's public on your repo loads through atCDN
+  // (store.imageUrl). Videos, printing and downloads keep blobUrlForCid.
+  const displayUrlForCid = (cid: string, element?: Element) => {
+    const local = uploads.blobUrls.get(cid);
+    if (local) return Promise.resolve(local);
+    return element && element.tagName !== 'IMG' ? store.blobUrl(cid) : store.imageUrl(cid);
+  };
   const blobUrl = (blob: unknown) => {
-    const cid = (blob as { ref?: { $link?: unknown } } | null)?.ref?.$link;
-    return typeof cid === 'string' ? blobUrlForCid(cid) : Promise.resolve(undefined);
+    const { ref, mimeType } = (blob || {}) as { ref?: { $link?: unknown }; mimeType?: unknown };
+    const cid = ref?.$link;
+    if (typeof cid !== 'string') return Promise.resolve(undefined);
+    return typeof mimeType === 'string' && mimeType.startsWith('image/') ? displayUrlForCid(cid) : blobUrlForCid(cid);
   };
 
   // --- Editor ---
@@ -817,7 +826,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const renderPreview = () => {
     if (!previewOpen) return;
     previewEl.innerHTML = documentToHtml(serializeDocument());
-    hydratePreviewImages(previewEl, blobUrlForCid);
+    hydratePreviewImages(previewEl, displayUrlForCid);
   };
 
   // --- Sync ---
@@ -1062,7 +1071,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       tr.setSelection(TextSelection.near(tr.doc.resolve(1)));
       view.dispatch(tr.scrollIntoView());
     },
-    blobUrl: blobUrlForCid,
+    blobUrl: displayUrlForCid,
     setStatus,
     panel: versionsPanel!,
     viewer: $('[data-version-viewer]')!,

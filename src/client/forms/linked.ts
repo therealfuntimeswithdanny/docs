@@ -1,4 +1,5 @@
 import { type DocsStore, createTid } from '../store.ts';
+import { cdnAvatar } from '../../shared/cdn.ts';
 import { workbookFrom, type Workbook } from '../sheets/model.ts';
 import { itemsFrom, type FormResponse } from './model.ts';
 import { sheetLinkFrom, syncResponses, type SheetLink } from './sheetLink.ts';
@@ -24,7 +25,7 @@ export async function loadProfiles(dids: string[]): Promise<Map<string, Profile>
         profileCache.set(p.did, {
           handle: typeof p.handle === 'string' && p.handle !== 'handle.invalid' ? p.handle : undefined,
           displayName: typeof p.displayName === 'string' && p.displayName.trim() ? p.displayName.trim() : undefined,
-          avatar: typeof p.avatar === 'string' && p.avatar.startsWith('https://') ? p.avatar : undefined,
+          avatar: cdnAvatar(p.avatar),
         });
       }
     } catch { /* names are a nicety */ }

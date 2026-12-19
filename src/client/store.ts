@@ -3,6 +3,7 @@ import { SpaceClient, listSpaces, personalspace } from '@atproto/lex-space';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import * as docsSpace from './lexicons/cc/coffeencode/docs/space.ts';
 import { FormSpaces } from './forms/spaces.ts';
+import { cdnBlobUrl, isPublicBlob } from '../shared/cdn.ts';
 import { previewImagePath, SHARE_COLLECTION } from '../shared/share.ts';
 import { SHEET_SHARE_COLLECTION, sheetPreviewImagePath } from '../shared/sheetShare.ts';
 
@@ -66,6 +67,7 @@ export class DocsStore {
   private readonly client: Client;
   private spacePromise: Promise<SpaceClient<typeof docsSpace.main>> | undefined;
   private blobUrls = new Map<string, Promise<string | undefined>>();
+  private publicBlobs = new Map<string, Promise<boolean>>();
 
   // The sign-in session, for calls outside the space (comments).
   get oauthSession(): OAuthSession { return this.session; }
@@ -400,6 +402,27 @@ export class DocsStore {
       this.blobUrls.set(cid, pending);
     }
     return pending;
+  }
+
+  // Whether your PDS already gives this blob to anyone who asks
+  // (com.atproto.sync.getBlob, no sign-in). Asked once per blob.
+  isPublicBlob(cid: string): Promise<boolean> {
+    let pending = this.publicBlobs.get(cid);
+    if (!pending) {
+      pending = this.session.getTokenInfo(false)
+        .then(({ aud }) => isPublicBlob(aud, this.did, cid))
+        .catch(() => false);
+      this.publicBlobs.set(cid, pending);
+    }
+    return pending;
+  }
+
+  // An address for showing an image on screen. A blob that's public on your
+  // repo loads through atCDN (cdn.coffeencode.cc); any other comes through
+  // the private space as a local copy. Downloads need the bytes, which atCDN
+  // won't hand to scripts (no CORS headers), so they use blobUrl().
+  async imageUrl(cid: string): Promise<string | undefined> {
+    return (await this.isPublicBlob(cid)) ? cdnBlobUrl(this.did, cid) : this.blobUrl(cid);
   }
 }
 

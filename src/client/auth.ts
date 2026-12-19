@@ -5,6 +5,7 @@ import {
   type OAuthSession,
 } from '@atproto/oauth-client-browser';
 import { clientMetadata as clientMetadataFor } from '../shared/metadata.ts';
+import { cdnAvatar } from '../shared/cdn.ts';
 import { APP_NAME, APP_ORIGIN, APP_SCOPE, DRIVE_SPACE_SCOPE, OAUTH_SCOPE } from './config.ts';
 
 // Sign-in with any AT Protocol account (Bluesky or any PDS) over OAuth. In
@@ -109,7 +110,7 @@ export async function loadProfile(did: string): Promise<Profile> {
     return {
       handle: typeof data.handle === 'string' ? data.handle : undefined,
       displayName: typeof data.displayName === 'string' && data.displayName.trim() ? data.displayName : undefined,
-      avatar: typeof data.avatar === 'string' ? data.avatar : undefined,
+      avatar: cdnAvatar(data.avatar),
     };
   } catch {
     return {};

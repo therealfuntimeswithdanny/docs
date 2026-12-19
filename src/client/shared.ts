@@ -4,6 +4,7 @@ import { documentToHtml, hydratePreviewImages } from './editor/preview.ts';
 import { draftEscapeHtml as esc } from './html.ts';
 import { documentPath, loginPath } from './routes.ts';
 import { createTid, DocsStore, errorMessage } from './store.ts';
+import { cdnBlobUrl } from '../shared/cdn.ts';
 import { fetchSharedDocument, publicBlobUrl, sharedPath, type SharedDocument } from '../shared/share.ts';
 
 // The page anyone with a share link sees, at /app/document/{did}/{rkey}: the
@@ -91,7 +92,12 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
   const byline = profile.handle ? `@${profile.handle}` : did;
   const author = profile.displayName || byline;
   const updated = formatDate(shared.updatedAt);
+  // Downloads read the bytes with fetch(), which atCDN doesn't allow from other
+  // sites (no CORS headers), so they and videos come from the PDS; images
+  // on the page load through atCDN.
   const blobUrl = (cid: string) => Promise.resolve(publicBlobUrl(shared.pds, did, cid));
+  const displayUrl = (cid: string, element: Element) =>
+    Promise.resolve(element.tagName === 'IMG' ? cdnBlobUrl(did, cid) : publicBlobUrl(shared.pds, did, cid));
   const body = documentToHtml({ ...shared.document, title: shared.title });
   const avatar = profile.avatar ? `<img src="${esc(profile.avatar)}" alt="">` : '<i class="fa-solid fa-circle-user" aria-hidden="true"></i>';
 
@@ -104,7 +110,7 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
           <span class="shared-og__brand"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> AT Drive: Docs</span>
         </div>
       </div>`;
-    hydratePreviewImages(root, blobUrl);
+    hydratePreviewImages(root, displayUrl);
     await whenReady(root);
     root.setAttribute('data-shared-ready', '');
     return;
@@ -145,7 +151,7 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
         It's a public record on their PDS. <a href="/app">Write your own</a>
       </footer>
     </div>`;
-  hydratePreviewImages(root, blobUrl);
+  hydratePreviewImages(root, displayUrl);
 
   const commentsColumn = root.querySelector<HTMLElement>('[data-comments]');
   if (commentsColumn) {

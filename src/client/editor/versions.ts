@@ -30,7 +30,7 @@ export type VersionDeps = {
   documentRkey: string;
   currentDocument: () => Record<string, unknown>;
   restore: (document: Record<string, unknown>) => void;
-  blobUrl: (cid: string) => Promise<string | undefined>;
+  blobUrl: (cid: string, element?: Element) => Promise<string | undefined>;
   setStatus: (text: string) => void;
   panel: HTMLElement;
   viewer: HTMLElement;

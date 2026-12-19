@@ -1,4 +1,5 @@
 import { Plugin, PluginKey, TextSelection, type EditorState } from 'prosemirror-state';
+import { cdnAvatar } from '../../shared/cdn.ts';
 import type { EditorView } from 'prosemirror-view';
 import { schema } from './schema.ts';
 
@@ -148,9 +149,10 @@ export const mentionPlugin = () => {
       item.className = 'mention-picker__item';
       item.setAttribute('role', 'option');
       if (index === open!.index) item.classList.add('is-active');
-      if (typeof actor.avatar === 'string' && actor.avatar.startsWith('https://')) {
+      const avatar = cdnAvatar(actor.avatar);
+      if (avatar) {
         const img = document.createElement('img');
-        img.src = actor.avatar;
+        img.src = avatar;
         img.alt = '';
         img.className = 'mention-picker__avatar';
         item.append(img);

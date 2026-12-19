@@ -169,10 +169,10 @@ export function documentToHtml(document: Record<string, unknown>, extras: { cove
   return parts.join('');
 }
 
-export function hydratePreviewImages(root: HTMLElement, blobUrl: (cid: string) => Promise<string | undefined>) {
+export function hydratePreviewImages(root: HTMLElement, blobUrl: (cid: string, element: HTMLImageElement | HTMLVideoElement) => Promise<string | undefined>) {
   root.querySelectorAll<HTMLImageElement | HTMLVideoElement>('img[data-blob-cid], video[data-blob-cid]').forEach((img) => {
     const cid = img.dataset.blobCid || '';
     if (!cid) return;
-    void blobUrl(cid).then((url) => { if (url) img.src = url; });
+    void blobUrl(cid, img).then((url) => { if (url) img.src = url; });
   });
 }

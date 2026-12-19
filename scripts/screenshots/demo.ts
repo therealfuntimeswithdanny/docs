@@ -190,6 +190,7 @@ const store = {
   async updateDictionary() { /* demo */ },
   async uploadBlob() { throw new Error('Uploads are off in the demo.'); },
   async blobUrl() { return undefined; },
+  async imageUrl() { return undefined; },
 } as unknown as DocsStore;
 
 const root = document.getElementById('app')!;

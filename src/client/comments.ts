@@ -1,4 +1,5 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
+import { cdnAvatar } from '../shared/cdn.ts';
 import type { TextAnchor } from '../shared/anchors.ts';
 import { COMMENT_COLLECTION, resolvePds, shareUri } from '../shared/share.ts';
 import { PermissionError } from './store.ts';
@@ -89,7 +90,7 @@ async function withAuthors(comments: DocComment[]): Promise<DocComment[]> {
       const body = await response.json() as { profiles?: Array<Record<string, unknown>> };
       for (const profile of body.profiles || []) {
         const did = str(profile.did);
-        if (did) profiles.set(did, { did, handle: str(profile.handle) || undefined, displayName: str(profile.displayName).trim() || undefined, avatar: str(profile.avatar) || undefined });
+        if (did) profiles.set(did, { did, handle: str(profile.handle) || undefined, displayName: str(profile.displayName).trim() || undefined, avatar: cdnAvatar(profile.avatar) });
       }
     } catch { /* names are a nicety */ }
   }

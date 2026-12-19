@@ -1,4 +1,5 @@
 import { signIn } from './auth.ts';
+import { cdnAvatar } from '../shared/cdn.ts';
 import { APP_NAME } from './config.ts';
 import { draftEscapeHtml as esc } from './html.ts';
 import { errorMessage } from './store.ts';
@@ -26,7 +27,7 @@ async function searchActors(query: string, signal: AbortSignal): Promise<Actor[]
       did: actor.did,
       handle: actor.handle,
       displayName: typeof actor.displayName === 'string' && actor.displayName.trim() ? actor.displayName.trim() : undefined,
-      avatar: typeof actor.avatar === 'string' && actor.avatar.startsWith('https://') ? actor.avatar : undefined,
+      avatar: cdnAvatar(actor.avatar),
     }];
   });
 }

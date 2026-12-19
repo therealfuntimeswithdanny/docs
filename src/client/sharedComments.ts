@@ -1,4 +1,5 @@
 import { confirmDialog } from './dialog.ts';
+import { cdnAvatar } from '../shared/cdn.ts';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { anchorAt, findAnchor, type TextAnchor } from '../shared/anchors.ts';
 import { hiddenCommentsOf, shareUri, sharedPath, type SharedDocument } from '../shared/share.ts';
@@ -269,6 +270,6 @@ async function listAuthor(comment: DocComment): Promise<DocComment[]> {
     const response = await fetch(`https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(comment.did)}`);
     if (!response.ok) return [comment];
     const profile = await response.json() as { handle?: string; displayName?: string; avatar?: string };
-    return [{ ...comment, author: { did: comment.did, handle: profile.handle, displayName: profile.displayName?.trim() || undefined, avatar: profile.avatar } }];
+    return [{ ...comment, author: { did: comment.did, handle: profile.handle, displayName: profile.displayName?.trim() || undefined, avatar: cdnAvatar(profile.avatar) } }];
   } catch { return [comment]; }
 }

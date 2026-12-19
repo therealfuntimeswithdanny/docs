@@ -1,3 +1,4 @@
+import { wireAccountMenu } from '../accountMenu.ts';
 import { APP_NAME } from '../config.ts';
 import { buildMenubar, isMac, keyLabel, showContextMenu, type Menu, type MenuHandlers } from '../editor/chrome.ts';
 import { createShare } from '../editor/share.ts';
@@ -230,13 +231,16 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const engine = new Engine(workbook);
   const markDirty = () => { state.version += 1; queueBackup(); };
 
-  $('[data-doc-account]').addEventListener('click', () => {
-    if (state.version !== state.savedVersion && state.exists) {
-      setStatus('Saving before you sign out…');
-      void sync(true).then(onSignOut, () => { if (window.confirm('Some changes are not saved yet. Sign out anyway?')) onSignOut(); });
-      return;
-    }
-    if (window.confirm(`Sign out${accountLabel ? ` of ${accountLabel}` : ''}?`)) onSignOut();
+  wireAccountMenu($('[data-doc-account]'), {
+    accountLabel,
+    onSignOut: () => {
+      if (state.version !== state.savedVersion && state.exists) {
+        setStatus('Saving before you sign out…');
+        void sync(true).then(onSignOut, () => { if (window.confirm('Some changes are not saved yet. Sign out anyway?')) onSignOut(); });
+        return;
+      }
+      if (window.confirm(`Sign out${accountLabel ? ` of ${accountLabel}` : ''}?`)) onSignOut();
+    },
   });
 
   // --- Grid ---

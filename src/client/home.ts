@@ -1,3 +1,4 @@
+import { wireAccountMenu } from './accountMenu.ts';
 import { APP_NAME } from './config.ts';
 import { draftEscapeHtml as esc } from './html.ts';
 import { IMPORT_ACCEPT, isImportable } from './editor/importer.ts';
@@ -152,15 +153,16 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       <header class="home__bar">
         <a class="home__brand" href="${APP_PATH}" data-home-brand><i class="fa-solid fa-file-lines" aria-hidden="true"></i> <span>${esc(APP_NAME)}</span></a>
         <label class="home__search"><span class="visually-hidden">Search</span><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" data-home-search placeholder="Search your documents" autocomplete="off"></label>
-        <button type="button" class="home__account" data-home-account title="${esc(accountLabel ? `Signed in as ${accountLabel} — click to sign out` : 'Sign out')}" aria-label="Account">${avatarUrl ? `<img src="${esc(avatarUrl)}" alt="">` : '<i class="fa-solid fa-circle-user" aria-hidden="true"></i>'}</button>
+        <a class="home__feedback" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener" title="Send feedback"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Feedback</a>
+        <button type="button" class="home__account" data-home-account aria-label="Account">${avatarUrl ? `<img src="${esc(avatarUrl)}" alt="">` : '<i class="fa-solid fa-circle-user" aria-hidden="true"></i>'}</button>
       </header>
       <main>
         <nav class="home__tabs" aria-label="Views">
           <a class="home__tab" href="${APP_PATH}" data-home-tab="all"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> All files</a>
+          <a class="home__tab" href="${folderPath()}" data-home-tab="folders"><i class="fa-solid fa-folder" aria-hidden="true"></i> Folders</a>
           <a class="home__tab" href="${DOCS_PATH}" data-home-tab="documents"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Documents</a>
           <a class="home__tab" href="${SHEETS_PATH}" data-home-tab="sheets"><i class="fa-solid fa-table" aria-hidden="true"></i> Sheets <span class="beta-tag">Beta</span></a>
           <a class="home__tab" href="${FORMS_PATH}" data-home-tab="forms"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Forms <span class="beta-tag">Beta</span></a>
-          <a class="home__tab" href="${folderPath()}" data-home-tab="folders"><i class="fa-solid fa-folder" aria-hidden="true"></i> Folders</a>
         </nav>
         <nav class="home__crumbs" data-home-crumbs aria-label="Folder path" hidden></nav>
         <div class="home__head">
@@ -186,8 +188,6 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
               </span>
             </span>
             <button type="button" class="button" data-home-new-folder hidden><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New folder</button>
-            <button type="button" class="button" data-home-new-sheet hidden><i class="fa-solid fa-table" aria-hidden="true"></i> New spreadsheet</button>
-            <button type="button" class="button" data-home-new-form hidden><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> New form</button>
             <button type="button" class="button button--primary" data-home-new><i class="fa-solid fa-plus" aria-hidden="true"></i> New document</button>
           </span>
           <input type="file" data-home-import-file accept="${IMPORT_ACCEPT}" hidden>
@@ -210,8 +210,6 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const newFolderButton = $<HTMLButtonElement>('[data-home-new-folder]');
   const sortSelect = $<HTMLSelectElement>('[data-home-sort]');
   const newDocButton = $<HTMLButtonElement>('[data-home-new]');
-  const newSheetButton = $<HTMLButtonElement>('[data-home-new-sheet]');
-  const newFormButton = $<HTMLButtonElement>('[data-home-new-form]');
   const importButton = $<HTMLButtonElement>('[data-home-import]');
   const allActions = $('[data-home-all-actions]');
   const brand = $<HTMLAnchorElement>('[data-home-brand]');
@@ -262,8 +260,6 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     window.location.assign(kind === 'sheet' ? sheetPath(rkey) : kind === 'form' ? formPath(rkey) : documentPath(rkey));
   };
   newDocButton.addEventListener('click', () => newFile(view.tab === 'sheets' ? 'sheet' : view.tab === 'forms' ? 'form' : 'document'));
-  newSheetButton.addEventListener('click', () => newFile('sheet'));
-  newFormButton.addEventListener('click', () => newFile('form'));
   const importInput = $<HTMLInputElement>('[data-home-import-file]');
   importButton.addEventListener('click', () => importInput.click());
   // The All files menus pick the kind of file themselves.
@@ -319,8 +315,9 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       : view.tab === 'documents' ? 'AT Drive: Docs can import Markdown (.md) and Word (.docx) files.'
         : 'AT Drive can import Markdown (.md) and Word (.docx) files as documents, and CSV (.csv, .tsv) and Excel (.xlsx) files as spreadsheets.';
   });
-  $('[data-home-account]').addEventListener('click', () => {
-    if (window.confirm(`Sign out${accountLabel ? ` of ${accountLabel}` : ''}?`)) onSignOut();
+  wireAccountMenu($('[data-home-account]'), {
+    accountLabel,
+    onSignOut: () => { if (window.confirm(`Sign out${accountLabel ? ` of ${accountLabel}` : ''}?`)) onSignOut(); },
   });
   newFolderButton.addEventListener('click', () => {
     const name = window.prompt('Folder name:')?.trim();
@@ -387,7 +384,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     const folder = row.folder ? folders.get(row.folder) : undefined;
     const date = sort === 'created' ? String(row.record.createdAt || row.updatedAt) : row.updatedAt;
     item.innerHTML = `
-      <a class="doc-list__link" href="${linkOf(row)}">
+      <a class="doc-list__link" href="${linkOf(row)}" target="_blank" rel="noopener">
         <span class="doc-list__text">
           <span class="doc-list__title">${highlightHtml(row.title, query)}</span>
           ${snippet ? `<span class="doc-list__snippet">${highlightHtml(snippet, query)}</span>` : ''}
@@ -573,14 +570,13 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     brand.querySelector('span')!.textContent = appName;
     search.placeholder = sheets ? 'Search your spreadsheets' : forms ? 'Search your forms' : all ? 'Search your files' : view.tab === 'folders' ? 'Search this folder' : 'Search your documents';
     newDocButton.innerHTML = `<i class="fa-solid fa-plus" aria-hidden="true"></i> ${sheets ? 'New spreadsheet' : forms ? 'New form' : 'New document'}`;
-    newSheetButton.hidden = view.tab !== 'folders';
-    newFormButton.hidden = view.tab !== 'folders';
-    // All files has dropdown menus in place of the single New and Import buttons.
-    allActions.hidden = view.tab !== 'all';
-    newDocButton.hidden = view.tab === 'all';
+    // All files and Folders have dropdown menus in place of the single New and Import buttons.
+    const menus = view.tab === 'all' || view.tab === 'folders';
+    allActions.hidden = !menus;
+    newDocButton.hidden = menus;
     // Forms have nothing to import.
-    importButton.hidden = view.tab === 'all' || forms;
-    if (view.tab !== 'all') closeMenus();
+    importButton.hidden = menus || forms;
+    if (!menus) closeMenus();
     importInput.accept = sheets ? SHEET_IMPORT_ACCEPT : view.tab === 'folders' || view.tab === 'all' ? `${IMPORT_ACCEPT},${SHEET_IMPORT_ACCEPT}` : IMPORT_ACCEPT;
     importButton.title = sheets ? 'Import a CSV or Excel (.xlsx) file as a new spreadsheet'
       : view.tab === 'folders' ? 'Import a Markdown, Word, CSV or Excel file into this folder'

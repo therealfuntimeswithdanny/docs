@@ -1,3 +1,4 @@
+import { wireAccountMenu } from '../accountMenu.ts';
 import { APP_NAME } from '../config.ts';
 import { buildMenubar, type Menu } from '../editor/chrome.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
@@ -706,9 +707,12 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   $('[data-preview-close]').addEventListener('click', () => { previewLayer.hidden = true; document.body.classList.remove('is-previewing'); });
 
   // --- Account ---
-  $('[data-form-account]').addEventListener('click', () => {
-    if (!window.confirm(`Sign out${accountLabel ? ` of ${accountLabel}` : ''}?`)) return;
-    void save().finally(onSignOut);
+  wireAccountMenu($('[data-form-account]'), {
+    accountLabel,
+    onSignOut: () => {
+      if (!window.confirm(`Sign out${accountLabel ? ` of ${accountLabel}` : ''}?`)) return;
+      void save().finally(onSignOut);
+    },
   });
 
   // --- Load ---

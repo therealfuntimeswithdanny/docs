@@ -9,7 +9,7 @@ import { createTid, type DocsStore, type StoredRecord } from './store.ts';
 export const TAG_COLORS = ['gray', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'] as const;
 export type TagColor = typeof TAG_COLORS[number];
 
-export type Folder = { rkey: string; name: string; parent?: string; createdAt: string };
+export type Folder = { rkey: string; name: string; parent?: string; color?: TagColor; createdAt: string };
 export type Tag = { rkey: string; name: string; color: TagColor; createdAt: string };
 
 const text = (value: unknown, fallback: string) => (typeof value === 'string' && value.trim() ? value.trim() : fallback);
@@ -18,6 +18,7 @@ export const folderFrom = ({ rkey, value }: StoredRecord): Folder => ({
   rkey,
   name: text(value.name, 'Untitled folder'),
   parent: typeof value.parent === 'string' && value.parent ? value.parent : undefined,
+  color: typeof value.color === 'string' ? tagColor(value.color) : undefined,
   createdAt: text(value.createdAt, ''),
 });
 
@@ -33,6 +34,7 @@ export const tagFrom = ({ rkey, value }: StoredRecord): Tag => ({
 const folderRecord = (folder: Folder) => ({
   name: folder.name,
   ...(folder.parent ? { parent: folder.parent } : {}),
+  ...(folder.color ? { color: folder.color } : {}),
   createdAt: folder.createdAt,
 });
 const tagRecord = (tag: Tag) => ({ name: tag.name, color: tag.color, createdAt: tag.createdAt });
@@ -205,6 +207,25 @@ const popItem = (iconClass: string, label: string, checked = false) => {
   return item;
 };
 
+// A small menu to color a folder, or clear its color.
+export function showFolderColorPicker(anchor: HTMLElement, options: { current: TagColor | undefined; onPick: (color: TagColor | undefined) => void }) {
+  const { panel, close } = openPopover(anchor, 'Folder color');
+  panel.append(popHeading('Folder color'));
+  const list = document.createElement('div');
+  list.className = 'org-pop__list';
+  const pick = (color: TagColor | undefined) => { close(); if (color !== options.current) options.onPick(color); };
+  const none = popItem('fa-regular fa-circle', 'No color', !options.current);
+  none.addEventListener('click', () => pick(undefined));
+  list.append(none);
+  for (const color of TAG_COLORS) {
+    const item = popItem('tag-dot', color[0].toUpperCase() + color.slice(1), color === options.current);
+    item.querySelector<HTMLElement>('i')!.dataset.color = color;
+    item.addEventListener('click', () => pick(color));
+    list.append(item);
+  }
+  panel.append(list);
+}
+
 export type FolderPickerOptions = {
   title?: string;
   folders: Map<string, Folder>;
@@ -228,6 +249,7 @@ export function showFolderPicker(anchor: HTMLElement, options: FolderPickerOptio
   list.append(none);
   for (const { folder, depth } of flattenFolders(options.folders)) {
     const item = popItem('fa-solid fa-folder', folder.name, folder.rkey === options.current);
+    if (folder.color) item.querySelector<HTMLElement>('i')!.dataset.color = folder.color;
     item.style.paddingLeft = `${14 + depth * 18}px`;
     item.disabled = Boolean(options.exclude?.has(folder.rkey));
     item.addEventListener('click', () => pick(folder.rkey));

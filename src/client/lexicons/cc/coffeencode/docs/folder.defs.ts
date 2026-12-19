@@ -16,12 +16,17 @@ type Main = { $type: "cc.coffeencode.docs.folder";"name":string;
   /**
    * Record key of the folder this one sits in. Absent for a top-level folder. A missing parent, or a parent cycle, means top level.
    */
-  "parent"?:l.RecordKeyString;"createdAt":l.DatetimeString };
+  "parent"?:l.RecordKeyString;
+
+  /**
+   * Optional color for telling folders apart; clients show unknown values as gray.
+   */
+  "color"?:"gray" | "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink" | l.UnknownString;"createdAt":l.DatetimeString };
 
 export type { Main };
 
 /** A folder in a person's private AT Drive: Docs space. Folders can nest; a document names its folder with cc.coffeencode.docs.document#folder. */
-const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":1000,"maxGraphemes":100}),"parent":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"createdAt":/*#__PURE__*/ l.string({"format":"datetime"})}));
+const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":1000,"maxGraphemes":100}),"parent":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"color":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["gray","red","orange","yellow","green","teal","blue","purple","pink"]}>()),"createdAt":/*#__PURE__*/ l.string({"format":"datetime"})}));
 
 export { main };
 

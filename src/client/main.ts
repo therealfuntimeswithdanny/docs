@@ -4,7 +4,7 @@ import { RESPONDENT_SCOPE } from './config.ts';
 import { FORMS_LOGIN, mountLogin } from './login.ts';
 import {
   APP_PATH, type AuthType, DOCS_ROUTE, DOCUMENT_ROUTE, documentPath, FOLDERS_ROUTE, FORM_ROUTE, FORMS_ROUTE, LOGIN_PATH, loginPath, loginTarget,
-  rememberNewDocumentFolder, RESPOND_ROUTE, safeNext, SHEET_ROUTE, sheetPath, SHEETS_ROUTE, withoutOAuthParams,
+  rememberNewDocumentFolder, RESPOND_ROUTE, safeNext, SETTINGS_ROUTE, SHEET_ROUTE, sheetPath, SHEETS_ROUTE, withoutOAuthParams,
 } from './routes.ts';
 import { createTid, DocsStore, errorMessage, isRecordKey } from './store.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
@@ -84,6 +84,11 @@ async function showApp(session: OAuthSession) {
   const onSignOut = () => { void signOut(session).then(() => window.location.assign('/')); };
   const common = { root, store, avatarUrl: profile.avatar, accountLabel, onSignOut };
 
+  if (SETTINGS_ROUTE.test(window.location.pathname)) {
+    const { mountSettings } = await import('./settings.ts');
+    mountSettings(root);
+    return;
+  }
   const match = window.location.pathname.match(DOCUMENT_ROUTE);
   if (match) {
     const rkey = decodeURIComponent(match[1]);

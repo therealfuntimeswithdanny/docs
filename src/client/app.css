@@ -959,6 +959,9 @@ body.is-shared-sheet { overflow: hidden; }
 .settings-temp__back:hover { color: var(--ink); }
 .settings-temp p { color: var(--muted); }
 
+.home__feedback { align-items: center; color: var(--muted); display: inline-flex; font-weight: 600; gap: 6px; text-decoration: none; white-space: nowrap; }
+.home__feedback:hover { color: var(--ink); }
+@media (max-width: 640px) { .home__feedback { font-size: 0; } .home__feedback i { font-size: 18px; } }
 
 /* The app doesn't colour-code: tag chips in the file list take the docs cream too. */
 .doc-list .tag-chip { background: var(--paper); border: 1px solid var(--line); color: var(--ink); }

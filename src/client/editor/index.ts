@@ -1,3 +1,4 @@
+import { wireAccountMenu } from '../accountMenu.ts';
 import { dropCursor } from 'prosemirror-dropcursor';
 import { gapCursor } from 'prosemirror-gapcursor';
 import { closeHistory, redoDepth, undoDepth } from 'prosemirror-history';
@@ -91,15 +92,17 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     $('[data-doc-avatar-placeholder]')?.setAttribute('hidden', '');
   }
   if (accountButton) {
-    accountButton.title = accountLabel ? `Signed in as ${accountLabel} — click to sign out` : 'Sign out';
-    accountButton.addEventListener('click', () => {
-      // Until the document has opened (or if it couldn't), there's nothing to save.
-      if (view && state.version !== state.savedVersion) {
-        setStatus('Saving before you sign out…');
-        void sync(true).then(onSignOut, () => { if (window.confirm('Some changes are not saved yet. Sign out anyway?')) onSignOut(); });
-        return;
-      }
-      if (window.confirm(`Sign out${accountLabel ? ` of ${accountLabel}` : ''}?`)) onSignOut();
+    wireAccountMenu(accountButton, {
+      accountLabel,
+      onSignOut: () => {
+        // Until the document has opened (or if it couldn't), there's nothing to save.
+        if (view && state.version !== state.savedVersion) {
+          setStatus('Saving before you sign out…');
+          void sync(true).then(onSignOut, () => { if (window.confirm('Some changes are not saved yet. Sign out anyway?')) onSignOut(); });
+          return;
+        }
+        if (window.confirm(`Sign out${accountLabel ? ` of ${accountLabel}` : ''}?`)) onSignOut();
+      },
     });
   }
 

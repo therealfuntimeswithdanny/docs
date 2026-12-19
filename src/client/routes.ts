@@ -4,6 +4,10 @@ export const LOGIN_PATH = '/app/login';
 export const documentPath = (rkey: string) => `${APP_PATH}/document/${encodeURIComponent(rkey)}`;
 export const DOCUMENT_ROUTE = /^\/app\/document\/([^/]+)\/?$/;
 
+// Settings: /app/settings. A placeholder until the page is built.
+export const SETTINGS_PATH = `${APP_PATH}/settings`;
+export const SETTINGS_ROUTE = /^\/app\/settings\/?$/;
+
 // Only paths inside the app (and not this page) are allowed as a return
 // address, so a crafted ?next= can't send anyone off-site.
 export function safeNext(value: string | null | undefined): string {

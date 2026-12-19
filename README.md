@@ -239,9 +239,13 @@ AT Drive: Docs deploys as its own Cloudflare Worker with static assets.
    this version. People who signed in before need to sign in again to grant
    the new permission; until then sharing a spreadsheet says so.
    AT Forms adds the `cc.coffeencode.docs.form` collection to the space and
-   two new space types (`formSpace`, `responseSpace`) with their scopes, so
-   republish once more after deploying it. Everyone signs in again to grant
-   the form permissions.
+   two new space types (`formSpace`, `responseSpace`) with their scopes.
+   Publish the lexicons **before** deploying it: the client metadata asks for
+   those space scopes, and until their declarations are published every
+   sign-in (not only for forms) fails with "Unable to retrieve space
+   declarations". Publishing first is safe, because the deployed app ignores
+   lexicons it doesn't use. Everyone signs in again to grant the form
+   permissions.
 
 The OAuth `client_id` is `https://<origin>/oauth-client-metadata.json`,
 served by the Worker from the same config.

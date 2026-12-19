@@ -77,6 +77,7 @@
       <li><strong>The PLC directory</strong> (plc.directory) is used at sign-in to find which PDS hosts your account, for accounts with a did:plc identity, which is most of them.</li>
       <li><strong>Bluesky's public API</strong> (public.api.bsky.app) is used to look up handles when you sign in, show your profile picture, suggest people when you type an @mention, and find posts you embed. Those lookups include the handle or post you're looking up, not your documents.</li>
       <li><strong>atCDN</strong> (cdn.coffeencode.cc), Coffee &amp; Code's public image service, serves profile pictures (yours in the editor, and the ones shown in sign-in, @mention suggestions, comments and form results), the images on shared document pages, and the images in your own documents when your PDS already serves them publicly (see above). It fetches each image from the PDS that holds it and keeps a cached copy. Images your PDS doesn't serve publicly never go through it; they load from your PDS with your sign-in.</li>
+      <li><strong>IMRS</strong> (imrs.coffeencode.cc), Coffee &amp; Code's image optimizer, serves smaller copies of the screenshots on this site's pages. It never sees your documents.</li>
       <li><strong>Bluesky's embed service</strong> (embed.bsky.app) shows embedded posts when you preview a document.</li>
       <li><strong>Websites you embed or link to.</strong> If you add a website embed, or an image by its web address, your browser loads it from that site.</li>
     </ul>

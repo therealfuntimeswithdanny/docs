@@ -236,7 +236,8 @@ Other scripts:
 - `npm test`: unit tests (`node:test`)
 - `npm run build`: bundles the client into `dist/`
 - `npm run lex`: regenerates `src/client/lexicons/` from `lexicons/`
-- `npm run screenshots -- --post <bsky.app post link>`: retakes the landing page screenshots (light and dark) from the real editor with demo documents; needs `npx playwright install chromium` once
+- `npm run screenshots -- --post <bsky.app post link>`: retakes the landing page screenshots (light and dark) from the real editor with demo documents; needs `npx playwright install chromium` once. It then runs `npm run image-urls`
+- `npm run image-urls`: points the site pages' screenshots at IMRS (`imrs.coffeencode.cc/?url=`, AVIF, with the local PNG as the fallback) and refreshes the `?v=` hash in each URL. IMRS fetches the live copy and caches it for a year, so deploy changed screenshots in the same release as the HTML this writes
 
 ## Deploying
 

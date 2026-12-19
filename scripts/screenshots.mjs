@@ -122,3 +122,6 @@ try {
   server.close();
   await rm(demoDir, { recursive: true, force: true });
 }
+
+// The site pages load these through IMRS; give the new files new URLs.
+execFileSync('node', ['scripts/image-urls.mjs'], { cwd: root, stdio: 'inherit' });

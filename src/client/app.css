@@ -71,7 +71,6 @@ a { color: var(--accent); }
 .doc-list__item { align-items: center; border-bottom: 1px solid var(--line); display: flex; gap: 12px; }
 .doc-list__item:hover { background: var(--paper-deep); }
 .doc-list__link { align-items: center; color: var(--ink); display: flex; flex: 1; gap: 14px; min-width: 0; padding: 12px 8px; text-decoration: none; }
-.doc-list__icon { color: var(--accent); font-size: 20px; width: 22px; }
 .doc-list__title { flex: 1; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-list__meta { color: var(--muted); flex: none; font-size: 13px; }
 .doc-list__actions { display: flex; flex: none; gap: 2px; padding-right: 6px; }
@@ -744,10 +743,9 @@ body.is-og { overflow: hidden; }
 .home__tags-link { background: transparent; border: 0; color: var(--accent); cursor: pointer; font: 600 13px var(--ui-font); padding: 4px 6px; }
 .home__tags-link:hover { color: var(--ink); text-decoration: underline; }
 .folder-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); list-style: none; margin: 0 0 22px; padding: 0; }
-.folder-card { align-items: center; background: var(--paper-deep); border: 1px solid transparent; border-radius: 10px; display: flex; min-width: 0; }
+.folder-card { align-items: center; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; display: flex; min-width: 0; }
 .folder-card:hover { border-color: var(--line-strong); }
 .folder-card__link { align-items: center; color: var(--ink); display: flex; flex: 1; gap: 12px; min-width: 0; padding: 12px; text-decoration: none; }
-.folder-card__icon { color: var(--accent); font-size: 22px; }
 .folder-card__text { display: grid; min-width: 0; }
 .folder-card__name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder-card__meta { color: var(--muted); font-size: 12px; }
@@ -859,10 +857,6 @@ body.is-resizing-col, body.is-resizing-col * { cursor: col-resize !important; us
 .sheet-functions__list code { font: 600 13px ui-monospace, monospace; }
 .sheet-functions__list span { color: var(--muted); font-size: 13px; }
 
-/* The home page lists spreadsheets with a table icon. */
-.doc-list__icon--sheet { color: #3f7d4e; }
-@media (prefers-color-scheme: dark) { .doc-list__icon--sheet { color: #8fcf9b; } }
-
 /* A shared spreadsheet: /app/sheets/{did}/{rkey} */
 body.is-shared-sheet { overflow: hidden; }
 .shared-sheet { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
@@ -926,3 +920,6 @@ body:has(#tab-sheets:checked) .landing__only-docs, body:has(#tab-docs:checked) .
 .menu-wrap__menu button { align-items: center; background: none; border: 0; border-radius: 6px; color: var(--ink); cursor: pointer; display: flex; font: inherit; gap: 10px; padding: 9px 10px; text-align: left; width: 100%; }
 .menu-wrap__menu button:hover, .menu-wrap__menu button:focus-visible { background: var(--paper-deep); }
 .menu-wrap__menu small { color: var(--muted); margin-left: auto; }
+
+/* The app doesn't colour-code: tag chips in the file list take the docs cream too. */
+.doc-list .tag-chip { background: var(--paper); border: 1px solid var(--line); color: var(--ink); }

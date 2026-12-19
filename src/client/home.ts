@@ -367,9 +367,6 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     const date = sort === 'created' ? String(row.record.createdAt || row.updatedAt) : row.updatedAt;
     item.innerHTML = `
       <a class="doc-list__link" href="${linkOf(row)}">
-        ${row.kind === 'sheet'
-          ? '<i class="fa-solid fa-table doc-list__icon doc-list__icon--sheet" aria-hidden="true" title="Spreadsheet"></i>'
-          : '<i class="fa-solid fa-file-lines doc-list__icon" aria-hidden="true" title="Document"></i>'}
         <span class="doc-list__text">
           <span class="doc-list__title">${highlightHtml(row.title, query)}</span>
           ${snippet ? `<span class="doc-list__snippet">${highlightHtml(snippet, query)}</span>` : ''}
@@ -390,8 +387,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       const where = document.createElement('span');
       where.className = 'doc-list__folder';
       where.title = `In ${folderAncestors(folders, folder.rkey).map((f) => f.name).join(' › ')}`;
-      where.innerHTML = '<i class="fa-solid fa-folder" aria-hidden="true"></i>';
-      where.append(folder.name);
+      where.textContent = folder.name;
       labels.append(where);
     }
     for (const key of row.tags) {
@@ -437,7 +433,6 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       .filter(Boolean).join(' · ');
     item.innerHTML = `
       <a class="folder-card__link" href="${folderPath(folder.rkey)}" data-nav>
-        <i class="fa-solid fa-folder folder-card__icon" aria-hidden="true"></i>
         <span class="folder-card__text"><span class="folder-card__name">${esc(folder.name)}</span><span class="folder-card__meta">${esc(detail)}</span></span>
       </a>
       <span class="folder-card__actions">

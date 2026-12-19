@@ -1,3 +1,4 @@
+import { confirmDialog } from '../dialog.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
 import { sheetPath } from '../routes.ts';
 import { errorMessage, type DocsStore } from '../store.ts';
@@ -107,8 +108,8 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
       unlink.title = 'Unlink the spreadsheet';
       unlink.setAttribute('aria-label', 'Unlink the spreadsheet');
       unlink.innerHTML = '<i class="fa-solid fa-link-slash" aria-hidden="true"></i>';
-      unlink.addEventListener('click', () => {
-        if (!window.confirm('Unlink the spreadsheet? It keeps the responses it has, but new ones won\'t be added.')) return;
+      unlink.addEventListener('click', async () => {
+        if (!await confirmDialog('It keeps the responses it has, but new ones won\'t be added.', { title: 'Unlink the spreadsheet?', confirmLabel: 'Unlink', danger: true })) return;
         ctx.setSheet(undefined);
         void store.patchSheet(link.rkey, { form: undefined }).catch(() => {});
         renderSheetButton();
@@ -321,8 +322,8 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
       <button type="button" class="button button--danger" data-hide><i class="fa-regular fa-trash-can" aria-hidden="true"></i> Remove</button>`;
     pager.querySelector('[data-prev]')!.addEventListener('click', () => { index -= 1; render(); });
     pager.querySelector('[data-next]')!.addEventListener('click', () => { index += 1; render(); });
-    pager.querySelector('[data-hide]')!.addEventListener('click', () => {
-      if (!window.confirm('Remove this response? It won\'t show here or be added to a linked spreadsheet. (It stays in the respondent\'s own repo, which only they can change.)')) return;
+    pager.querySelector('[data-hide]')!.addEventListener('click', async () => {
+      if (!await confirmDialog('It won\'t show here or be added to a linked spreadsheet. It stays in the respondent\'s own repo, which only they can change.', { title: 'Remove this response?', confirmLabel: 'Remove', danger: true })) return;
       ctx.setHidden([...ctx.state().hidden, response.key]);
       ctx.onCount(visible().length);
       index = Math.min(index, Math.max(0, visible().length - 1));

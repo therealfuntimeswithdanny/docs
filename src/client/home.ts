@@ -1,3 +1,4 @@
+import { confirmDialog, confirmSignOut, promptDialog } from './dialog.ts';
 import { wireAccountMenu } from './accountMenu.ts';
 import { APP_NAME } from './config.ts';
 import { draftEscapeHtml as esc } from './html.ts';
@@ -317,10 +318,10 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   });
   wireAccountMenu($('[data-home-account]'), {
     accountLabel,
-    onSignOut: () => { if (window.confirm(`Sign out${accountLabel ? ` of ${accountLabel}` : ''}?`)) onSignOut(); },
+    onSignOut: () => { void confirmSignOut(accountLabel).then((ok) => { if (ok) onSignOut(); }); },
   });
-  newFolderButton.addEventListener('click', () => {
-    const name = window.prompt('Folder name:')?.trim();
+  newFolderButton.addEventListener('click', async () => {
+    const name = (await promptDialog('Give the folder a name.', '', { title: 'New folder', confirmLabel: 'Create folder' }))?.trim();
     if (!name) return;
     createFolder(store, name, currentFolder()).then((folder) => { folders.set(folder.rkey, folder); render(); }, showError);
   });
@@ -467,8 +468,8 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         saveFolder(store, folder).catch((error) => { folder.parent = previous; render(); showError(error); });
       }, folderDescendants(folders, folder.rkey), 'Move folder to');
     });
-    item.querySelector('[data-rename]')!.addEventListener('click', () => {
-      const name = window.prompt('Rename folder:', folder.name)?.trim();
+    item.querySelector('[data-rename]')!.addEventListener('click', async () => {
+      const name = (await promptDialog('Enter a new name.', folder.name, { title: 'Rename folder', confirmLabel: 'Rename' }))?.trim();
       if (!name || name === folder.name) return;
       const previous = folder.name;
       folder.name = name;
@@ -641,7 +642,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const rename = async (row: Row) => {
     if (row.kind === 'sheet') { await renameSheet(row); return; }
     if (row.kind === 'form') { await renameForm(row); return; }
-    const name = window.prompt('Rename document:', row.title === 'Untitled document' ? '' : row.title);
+    const name = await promptDialog('Enter a new name.', row.title === 'Untitled document' ? '' : row.title, { title: 'Rename document', confirmLabel: 'Rename' });
     if (name === null) return;
     const title = name.trim();
     try {
@@ -667,7 +668,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   };
 
   const renameSheet = async (row: Row) => {
-    const name = window.prompt('Rename spreadsheet:', row.title === 'Untitled spreadsheet' ? '' : row.title);
+    const name = await promptDialog('Enter a new name.', row.title === 'Untitled spreadsheet' ? '' : row.title, { title: 'Rename spreadsheet', confirmLabel: 'Rename' });
     if (name === null) return;
     const title = name.trim();
     try {
@@ -692,7 +693,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   };
 
   const renameForm = async (row: Row) => {
-    const name = window.prompt('Rename form:', row.title === 'Untitled form' ? '' : row.title);
+    const name = await promptDialog('Enter a new name.', row.title === 'Untitled form' ? '' : row.title, { title: 'Rename form', confirmLabel: 'Rename' });
     if (name === null) return;
     const title = name.trim();
     try {
@@ -770,9 +771,9 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
 
   const remove = async (row: Row, item: HTMLElement) => {
     const question = row.kind === 'form'
-      ? `Delete “${row.title}”? ${row.record.published ? 'Its link stops working and its responses can no longer be read here. A linked spreadsheet is kept. ' : ''}This cannot be undone.`
-      : `Delete “${row.title}” and its version history? This cannot be undone.`;
-    if (!window.confirm(question)) return;
+      ? `${row.record.published ? 'Its link stops working and its responses can no longer be read here. A linked spreadsheet is kept. ' : ''}This cannot be undone.`
+      : 'This also deletes its version history. This cannot be undone.';
+    if (!await confirmDialog(question, { title: `Delete “${row.title}”?`, confirmLabel: 'Delete', danger: true })) return;
     item.querySelectorAll('button').forEach((button) => { button.disabled = true; });
     try {
       if (row.kind === 'sheet') await store.deleteSheet(row.rkey);
@@ -799,7 +800,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     const formCount = docs.filter((row) => row.kind === 'form').length;
     const parts = [subfolders.length ? plural(subfolders.length, 'folder') : '', docCount ? plural(docCount, 'document') : '', sheetCount ? plural(sheetCount, 'spreadsheet') : '', formCount ? plural(formCount, 'form') : ''].filter(Boolean);
     const contents = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts.join('');
-    if (!window.confirm(`Delete the folder “${folder.name}”?${contents ? ` Its ${contents} will move to ${where}.` : ''}`)) return;
+    if (!await confirmDialog(contents ? `Its ${contents} will move to ${where}.` : 'The folder is empty.', { title: `Delete the folder “${folder.name}”?`, confirmLabel: 'Delete folder', danger: true })) return;
     try {
       for (const child of subfolders) child.parent = parent;
       await Promise.all(subfolders.map((child) => saveFolder(store, child)));

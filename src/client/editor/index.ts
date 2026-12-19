@@ -1,3 +1,4 @@
+import { confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
 import { dropCursor } from 'prosemirror-dropcursor';
 import { gapCursor } from 'prosemirror-gapcursor';
@@ -98,10 +99,10 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
         // Until the document has opened (or if it couldn't), there's nothing to save.
         if (view && state.version !== state.savedVersion) {
           setStatus('Saving before you sign out…');
-          void sync(true).then(onSignOut, () => { if (window.confirm('Some changes are not saved yet. Sign out anyway?')) onSignOut(); });
+          void sync(true).then(onSignOut, async () => { if (await confirmUnsavedSignOut()) onSignOut(); });
           return;
         }
-        if (window.confirm(`Sign out${accountLabel ? ` of ${accountLabel}` : ''}?`)) onSignOut();
+        void confirmSignOut(accountLabel).then((ok) => { if (ok) onSignOut(); });
       },
     });
   }
@@ -253,9 +254,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     const pos = view.state.selection instanceof NodeSelection ? view.state.selection.from : -1;
     if (pos >= 0) window.setTimeout(() => focusAtomField(view, pos));
   };
-  const promptLink = () => {
+  const promptLink = async () => {
     const current = linkAtSelection(view.state);
-    const url = window.prompt(current ? 'Edit the link (leave empty to remove it):' : 'Link URL:', current || 'https://');
+    const url = await promptDialog(current ? 'Leave it empty to remove the link.' : 'Where should the link go?', current || 'https://', { title: current ? 'Edit link' : 'Add link', confirmLabel: current ? 'Save' : 'Add link', placeholder: 'https://', inputMode: 'url' });
     if (url === null) { view.focus(); return; }
     if (!url.trim() || url.trim() === 'https://') {
       if (current) dispatchCommand(setLink(''));
@@ -456,8 +457,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       commentsPanel.open(open);
       if (open) void commentsPanel.load();
     },
-    saveVersion: () => {
-      const name = window.prompt('Name this version:', '');
+    saveVersion: async () => {
+      const name = await promptDialog('Leave it empty to save it without a name.', '', { title: 'Name this version', confirmLabel: 'Save version' });
       if (name === null) return;
       setStatus('Saving version…');
       void versions.save('manual', name.trim() || undefined)
@@ -904,7 +905,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   };
 
   const deleteDocument = async () => {
-    if (!window.confirm('Delete this document and its version history? This cannot be undone.')) return;
+    if (!await confirmDialog('This deletes the document and its version history. This cannot be undone.', { title: 'Delete this document?', confirmLabel: 'Delete', danger: true })) return;
     // Stop saving, and let a save that's already under way finish first:
     // otherwise it could write the document, and its shared copy, back after
     // they were deleted.

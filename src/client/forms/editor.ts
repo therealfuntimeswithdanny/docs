@@ -1,3 +1,4 @@
+import { confirmSignOut } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
 import { APP_NAME } from '../config.ts';
 import { buildMenubar, type Menu } from '../editor/chrome.ts';
@@ -709,8 +710,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   // --- Account ---
   wireAccountMenu($('[data-form-account]'), {
     accountLabel,
-    onSignOut: () => {
-      if (!window.confirm(`Sign out${accountLabel ? ` of ${accountLabel}` : ''}?`)) return;
+    onSignOut: async () => {
+      if (!await confirmSignOut(accountLabel)) return;
       void save().finally(onSignOut);
     },
   });

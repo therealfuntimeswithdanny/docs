@@ -1,3 +1,4 @@
+import { confirmDialog, promptDialog } from './dialog.ts';
 import { createTid, type DocsStore, type StoredRecord } from './store.ts';
 
 // Folders and tags: records in the person's private space
@@ -159,11 +160,14 @@ function openPopover(anchor: HTMLElement, label: string): { panel: HTMLElement; 
     const below = rect.bottom + 4;
     panel.style.top = `${below + panel.offsetHeight > window.innerHeight - 8 ? Math.max(8, rect.top - panel.offsetHeight - 4) : below}px`;
   };
+  // A page dialog opened from the menu (naming a new folder) has its own clicks and Escape.
+  const inDialog = (event: Event) => (event.target as Element | null)?.closest?.('dialog.app-dialog') != null;
   const onDown = (event: Event) => {
     const target = event.target as Node;
+    if (inDialog(event)) return;
     if (!panel.contains(target) && !anchor.contains(target)) close();
   };
-  const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); close(); anchor.focus(); } };
+  const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !inDialog(event)) { event.preventDefault(); close(); anchor.focus(); } };
   const close = () => {
     panel.remove();
     document.removeEventListener('mousedown', onDown, true);
@@ -258,8 +262,8 @@ export function showFolderPicker(anchor: HTMLElement, options: FolderPickerOptio
   panel.append(list);
   const create = popItem('fa-solid fa-folder-plus', 'New folder…');
   create.classList.add('org-pop__footer');
-  create.addEventListener('click', () => {
-    const name = window.prompt('Folder name:')?.trim();
+  create.addEventListener('click', async () => {
+    const name = (await promptDialog('Give the folder a name.', '', { title: 'New folder', confirmLabel: 'Create folder' }))?.trim();
     if (!name) return;
     create.disabled = true;
     options.onCreate(name).then((folder) => pick(folder.rkey), (error) => { create.disabled = false; options.onError(error); });
@@ -423,8 +427,8 @@ export function openTagManager(options: TagManagerOptions) {
       remove.title = 'Delete tag';
       remove.setAttribute('aria-label', `Delete tag ${tag.name}`);
       remove.innerHTML = '<i class="fa-solid fa-trash" aria-hidden="true"></i>';
-      remove.addEventListener('click', () => {
-        if (!window.confirm(`Delete the tag “${tag.name}”? It comes off every document that has it.`)) return;
+      remove.addEventListener('click', async () => {
+        if (!await confirmDialog('It comes off every document that has it.', { title: `Delete the tag “${tag.name}”?`, confirmLabel: 'Delete tag', danger: true })) return;
         remove.disabled = true;
         options.onDelete(tag).then(render, (error) => { remove.disabled = false; options.onError(error); });
       });

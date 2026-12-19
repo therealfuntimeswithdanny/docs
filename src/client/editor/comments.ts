@@ -1,3 +1,4 @@
+import { confirmDialog } from '../dialog.ts';
 import type { Node as PMNode } from 'prosemirror-model';
 import { Plugin, PluginKey, TextSelection, type EditorState } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
@@ -134,7 +135,7 @@ export function createCommentsPanel({ store, rkey, page, view, hidden, hide, onC
 
   const remove = async (comment: DocComment, own: boolean) => {
     const question = own ? 'Delete your comment?' : `Remove ${authorName(comment.author)}'s comment? It stays in their account, but AT Drive: Docs won't show it.`;
-    if (!window.confirm(question)) return;
+    if (!await confirmDialog(question, { title: own ? 'Delete comment?' : 'Remove comment?', confirmLabel: own ? 'Delete' : 'Remove', danger: true })) return;
     status.textContent = 'Removing…';
     try {
       if (own && store.oauthSession) await deleteComment(store.oauthSession, comment.rkey);

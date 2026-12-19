@@ -160,6 +160,16 @@ body.is-editor { --doc-canvas: #ebe5d9; }
 .doc-dialog__card { background: var(--paper); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 24px 60px rgba(0, 0, 0, .55); padding: 26px; }
 .doc-dialog__card h1 { font-family: Lora, serif; font-size: 27px; line-height: 1.15; margin: 0 0 10px; }
 .doc-dialog__actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 22px; }
+
+/* In-page replacements for the browser's alert, confirm and prompt (dialog.ts). */
+.app-dialog { width: min(440px, calc(100vw - 32px)); }
+.app-dialog .doc-dialog__card h1 { font-size: 23px; }
+.app-dialog__message { line-height: 1.5; margin: 0; overflow-wrap: anywhere; text-wrap: pretty; white-space: pre-line; }
+.app-dialog .doc-dialog__card h1 + .app-dialog__message { color: var(--muted); }
+.app-dialog__input { background: var(--paper); border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); display: block; font: 16px var(--ui-font); margin-top: 14px; padding: 9px 12px; width: 100%; }
+.app-dialog__input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.app-dialog__danger { background: var(--danger); border-color: var(--danger); color: var(--paper); }
+.app-dialog__danger:hover { background: var(--danger); filter: brightness(.9); }
 .draft-slash-menu { background: var(--paper); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 12px 32px rgba(0, 0, 0, .5); display: grid; gap: 1px; max-height: 300px; overflow-y: auto; padding: 6px; position: fixed; width: 250px; z-index: 400; }
 .draft-slash-menu[hidden] { display: none; }
 .draft-slash-menu__item { align-items: center; background: transparent; border: 0; border-radius: 5px; color: var(--ink); cursor: pointer; display: flex; font: inherit; font-size: 14px; gap: 10px; padding: 7px 10px; text-align: left; }

@@ -1,3 +1,4 @@
+import { confirmDialog } from './dialog.ts';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { anchorAt, findAnchor, type TextAnchor } from '../shared/anchors.ts';
 import { hiddenCommentsOf, shareUri, sharedPath, type SharedDocument } from '../shared/share.ts';
@@ -164,7 +165,7 @@ export function mountSharedComments({ shared, article, column, session, isOwner 
     const question = how === 'delete'
       ? 'Delete your comment? This deletes the record from your account.'
       : `Remove ${authorName(comment.author)}'s comment from your document? It stays in their account, but AT Drive: Docs won't show it.`;
-    if (!window.confirm(question) || !session) return;
+    if (!await confirmDialog(question, { title: how === 'delete' ? 'Delete comment?' : 'Remove comment?', confirmLabel: how === 'delete' ? 'Delete' : 'Remove', danger: true }) || !session) return;
     setStatus(how === 'delete' ? 'Deleting…' : 'Removing…');
     try {
       if (how === 'delete') {

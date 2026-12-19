@@ -1,3 +1,4 @@
+import { alertDialog, confirmDialog } from '../dialog.ts';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { loadProfile, signOut } from '../auth.ts';
 import { RESPONDENT_SCOPE } from '../config.ts';
@@ -159,11 +160,11 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   const deleteAction = (response: FormResponse) => ({
     label: 'Delete my response',
     run: async () => {
-      if (!window.confirm('Delete your response? It is removed from your PDS, and the form\'s owner will no longer see it.')) return;
+      if (!await confirmDialog('It is removed from your PDS, and the form\'s owner will no longer see it.', { title: 'Delete your response?', confirmLabel: 'Delete', danger: true })) return;
       try {
         await spaces.deleteResponse(did, rkey, response.rkey);
       } catch (error) {
-        window.alert(`Couldn't delete your response: ${errorMessage(error)}`);
+        await alertDialog(errorMessage(error), { title: 'Couldn\'t delete your response' });
         return;
       }
       own = own.filter((r) => r.rkey !== response.rkey);

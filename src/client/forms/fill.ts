@@ -1,3 +1,4 @@
+import { confirmDialog } from '../dialog.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
 import {
   answerError, fileAccept, fileKindOf, fileKindsText, isQuestion, pagesOf, type Answer, type AnswerFile, type FormItem,
@@ -301,8 +302,8 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
       <button type="button" class="form-link-button form-fill__clear" data-fill-clear>Clear form</button>`;
     form.append(nav);
     nav.querySelector('[data-fill-back]')?.addEventListener('click', () => { page -= 1; render(); window.scrollTo(0, 0); });
-    nav.querySelector('[data-fill-clear]')!.addEventListener('click', () => {
-      if (!window.confirm('Clear all your answers? This can\'t be undone.')) return;
+    nav.querySelector('[data-fill-clear]')!.addEventListener('click', async () => {
+      if (!await confirmDialog('This clears everything you have answered. This can\'t be undone.', { title: 'Clear the form?', confirmLabel: 'Clear form', danger: true })) return;
       answers.clear();
       files.clear();
       errors.clear();

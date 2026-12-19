@@ -1,3 +1,4 @@
+import { confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
 import { APP_NAME } from '../config.ts';
 import { buildMenubar, isMac, keyLabel, showContextMenu, type Menu, type MenuHandlers } from '../editor/chrome.ts';
@@ -236,10 +237,10 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     onSignOut: () => {
       if (state.version !== state.savedVersion && state.exists) {
         setStatus('Saving before you sign out…');
-        void sync(true).then(onSignOut, () => { if (window.confirm('Some changes are not saved yet. Sign out anyway?')) onSignOut(); });
+        void sync(true).then(onSignOut, async () => { if (await confirmUnsavedSignOut()) onSignOut(); });
         return;
       }
-      if (window.confirm(`Sign out${accountLabel ? ` of ${accountLabel}` : ''}?`)) onSignOut();
+      void confirmSignOut(accountLabel).then((ok) => { if (ok) onSignOut(); });
     },
   });
 
@@ -796,8 +797,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     grid.select({ row: 0, col: 0 });
     if (findState.query) runFind(false);
   };
-  const renameActiveTab = (index = active) => {
-    const name = window.prompt('Rename sheet:', workbook.tabs[index].name);
+  const renameActiveTab = async (index = active) => {
+    const name = await promptDialog('Enter a new name for the tab.', workbook.tabs[index].name, { title: 'Rename sheet', confirmLabel: 'Rename' });
     if (!name?.trim()) return;
     change(() => { renameTab(workbook, index, name); });
   };
@@ -811,11 +812,11 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       { id: 'right', label: 'Move right' },
     ], {
       state: (id) => ({ enabled: id === 'delete' ? workbook.tabs.length > 1 : id === 'left' ? index > 0 : id === 'right' ? index < workbook.tabs.length - 1 : true }),
-      run: (id) => {
-        if (id === 'rename') renameActiveTab(index);
+      run: async (id) => {
+        if (id === 'rename') void renameActiveTab(index);
         if (id === 'duplicate') { let at = index; if (change(() => { at = duplicateTab(workbook, index); })) switchTab(at); }
         if (id === 'delete') {
-          if (!window.confirm(`Delete the sheet “${workbook.tabs[index].name}”? Formulas that use it will show #REF!. Undo brings it back.`)) return;
+          if (!await confirmDialog('Formulas that use it will show #REF!. Undo brings it back.', { title: `Delete the sheet “${workbook.tabs[index].name}”?`, confirmLabel: 'Delete sheet', danger: true })) return;
           change(() => { deleteTab(workbook, index); active = Math.min(active, workbook.tabs.length - 1); });
           grid.resetSize();
         }
@@ -1095,7 +1096,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   };
 
   const deleteSheet = async () => {
-    if (!window.confirm('Delete this spreadsheet and its version history? This cannot be undone.')) return;
+    if (!await confirmDialog('This deletes the spreadsheet and its version history. This cannot be undone.', { title: 'Delete this spreadsheet?', confirmLabel: 'Delete', danger: true })) return;
     state.deleted = true;
     if (backupTimer) window.clearTimeout(backupTimer);
     setStatus('Deleting…');
@@ -1365,14 +1366,20 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'clearFormat': applyStyle(() => ({})); break;
       case 'colWidth': {
         const current = tab().cols?.[colName(r.c1)] ?? 100;
-        const input = window.prompt(`Width of column${r.c1 === r.c2 ? ` ${colName(r.c1)}` : `s ${colName(r.c1)}–${colName(r.c2)}`}, in pixels (24–1000):`, String(current));
-        const width = Math.round(Number(input));
-        if (!input || !Number.isFinite(width)) break;
-        change(() => {
-          const cols = { ...(tab().cols || {}) };
-          for (let c = r.c1; c <= r.c2; c += 1) cols[colName(c)] = Math.max(24, Math.min(1000, width));
-          tab().cols = cols;
-        });
+        void (async () => {
+          const input = await promptDialog('Width in pixels, from 24 to 1000.', String(current), {
+            title: `Width of column${r.c1 === r.c2 ? ` ${colName(r.c1)}` : `s ${colName(r.c1)}–${colName(r.c2)}`}`,
+            confirmLabel: 'Set width',
+            inputMode: 'numeric',
+          });
+          const width = Math.round(Number(input));
+          if (!input || !Number.isFinite(width)) return;
+          change(() => {
+            const cols = { ...(tab().cols || {}) };
+            for (let c = r.c1; c <= r.c2; c += 1) cols[colName(c)] = Math.max(24, Math.min(1000, width));
+            tab().cols = cols;
+          });
+        })();
         break;
       }
       case 'freezeRow': freeze('frozenRows', tab().frozenRows ? 0 : Math.max(1, grid.active.row + 1)); break;
@@ -1415,9 +1422,9 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         void sync(true).then(() => { if (!statusEl.textContent?.startsWith('Saved')) return; }, () => {});
         break;
       case 'saveVersion': {
-        const name = window.prompt('Name this version:', '');
-        if (name === null) break;
         void (async () => {
+          const name = await promptDialog('Leave it empty to save it without a name.', '', { title: 'Name this version', confirmLabel: 'Save version' });
+          if (name === null) return;
           try {
             if (state.version !== state.savedVersion || !state.exists) await sync(true);
             await versions.save('manual', name.trim() || undefined);

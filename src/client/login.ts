@@ -43,6 +43,15 @@ export type LoginOptions = {
   icon?: string;
 };
 
+// What the sign-in page says for ?authType=forms: signing in only to answer
+// forms, with the smaller scope (RESPONDENT_SCOPE).
+export const FORMS_LOGIN = {
+  heading: 'Sign in to answer forms',
+  lede: 'Use your Bluesky handle or any AT Protocol account. Only people with a form\'s link can see it.',
+  note: 'AT Forms only asks to read the forms you open and save your answers to your own PDS, where only each form\'s owner can read them.',
+  icon: 'fa-solid fa-clipboard-list',
+} satisfies Partial<LoginOptions>;
+
 export function mountLogin(root: HTMLElement, {
   next, message = '', scope, heading = `Sign in to ${APP_NAME}`,
   lede = 'Use your Bluesky handle or any AT Protocol account. Your documents stay private, stored on your own PDS.',

@@ -16,7 +16,14 @@
   <header class="landing__nav">
     <a class="landing__brand" href="/"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> AT Drive: Docs</a>
     <nav aria-label="Site">
-      <a href="/#features">Features</a>
+      <details class="landing__tools">
+        <summary>Tools <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></summary>
+        <ul class="landing__tools-menu">
+          <li><a href="/docs" aria-current="page"><i class="fa-solid fa-file-lines" aria-hidden="true"></i><span><strong>AT Docs</strong><small>Write and export documents</small></span></a></li>
+          <li><a href="/sheets"><i class="fa-solid fa-table-cells" aria-hidden="true"></i><span><strong>AT Sheets</strong> <span class="beta-tag">Beta</span><small>Formulas, CSV and Excel</small></span></a></li>
+          <li><a href="/forms"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i><span><strong>AT Forms</strong> <span class="beta-tag">Beta</span><small>Collect answers privately</small></span></a></li>
+        </ul>
+      </details>
       <a href="/legal/privacy" aria-current="page">Privacy</a>
       <a href="https://github.com/therealfuntimeswithdanny/docs">GitHub</a>
       <a class="button button--primary" href="/app">Open AT Drive: Docs</a>
@@ -88,5 +95,6 @@
     <span>AT Drive: Docs is <a href="https://github.com/therealfuntimeswithdanny/docs">open source</a> under the MIT license. <a class="landing__footer-link" href="/legal/privacy">Privacy policy</a></span>
     <span>From the makers of <a href="https://coffeencode.cc">Coffee &amp; Code</a>.</span>
   </footer>
+  <script src="/landing.js" defer></script>
 </body>
 </html>

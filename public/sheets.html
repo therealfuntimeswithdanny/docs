@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AT Sheets: spreadsheets saved to your own PDS | AT Drive</title>
+  <meta name="description" content="AT Sheets is a spreadsheet editor for the AT Protocol: formulas, formatting, CSV and Excel import and export, and version history, saved to your own PDS.">
+  <link rel="canonical" href="https://docs.coffeencode.cc/sheets">
+  <meta property="og:site_name" content="AT Drive">
+  <meta property="og:title" content="AT Sheets: spreadsheets saved to your own PDS">
+  <meta property="og:description" content="AT Sheets is a spreadsheet editor for the AT Protocol: formulas, formatting, CSV and Excel import and export, and version history, saved to your own PDS.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://docs.coffeencode.cc/sheets">
+  <meta property="og:image" content="https://docs.coffeencode.cc/social/sheets.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="AT Sheets: spreadsheets saved to your own PDS">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="AT Sheets: spreadsheets saved to your own PDS">
+  <meta name="twitter:description" content="AT Sheets is a spreadsheet editor for the AT Protocol: formulas, formatting, CSV and Excel import and export, and version history, saved to your own PDS.">
+  <meta name="twitter:image" content="https://docs.coffeencode.cc/social/sheets.png">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lora:wght@400;600;700&family=Source+Sans+3:wght@400;600;700&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body class="landing">
+  <header class="landing__nav">
+    <a class="landing__brand" href="/"><i class="fa-solid fa-hard-drive" aria-hidden="true"></i> AT Drive</a>
+    <nav aria-label="Site">
+      <details class="landing__tools" data-current>
+        <summary>Tools <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></summary>
+        <ul class="landing__tools-menu">
+          <li><a href="/docs"><i class="fa-solid fa-file-lines" aria-hidden="true"></i><span><strong>AT Docs</strong><small>Write and export documents</small></span></a></li>
+          <li><a href="/sheets" aria-current="page"><i class="fa-solid fa-table-cells" aria-hidden="true"></i><span><strong>AT Sheets</strong> <span class="beta-tag">Beta</span><small>Formulas, CSV and Excel</small></span></a></li>
+          <li><a href="/forms"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i><span><strong>AT Forms</strong> <span class="beta-tag">Beta</span><small>Collect answers privately</small></span></a></li>
+        </ul>
+      </details>
+      <a href="/legal/privacy">Privacy</a>
+      <a href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener">Feedback</a>
+      <a href="https://github.com/therealfuntimeswithdanny/docs">GitHub</a>
+      <a class="button button--primary" href="/app">Open AT Drive</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="landing__hero">
+      <p class="landing__eyebrow"><i class="fa-solid fa-table-cells" aria-hidden="true"></i> AT Sheets <span class="beta-tag">Beta</span></p>
+      <h1>Spreadsheets saved to your own PDS</h1>
+      <p class="landing__lede">AT Sheets has about 95 formula functions, formatting, and CSV and Excel import and export. Every sheet is saved to a private space on your own account.</p>
+      <div class="landing__ctas">
+        <a class="button button--primary button--large" href="/app/sheets">Open AT Sheets <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+        <a class="button button--large" href="#features">See what it does</a>
+      </div>
+      <p class="landing__fine">Part of <a href="/">AT Drive</a>. Free and open source. Sign in with Bluesky or any PDS.</p>
+      <figure class="landing__shot">
+        <picture>
+              <source srcset="/screenshots/sheets-editor-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/sheets-editor-light.png" width="1280" height="800" alt="AT Sheets: a garden budget with formatted headers, currency columns, a SUM total and a formula bar.">
+            </picture>
+      </figure>
+    </section>
+
+    <section class="landing__section" id="features" aria-labelledby="sheets-features-title">
+      <h2 id="sheets-features-title">A spreadsheet that lives on your account</h2>
+      <p class="landing__section-note">A closer look at AT Sheets.</p>
+      <article class="landing__showcase reveal">
+        <div class="landing__showcase-text">
+          <p class="landing__kicker"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Version history</p>
+          <h3>Look back at any earlier version</h3>
+          <p>AT Sheets saves a version about every minute while you work. Name the ones that matter, view any of them as a read-only sheet, and restore one with a click.</p>
+        </div>
+        <picture class="landing__showcase-shot">
+          <source srcset="/screenshots/sheets-history-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="/screenshots/sheets-history-light.png" width="1100" height="720" loading="lazy" alt="The version history panel beside a spreadsheet, with a named version “Sent to the council” and autosaved ones.">
+        </picture>
+      </article>
+
+      <div class="landing__grid">
+        <article class="reveal"><i class="fa-solid fa-square-root-variable" aria-hidden="true"></i><h3>A real formula engine</h3><p>About 95 functions, references across sheets, error values and cycle detection. Formulas follow along when you insert, delete, sort, paste or fill.</p></article>
+        <article class="reveal"><i class="fa-solid fa-table-cells" aria-hidden="true"></i><h3>A grid that keeps up</h3><p>Smooth scrolling through big sheets, with number formats, column widths, frozen panes and multiple tabs.</p></article>
+        <article class="reveal"><i class="fa-solid fa-file-csv" aria-hidden="true"></i><h3>CSV and Excel</h3><p>Bring in CSV, TSV or .xlsx files, and download your sheet as CSV or Excel whenever you like.</p></article>
+        <article class="reveal"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><h3>Version history</h3><p>Every sheet keeps earlier versions, so you can look back and restore one.</p></article>
+        <article class="reveal"><i class="fa-solid fa-link" aria-hidden="true"></i><h3>Share a read-only link</h3><p>Turn on a public link for any sheet, with a link preview when you post it.</p></article>
+        <article class="reveal"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i><h3>Folders and tags</h3><p>Sheets sit beside your documents and share the same folders and colored tags, all saved in your private space.</p></article>
+      </div>
+      <p class="landing__section-note landing__section-note--after"><a class="button button--primary button--large" href="/app/sheets">Open AT Sheets <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></p>
+    </section>
+
+    <section class="landing__section landing__also" aria-labelledby="also-title">
+      <h2 id="also-title">Also in AT Drive</h2>
+      <div class="landing__cards landing__cards--compact">
+        <a class="landing__card landing__card--compact reveal" href="/docs">
+          <i class="fa-solid fa-file-lines" aria-hidden="true"></i>
+          <span><strong>AT Docs</strong><small>A word processor with headings, tables, images, math, version history and export to PDF, Word and Markdown.</small></span>
+          <i class="fa-solid fa-arrow-right landing__card-arrow" aria-hidden="true"></i>
+        </a>
+        <a class="landing__card landing__card--compact reveal" href="/forms">
+          <i class="fa-solid fa-clipboard-list" aria-hidden="true"></i>
+          <span><strong>AT Forms</strong> <span class="beta-tag">Beta</span><small>Build forms and collect answers from anyone with an atproto account. Each answer is saved to the respondent's own PDS, and only you can read them.</small></span>
+          <i class="fa-solid fa-arrow-right landing__card-arrow" aria-hidden="true"></i>
+        </a>
+      </div>
+    </section>
+
+    <section class="landing__section landing__privacy reveal" aria-labelledby="privacy-title">
+      <div>
+        <h2 id="privacy-title">Your files stay on your account</h2>
+        <p>AT Sheets saves to a private space on your own PDS, using atproto Spaces. Your browser talks to your PDS directly, so our server never sees what you calculate.</p>
+        <a href="/legal/privacy">Read the privacy policy <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+      </div>
+    </section>
+
+    <section class="landing__cta reveal" aria-labelledby="cta-title">
+      <h2 id="cta-title">Start a spreadsheet in AT Sheets.</h2>
+      <a class="button button--primary button--large" href="/app/sheets">Open AT Sheets <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+    </section>
+  </main>
+
+  <footer class="landing__footer">
+    <span>AT Drive is <a href="https://github.com/therealfuntimeswithdanny/docs">open source</a> under the MIT license. <a class="landing__footer-link" href="/legal/privacy">Privacy policy</a> · <a class="landing__footer-link" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener">Send feedback</a></span>
+    <span>From the makers of <a href="https://coffeencode.cc">Coffee &amp; Code</a>.</span>
+  </footer>
+  <script src="/landing.js" defer></script>
+</body>
+</html>

@@ -1,30 +1,30 @@
-// Keeps the AT Docs / AT Sheets / AT Forms tabs in step with the URL (#docs, #sheets, #forms).
-const tabs = [
-  [document.getElementById('tab-docs'), '#docs'],
-  [document.getElementById('tab-sheets'), '#sheets'],
-  [document.getElementById('tab-forms'), '#forms'],
-];
+// Site pages (the homepage and the /docs, /sheets and /forms pages).
+// This is a separate file because the Content-Security-Policy only allows scripts from this origin.
 
-function fromHash() {
-  const match = tabs.find(([input, hash]) => input && location.hash === hash) ?? tabs[0];
-  if (match[0]) match[0].checked = true;
-}
+// The homepage used to switch tools with tabs (/#docs, /#sheets, /#forms). Old links to
+// those now go to the tool's own page.
+const toolPages = { '#docs': '/docs', '#sheets': '/sheets', '#forms': '/forms' };
+if (location.pathname === '/' && toolPages[location.hash]) location.replace(toolPages[location.hash]);
 
-for (const [input, hash] of tabs) {
-  input?.addEventListener('change', () => {
-    if (input.checked) history.replaceState(null, '', hash);
-  });
-}
+// The Tools menu is a native <details>. Close it on a click outside, on Escape,
+// and when keyboard focus moves out of it.
+const menus = [...document.querySelectorAll('.landing__tools')];
 
-addEventListener('hashchange', fromHash);
-fromHash();
+document.addEventListener('click', (event) => {
+  for (const menu of menus) if (menu.open && !menu.contains(event.target)) menu.open = false;
+});
 
-// "Features" links scroll to whichever features section is showing.
-for (const link of document.querySelectorAll('[data-scroll="features"]')) {
-  link.addEventListener('click', (event) => {
-    const target = [...document.querySelectorAll('[data-features]')].find((el) => el.offsetParent !== null);
-    if (!target) return;
-    event.preventDefault();
-    target.scrollIntoView({ behavior: 'smooth' });
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  for (const menu of menus) {
+    if (!menu.open) continue;
+    menu.open = false;
+    if (menu.contains(document.activeElement)) menu.querySelector('summary')?.focus();
+  }
+});
+
+for (const menu of menus) {
+  menu.addEventListener('focusout', (event) => {
+    if (menu.open && event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
   });
 }

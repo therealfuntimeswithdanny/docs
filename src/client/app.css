@@ -1,5 +1,7 @@
 /* AT Drive: Docs — app styles. Warm paper colors from Coffee & Code's light theme,
-   with a dark theme that follows the system setting. */
+   with a dark theme that follows the system setting. The site pages (homepage,
+   tool pages, privacy, 404) have their own stylesheet, public/site.css, which
+   copies the colors and buttons below: change them in both files. */
 :root {
   color-scheme: light;
   --ink: #2b1d12; --paper: #fffdf8; --paper-deep: #f3ece0; --accent: #6f6335; --muted: #6d675a;
@@ -586,100 +588,6 @@ body.is-og { overflow: hidden; }
   .shared-page iframe { display: none; }
 }
 
-/* Landing page and legal pages */
-.button--large { font-size: 16px; padding: 12px 20px; }
-.landing { font-size: 17px; }
-.landing a:not(.button) { color: var(--accent); }
-.landing__nav { align-items: center; display: flex; gap: 16px; justify-content: space-between; margin: 0 auto; max-width: 1120px; padding: 18px 24px; }
-.landing__brand { align-items: center; color: var(--ink) !important; display: flex; font: 700 22px Lora, serif; gap: 10px; text-decoration: none; }
-.landing__brand i { color: var(--accent); }
-.landing__nav nav { align-items: center; display: flex; gap: 22px; }
-.landing__nav nav a:not(.button) { color: var(--ink); font-weight: 600; text-decoration: none; }
-.landing__nav nav a:not(.button):hover, .landing__nav nav a[aria-current] { color: var(--accent); }
-.landing__hero { margin: 0 auto; max-width: 1120px; padding: 56px 24px 24px; text-align: center; }
-.landing__eyebrow { align-items: center; background: var(--paper-deep); border: 1px solid var(--line); border-radius: 999px; color: var(--accent); display: inline-flex; font-size: 14px; font-weight: 700; gap: 8px; letter-spacing: .04em; margin: 0 0 20px; padding: 6px 14px 6px 8px; }
-.landing__eyebrow i { align-items: center; background: var(--accent); border-radius: 50%; color: var(--paper); display: inline-flex; font-size: 12px; height: 22px; justify-content: center; width: 22px; }
-.landing__hero h1 { font: 700 clamp(38px, 6vw, 64px)/1.08 Lora, serif; letter-spacing: -.02em; margin: 0 auto 18px; max-width: 820px; text-wrap: balance; }
-.landing__lede { color: var(--muted); font-size: clamp(18px, 2.2vw, 21px); line-height: 1.55; margin: 0 auto 28px; max-width: 640px; text-wrap: pretty; }
-.landing__ctas { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
-.landing__fine { color: var(--muted); font-size: 14px; margin: 18px 0 0; }
-.landing__shot { margin: 48px auto 0; max-width: 1040px; }
-.landing__shot img, .landing__showcase-shot img { border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 60px rgba(0, 0, 0, .22); display: block; height: auto; width: 100%; }
-.landing__section { margin: 0 auto; max-width: 1120px; padding: 96px 24px 0; }
-.landing__section > h2, .landing__cta h2 { font: 700 clamp(28px, 3.4vw, 38px)/1.15 Lora, serif; margin: 0 0 56px; text-align: center; }
-
-.landing__showcase { align-items: center; display: grid; gap: 56px; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); margin: 0 0 96px; }
-.landing__showcase--flip .landing__showcase-text { order: 2; }
-.landing__kicker { align-items: center; color: var(--accent); display: flex; font-size: 14px; font-weight: 700; gap: 8px; letter-spacing: .06em; margin: 0 0 10px; text-transform: uppercase; }
-.landing__showcase h3 { font: 700 clamp(24px, 2.6vw, 30px)/1.2 Lora, serif; margin: 0 0 14px; }
-.landing__showcase-text p:not(.landing__kicker) { color: var(--muted); line-height: 1.6; margin: 0; }
-.landing__showcase-shot img { box-shadow: 0 18px 44px rgba(0, 0, 0, .18); transition: transform .4s ease, box-shadow .4s ease; }
-
-.landing__grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
-.landing__grid article { background: var(--paper-deep); border: 1px solid var(--line); border-radius: 12px; padding: 22px; transition: transform .25s ease, box-shadow .25s ease; }
-.landing__grid i { color: var(--accent); font-size: 22px; }
-.landing__grid h3 { font: 700 19px Lora, serif; margin: 12px 0 6px; }
-.landing__grid p { color: var(--muted); line-height: 1.55; margin: 0; }
-
-.landing__privacy > div { background: var(--paper-deep); border: 1px solid var(--line); border-radius: 16px; padding: 32px 36px; }
-.landing__privacy h2 { font: 700 clamp(24px, 2.6vw, 30px)/1.2 Lora, serif; margin: 0 0 10px; text-align: left; }
-.landing__privacy p { color: var(--muted); line-height: 1.6; margin: 0 0 16px; max-width: 680px; }
-.landing__privacy a { font-weight: 700; text-decoration: none; }
-.landing__privacy a:hover { text-decoration: underline; }
-
-.landing__cta { margin: 0 auto; max-width: 1120px; padding: 96px 24px; text-align: center; }
-.landing__cta h2 { margin-bottom: 20px; }
-.landing__footer { border-top: 1px solid var(--line); color: var(--muted); display: flex; flex-wrap: wrap; font-size: 14px; gap: 8px 24px; justify-content: space-between; margin: 0 auto; max-width: 1120px; padding: 22px 24px 32px; }
-.landing__footer-link { margin-left: 12px; }
-
-/* Motion: lift on hover, fade up as sections scroll into view. Off for anyone
-   who asks for reduced motion, and skipped where scroll timelines aren't
-   supported (the content simply shows). */
-@media (prefers-reduced-motion: no-preference) {
-  .landing__grid article:hover { box-shadow: 0 12px 28px rgba(0, 0, 0, .12); transform: translateY(-4px); }
-  .landing__card { transition: transform .25s ease, box-shadow .25s ease; }
-  .landing__card:hover { box-shadow: 0 12px 28px rgba(0, 0, 0, .12); transform: translateY(-4px); }
-  .landing__showcase:hover .landing__showcase-shot img { box-shadow: 0 26px 60px rgba(0, 0, 0, .24); transform: translateY(-6px); }
-  @supports (animation-timeline: view()) {
-    .reveal { animation: landing-reveal linear both; animation-range: entry 0% entry 60%; animation-timeline: view(); }
-  }
-  @keyframes landing-reveal { from { opacity: 0; transform: translateY(32px); } to { opacity: 1; transform: none; } }
-  .landing__hero > * { animation: landing-reveal .7s cubic-bezier(.2, .7, .2, 1) both; }
-  .landing__hero > :nth-child(2) { animation-delay: .06s; }
-  .landing__hero > :nth-child(3) { animation-delay: .12s; }
-  .landing__hero > :nth-child(4), .landing__hero > :nth-child(5) { animation-delay: .18s; }
-  .landing__hero > .landing__shot { animation-delay: .26s; animation-duration: .9s; }
-}
-@media (prefers-color-scheme: dark) {
-  .landing__shot img, .landing__showcase-shot img { box-shadow: 0 24px 60px rgba(0, 0, 0, .55); }
-}
-
-.not-found { margin: 0 auto; max-width: 640px; padding: 72px 24px 96px; text-align: center; }
-.not-found__code { color: var(--accent); display: block; font: 700 clamp(72px, 14vw, 120px)/1 Lora, serif; letter-spacing: -.03em; opacity: .85; }
-.not-found h1 { font: 700 clamp(28px, 4vw, 38px)/1.15 Lora, serif; margin: 14px 0 12px; }
-.not-found p { color: var(--muted); font-size: 18px; line-height: 1.55; margin: 0 auto; max-width: 520px; }
-.not-found__actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 30px !important; }
-.legal { line-height: 1.65; margin: 0 auto; max-width: 760px; padding: 48px 24px 72px; }
-.legal h1 { font: 700 clamp(34px, 5vw, 48px)/1.1 Lora, serif; letter-spacing: -.01em; margin: 0 0 8px; }
-.legal__updated { color: var(--muted); font-size: 15px; margin: 0 0 28px; }
-.legal__summary { background: var(--paper-deep); border: 1px solid var(--line); margin: 0 0 12px; padding: 16px 20px; }
-.legal h2 { font: 700 26px/1.25 Lora, serif; margin: 44px 0 10px; }
-.legal h3 { font: 700 19px Lora, serif; margin: 26px 0 6px; }
-.legal p, .legal li { color: var(--ink); }
-.legal ul { padding-left: 22px; }
-.legal li { margin: 6px 0; }
-
-@media (max-width: 820px) {
-  .landing__showcase { gap: 28px; grid-template-columns: 1fr; margin-bottom: 72px; }
-  .landing__showcase--flip .landing__showcase-text { order: 0; }
-}
-@media (max-width: 640px) {
-  .landing__nav nav > a:not(.button) { display: none; }
-  .landing__nav nav { gap: 14px; }
-  .landing__hero { padding-top: 28px; }
-  .landing__privacy > div { padding: 24px; }
-}
-
 /* Folders and tags. Tag colors come in pairs (background, text) per theme. */
 [data-color] { --tag-bg: #ebe6dc; --tag-fg: #4e4637; --tag-dot: #8f887a; }
 [data-color="red"] { --tag-bg: #f9dcd5; --tag-fg: #8a2a1a; --tag-dot: #c8442c; }
@@ -891,62 +799,6 @@ body.is-shared-sheet { overflow: hidden; }
 @media (pointer: coarse) {
   .sheet-color { height: 36px; width: 36px; }
   .sheet-formula__input, .sheet-formula__name, .sheet-cell-editor { font-size: 16px; }
-}
-
-/* Landing: AT Docs / AT Sheets tabs (CSS-only, no script needed) */
-.landing__section-note { color: var(--muted); margin: -40px 0 56px; text-align: center; }
-.landing__sheet { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 60px rgba(0, 0, 0, .22); overflow: hidden; text-align: left; }
-.landing__sheet-bar { align-items: center; background: var(--paper-deep); border-bottom: 1px solid var(--line); display: flex; gap: 12px; padding: 10px 14px; }
-.landing__sheet-bar span { color: var(--accent); font: italic 700 15px Lora, serif; }
-.landing__sheet-bar code { font: 15px ui-monospace, monospace; }
-.landing__sheet table { border-collapse: collapse; font-size: 16px; width: 100%; }
-.landing__sheet th, .landing__sheet td { border: 1px solid var(--line); padding: 10px 14px; }
-.landing__sheet thead th, .landing__sheet tbody th { background: var(--paper-deep); color: var(--muted); font-weight: 600; text-align: center; width: 48px; }
-.landing__sheet td.n { font-variant-numeric: tabular-nums; text-align: right; }
-.landing__sheet tr.total td { background: var(--paper-deep); }
-.landing__sheet tr.total td:nth-child(3) { outline: 2px solid var(--accent); outline-offset: -2px; }
-@media (prefers-color-scheme: dark) { .landing__sheet { box-shadow: 0 24px 60px rgba(0, 0, 0, .55); } }
-.landing__section-note--after { margin: 48px 0 0; }
-
-/* The Tools menu in the site nav: a native <details>. */
-.landing__tools { position: relative; }
-.landing__tools > summary { align-items: center; color: var(--ink); cursor: pointer; display: inline-flex; font-weight: 600; gap: 6px; list-style: none; user-select: none; }
-.landing__tools > summary::-webkit-details-marker { display: none; }
-.landing__tools > summary i { font-size: 11px; transition: transform .15s ease; }
-.landing__tools[open] > summary i { transform: rotate(180deg); }
-.landing__tools > summary:hover, .landing__tools[open] > summary, .landing__tools[data-current] > summary { color: var(--accent); }
-.landing__tools > summary:focus-visible { border-radius: 4px; outline: 2px solid var(--ink); outline-offset: 4px; }
-.landing__tools-menu { background: var(--paper); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 16px 40px rgba(0, 0, 0, .22); display: grid; gap: 2px; left: -14px; list-style: none; margin: 0; min-width: 300px; padding: 6px; position: absolute; top: calc(100% + 14px); z-index: 40; }
-.landing__nav nav .landing__tools-menu a { align-items: center; border-radius: 8px; color: var(--ink); display: flex; gap: 14px; padding: 10px 12px; }
-.landing__nav nav .landing__tools-menu a:hover, .landing__nav nav .landing__tools-menu a:focus-visible { background: var(--paper-deep); color: var(--ink); }
-.landing__nav nav .landing__tools-menu a[aria-current] strong { color: var(--accent); }
-.landing__tools-menu a > i { color: var(--accent); font-size: 20px; text-align: center; width: 24px; }
-.landing__tools-menu a > span { display: block; }
-.landing__tools-menu small { color: var(--muted); display: block; font-size: 14px; font-weight: 400; }
-.landing__tools-menu .beta-tag { margin: 0 0 0 8px; vertical-align: middle; }
-
-/* Tool cards on the homepage, and the compact links on each tool's page. */
-.landing__cards { display: grid; gap: 22px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
-.landing__card { background: var(--paper-deep); border: 1px solid var(--line); border-radius: 16px; display: flex; flex-direction: column; overflow: hidden; }
-.landing__showcase-links { align-items: center; display: flex; flex-wrap: wrap; gap: 10px 18px; margin-top: 22px !important; }
-.landing__card-open { font-weight: 700; text-decoration: none; }
-.landing__card-open:hover { text-decoration: underline; }
-.landing__cards--compact { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
-.landing__card--compact { align-items: center; color: var(--ink) !important; flex-direction: row; gap: 16px; padding: 20px 22px; text-decoration: none; }
-.landing__card--compact > i:first-child { color: var(--accent); font-size: 26px; text-align: center; width: 32px; }
-.landing__card--compact > span { flex: 1; }
-.landing__card--compact small { color: var(--muted); display: block; font-size: 15px; line-height: 1.5; margin-top: 4px; }
-.landing__card--compact .beta-tag { margin: 0 0 0 8px; vertical-align: middle; }
-.landing__card-arrow { color: var(--accent); }
-.landing__card--compact:hover { border-color: var(--line-strong); }
-.landing__also { padding-top: 72px; }
-.landing__section > h2 { text-wrap: balance; }
-.landing__privacy:last-child { padding-bottom: 96px; }
-.landing__also > h2 { margin-bottom: 32px; }
-@media (max-width: 640px) {
-  .landing__cards--compact { grid-template-columns: 1fr; }
-  /* The menu spans the screen under the header instead of hanging off the button. */
-  .landing__tools-menu { left: 12px; min-width: 0; position: fixed; right: 12px; top: 64px; }
 }
 
 .beta-tag { background: var(--paper-deep); border: 1px solid var(--line-strong); border-radius: 999px; color: var(--accent); font: 700 10px/1 var(--ui-font, inherit); letter-spacing: .06em; margin-left: 6px; padding: 3px 7px; text-transform: uppercase; vertical-align: middle; }

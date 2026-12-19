@@ -276,7 +276,7 @@ export class Grid {
       return `${html}</tr>`;
     };
 
-    let html = `<colgroup><col style="width:${ROW_HEADER_WIDTH}px">${widths.map((w) => `<col style="width:${w}px">`).join('')}</colgroup><thead><tr class="sheet-grid__head">`;
+    let html = `<colgroup><col class="sheet-grid__row-header-col">${widths.map((w) => `<col style="width:${w}px">`).join('')}</colgroup><thead><tr class="sheet-grid__head">`;
     html += '<th class="sheet-grid__corner" data-corner title="Select all"></th>';
     for (let c = 0; c < this.colCount; c += 1) {
       const classes = [c >= sel.c1 && c <= sel.c2 ? 'is-sel' : '', c < fc ? 'is-frozen-col' : ''].filter(Boolean).join(' ');

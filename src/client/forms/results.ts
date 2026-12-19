@@ -237,7 +237,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
       row.innerHTML = `
         <span class="form-bars__label" role="rowheader">${option.other ? `<em>${esc(option.label)}</em>` : esc(option.label)}</span>
         <span class="form-bars__track" role="cell" aria-label="${option.count} (${share}%)">
-          <span class="form-bars__bar" style="width:${(option.count / max) * 100}%"></span>
+          <span class="form-bars__bar" style="--bar-width:${(option.count / max) * 100}%"></span>
           <span class="form-bars__value">${option.count}</span>
         </span>`;
       chart.append(row);

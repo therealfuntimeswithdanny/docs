@@ -32,7 +32,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   }
 
   document.title = 'AT Forms';
-  root.innerHTML = '<main class="form-page"><div class="app-loading" style="min-height:60vh"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Opening the form…</div></main>';
+  root.innerHTML = '<main class="form-page"><div class="app-loading app-loading--form" aria-live="polite"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Opening the form…</div></main>';
   const main = root.querySelector('main')!;
   const spaces = new FormSpaces(session);
 

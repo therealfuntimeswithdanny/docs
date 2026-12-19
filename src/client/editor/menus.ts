@@ -167,7 +167,6 @@ export const mentionPlugin = () => {
       list.append(item);
     });
     list.hidden = !open.actors.length;
-    list.style.position = 'fixed';
     placeBelow(list, view, open.from, 280, list.scrollHeight || 240);
   };
   const search = (view: EditorView, query: string) => {

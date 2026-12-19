@@ -918,15 +918,7 @@ body.is-shared-sheet { overflow: hidden; }
 /* Tool cards on the homepage, and the compact links on each tool's page. */
 .landing__cards { display: grid; gap: 22px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 .landing__card { background: var(--paper-deep); border: 1px solid var(--line); border-radius: 16px; display: flex; flex-direction: column; overflow: hidden; }
-.landing__card-shot { background: var(--paper); border-bottom: 1px solid var(--line); display: block; overflow: hidden; }
-.landing__card-shot img { aspect-ratio: 16 / 10; display: block; height: auto; object-fit: cover; object-position: top left; width: 100%; }
-.landing__card-body { display: flex; flex: 1; flex-direction: column; gap: 12px; padding: 22px; }
-.landing__card h3 { align-items: center; display: flex; flex-wrap: wrap; font: 700 24px Lora, serif; gap: 10px; margin: 0; }
-.landing__card h3 > i { color: var(--accent); font-size: 20px; }
-.landing__card h3 a { color: var(--ink) !important; text-decoration: none; }
-.landing__card h3 .beta-tag { margin-left: 0; }
-.landing__card-body > p { color: var(--muted); flex: 1; line-height: 1.55; margin: 0; }
-.landing__card-body > .landing__card-links { align-items: center; display: flex; flex: none; flex-wrap: wrap; gap: 8px 18px; }
+.landing__showcase-links { align-items: center; display: flex; flex-wrap: wrap; gap: 10px 18px; margin-top: 22px !important; }
 .landing__card-open { font-weight: 700; text-decoration: none; }
 .landing__card-open:hover { text-decoration: underline; }
 .landing__cards--compact { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }

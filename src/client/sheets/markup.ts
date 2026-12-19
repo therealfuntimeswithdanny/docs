@@ -10,10 +10,10 @@ export const sheetMarkup = `
 <section class="doc-editor sheet-editor" data-doc-editor aria-labelledby="sheet-editor-title">
   <h1 id="sheet-editor-title" class="visually-hidden">Edit spreadsheet</h1>
   <header class="doc-bar">
-    <a class="doc-bar__home sheet-bar__home" href="${SHEETS_PATH}" title="All spreadsheets" aria-label="All spreadsheets"><i class="fa-solid fa-table" aria-hidden="true"></i></a>
+    <a class="doc-bar__home" href="${SHEETS_PATH}" title="All spreadsheets" aria-label="All spreadsheets"><i class="fa-solid fa-table" aria-hidden="true"></i></a>
     <div class="doc-bar__main">
       <div class="doc-bar__title-row">
-        <input class="doc-bar__title sheet-bar__title" data-sheet-title type="text" placeholder="Untitled spreadsheet" aria-label="Spreadsheet title" autocomplete="off" spellcheck="false">
+        <input class="doc-bar__title" data-sheet-title type="text" placeholder="Untitled spreadsheet" aria-label="Spreadsheet title" autocomplete="off" spellcheck="false">
         <button type="button" class="doc-bar__folder" data-action="moveToFolder" data-doc-folder aria-haspopup="dialog" title="Move to folder" aria-label="Move to folder"><i class="fa-regular fa-folder" aria-hidden="true"></i><span data-doc-folder-name hidden></span></button>
         <span class="doc-bar__tags" data-doc-tags></span>
         <button type="button" class="doc-bar__tag-add" data-action="tags" data-doc-tag-button aria-haspopup="dialog" title="Tags" aria-label="Tags"><i class="fa-solid fa-tag" aria-hidden="true"></i></button>

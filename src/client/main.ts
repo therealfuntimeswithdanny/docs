@@ -1,8 +1,9 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
-import { initAuth, loadProfile, signOut } from './auth.ts';
+import { hasDriveAccess, initAuth, loadProfile, signOut } from './auth.ts';
 import { mountLogin } from './login.ts';
 import {
-  APP_PATH, DOCS_ROUTE, DOCUMENT_ROUTE, documentPath, FOLDERS_ROUTE, LOGIN_PATH, loginPath, rememberNewDocumentFolder, safeNext, SHEET_ROUTE, sheetPath, SHEETS_ROUTE,
+  APP_PATH, DOCS_ROUTE, DOCUMENT_ROUTE, documentPath, FOLDERS_ROUTE, FORM_ROUTE, FORMS_ROUTE, LOGIN_PATH, loginPath, rememberNewDocumentFolder,
+  RESPOND_ROUTE, safeNext, SHEET_ROUTE, sheetPath, SHEETS_ROUTE,
 } from './routes.ts';
 import { createTid, DocsStore, errorMessage, isRecordKey } from './store.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
@@ -13,7 +14,9 @@ import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
 // list at /app/sheets or a spreadsheet at /app/sheets/{rkey}. Without a
 // session, every app page sends you to the sign-in page at /app/login, except
 // shared documents and spreadsheets (/app/document/{did}/{rkey},
-// /app/sheets/{did}/{rkey}), which anyone can read.
+// /app/sheets/{did}/{rkey}), which anyone can read. Forms are edited at
+// /app/forms/{rkey} and answered at /app/forms/{did}/{rkey}, where signing in
+// asks only for what answering needs.
 
 const root = document.getElementById('app')!;
 
@@ -48,9 +51,25 @@ function sharedHere(session?: OAuthSession): Promise<void> | undefined {
   return undefined;
 }
 
+// The page for answering a form, if this is the address of one. It has its
+// own sign-in, which asks for less than AT Drive does.
+async function respondHere(session?: OAuthSession, message = ''): Promise<boolean> {
+  const match = window.location.pathname.match(RESPOND_ROUTE);
+  if (!match) return false;
+  const { mountRespond } = await import('./forms/respond.ts');
+  await mountRespond({ root, did: decodeURIComponent(match[1]), rkey: decodeURIComponent(match[2]), session, message });
+  return true;
+}
+
 async function showApp(session: OAuthSession) {
   const shared = sharedHere(session);
   if (shared) { await shared; return; }
+  if (await respondHere(session)) return;
+  // Signed in only to answer a form: AT Drive itself needs its permissions.
+  if (!await hasDriveAccess(session)) {
+    showSignIn('You signed in only to answer a form. To open AT Drive, sign in again and approve its permissions.');
+    return;
+  }
 
   const store = new DocsStore(session);
   const profile = await loadProfile(session.did);
@@ -76,8 +95,17 @@ async function showApp(session: OAuthSession) {
     await mountSheetEditor({ ...common, rkey });
     return;
   }
+  const form = window.location.pathname.match(FORM_ROUTE);
+  if (form) {
+    const rkey = decodeURIComponent(form[1]);
+    if (!isRecordKey(rkey)) { window.location.replace(APP_PATH); return; }
+    document.body.classList.add('is-form');
+    const { mountFormEditor } = await import('./forms/editor.ts');
+    await mountFormEditor({ ...common, rkey });
+    return;
+  }
   const path = window.location.pathname;
-  if (path !== APP_PATH && !DOCS_ROUTE.test(path) && !FOLDERS_ROUTE.test(path) && !SHEETS_ROUTE.test(path)) window.history.replaceState(null, '', APP_PATH);
+  if (path !== APP_PATH && !DOCS_ROUTE.test(path) && !FOLDERS_ROUTE.test(path) && !SHEETS_ROUTE.test(path) && !FORMS_ROUTE.test(path)) window.history.replaceState(null, '', APP_PATH);
   const { mountHome } = await import('./home.ts');
   await mountHome({
     ...common,
@@ -116,6 +144,7 @@ async function start() {
     if (!session) {
       const shared = sharedHere();
       if (shared) { await shared; return; }
+      if (await respondHere()) return;
       showSignIn();
       return;
     }
@@ -131,6 +160,7 @@ async function start() {
     // A shared document is readable whether or not sign-in works.
     const shared = sharedHere();
     if (shared) { await shared; return; }
+    if (await respondHere(undefined, `Sign-in failed: ${errorMessage(error)}`)) return;
     showSignIn(`Sign-in failed: ${errorMessage(error)}`);
   }
 }

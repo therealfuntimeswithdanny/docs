@@ -1,0 +1,39 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.docs.formResponse",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "One response to a form, in the respondent's own repo inside the form's cc.coffeencode.docs.responseSpace. Its rkey is 'self' when the form takes one response per account, otherwise a TID.",
+      "record": {
+        "type": "object",
+        "required": ["createdAt", "updatedAt", "answers"],
+        "properties": {
+          "createdAt": { "type": "string", "format": "datetime" },
+          "updatedAt": { "type": "string", "format": "datetime" },
+          "answers": { "type": "array", "maxLength": 500, "items": { "type": "ref", "ref": "#answer" } }
+        }
+      }
+    },
+    "answer": {
+      "type": "object",
+      "required": ["question"],
+      "properties": {
+        "question": { "type": "string", "maxLength": 64, "description": "The id of the item answered." },
+        "value": { "type": "string", "maxLength": 100000, "description": "The answer to a short, paragraph, choice, dropdown, date (YYYY-MM-DD) or time (HH:MM) question." },
+        "values": { "type": "array", "maxLength": 500, "items": { "type": "string", "maxLength": 10000 }, "description": "The options checked in a checkboxes question." },
+        "other": { "type": "string", "maxLength": 10000, "description": "Text typed in the 'Other' option." },
+        "files": { "type": "array", "maxLength": 10, "items": { "type": "ref", "ref": "#file" } }
+      }
+    },
+    "file": {
+      "type": "object",
+      "required": ["file"],
+      "properties": {
+        "file": { "type": "blob", "accept": ["image/*", "video/*", "application/*", "text/*"] },
+        "name": { "type": "string", "maxLength": 1000 }
+      }
+    }
+  }
+}

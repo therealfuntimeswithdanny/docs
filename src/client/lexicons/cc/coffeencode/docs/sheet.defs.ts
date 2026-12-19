@@ -31,12 +31,17 @@ type Main = { $type: "cc.coffeencode.docs.sheet";"createdAt":l.DatetimeString;"u
   /**
    * Record keys of the cc.coffeencode.docs.tag records on this spreadsheet.
    */
-  "tags"?:(l.RecordKeyString)[] };
+  "tags"?:(l.RecordKeyString)[];
+
+  /**
+   * Record key of the cc.coffeencode.docs.form whose responses this spreadsheet collects (AT Forms). Opening the spreadsheet adds the form's new responses to it.
+   */
+  "form"?:l.RecordKeyString };
 
 export type { Main };
 
 /** A spreadsheet in a person's private AT Drive space (AT Drive: Sheets). */
-const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500})),"workbook":/*#__PURE__*/ l.lexMap(),"folder":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"record-key"}), {"maxLength":100}))}));
+const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500})),"workbook":/*#__PURE__*/ l.lexMap(),"folder":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"record-key"}), {"maxLength":100})),"form":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"}))}));
 
 export { main };
 

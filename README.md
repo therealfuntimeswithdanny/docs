@@ -155,6 +155,21 @@ A linked sheet is an ordinary `cc.coffeencode.docs.sheet` whose `form` field
 names the form; the form records the sheet in `sheet`. It is only as public as
 you make it with sharing.
 
+### Sign-in links
+
+The sign-in page is `/app/login`. Link to it with:
+
+| Parameter | Values | What it does |
+| --- | --- | --- |
+| `redirectUrl` | A path in the app (`/app/…`) or a full URL on this site | Where to go once signed in. Anything else, such as another site, goes to `/app`. `next` still works the same way. |
+| `authType` | `full` (default), `forms` | `full` asks for everything AT Drive needs. `forms` asks only for what answering forms needs, and the page says so. |
+
+For example, `/app/login?authType=forms&redirectUrl=/app/forms/did:plc:…/3l…`
+signs someone in just to answer that form. A form's own link already does
+this, so you only need it to send people through the sign-in page first. Someone
+signed in with `forms` who then opens AT Drive is asked to sign in again with
+the full set.
+
 ## Sharing
 
 **Share** (in the editor's top bar, or File → Share) works like Google Docs'

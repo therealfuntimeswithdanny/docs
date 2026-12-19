@@ -77,5 +77,5 @@ test('sign-in only returns to pages inside the app', async () => {
   assert.equal(safeNext('//evil.example/app/x'), '/app');
   assert.equal(safeNext('/app/login?next=/app/document/x'), '/app');
   assert.equal(loginPath('/app'), '/app/login');
-  assert.equal(loginPath('/app/document/3abc'), '/app/login?next=%2Fapp%2Fdocument%2F3abc');
+  assert.equal(loginPath('/app/document/3abc'), '/app/login?redirectUrl=%2Fapp%2Fdocument%2F3abc');
 });

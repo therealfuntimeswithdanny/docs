@@ -186,3 +186,21 @@ test('form routes tell the owner editor from the respondent page', async () => {
   assert.equal(RESPOND_ROUTE.exec(formPath('3lxyz')), null);
   assert.equal(FORM_ROUTE.exec(respondPath('did:plc:abc123', '3lxyz')), null);
 });
+
+test('the sign-in page reads ?redirectUrl= and ?authType=, and only redirects inside the app', async () => {
+  const { loginPath, loginTarget, safeRedirect, withoutOAuthParams } = await import('../src/client/routes.ts');
+  const origin = 'https://docs.example';
+  assert.deepEqual(loginTarget('?redirectUrl=%2Fapp%2Fforms%2Fdid%3Aplc%3Aabc%2F3lxyz&authType=forms', origin), { next: '/app/forms/did:plc:abc/3lxyz', authType: 'forms' });
+  assert.deepEqual(loginTarget('?next=/app/sheets', origin), { next: '/app/sheets', authType: 'full' });
+  assert.deepEqual(loginTarget('?redirectUrl=/app/docs&next=/app/sheets&authType=nope', origin), { next: '/app/docs', authType: 'full' });
+  assert.equal(safeRedirect('https://docs.example/app/forms/3lxyz?tab=responses#top', origin), '/app/forms/3lxyz?tab=responses#top');
+  for (const bad of ['https://evil.example/app', '//evil.example/app', '/\\evil.example/app', 'javascript:alert(1)', '/', '/app/login?next=/app', '']) {
+    assert.equal(safeRedirect(bad, origin), '/app', bad);
+  }
+  assert.equal(loginPath('/app'), '/app/login');
+  assert.equal(loginPath('/app/docs'), '/app/login?redirectUrl=%2Fapp%2Fdocs');
+  assert.equal(loginPath('/app', 'forms'), '/app/login?authType=forms');
+  assert.deepEqual(loginTarget(loginPath('/app/forms/did:plc:abc/3lxyz', 'forms').split('?')[1], origin), { next: '/app/forms/did:plc:abc/3lxyz', authType: 'forms' });
+  assert.equal(withoutOAuthParams('?code=a&state=b&iss=c'), '');
+  assert.equal(withoutOAuthParams('?tab=responses&code=a'), '?tab=responses');
+});

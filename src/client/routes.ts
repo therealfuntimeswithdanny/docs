@@ -12,7 +12,50 @@ export function safeNext(value: string | null | undefined): string {
   return path === LOGIN_PATH || path === `${LOGIN_PATH}/` ? APP_PATH : value;
 }
 
-export const loginPath = (next: string) => (next === APP_PATH ? LOGIN_PATH : `${LOGIN_PATH}?next=${encodeURIComponent(next)}`);
+// The sign-in page takes:
+// - ?redirectUrl= where to go once signed in: a path in the app, or a full URL
+//   on this origin (?next= still works too). Anything else goes to /app.
+// - ?authType= what to ask for: "full" (the default) is all of AT Drive;
+//   "forms" only what answering a form needs (see RESPONDENT_SCOPE).
+export type AuthType = 'full' | 'forms';
+
+export function safeRedirect(value: string | null | undefined, origin: string): string {
+  if (!value) return APP_PATH;
+  try {
+    const url = new URL(value, origin);
+    if (url.origin !== origin) return APP_PATH;
+    return safeNext(`${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    return APP_PATH;
+  }
+}
+
+export function loginTarget(search: string, origin: string): { next: string; authType: AuthType } {
+  const params = new URLSearchParams(search);
+  return {
+    next: safeRedirect(params.get('redirectUrl') ?? params.get('next'), origin),
+    authType: params.get('authType') === 'forms' ? 'forms' : 'full',
+  };
+}
+
+export function loginPath(next: string, authType: AuthType = 'full'): string {
+  const params = new URLSearchParams();
+  if (next !== APP_PATH) params.set('redirectUrl', next);
+  if (authType !== 'full') params.set('authType', authType);
+  const query = params.toString();
+  return query ? `${LOGIN_PATH}?${query}` : LOGIN_PATH;
+}
+
+// What the authorization server adds to the address it sends you back to.
+const OAUTH_CALLBACK_PARAMS = ['code', 'state', 'iss', 'error', 'error_description', 'error_uri'];
+
+// `search` without the OAuth callback parameters, keeping the page's own.
+export function withoutOAuthParams(search: string): string {
+  const params = new URLSearchParams(search);
+  for (const name of OAUTH_CALLBACK_PARAMS) params.delete(name);
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}
 
 // /app lists everything; /app/docs lists just the documents.
 export const DOCS_PATH = `${APP_PATH}/docs`;

@@ -1,11 +1,11 @@
 {
   "lexicon": 1,
-  "id": "cc.coffeencode.docs.formQuestions",
+  "id": "cc.coffeencode.drive.formQuestions",
   "defs": {
     "main": {
       "type": "record",
       "key": "literal:self",
-      "description": "What respondents see of a published form, in its cc.coffeencode.docs.formSpace. AT Forms keeps it in step with every save of the owner's cc.coffeencode.docs.form.",
+      "description": "What respondents see of a published form, in its cc.coffeencode.drive.formSpace. AT Forms keeps it in step with every save of the owner's cc.coffeencode.drive.form.",
       "record": {
         "type": "object",
         "required": ["updatedAt", "items"],
@@ -13,8 +13,8 @@
           "updatedAt": { "type": "string", "format": "datetime" },
           "title": { "type": "string", "maxLength": 5000, "maxGraphemes": 500 },
           "description": { "type": "string", "maxLength": 20000, "maxGraphemes": 5000 },
-          "items": { "type": "unknown", "description": "The same shape as cc.coffeencode.docs.form#items." },
-          "settings": { "type": "unknown", "description": "The same shape as cc.coffeencode.docs.form#settings." }
+          "items": { "type": "unknown", "description": "The same shape as cc.coffeencode.drive.form#items." },
+          "settings": { "type": "unknown", "description": "The same shape as cc.coffeencode.drive.form#settings." }
         }
       }
     }

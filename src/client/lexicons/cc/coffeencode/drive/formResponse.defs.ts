@@ -4,18 +4,18 @@
 
 import { l } from "@atproto/lex";
 
-const $nsid = "cc.coffeencode.docs.formResponse";
+const $nsid = "cc.coffeencode.drive.formResponse";
 
 type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** One response to a form, in the respondent's own repo inside the form's cc.coffeencode.docs.responseSpace. Its rkey is 'self' when the form takes one response per account, otherwise a TID. */
-type Main = { $type: "cc.coffeencode.docs.formResponse";"createdAt":l.DatetimeString;"updatedAt":l.DatetimeString;"answers":(Answer)[] };
+/** One response to a form, in the respondent's own repo inside the form's cc.coffeencode.drive.formResponseSpace. Its rkey is 'self' when the form takes one response per account, otherwise a TID. */
+type Main = { $type: "cc.coffeencode.drive.formResponse";"createdAt":l.DatetimeString;"updatedAt":l.DatetimeString;"answers":(Answer)[] };
 
 export type { Main };
 
-/** One response to a form, in the respondent's own repo inside the form's cc.coffeencode.docs.responseSpace. Its rkey is 'self' when the form takes one response per account, otherwise a TID. */
+/** One response to a form, in the respondent's own repo inside the form's cc.coffeencode.drive.formResponseSpace. Its rkey is 'self' when the form takes one response per account, otherwise a TID. */
 const main = /*#__PURE__*/ l.record<"any", Main>("any", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"answers":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<Answer>((() => answer) as any), {"maxLength":500})}));
 
 export { main };
@@ -38,7 +38,7 @@ export const $safeParse = /*#__PURE__*/ main.safeParse.bind(main);
 export const $validate = /*#__PURE__*/ main.validate.bind(main);
 export const $safeValidate = /*#__PURE__*/ main.safeValidate.bind(main);
 
-type Answer = { $type?: "cc.coffeencode.docs.formResponse#answer";
+type Answer = { $type?: "cc.coffeencode.drive.formResponse#answer";
 
   /**
    * The id of the item answered.
@@ -66,7 +66,7 @@ const answer = /*#__PURE__*/ l.typedObject<Answer>($nsid, "answer", /*#__PURE__*
 
 export { answer };
 
-type File = { $type?: "cc.coffeencode.docs.formResponse#file";"file":l.BlobRef;"name"?:string };
+type File = { $type?: "cc.coffeencode.drive.formResponse#file";"file":l.BlobRef;"name"?:string };
 
 export type { File };
 

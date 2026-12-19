@@ -25,8 +25,7 @@
             "cc.coffeencode.docs.sheetShare",
             "cc.coffeencode.docs.comment",
             "cc.coffeencode.docs.folder",
-            "cc.coffeencode.docs.tag",
-            "cc.coffeencode.docs.form"
+            "cc.coffeencode.docs.tag"
           ]
         }
       ]

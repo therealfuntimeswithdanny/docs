@@ -15,7 +15,7 @@ import { mountResults, type ResultsHandle } from './results.ts';
 import { blobCid, FormPermissionError } from './spaces.ts';
 
 // The form editor at /app/forms/{rkey}: Questions, Responses and Settings
-// tabs, like Google Forms. The form lives in a cc.coffeencode.docs.form record
+// tabs, like Google Forms. The form lives in a cc.coffeencode.drive.form record
 // in the owner's private space and saves a moment after each change. Once
 // published (Send), every save also updates the questions people see.
 

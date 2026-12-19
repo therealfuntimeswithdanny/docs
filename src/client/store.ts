@@ -31,7 +31,7 @@ export const SHEET_COLLECTION = 'cc.coffeencode.docs.sheet';
 export const SHEET_VERSION_COLLECTION = 'cc.coffeencode.docs.sheetVersion';
 // Forms (AT Forms): the owner's working copy. Published forms also have two
 // spaces of their own (see forms/spaces.ts).
-export const FORM_COLLECTION = 'cc.coffeencode.docs.form';
+export const FORM_COLLECTION = 'cc.coffeencode.drive.form';
 export const SPACE_TYPE = docsSpace.$spaceType;
 
 // The reference PDS rejects JSON request bodies over 150 KB; leave headroom

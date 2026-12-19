@@ -250,7 +250,7 @@ export function answerError(item: FormItem, answer: Answer | undefined): string 
   }
 }
 
-// The answers as stored in a cc.coffeencode.docs.formResponse record: only
+// The answers as stored in a cc.coffeencode.drive.formResponse record: only
 // questions that still exist and have an answer.
 export function storedAnswers(items: FormItem[], answers: Map<string, Answer>): Answer[] {
   const out: Answer[] = [];

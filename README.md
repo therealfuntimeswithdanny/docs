@@ -89,7 +89,7 @@ on your PDS. Its records:
 | `cc.coffeencode.docs.tag` | TID | A tag with a name and color; documents list theirs in `tags` |
 | `cc.coffeencode.docs.sheet` | TID | A spreadsheet: title, `folder`, `tags` and the `workbook` (its sheets, each with cells keyed by address such as `B7`, column widths and frozen panes) |
 | `cc.coffeencode.docs.sheetVersion` | TID | A saved version of one spreadsheet |
-| `cc.coffeencode.docs.form` | TID | A form's draft: title, description, items (questions, text, images, sections), settings, `folder`, `tags`, whether it's published, hidden responses and the linked sheet |
+| `cc.coffeencode.drive.form` | TID | A form's draft: title, description, items (questions, text, images, sections), settings, `folder`, `tags`, whether it's published, hidden responses and the linked sheet |
 
 Records can't hold floating-point numbers, so each cell keeps what was typed
 as a string (`{ "v": "12.5" }` or `{ "v": "=SUM(A1:A9)" }`), with an optional
@@ -114,14 +114,18 @@ directly.
 
 ### Where forms keep questions and answers
 
+AT Forms' lexicons are in the `cc.coffeencode.drive` namespace
+([`lexicons/cc/coffeencode/drive`](lexicons/cc/coffeencode/drive)); the rest
+of AT Drive's are in `cc.coffeencode.docs`.
+
 A form's draft lives in the personal space above, so nobody else can read it.
 Sending a form creates two more spaces on the owner's PDS, both keyed by the
 form's record key and both `memberspace` spaces:
 
 | Space type | Policy | Holds |
 | --- | --- | --- |
-| `cc.coffeencode.docs.formSpace` | `publicRead: true`, `publicWrite: false` | `cc.coffeencode.docs.formQuestions/self`: the questions respondents see. Only the owner writes it; any signed-in account can read it if it knows the form's address. |
-| `cc.coffeencode.docs.responseSpace` | `publicRead: false`, `publicWrite: true` | `cc.coffeencode.docs.formResponse` records. Each respondent writes **in their own repo** inside this space, so the answers live on their PDS. Any account can write (its repo joins the space's writer set), but only the owner can read the whole space. |
+| `cc.coffeencode.drive.formSpace` | `publicRead: true`, `publicWrite: false` | `cc.coffeencode.drive.formQuestions/self`: the questions respondents see. Only the owner writes it; any signed-in account can read it if it knows the form's address. |
+| `cc.coffeencode.drive.formResponseSpace` | `publicRead: false`, `publicWrite: true` | `cc.coffeencode.drive.formResponse` records. Each respondent writes **in their own repo** inside this space, so the answers live on their PDS. Any account can write (its repo joins the space's writer set), but only the owner can read the whole space. |
 
 Because every account writes only to its own repo, nobody can edit or delete
 anyone else's answers, the owner included. A response is keyed `self` when the
@@ -140,8 +144,8 @@ Things the protocol doesn't enforce, which the app does instead:
   confidential OAuth client with attestation, and AT Drive is a public browser
   client, so it isn't used.
 
-The scopes this adds to sign-in are `space:cc.coffeencode.docs.formSpace` and
-`space:cc.coffeencode.docs.responseSpace` (with `manage` to create and delete
+The scopes this adds to sign-in are `space:cc.coffeencode.drive.formSpace` and
+`space:cc.coffeencode.drive.formResponseSpace` (with `manage` to create and delete
 them), read access to any account's form space, and `read_self`, `create`,
 `update` and `delete` in any account's response space. Someone who only
 answers forms signs in with just those last two plus blob upload; opening AT
@@ -238,8 +242,12 @@ AT Drive: Docs deploys as its own Cloudflare Worker with static assets.
    set includes `cc.coffeencode.docs.sheetShare`, so republish after deploying
    this version. People who signed in before need to sign in again to grant
    the new permission; until then sharing a spreadsheet says so.
-   AT Forms adds the `cc.coffeencode.docs.form` collection to the space and
-   two new space types (`formSpace`, `responseSpace`) with their scopes.
+   AT Forms adds the `cc.coffeencode.drive.form` collection to the space and
+   two new space types (`cc.coffeencode.drive.formSpace` and
+   `cc.coffeencode.drive.formResponseSpace`) with their scopes. Its lexicons
+   are in the `cc.coffeencode.drive` namespace, which resolves through its own
+   DNS record: add `_lexicon.drive.coffeencode.cc` TXT `did=<authority DID>`
+   (the same DID) before publishing.
    Publish the lexicons **before** deploying it: the client metadata asks for
    those space scopes, and until their declarations are published every
    sign-in (not only for forms) fails with "Unable to retrieve space

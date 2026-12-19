@@ -1,0 +1,385 @@
+// AT Forms' data model: the items of a form (questions and layout), its
+// settings, and the answers people send. Pure functions only, so the editor,
+// the page people answer on, the results and the tests all share them.
+//
+// A form is a list of items. Questions collect an answer; text, image and
+// section items lay the form out, and each section starts a new page.
+
+export type QuestionType = 'short' | 'paragraph' | 'choice' | 'checkboxes' | 'dropdown' | 'date' | 'time' | 'file';
+export type LayoutType = 'text' | 'image' | 'section';
+export type ItemType = QuestionType | LayoutType;
+export type FileKind = 'image' | 'video' | 'document';
+export type TextFormat = 'email' | 'url' | 'number';
+
+export type FormItem = {
+  id: string;
+  type: ItemType;
+  title: string;
+  description?: string;
+  required?: boolean;
+  // choice, checkboxes and dropdown
+  options?: string[];
+  other?: boolean;
+  // short and paragraph
+  validation?: { format?: TextFormat; maxLength?: number };
+  // file
+  files?: { types: FileKind[]; max: number };
+  // image (a blob ref in the owner's repo)
+  image?: unknown;
+  alt?: string;
+};
+
+export type FormSettings = {
+  accepting: boolean;
+  closedMessage: string;
+  limitOne: boolean;
+  allowEdit: boolean;
+  confirmation: string;
+};
+
+export type AnswerFile = { file: unknown; name?: string };
+export type Answer = { question: string; value?: string; values?: string[]; other?: string; files?: AnswerFile[] };
+
+// A response as the owner reads it: who sent it, from which record, and when.
+export type FormResponse = {
+  did: string;
+  rkey: string;
+  key: string;
+  createdAt: string;
+  updatedAt: string;
+  answers: Map<string, Answer>;
+};
+
+export const QUESTION_TYPES: Array<{ type: QuestionType; label: string; icon: string }> = [
+  { type: 'short', label: 'Short answer', icon: 'fa-solid fa-grip-lines' },
+  { type: 'paragraph', label: 'Paragraph', icon: 'fa-solid fa-align-left' },
+  { type: 'choice', label: 'Multiple choice', icon: 'fa-regular fa-circle-dot' },
+  { type: 'checkboxes', label: 'Checkboxes', icon: 'fa-regular fa-square-check' },
+  { type: 'dropdown', label: 'Dropdown', icon: 'fa-regular fa-square-caret-down' },
+  { type: 'date', label: 'Date', icon: 'fa-regular fa-calendar' },
+  { type: 'time', label: 'Time', icon: 'fa-regular fa-clock' },
+  { type: 'file', label: 'File upload', icon: 'fa-solid fa-cloud-arrow-up' },
+];
+const QUESTION_TYPE_SET = new Set<string>(QUESTION_TYPES.map((q) => q.type));
+const LAYOUT_TYPES = new Set<string>(['text', 'image', 'section']);
+
+export const FILE_KINDS: Array<{ kind: FileKind; label: string }> = [
+  { kind: 'image', label: 'Images' },
+  { kind: 'video', label: 'Videos' },
+  { kind: 'document', label: 'Documents' },
+];
+export const MAX_FILES = 10;
+export const MAX_OPTIONS = 200;
+export const MAX_ITEMS = 300;
+// Respondent text is kept within what one record can hold.
+export const MAX_ANSWER_LENGTH = 20000;
+
+export const isQuestion = (item: FormItem) => QUESTION_TYPE_SET.has(item.type);
+export const hasOptions = (type: ItemType) => type === 'choice' || type === 'checkboxes' || type === 'dropdown';
+export const typeLabel = (type: ItemType) => QUESTION_TYPES.find((q) => q.type === type)?.label
+  ?? (type === 'text' ? 'Title and description' : type === 'image' ? 'Image' : 'Section');
+
+export const DEFAULT_SETTINGS: FormSettings = {
+  accepting: true,
+  closedMessage: 'This form is no longer accepting responses.',
+  limitOne: true,
+  allowEdit: true,
+  confirmation: 'Your response has been recorded.',
+};
+
+export const newItemId = () => Math.random().toString(36).slice(2, 10);
+
+export function newItem(type: ItemType): FormItem {
+  const item: FormItem = { id: newItemId(), type, title: '' };
+  if (hasOptions(type)) item.options = ['Option 1'];
+  if (type === 'file') item.files = { types: ['image', 'video', 'document'], max: 1 };
+  if (type === 'section') item.title = 'Untitled section';
+  return item;
+}
+
+// --- Reading stored forms defensively ---
+const str = (value: unknown, max = MAX_ANSWER_LENGTH) => (typeof value === 'string' ? value.slice(0, max) : '');
+const int = (value: unknown, min: number, max: number) =>
+  (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : undefined);
+
+export function itemsFrom(value: unknown): FormItem[] {
+  const items: FormItem[] = [];
+  const ids = new Set<string>();
+  for (const entry of Array.isArray(value) ? value.slice(0, MAX_ITEMS) : []) {
+    if (!entry || typeof entry !== 'object') continue;
+    const raw = entry as Record<string, unknown>;
+    const type = typeof raw.type === 'string' && (QUESTION_TYPE_SET.has(raw.type) || LAYOUT_TYPES.has(raw.type)) ? raw.type as ItemType : undefined;
+    if (!type) continue;
+    let id = typeof raw.id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(raw.id) ? raw.id : newItemId();
+    while (ids.has(id)) id = newItemId();
+    ids.add(id);
+    const item: FormItem = { id, type, title: str(raw.title, 5000) };
+    const description = str(raw.description);
+    if (description) item.description = description;
+    if (isQuestion(item) && raw.required === true) item.required = true;
+    if (hasOptions(type)) {
+      const options = Array.isArray(raw.options) ? raw.options.filter((o): o is string => typeof o === 'string').map((o) => o.slice(0, 1000)) : [];
+      item.options = options.slice(0, MAX_OPTIONS);
+      if (!item.options.length) item.options = ['Option 1'];
+      if (raw.other === true && type !== 'dropdown') item.other = true;
+    }
+    if (type === 'short' || type === 'paragraph') {
+      const v = raw.validation && typeof raw.validation === 'object' ? raw.validation as Record<string, unknown> : {};
+      const validation: FormItem['validation'] = {};
+      if (type === 'short' && (v.format === 'email' || v.format === 'url' || v.format === 'number')) validation.format = v.format;
+      const maxLength = int(v.maxLength, 1, MAX_ANSWER_LENGTH);
+      if (maxLength) validation.maxLength = maxLength;
+      if (Object.keys(validation).length) item.validation = validation;
+    }
+    if (type === 'file') {
+      const f = raw.files && typeof raw.files === 'object' ? raw.files as Record<string, unknown> : {};
+      const types = Array.isArray(f.types) ? FILE_KINDS.map((k) => k.kind).filter((kind) => (f.types as unknown[]).includes(kind)) : [];
+      item.files = { types: types.length ? types : ['image', 'video', 'document'], max: int(f.max, 1, MAX_FILES) ?? 1 };
+    }
+    if (type === 'image') {
+      if (raw.image && typeof raw.image === 'object') item.image = raw.image;
+      const alt = str(raw.alt, 2000);
+      if (alt) item.alt = alt;
+    }
+    items.push(item);
+  }
+  return items;
+}
+
+export function settingsFrom(value: unknown): FormSettings {
+  const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  const bool = (key: keyof FormSettings) => (typeof raw[key] === 'boolean' ? raw[key] as boolean : DEFAULT_SETTINGS[key] as boolean);
+  return {
+    accepting: bool('accepting'),
+    limitOne: bool('limitOne'),
+    allowEdit: bool('allowEdit'),
+    closedMessage: typeof raw.closedMessage === 'string' ? raw.closedMessage.slice(0, 5000) : DEFAULT_SETTINGS.closedMessage,
+    confirmation: typeof raw.confirmation === 'string' ? raw.confirmation.slice(0, 5000) : DEFAULT_SETTINGS.confirmation,
+  };
+}
+
+// Items as stored: empty optional fields are left out.
+export function storedItems(items: FormItem[]): Record<string, unknown>[] {
+  return items.map((item) => {
+    const out: Record<string, unknown> = { id: item.id, type: item.type, title: item.title };
+    if (item.description) out.description = item.description;
+    if (item.required && isQuestion(item)) out.required = true;
+    if (hasOptions(item.type)) out.options = item.options || [];
+    if (item.other && (item.type === 'choice' || item.type === 'checkboxes')) out.other = true;
+    if (item.validation && (item.validation.format || item.validation.maxLength)) out.validation = { ...item.validation };
+    if (item.type === 'file' && item.files) out.files = { types: [...item.files.types], max: item.files.max };
+    if (item.type === 'image') {
+      if (item.image) out.image = item.image;
+      if (item.alt) out.alt = item.alt;
+    }
+    return out;
+  });
+}
+
+// --- Pages ---
+// The form's pages: the first holds everything before the first section,
+// and each section starts the next one.
+export type Page = { section?: FormItem; items: FormItem[] };
+export function pagesOf(items: FormItem[]): Page[] {
+  const pages: Page[] = [{ items: [] }];
+  for (const item of items) {
+    if (item.type === 'section') pages.push({ section: item, items: [] });
+    else pages[pages.length - 1].items.push(item);
+  }
+  // A form that opens with a section has nothing on its first page.
+  if (pages.length > 1 && !pages[0].items.length) pages.shift();
+  return pages;
+}
+
+// --- Answers ---
+export function isAnswered(item: FormItem, answer: Answer | undefined): boolean {
+  if (!answer) return false;
+  if (item.type === 'checkboxes') return Boolean(answer.values?.length || answer.other?.trim());
+  if (item.type === 'file') return Boolean(answer.files?.length);
+  return Boolean(answer.value?.trim() || answer.other?.trim());
+}
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const NUMBER = /^[-+]?(\d+([.,]\d+)?|[.,]\d+)$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME = /^\d{2}:\d{2}$/;
+const isUrl = (text: string) => {
+  try {
+    const url = new URL(text);
+    return url.protocol === 'https:' || url.protocol === 'http:';
+  } catch { return false; }
+};
+
+// Why an answer can't be sent as it is, or undefined when it can.
+export function answerError(item: FormItem, answer: Answer | undefined): string | undefined {
+  if (!isQuestion(item)) return undefined;
+  if (!isAnswered(item, answer)) return item.required ? 'This question is required.' : undefined;
+  const a = answer!;
+  const value = a.value?.trim() ?? '';
+  switch (item.type) {
+    case 'short':
+    case 'paragraph': {
+      const max = item.validation?.maxLength ?? MAX_ANSWER_LENGTH;
+      if ((a.value ?? '').length > max) return `Use at most ${max} characters.`;
+      const format = item.validation?.format;
+      if (format === 'email' && !EMAIL.test(value)) return 'Enter an email address.';
+      if (format === 'url' && !isUrl(value)) return 'Enter a link that starts with https://.';
+      if (format === 'number' && !NUMBER.test(value)) return 'Enter a number.';
+      return undefined;
+    }
+    case 'choice':
+    case 'dropdown':
+      if (a.value && !(item.options || []).includes(a.value)) return 'Choose one of the options.';
+      if (!a.value && !(item.other && a.other?.trim())) return 'Choose one of the options.';
+      return undefined;
+    case 'checkboxes':
+      if ((a.values || []).some((v) => !(item.options || []).includes(v))) return 'Choose from the options.';
+      if (a.other !== undefined && !item.other) return 'Choose from the options.';
+      return undefined;
+    case 'date':
+      return DATE.test(value) && Number.isFinite(Date.parse(`${value}T00:00:00Z`)) ? undefined : 'Enter a date.';
+    case 'time':
+      return TIME.test(value) ? undefined : 'Enter a time.';
+    case 'file': {
+      const max = item.files?.max ?? 1;
+      if ((a.files || []).length > max) return max === 1 ? 'Upload one file.' : `Upload at most ${max} files.`;
+      return undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+// The answers as stored in a cc.coffeencode.drive.formResponse record: only
+// questions that still exist and have an answer.
+export function storedAnswers(items: FormItem[], answers: Map<string, Answer>): Answer[] {
+  const out: Answer[] = [];
+  for (const item of items) {
+    if (!isQuestion(item)) continue;
+    const answer = answers.get(item.id);
+    if (!isAnswered(item, answer)) continue;
+    const a = answer!;
+    const stored: Answer = { question: item.id };
+    if (item.type === 'checkboxes') {
+      if (a.values?.length) stored.values = a.values.filter((v) => (item.options || []).includes(v));
+    } else if (item.type === 'file') {
+      stored.files = (a.files || []).map((f) => (f.name ? { file: f.file, name: f.name.slice(0, 1000) } : { file: f.file }));
+    } else if (a.value?.trim()) {
+      stored.value = item.type === 'paragraph' ? a.value : a.value.trim();
+    }
+    if (item.other && a.other?.trim() && (item.type === 'checkboxes' || !a.value)) stored.other = a.other.trim();
+    out.push(stored);
+  }
+  return out;
+}
+
+export function answersFrom(value: unknown): Map<string, Answer> {
+  const answers = new Map<string, Answer>();
+  for (const entry of Array.isArray(value) ? value : []) {
+    if (!entry || typeof entry !== 'object') continue;
+    const raw = entry as Record<string, unknown>;
+    if (typeof raw.question !== 'string') continue;
+    const answer: Answer = { question: raw.question };
+    if (typeof raw.value === 'string') answer.value = raw.value.slice(0, MAX_ANSWER_LENGTH);
+    if (Array.isArray(raw.values)) answer.values = raw.values.filter((v): v is string => typeof v === 'string');
+    if (typeof raw.other === 'string') answer.other = raw.other.slice(0, MAX_ANSWER_LENGTH);
+    if (Array.isArray(raw.files)) {
+      answer.files = raw.files.flatMap((f) => {
+        if (!f || typeof f !== 'object' || !(f as { file?: unknown }).file) return [];
+        const { file, name } = f as { file: unknown; name?: unknown };
+        return [typeof name === 'string' ? { file, name } : { file }];
+      }).slice(0, MAX_FILES);
+    }
+    answers.set(answer.question, answer);
+  }
+  return answers;
+}
+
+export const responseKey = (did: string, rkey: string) => `${did} ${rkey}`;
+
+export function responseFrom(did: string, rkey: string, value: Record<string, unknown>): FormResponse {
+  const createdAt = typeof value.createdAt === 'string' && Number.isFinite(Date.parse(value.createdAt)) ? value.createdAt : '';
+  const updatedAt = typeof value.updatedAt === 'string' && Number.isFinite(Date.parse(value.updatedAt)) ? value.updatedAt : createdAt;
+  return { did, rkey, key: responseKey(did, rkey), createdAt, updatedAt, answers: answersFrom(value.answers) };
+}
+
+// An answer as one line of text, for the results and the linked sheet.
+export function answerText(item: FormItem, answer: Answer | undefined): string {
+  if (!answer) return '';
+  switch (item.type) {
+    case 'checkboxes':
+      return [...(answer.values || []), ...(answer.other?.trim() ? [answer.other.trim()] : [])].join(', ');
+    case 'file':
+      return (answer.files || []).map((f, i) => f.name || `File ${i + 1}`).join(', ');
+    case 'choice':
+    case 'dropdown':
+      return answer.value || answer.other?.trim() || '';
+    default:
+      return answer.value ?? '';
+  }
+}
+
+// --- Files ---
+const DOCUMENT_EXTENSIONS = '.pdf,.doc,.docx,.odt,.rtf,.txt,.md,.csv,.tsv,.xls,.xlsx,.ods,.ppt,.pptx,.odp,.pages,.numbers,.key,.json,.zip';
+export function fileAccept(kinds: FileKind[]): string {
+  return kinds.map((kind) => (kind === 'image' ? 'image/*' : kind === 'video' ? 'video/*' : `${DOCUMENT_EXTENSIONS},application/*,text/*`)).join(',');
+}
+
+export function fileKindOf(file: { type: string; name: string }): FileKind | undefined {
+  const type = file.type.toLowerCase();
+  if (type.startsWith('image/')) return 'image';
+  if (type.startsWith('video/')) return 'video';
+  if (type.startsWith('application/') || type.startsWith('text/')) return 'document';
+  const ext = file.name.toLowerCase().match(/\.[a-z0-9]+$/)?.[0];
+  return ext && DOCUMENT_EXTENSIONS.split(',').includes(ext) ? 'document' : undefined;
+}
+
+export const fileKindsText = (kinds: FileKind[]) => {
+  const names = FILE_KINDS.filter((k) => kinds.includes(k.kind)).map((k) => k.label.toLowerCase());
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}` : names.join('');
+};
+
+// --- Summary ---
+export type OptionCount = { label: string; count: number; other?: boolean };
+export type QuestionSummary =
+  | { kind: 'options'; answered: number; counts: OptionCount[]; others: string[] }
+  | { kind: 'text'; answered: number; values: string[] }
+  | { kind: 'files'; answered: number; files: Array<{ response: FormResponse; file: AnswerFile }> };
+
+export function summarize(item: FormItem, responses: FormResponse[]): QuestionSummary {
+  const answers = responses.map((response) => ({ response, answer: response.answers.get(item.id) }))
+    .filter(({ answer }) => isAnswered(item, answer));
+  if (hasOptions(item.type)) {
+    const options = item.options || [];
+    const counts = new Map(options.map((label) => [label, 0]));
+    const others: string[] = [];
+    for (const { answer } of answers) {
+      const picked = item.type === 'checkboxes' ? answer!.values || [] : answer!.value ? [answer!.value] : [];
+      for (const value of new Set(picked)) if (counts.has(value)) counts.set(value, counts.get(value)! + 1);
+      const other = answer!.other?.trim();
+      if (other && (item.type === 'checkboxes' || !answer!.value)) others.push(other);
+    }
+    const list: OptionCount[] = options.map((label) => ({ label, count: counts.get(label)! }));
+    if (item.other || others.length) list.push({ label: 'Other', count: others.length, other: true });
+    return { kind: 'options', answered: answers.length, counts: list, others };
+  }
+  if (item.type === 'file') {
+    return { kind: 'files', answered: answers.length, files: answers.flatMap(({ response, answer }) => (answer!.files || []).map((file) => ({ response, file }))) };
+  }
+  return { kind: 'text', answered: answers.length, values: answers.map(({ answer }) => answerText(item, answer)) };
+}
+
+export function formSearchText(record: Record<string, unknown>): string {
+  const parts = [typeof record.description === 'string' ? record.description : ''];
+  for (const item of itemsFrom(record.items)) {
+    parts.push(item.title, item.description || '', ...(item.options || []));
+  }
+  return parts.filter(Boolean).join(' ');
+}
+
+// A copy of a form: its questions and settings only, never its link,
+// responses or linked spreadsheet.
+export function copyOfForm(record: Record<string, unknown>, now: string, title: string): Record<string, unknown> {
+  const { published: _p, hiddenResponses: _h, sheet: _s, ...rest } = record;
+  return { ...rest, title, createdAt: now, updatedAt: now };
+}

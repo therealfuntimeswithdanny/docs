@@ -1,13 +1,16 @@
-// Keeps the AT Docs / AT Sheets tabs in step with the URL (#docs, #sheets).
-const docs = document.getElementById('tab-docs');
-const sheets = document.getElementById('tab-sheets');
+// Keeps the AT Docs / AT Sheets / AT Forms tabs in step with the URL (#docs, #sheets, #forms).
+const tabs = [
+  [document.getElementById('tab-docs'), '#docs'],
+  [document.getElementById('tab-sheets'), '#sheets'],
+  [document.getElementById('tab-forms'), '#forms'],
+];
 
 function fromHash() {
-  const sheetsOn = location.hash === '#sheets';
-  if (docs && sheets) (sheetsOn ? sheets : docs).checked = true;
+  const match = tabs.find(([input, hash]) => input && location.hash === hash) ?? tabs[0];
+  if (match[0]) match[0].checked = true;
 }
 
-for (const [input, hash] of [[docs, '#docs'], [sheets, '#sheets']]) {
+for (const [input, hash] of tabs) {
   input?.addEventListener('change', () => {
     if (input.checked) history.replaceState(null, '', hash);
   });

@@ -2,6 +2,7 @@ import { Client } from '@atproto/lex';
 import { SpaceClient, listSpaces, personalspace } from '@atproto/lex-space';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import * as docsSpace from './lexicons/cc/coffeencode/docs/space.ts';
+import { FormSpaces } from './forms/spaces.ts';
 import { previewImagePath, SHARE_COLLECTION } from '../shared/share.ts';
 import { SHEET_SHARE_COLLECTION, sheetPreviewImagePath } from '../shared/sheetShare.ts';
 
@@ -28,6 +29,9 @@ export const TAG_COLLECTION = 'cc.coffeencode.docs.tag';
 // Spreadsheets (AT Drive: Sheets) and their saved versions.
 export const SHEET_COLLECTION = 'cc.coffeencode.docs.sheet';
 export const SHEET_VERSION_COLLECTION = 'cc.coffeencode.docs.sheetVersion';
+// Forms (AT Forms): the owner's working copy. Published forms also have two
+// spaces of their own (see forms/spaces.ts).
+export const FORM_COLLECTION = 'cc.coffeencode.drive.form';
 export const SPACE_TYPE = docsSpace.$spaceType;
 
 // The reference PDS rejects JSON request bodies over 150 KB; leave headroom
@@ -208,6 +212,32 @@ export class DocsStore {
   listSheetVersions(cursor?: string) { return this.list(SHEET_VERSION_COLLECTION, cursor); }
   putSheetVersion(rkey: string, record: Record<string, unknown>) {
     return this.put({ ...record, $type: SHEET_VERSION_COLLECTION }, rkey);
+  }
+
+  // --- Forms ---
+  listForms() { return this.listAll(FORM_COLLECTION); }
+  getForm(rkey: string) { return this.get(FORM_COLLECTION, rkey); }
+  putForm(rkey: string, record: Record<string, unknown>) {
+    return this.put({ ...record, $type: FORM_COLLECTION }, rkey);
+  }
+  async patchForm(rkey: string, patch: Record<string, unknown>) {
+    const latest = await this.getForm(rkey);
+    if (!latest) throw new Error('That form no longer exists.');
+    const record = applyPatch(latest, patch);
+    await this.putForm(rkey, record);
+    return record;
+  }
+  // Deleting a published form deletes its spaces first, so its link stops
+  // working. Responses stay in their authors' repos; a linked spreadsheet stays.
+  async deleteForm(rkey: string) {
+    const record = await this.getForm(rkey);
+    if (record?.published) await this.formSpaces().deleteSpaces(rkey);
+    await this.remove(FORM_COLLECTION, rkey);
+  }
+  private spaces: FormSpaces | undefined;
+  formSpaces() {
+    this.spaces ??= new FormSpaces(this.session);
+    return this.spaces;
   }
 
   // --- Folders and tags ---

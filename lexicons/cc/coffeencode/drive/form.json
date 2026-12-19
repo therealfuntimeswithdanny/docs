@@ -1,0 +1,47 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.drive.form",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A form in a person's private AT Drive space (AT Forms): the owner's working copy of its questions and settings. Publishing it creates two spaces keyed by the same rkey: a cc.coffeencode.drive.formSpace that anyone with the link can read (the questions) and a cc.coffeencode.drive.formResponseSpace that anyone can write to but only the owner can read (the answers).",
+      "record": {
+        "type": "object",
+        "required": ["createdAt", "updatedAt", "items"],
+        "properties": {
+          "createdAt": { "type": "string", "format": "datetime" },
+          "updatedAt": { "type": "string", "format": "datetime" },
+          "title": { "type": "string", "maxLength": 5000, "maxGraphemes": 500, "description": "The form's title." },
+          "description": { "type": "string", "maxLength": 20000, "maxGraphemes": 5000, "description": "Text shown under the title." },
+          "items": {
+            "type": "unknown",
+            "description": "The form's contents, in order: [{ id, type, title?, description?, ... }]. type is a question (short, paragraph, choice, checkboxes, dropdown, date, time, file), or a layout item: text (a title and description), image ({ image: blob, alt }) or section (starts a new page). Questions may have required, options (choice, checkboxes, dropdown), other (an 'Other' option), validation ({ format: email | url | number, maxLength }) and, for file, files ({ types: [image | video | document], max })."
+          },
+          "settings": {
+            "type": "unknown",
+            "description": "{ accepting, closedMessage, limitOne, allowEdit, confirmation }: whether the form takes responses, the text shown when it doesn't, one response per account, whether respondents can edit theirs, and the text shown after submitting."
+          },
+          "published": { "type": "boolean", "description": "True once the form's spaces exist and it has a link." },
+          "hiddenResponses": {
+            "type": "array",
+            "maxLength": 10000,
+            "items": { "type": "string", "maxLength": 600 },
+            "description": "Responses the owner removed, as '{did} {rkey}'. They live in their authors' repos, which the owner can't write to, so AT Forms hides them instead."
+          },
+          "sheet": {
+            "type": "unknown",
+            "description": "The linked spreadsheet: { rkey, tab, columns, rows, syncedAt }. rkey is the cc.coffeencode.docs.sheet, tab the id of its responses tab, columns the question ids in column order (after Timestamp and Respondent), rows the responses ('{did} {rkey}') in row order, and syncedAt when it was last brought up to date."
+          },
+          "folder": { "type": "string", "format": "record-key", "description": "Record key of the cc.coffeencode.docs.folder this form sits in." },
+          "tags": {
+            "type": "array",
+            "maxLength": 100,
+            "items": { "type": "string", "format": "record-key" },
+            "description": "Record keys of the cc.coffeencode.docs.tag records on this form."
+          }
+        }
+      }
+    }
+  }
+}

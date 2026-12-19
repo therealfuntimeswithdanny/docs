@@ -16,9 +16,10 @@
             "delete"
           ],
           "collection": [
-            "cc.coffeencode.drive.sheet",
+            "cc.coffeencode.docs.sheet",
             "cc.coffeencode.docs.document",
             "cc.coffeencode.docs.version",
+            "cc.coffeencode.docs.sheetVersion",
             "cc.coffeencode.docs.dictionary",
             "cc.coffeencode.docs.share",
             "cc.coffeencode.docs.sheetShare",

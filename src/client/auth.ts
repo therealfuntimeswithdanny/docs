@@ -5,7 +5,7 @@ import {
   type OAuthSession,
 } from '@atproto/oauth-client-browser';
 import { clientMetadata as clientMetadataFor } from '../shared/metadata.ts';
-import { APP_NAME, APP_ORIGIN, APP_SCOPE, OAUTH_SCOPE } from './config.ts';
+import { APP_NAME, APP_ORIGIN, APP_SCOPE, DRIVE_SPACE_SCOPE, OAUTH_SCOPE } from './config.ts';
 
 // Sign-in with any AT Protocol account (Bluesky or any PDS) over OAuth. In
 // production the client is the metadata document served by the Worker; on
@@ -13,6 +13,8 @@ import { APP_NAME, APP_ORIGIN, APP_SCOPE, OAUTH_SCOPE } from './config.ts';
 
 const HANDLE_RESOLVER = 'https://public.api.bsky.app';
 const LAST_ACCOUNT_KEY = 'docs:last-account';
+// Set while the sign-in on this device was one made only to answer a form.
+const RESPONDENT_SIGN_IN_KEY = 'docs:respondent-sign-in';
 
 const isLoopback = ['127.0.0.1', '[::1]', 'localhost'].includes(window.location.hostname);
 
@@ -56,15 +58,45 @@ export async function initAuth(): Promise<SignInResult> {
   return { session: result.session, returnTo };
 }
 
-export async function signIn(handle: string, returnTo = window.location.pathname) {
+// `scope` is everything AT Drive asks for, unless the person is only
+// answering a form (see RESPONDENT_SCOPE).
+export async function signIn(handle: string, returnTo = window.location.pathname, scope = OAUTH_SCOPE) {
   const input = handle.trim().replace(/^@/, '');
   if (!input) throw new Error('Enter your handle, like you.bsky.social.');
-  await getClient().signInRedirect(input, { scope: OAUTH_SCOPE, state: returnTo });
+  try {
+    if (scope === OAUTH_SCOPE) localStorage.removeItem(RESPONDENT_SIGN_IN_KEY);
+    else localStorage.setItem(RESPONDENT_SIGN_IN_KEY, '1');
+  } catch { /* best effort */ }
+  await getClient().signInRedirect(input, { scope, state: returnTo });
+}
+
+// Whether this session was granted AT Drive itself, rather than only what
+// answering a form needs. Only a sign-in started from a form's answer page
+// can lack it, so any other session counts as a full one. Authorization
+// servers may rewrite the scopes they grant (merging the space scope with its
+// ?manage= variant, say), so any form of the space scope counts.
+export async function hasDriveAccess(session: OAuthSession): Promise<boolean> {
+  try {
+    if (localStorage.getItem(RESPONDENT_SIGN_IN_KEY) !== '1') return true;
+  } catch {
+    return true;
+  }
+  try {
+    const { scope } = await session.getTokenInfo(false);
+    const granted = String(scope || '').split(/\s+/).filter(Boolean);
+    if (!granted.length || granted.some((part) => part === DRIVE_SPACE_SCOPE || part.startsWith(`${DRIVE_SPACE_SCOPE}?`))) {
+      try { localStorage.removeItem(RESPONDENT_SIGN_IN_KEY); } catch { /* best effort */ }
+      return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 export async function signOut(session: OAuthSession) {
   try { await session.signOut(); } catch { /* the token may already be gone */ }
-  try { localStorage.removeItem(LAST_ACCOUNT_KEY); } catch { /* best effort */ }
+  try { localStorage.removeItem(LAST_ACCOUNT_KEY); localStorage.removeItem(RESPONDENT_SIGN_IN_KEY); } catch { /* best effort */ }
 }
 
 export type Profile = { handle?: string; displayName?: string; avatar?: string };

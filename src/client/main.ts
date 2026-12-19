@@ -1,8 +1,10 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
-import { initAuth, loadProfile, signOut } from './auth.ts';
-import { mountLogin } from './login.ts';
+import { hasDriveAccess, initAuth, loadProfile, signOut } from './auth.ts';
+import { RESPONDENT_SCOPE } from './config.ts';
+import { FORMS_LOGIN, mountLogin } from './login.ts';
 import {
-  APP_PATH, DOCS_ROUTE, DOCUMENT_ROUTE, documentPath, FOLDERS_ROUTE, LOGIN_PATH, loginPath, rememberNewDocumentFolder, safeNext, SHEET_ROUTE, sheetPath, SHEETS_ROUTE,
+  APP_PATH, type AuthType, DOCS_ROUTE, DOCUMENT_ROUTE, documentPath, FOLDERS_ROUTE, FORM_ROUTE, FORMS_ROUTE, LOGIN_PATH, loginPath, loginTarget,
+  rememberNewDocumentFolder, RESPOND_ROUTE, safeNext, SHEET_ROUTE, sheetPath, SHEETS_ROUTE, withoutOAuthParams,
 } from './routes.ts';
 import { createTid, DocsStore, errorMessage, isRecordKey } from './store.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
@@ -13,18 +15,26 @@ import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
 // list at /app/sheets or a spreadsheet at /app/sheets/{rkey}. Without a
 // session, every app page sends you to the sign-in page at /app/login, except
 // shared documents and spreadsheets (/app/document/{did}/{rkey},
-// /app/sheets/{did}/{rkey}), which anyone can read.
+// /app/sheets/{did}/{rkey}), which anyone can read. Forms are edited at
+// /app/forms/{rkey} and answered at /app/forms/{did}/{rkey}, where signing in
+// asks only for what answering needs.
+//
+// The sign-in page takes ?redirectUrl= (where to go after signing in) and
+// ?authType=full|forms (all of AT Drive, or only answering forms); see
+// loginTarget in routes.ts.
 
 const root = document.getElementById('app')!;
 
-// Show the sign-in page at /app/login, remembering where to come back to.
+// Show the sign-in page at /app/login, remembering where to come back to
+// and what to ask for.
 function showSignIn(message = '') {
   const here = window.location.pathname;
-  const next = here === LOGIN_PATH
-    ? safeNext(new URLSearchParams(window.location.search).get('next'))
-    : safeNext(`${here}${window.location.search}`);
-  window.history.replaceState(null, '', loginPath(next));
-  mountLogin(root, { next, message });
+  const { next, authType }: { next: string; authType: AuthType } = here === LOGIN_PATH
+    ? loginTarget(window.location.search, window.location.origin)
+    : { next: safeNext(`${here}${window.location.search}`), authType: 'full' };
+  window.history.replaceState(null, '', loginPath(next, authType));
+  if (authType === 'forms') mountLogin(root, { ...FORMS_LOGIN, next, message, scope: RESPONDENT_SCOPE });
+  else mountLogin(root, { next, message });
 }
 
 async function showShared(match: RegExpMatchArray, session?: OAuthSession) {
@@ -48,9 +58,25 @@ function sharedHere(session?: OAuthSession): Promise<void> | undefined {
   return undefined;
 }
 
+// The page for answering a form, if this is the address of one. It has its
+// own sign-in, which asks for less than AT Drive does.
+async function respondHere(session?: OAuthSession, message = ''): Promise<boolean> {
+  const match = window.location.pathname.match(RESPOND_ROUTE);
+  if (!match) return false;
+  const { mountRespond } = await import('./forms/respond.ts');
+  await mountRespond({ root, did: decodeURIComponent(match[1]), rkey: decodeURIComponent(match[2]), session, message });
+  return true;
+}
+
 async function showApp(session: OAuthSession) {
   const shared = sharedHere(session);
   if (shared) { await shared; return; }
+  if (await respondHere(session)) return;
+  // Signed in only to answer a form: AT Drive itself needs its permissions.
+  if (!await hasDriveAccess(session)) {
+    showSignIn('You signed in only to answer a form. To open AT Drive, sign in again and approve its permissions.');
+    return;
+  }
 
   const store = new DocsStore(session);
   const profile = await loadProfile(session.did);
@@ -76,8 +102,17 @@ async function showApp(session: OAuthSession) {
     await mountSheetEditor({ ...common, rkey });
     return;
   }
+  const form = window.location.pathname.match(FORM_ROUTE);
+  if (form) {
+    const rkey = decodeURIComponent(form[1]);
+    if (!isRecordKey(rkey)) { window.location.replace(APP_PATH); return; }
+    document.body.classList.add('is-form');
+    const { mountFormEditor } = await import('./forms/editor.ts');
+    await mountFormEditor({ ...common, rkey });
+    return;
+  }
   const path = window.location.pathname;
-  if (path !== APP_PATH && !DOCS_ROUTE.test(path) && !FOLDERS_ROUTE.test(path) && !SHEETS_ROUTE.test(path)) window.history.replaceState(null, '', APP_PATH);
+  if (path !== APP_PATH && !DOCS_ROUTE.test(path) && !FOLDERS_ROUTE.test(path) && !SHEETS_ROUTE.test(path) && !FORMS_ROUTE.test(path)) window.history.replaceState(null, '', APP_PATH);
   const { mountHome } = await import('./home.ts');
   await mountHome({
     ...common,
@@ -116,21 +151,27 @@ async function start() {
     if (!session) {
       const shared = sharedHere();
       if (shared) { await shared; return; }
+      if (await respondHere()) return;
       showSignIn();
       return;
     }
-    // Already signed in on the sign-in page: go where it was headed.
-    if (!returnTo && window.location.pathname === LOGIN_PATH) {
-      window.history.replaceState(null, '', safeNext(new URLSearchParams(window.location.search).get('next')));
+    if (returnTo) {
+      // Back from signing in: go where the sign-in was headed.
+      window.history.replaceState(null, '', safeNext(returnTo));
+    } else if (window.location.pathname === LOGIN_PATH) {
+      // Already signed in on the sign-in page: go where it was headed.
+      window.history.replaceState(null, '', loginTarget(window.location.search, window.location.origin).next);
+    } else {
+      // Drop any OAuth callback parameters, keeping the page's own (?tab=…).
+      const search = withoutOAuthParams(window.location.search);
+      if (search !== window.location.search) window.history.replaceState(null, '', `${window.location.pathname}${search}${window.location.hash}`);
     }
-    if (returnTo && returnTo !== window.location.pathname) window.history.replaceState(null, '', returnTo);
-    // Drop the OAuth callback parameters from the address bar.
-    if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
     await showApp(session);
   } catch (error) {
     // A shared document is readable whether or not sign-in works.
     const shared = sharedHere();
     if (shared) { await shared; return; }
+    if (await respondHere(undefined, `Sign-in failed: ${errorMessage(error)}`)) return;
     showSignIn(`Sign-in failed: ${errorMessage(error)}`);
   }
 }

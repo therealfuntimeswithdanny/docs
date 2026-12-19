@@ -74,7 +74,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
 
   // The status line is cut off when long; its tooltip has the whole message.
   const setStatus = (text: string) => { statusEl.textContent = text; statusEl.title = text; };
-  const barTitle = $('[data-doc-bar-title]');
+  const barTitle = $<HTMLInputElement>('[data-doc-bar-title]');
   const outlineEl = $('[data-doc-outline]');
   const outlineList = $('[data-outline-list]');
   const wordCountEl = $<HTMLButtonElement>('[data-doc-wordcount]');
@@ -483,15 +483,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       const document = serializeDocument();
       download(new Blob([await documentToHtmlPage(document, blobUrlForCid)], { type: 'text/html;charset=utf-8' }), fileName(String(document.title), 'html'));
     }),
-    rename: () => {
-      const current = docTitle(view.state.doc);
-      const name = window.prompt('Rename document:', current);
-      if (name === null || name.trim() === current) { view.focus(); return; }
-      const title = view.state.doc.child(0);
-      const tr = view.state.tr.replaceWith(1, 1 + title.content.size, name.trim() ? schema.text(name.trim()) : []);
-      view.dispatch(tr);
-      view.focus();
-    },
+    rename: () => { barTitle?.focus(); barTitle?.select(); },
     delete: () => void deleteDocument(),
     find: () => openFind(false),
     findReplace: () => openFind(true),
@@ -742,7 +734,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
 
   let lastTitle = '';
   const showTitle = (title: string) => {
-    if (barTitle) barTitle.textContent = title || 'Untitled document';
+    // Leave the field alone while it is being typed in.
+    if (barTitle && document.activeElement !== barTitle) barTitle.value = title;
     document.title = `${title || 'Untitled document'} — ${APP_NAME}`;
   };
   const afterChange = (tr: Transaction, previous: EditorState) => {
@@ -1149,9 +1142,23 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     button.addEventListener('click', () => run(button.dataset.action || ''));
   });
   wordCountEl?.addEventListener('click', showWordCount);
-  barTitle?.addEventListener('click', () => {
+  // The title in the bar is the document's first line: typing there changes
+  // it on Enter or when the field loses focus, Escape puts the old one back.
+  const commitBarTitle = () => {
+    if (!barTitle) return;
+    const name = barTitle.value.trim().slice(0, 500);
+    if (name === docTitle(view.state.doc)) { barTitle.value = name; return; }
+    const title = view.state.doc.child(0);
+    view.dispatch(view.state.tr.replaceWith(1, 1 + title.content.size, name ? schema.text(name) : []));
+  };
+  const focusBody = () => {
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1 + view.state.doc.child(0).content.size)));
     view.focus();
+  };
+  barTitle?.addEventListener('change', commitBarTitle);
+  barTitle?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') { event.preventDefault(); commitBarTitle(); focusBody(); }
+    if (event.key === 'Escape') { event.preventDefault(); barTitle.value = docTitle(view.state.doc); focusBody(); }
   });
 
   // Find bar wiring.

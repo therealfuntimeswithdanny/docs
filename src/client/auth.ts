@@ -5,7 +5,7 @@ import {
   type OAuthSession,
 } from '@atproto/oauth-client-browser';
 import { clientMetadata as clientMetadataFor } from '../shared/metadata.ts';
-import { APP_NAME, APP_ORIGIN, APP_SCOPE, OAUTH_SCOPE } from './config.ts';
+import { APP_NAME, APP_ORIGIN, APP_SCOPE, DRIVE_SPACE_SCOPE, OAUTH_SCOPE } from './config.ts';
 
 // Sign-in with any AT Protocol account (Bluesky or any PDS) over OAuth. In
 // production the client is the metadata document served by the Worker; on
@@ -56,10 +56,23 @@ export async function initAuth(): Promise<SignInResult> {
   return { session: result.session, returnTo };
 }
 
-export async function signIn(handle: string, returnTo = window.location.pathname) {
+// `scope` is everything AT Drive asks for, unless the person is only
+// answering a form (see RESPONDENT_SCOPE).
+export async function signIn(handle: string, returnTo = window.location.pathname, scope = OAUTH_SCOPE) {
   const input = handle.trim().replace(/^@/, '');
   if (!input) throw new Error('Enter your handle, like you.bsky.social.');
-  await getClient().signInRedirect(input, { scope: OAUTH_SCOPE, state: returnTo });
+  await getClient().signInRedirect(input, { scope, state: returnTo });
+}
+
+// Whether this session was granted AT Drive itself, rather than only what
+// answering a form needs.
+export async function hasDriveAccess(session: OAuthSession): Promise<boolean> {
+  try {
+    const { scope } = await session.getTokenInfo(false);
+    return String(scope || '').split(' ').includes(DRIVE_SPACE_SCOPE);
+  } catch {
+    return true;
+  }
 }
 
 export async function signOut(session: OAuthSession) {

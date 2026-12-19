@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AT Drive — your personal drive for the AT Protocol</title>
-  <meta name="description" content="AT Drive is your personal drive for the AT Protocol. Write in AT Docs, calculate in AT Sheets, and keep it all in a private space on your own PDS.">
+  <meta name="description" content="AT Drive is your personal drive for the AT Protocol. Write in AT Docs, calculate in AT Sheets, collect answers with AT Forms, and keep it all in a private space on your own PDS.">
   <meta property="og:title" content="AT Drive — your personal drive for the AT Protocol">
-  <meta property="og:description" content="Sign in with Bluesky or any PDS. Your docs and sheets live in a private space on your own account.">
+  <meta property="og:description" content="Sign in with Bluesky or any PDS. Your docs, sheets and forms live in a private space on your own account.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://docs.coffeencode.cc/">
   <meta property="og:image" content="https://docs.coffeencode.cc/screenshots/editor-light.png">
@@ -33,7 +33,7 @@
     <section class="landing__hero">
       <p class="landing__eyebrow"><i class="fa-solid fa-at" aria-hidden="true"></i> Build on the AT Protocol</p>
       <h1>Your personal drive for the AT&nbsp;Protocol</h1>
-      <p class="landing__lede">AT Drive keeps your documents and spreadsheets on the account you already have. Sign in with Bluesky or any PDS, and everything you make is saved to a private space that belongs to you.</p>
+      <p class="landing__lede">AT Drive keeps your documents, spreadsheets and forms on the account you already have. Sign in with Bluesky or any PDS, and everything you make is saved to a private space that belongs to you.</p>
       <div class="landing__ctas">
         <a class="button button--primary button--large" href="/app">Open AT Drive <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
         <a class="button button--large" href="#features" data-scroll="features">See what it does</a>
@@ -43,9 +43,11 @@
       <div class="landing__tabs">
         <input type="radio" name="apps" id="tab-docs" class="landing__tab-input" checked>
         <input type="radio" name="apps" id="tab-sheets" class="landing__tab-input">
+        <input type="radio" name="apps" id="tab-forms" class="landing__tab-input">
         <div class="landing__tablist" role="group" aria-label="Apps in AT Drive">
           <label for="tab-docs"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> AT Docs</label>
           <label for="tab-sheets"><i class="fa-solid fa-table-cells" aria-hidden="true"></i> AT Sheets <span class="beta-tag">Beta</span></label>
+          <label for="tab-forms"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> AT Forms <span class="beta-tag">Beta</span></label>
         </div>
 
         <div class="landing__panel landing__panel--docs">
@@ -68,6 +70,17 @@
             </picture>
           </figure>
           <p><a class="button" href="/app/sheets">Open AT Sheets <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></p>
+        </div>
+
+        <div class="landing__panel landing__panel--forms">
+          <p class="landing__panel-text"><strong>AT Forms</strong> <span class="beta-tag">Beta</span> builds forms and collects answers from anyone with an atproto account. Each answer is saved to the respondent's own PDS, and only you can read them.</p>
+          <figure class="landing__shot">
+            <picture>
+              <source srcset="/screenshots/forms-editor-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/forms-editor-light.png" width="1280" height="800" alt="AT Forms: a form titled “Winter potluck RSVP” with short answer questions and the toolbar for adding questions, titles, images and sections.">
+            </picture>
+          </figure>
+          <p><a class="button" href="/app/forms">Open AT Forms <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></p>
         </div>
       </div>
     </section>
@@ -179,6 +192,44 @@
         <article class="reveal"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i><h3>Folders and tags</h3><p>Sheets sit beside your documents and share the same folders and colored tags, all saved in your private space.</p></article>
       </div>
       <p class="landing__section-note landing__section-note--after"><a class="button button--primary button--large" href="/app/sheets">Open AT Sheets <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></p>
+    </section>
+
+    <section class="landing__section landing__only-forms" id="features-forms" data-features aria-labelledby="forms-features-title">
+      <h2 id="forms-features-title">Forms where every answer stays with the person who gave it</h2>
+      <p class="landing__section-note">A closer look at AT Forms.</p>
+      <article class="landing__showcase reveal">
+        <div class="landing__showcase-text">
+          <p class="landing__kicker"><i class="fa-solid fa-user-check" aria-hidden="true"></i> Answering</p>
+          <h3>Sign in, answer, done</h3>
+          <p>People open your link and sign in with Bluesky or any PDS. AT Forms asks only for what answering needs, then saves their answers to their own account, in a space only you can read.</p>
+        </div>
+        <picture class="landing__showcase-shot">
+          <source srcset="/screenshots/forms-respond-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="/screenshots/forms-respond-light.png" width="1100" height="720" loading="lazy" alt="A respondent answering the “Winter potluck RSVP” form, signed in with their handle shown at the top.">
+        </picture>
+      </article>
+
+      <article class="landing__showcase landing__showcase--flip reveal">
+        <div class="landing__showcase-text">
+          <p class="landing__kicker"><i class="fa-solid fa-chart-simple" aria-hidden="true"></i> Responses</p>
+          <h3>See the answers come in</h3>
+          <p>A summary charts every choice question and lists text answers. Step through each person's response, or link the form to an AT Sheet that fills in as answers arrive.</p>
+        </div>
+        <picture class="landing__showcase-shot">
+          <source srcset="/screenshots/forms-results-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="/screenshots/forms-results-light.png" width="1100" height="720" loading="lazy" alt="The Responses tab with bar charts counting the answers to “Which night works best?” and “Dietary needs”.">
+        </picture>
+      </article>
+
+      <div class="landing__grid">
+        <article class="reveal"><i class="fa-solid fa-list-check" aria-hidden="true"></i><h3>The question types you need</h3><p>Short and long answers, multiple choice, checkboxes, dropdowns, dates, times and file uploads, with required questions and help text.</p></article>
+        <article class="reveal"><i class="fa-solid fa-layer-group" aria-hidden="true"></i><h3>Sections and pages</h3><p>Split a long form into pages, and add titles, descriptions and images between questions.</p></article>
+        <article class="reveal"><i class="fa-solid fa-paperclip" aria-hidden="true"></i><h3>File uploads</h3><p>Accept images, videos or documents. Files go to each respondent's own PDS, up to the size it allows.</p></article>
+        <article class="reveal"><i class="fa-solid fa-table" aria-hidden="true"></i><h3>Linked to AT Sheets</h3><p>Keep a spreadsheet of every response that updates itself, and share it if you choose to.</p></article>
+        <article class="reveal"><i class="fa-solid fa-sliders" aria-hidden="true"></i><h3>Your rules</h3><p>Close the form when you're done, limit each account to one response, and let people edit their answers or not.</p></article>
+        <article class="reveal"><i class="fa-solid fa-lock" aria-hidden="true"></i><h3>Private by default</h3><p>The questions are seen only by people with the link, and nobody but you can read the answers. Nobody can change anyone else's.</p></article>
+      </div>
+      <p class="landing__section-note landing__section-note--after"><a class="button button--primary button--large" href="/app/forms">Open AT Forms <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></p>
     </section>
 
     <section class="landing__section landing__privacy reveal" aria-labelledby="privacy-title">

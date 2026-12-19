@@ -8,7 +8,8 @@ Nothing is stored on our servers: every document lives in a private
 Live at **https://docs.coffeencode.cc**. The landing page is at `/`; the app
 is at `/app/docs`, with `/app` listing every file and folder, and documents at `/app/document/<rkey>`. **AT Drive: Sheets**,
 the spreadsheet side, lists your spreadsheets at `/app/sheets` and opens one at
-`/app/sheets/<rkey>`.
+`/app/sheets/<rkey>`. **AT Forms** builds forms at `/app/forms` and
+`/app/forms/<rkey>`; people answer one at `/app/forms/<owner DID>/<rkey>`.
 
 ## What it does
 
@@ -51,6 +52,29 @@ the spreadsheet side, lists your spreadsheets at `/app/sheets` and opens one at
 
 Not yet: real-time collaboration, charts, and comments on spreadsheets.
 
+### AT Forms
+
+- A Forms tab on the home page with new, move, tag, rename, copy, delete and
+  search. Forms share folders and tags with documents and spreadsheets.
+- Questions: short answer (with optional checks for email, URL, number or
+  length), paragraph, multiple choice, checkboxes, dropdown (choice questions
+  can add an "Other" option), date, time and file upload. Each can be required
+  and have help text. Add title-and-description blocks, images and sections
+  (each section starts a new page).
+- File uploads take images, videos or documents. The form's owner chooses which
+  kinds and how many files (up to 10); the size limit is whatever the
+  respondent's PDS allows.
+- Settings: accepting responses (with a message for when the form is closed),
+  a limit of one response per account, letting people edit their answers, and
+  a confirmation message.
+- Send makes a link (with a QR code). Respondents sign in with any atproto
+  account, granting only the permissions answering needs, and see their handle
+  and avatar before they answer. Preview shows the form as respondents see it.
+- Responses: a summary (bar charts for choice questions, lists of text
+  answers and files), each response one at a time with the respondent's handle,
+  and an optional live-linked AT Sheet ("Form responses 1" tab) that adds new
+  and changed responses whenever the form's responses or the sheet are opened.
+
 ## How storage works
 
 AT Drive: Docs keeps everything in one personal space of type `cc.coffeencode.docs.space`
@@ -65,6 +89,7 @@ on your PDS. Its records:
 | `cc.coffeencode.docs.tag` | TID | A tag with a name and color; documents list theirs in `tags` |
 | `cc.coffeencode.docs.sheet` | TID | A spreadsheet: title, `folder`, `tags` and the `workbook` (its sheets, each with cells keyed by address such as `B7`, column widths and frozen panes) |
 | `cc.coffeencode.docs.sheetVersion` | TID | A saved version of one spreadsheet |
+| `cc.coffeencode.docs.form` | TID | A form's draft: title, description, items (questions, text, images, sections), settings, `folder`, `tags`, whether it's published, hidden responses and the linked sheet |
 
 Records can't hold floating-point numbers, so each cell keeps what was typed
 as a string (`{ "v": "12.5" }` or `{ "v": "=SUM(A1:A9)" }`), with an optional
@@ -86,6 +111,45 @@ ever adds words. Treat AT Drive: Docs as private from the public, not from your 
 The Worker only serves the app and the OAuth client metadata. Sign-in happens
 in the browser (atproto OAuth with DPoP), and the browser talks to your PDS
 directly.
+
+### Where forms keep questions and answers
+
+A form's draft lives in the personal space above, so nobody else can read it.
+Sending a form creates two more spaces on the owner's PDS, both keyed by the
+form's record key and both `memberspace` spaces:
+
+| Space type | Policy | Holds |
+| --- | --- | --- |
+| `cc.coffeencode.docs.formSpace` | `publicRead: true`, `publicWrite: false` | `cc.coffeencode.docs.formQuestions/self`: the questions respondents see. Only the owner writes it; any signed-in account can read it if it knows the form's address. |
+| `cc.coffeencode.docs.responseSpace` | `publicRead: false`, `publicWrite: true` | `cc.coffeencode.docs.formResponse` records. Each respondent writes **in their own repo** inside this space, so the answers live on their PDS. Any account can write (its repo joins the space's writer set), but only the owner can read the whole space. |
+
+Because every account writes only to its own repo, nobody can edit or delete
+anyone else's answers, the owner included. A response is keyed `self` when the
+form allows one per account, otherwise by TID. Uploaded files are blobs on the
+respondent's PDS, referenced from their response.
+
+Things the protocol doesn't enforce, which the app does instead:
+
+- **Closing a form and the one-response limit** are checked by AT Forms when
+  someone opens the form. A determined respondent with their own client could
+  still write to the response space.
+- **Removing a response** hides it (the form records it in `hiddenResponses`),
+  since the owner can't delete records in someone else's repo. Respondents can
+  delete their own.
+- Spaces' `allowedApps` would restrict writes to this app, but it needs a
+  confidential OAuth client with attestation, and AT Drive is a public browser
+  client, so it isn't used.
+
+The scopes this adds to sign-in are `space:cc.coffeencode.docs.formSpace` and
+`space:cc.coffeencode.docs.responseSpace` (with `manage` to create and delete
+them), read access to any account's form space, and `read_self`, `create`,
+`update` and `delete` in any account's response space. Someone who only
+answers forms signs in with just those last two plus blob upload; opening AT
+Drive itself afterwards asks them to sign in again with the full set.
+
+A linked sheet is an ordinary `cc.coffeencode.docs.sheet` whose `form` field
+names the form; the form records the sheet in `sheet`. It is only as public as
+you make it with sharing.
 
 ## Sharing
 
@@ -174,6 +238,10 @@ AT Drive: Docs deploys as its own Cloudflare Worker with static assets.
    set includes `cc.coffeencode.docs.sheetShare`, so republish after deploying
    this version. People who signed in before need to sign in again to grant
    the new permission; until then sharing a spreadsheet says so.
+   AT Forms adds the `cc.coffeencode.docs.form` collection to the space and
+   two new space types (`formSpace`, `responseSpace`) with their scopes, so
+   republish once more after deploying it. Everyone signs in again to grant
+   the form permissions.
 
 The OAuth `client_id` is `https://<origin>/oauth-client-metadata.json`,
 served by the Worker from the same config.
@@ -188,6 +256,11 @@ src/client/        browser app (entry: main.ts)
   sheets/          AT Drive: Sheets: engine.ts (formulas), grid.ts, editor.ts,
                    ops.ts (rows, columns, tabs, paste), xlsx.ts and csv.ts,
                    shared.ts (the public page for a shared spreadsheet)
+  forms/           AT Forms: model.ts (questions and answers), spaces.ts
+                   (the question and response spaces), editor.ts, fill.ts
+                   (renders a form to answer), respond.ts (the respondent
+                   page), results.ts, linked.ts and sheetLink.ts (the linked
+                   sheet)
   auth.ts          atproto OAuth in the browser
 src/worker/        Cloudflare Worker (Hono); share.ts writes link previews
 src/shared/        code used by both

@@ -43,3 +43,12 @@ export const SHEETS_PATH = `${APP_PATH}/sheets`;
 export const sheetPath = (rkey: string) => `${SHEETS_PATH}/${encodeURIComponent(rkey)}`;
 export const SHEET_ROUTE = /^\/app\/sheets\/([^/]+)\/?$/;
 export const SHEETS_ROUTE = /^\/app\/sheets\/?$/;
+
+// Forms (AT Forms): /app/forms lists them, /app/forms/{rkey} opens one in the
+// editor, and /app/forms/{did}/{rkey} is the page people answer it on.
+export const FORMS_PATH = `${APP_PATH}/forms`;
+export const formPath = (rkey: string) => `${FORMS_PATH}/${encodeURIComponent(rkey)}`;
+export const FORM_ROUTE = /^\/app\/forms\/([^/]+)\/?$/;
+export const FORMS_ROUTE = /^\/app\/forms\/?$/;
+export const respondPath = (did: string, rkey: string) => `${FORMS_PATH}/${did}/${encodeURIComponent(rkey)}`;
+export const RESPOND_ROUTE = /^\/app\/forms\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/([^/]+)\/?$/;

@@ -1,0 +1,721 @@
+import { APP_NAME } from '../config.ts';
+import { draftEscapeHtml as esc } from '../html.ts';
+import {
+  createFolder, createTag, docFolder, docTags, folderAncestors, folderFrom, nextTagColor, showFolderPicker, showTagPicker, tagChip, tagFrom,
+  type Folder, type Tag,
+} from '../organize.ts';
+import { FORMS_PATH, respondPath, takeNewDocumentFolder } from '../routes.ts';
+import { errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
+import { mountFill } from './fill.ts';
+import {
+  DEFAULT_SETTINGS, FILE_KINDS, hasOptions, isQuestion, itemsFrom, MAX_FILES, MAX_ITEMS, MAX_OPTIONS, newItem, newItemId, QUESTION_TYPES,
+  settingsFrom, storedItems, typeLabel, type FileKind, type FormItem, type FormSettings, type ItemType, type QuestionType,
+} from './model.ts';
+import { mountResults, type ResultsHandle } from './results.ts';
+import { blobCid, FormPermissionError } from './spaces.ts';
+
+// The form editor at /app/forms/{rkey}: Questions, Responses and Settings
+// tabs, like Google Forms. The form lives in a cc.coffeencode.docs.form record
+// in the owner's private space and saves a moment after each change. Once
+// published (Send), every save also updates the questions people see.
+
+export type FormEditorOptions = {
+  root: HTMLElement;
+  store: DocsStore;
+  rkey: string;
+  avatarUrl?: string;
+  accountLabel?: string;
+  onSignOut: () => void;
+};
+
+const SAVE_DELAY_MS = 800;
+type Tab = 'questions' | 'responses' | 'settings';
+
+export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut }: FormEditorOptions) {
+  document.title = `AT Forms — ${APP_NAME}`;
+  root.innerHTML = `
+    <div class="form-editor">
+      <header class="form-bar">
+        <a class="form-bar__home" href="${FORMS_PATH}" title="All forms" aria-label="All forms"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i></a>
+        <div class="form-bar__main">
+          <input class="form-bar__title" data-form-title type="text" placeholder="Untitled form" aria-label="Form title" autocomplete="off">
+          <button type="button" class="doc-bar__folder" data-form-folder aria-haspopup="dialog" title="Move to folder" aria-label="Move to folder"><i class="fa-regular fa-folder" aria-hidden="true"></i><span data-form-folder-name hidden></span></button>
+          <span class="doc-bar__tags" data-form-tags></span>
+          <button type="button" class="doc-bar__tag-add" data-form-tag-button aria-haspopup="dialog" title="Tags" aria-label="Tags"><i class="fa-solid fa-tag" aria-hidden="true"></i></button>
+          <span class="form-bar__status" data-form-status role="status" aria-live="polite">Loading…</span>
+        </div>
+        <div class="form-bar__actions">
+          <button type="button" class="form-bar__icon" data-form-preview title="Preview" aria-label="Preview"><i class="fa-regular fa-eye" aria-hidden="true"></i></button>
+          <button type="button" class="button button--primary" data-form-send><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send</button>
+          <button type="button" class="doc-bar__avatar" data-form-account aria-label="Account">${avatarUrl ? `<img src="${esc(avatarUrl)}" alt="">` : '<i class="fa-solid fa-circle-user" aria-hidden="true"></i>'}</button>
+        </div>
+      </header>
+      <nav class="form-tabs" aria-label="Form views" role="tablist">
+        <button type="button" role="tab" class="form-tabs__tab" data-form-tab="questions" aria-selected="true">Questions</button>
+        <button type="button" role="tab" class="form-tabs__tab" data-form-tab="responses" aria-selected="false">Responses <span class="form-tabs__count" data-form-count hidden></span></button>
+        <button type="button" role="tab" class="form-tabs__tab" data-form-tab="settings" aria-selected="false">Settings</button>
+      </nav>
+      <main class="form-main">
+        <div class="form-gate" data-form-gate hidden><p data-form-gate-message></p><a class="button" href="${FORMS_PATH}">Back to your forms</a></div>
+        <section class="form-panel" data-form-panel="questions" role="tabpanel">
+          <div class="form-card form-card--head form-card--editing">
+            <input class="form-edit__title" data-form-heading type="text" placeholder="Form title" aria-label="Form title">
+            <textarea class="form-edit__description" data-form-description rows="1" placeholder="Form description" aria-label="Form description"></textarea>
+          </div>
+          <ol class="form-items" data-form-items></ol>
+          <div class="form-add" role="toolbar" aria-label="Add to the form">
+            <button type="button" class="form-add__button" data-add="choice"><i class="fa-solid fa-circle-plus" aria-hidden="true"></i> Question</button>
+            <button type="button" class="form-add__button" data-add="text" aria-label="Title and description"><i class="fa-solid fa-heading" aria-hidden="true"></i> <span class="form-add__long">Title and description</span><span class="form-add__short" aria-hidden="true">Text</span></button>
+            <button type="button" class="form-add__button" data-add="image"><i class="fa-regular fa-image" aria-hidden="true"></i> Image</button>
+            <button type="button" class="form-add__button" data-add="section"><i class="fa-solid fa-grip-lines" aria-hidden="true"></i> Section</button>
+          </div>
+          <input type="file" accept="image/*" data-form-image-file hidden>
+        </section>
+        <section class="form-panel" data-form-panel="responses" role="tabpanel" hidden></section>
+        <section class="form-panel" data-form-panel="settings" role="tabpanel" hidden>
+          <div class="form-card">
+            <h2 class="form-settings__heading">Responses</h2>
+            <label class="form-switch"><input type="checkbox" data-setting="accepting"><span class="form-switch__text"><strong>Accepting responses</strong><small>When this is off, the form shows the message below instead of its questions.</small></span></label>
+            <label class="form-settings__field" data-closed-message-field><span>Message for respondents when the form is closed</span><textarea class="form-field form-field--area" rows="2" data-setting-text="closedMessage"></textarea></label>
+            <label class="form-switch"><input type="checkbox" data-setting="limitOne"><span class="form-switch__text"><strong>Limit to 1 response</strong><small>Each account can answer once. Turn off to let people send more than one response.</small></span></label>
+            <label class="form-switch"><input type="checkbox" data-setting="allowEdit"><span class="form-switch__text"><strong>Allow response editing</strong><small>People can change their answers after sending them, while the form is open.</small></span></label>
+          </div>
+          <div class="form-card">
+            <h2 class="form-settings__heading">Presentation</h2>
+            <label class="form-settings__field form-settings__field--flush"><span>Confirmation message</span><textarea class="form-field form-field--area" rows="2" data-setting-text="confirmation"></textarea></label>
+          </div>
+          <div class="form-card form-settings__about">
+            <h2 class="form-settings__heading"><i class="fa-solid fa-lock" aria-hidden="true"></i> Who can see what</h2>
+            <ul>
+              <li><strong>Questions:</strong> anyone you send the link to, once they sign in with an atproto account. The questions live in a space of their own on your PDS; they are never public records, so nobody can find them without the link.</li>
+              <li><strong>Answers:</strong> each person's answers are saved to their own PDS, in this form's response space. Only you can read them, and nobody can change anyone else's.</li>
+              <li><strong>Who answered:</strong> people sign in to answer, so you see each respondent's handle.</li>
+              <li><strong>Closing the form</strong> and the one-response limit are applied by AT Forms when people open the form.</li>
+            </ul>
+          </div>
+        </section>
+      </main>
+      <dialog class="doc-dialog form-send" data-form-send-dialog aria-labelledby="form-send-title">
+        <div class="doc-dialog__card">
+          <h1 id="form-send-title">Send form</h1>
+          <div data-send-unpublished>
+            <p>Sending makes a link to this form. Anyone you give the link to can sign in with Bluesky or any AT Protocol account and answer it.</p>
+            <ul class="form-send__points">
+              <li><i class="fa-solid fa-link" aria-hidden="true"></i> Only people with the link can see the questions.</li>
+              <li><i class="fa-solid fa-lock" aria-hidden="true"></i> Only you can read the answers.</li>
+              <li><i class="fa-solid fa-user" aria-hidden="true"></i> You'll see the handle of each person who answers.</li>
+            </ul>
+            <p class="form-send__footer"><button type="button" class="button" data-send-close>Cancel</button><button type="button" class="button button--primary" data-send-publish><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Get link</button></p>
+          </div>
+          <div data-send-published hidden>
+            <label class="form-send__label" for="form-send-link">Link</label>
+            <div class="form-send__link"><input id="form-send-link" type="text" readonly data-send-link><button type="button" class="button button--primary" data-send-copy><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button></div>
+            <p class="form-send__note">Anyone with this link can sign in and answer. Only you can read the answers.</p>
+            <div class="share-dialog__qr" data-send-qr hidden><div data-send-qr-code></div><p>Scan to open the form</p></div>
+            <p class="form-send__footer">
+              <button type="button" class="button" data-send-qr-toggle aria-pressed="false"><i class="fa-solid fa-qrcode" aria-hidden="true"></i> QR code</button>
+              <a class="button" data-send-open target="_blank" rel="noopener"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i> Open</a>
+              <button type="button" class="button button--primary" data-send-close>Done</button>
+            </p>
+          </div>
+          <p class="share-dialog__status" data-send-status role="status"></p>
+        </div>
+      </dialog>
+      <div class="form-preview" data-form-preview-layer hidden>
+        <div class="form-preview__bar"><span><i class="fa-regular fa-eye" aria-hidden="true"></i> Preview: answers aren't sent</span><button type="button" class="button" data-preview-close>Close preview</button></div>
+        <div class="form-preview__body form-page" data-preview-body></div>
+      </div>
+    </div>`;
+
+  const $ = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
+  const statusEl = $('[data-form-status]');
+  const setStatus = (text: string) => { statusEl.textContent = text; statusEl.title = text; };
+  const titleInput = $<HTMLInputElement>('[data-form-title]');
+  const headingInput = $<HTMLInputElement>('[data-form-heading]');
+  const descriptionInput = $<HTMLTextAreaElement>('[data-form-description]');
+  const list = $('[data-form-items]');
+  const imageFile = $<HTMLInputElement>('[data-form-image-file]');
+
+  const state = {
+    exists: false,
+    createdAt: undefined as string | undefined,
+    title: '',
+    description: '',
+    items: [] as FormItem[],
+    settings: { ...DEFAULT_SETTINGS } as FormSettings,
+    published: false,
+    hiddenResponses: [] as string[],
+    sheet: undefined as unknown,
+    folder: undefined as string | undefined,
+    tags: [] as string[],
+    deleted: false,
+  };
+  let loaded = false;
+  // Images picked in this visit, shown from the file until saved.
+  const localImages = new Map<string, string>();
+  let focusIndex = -1;
+
+  // --- Saving ---
+  const record = (now: string) => {
+    const r: Record<string, unknown> = {
+      createdAt: state.createdAt || now,
+      updatedAt: now,
+      title: state.title,
+      description: state.description,
+      items: storedItems(state.items),
+      settings: { ...state.settings },
+    };
+    if (state.published) r.published = true;
+    if (state.hiddenResponses.length) r.hiddenResponses = state.hiddenResponses;
+    if (state.sheet) r.sheet = state.sheet;
+    if (state.folder) r.folder = state.folder;
+    if (state.tags.length) r.tags = state.tags;
+    return r;
+  };
+  const questionsRecord = (now: string) => ({
+    updatedAt: now, title: state.title, description: state.description, items: storedItems(state.items), settings: { ...state.settings },
+  });
+
+  let version = 0;
+  let savedVersion = 0;
+  let saving: Promise<void> = Promise.resolve();
+  let timer: number | undefined;
+  const backupKey = `docs:form-backup:${store.did}:${rkey}`;
+  const markDirty = () => {
+    if (!loaded) return;
+    version += 1;
+    setStatus('Unsaved changes');
+    try { localStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), record: record(new Date().toISOString()) })); } catch { /* full */ }
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => void save(), SAVE_DELAY_MS);
+  };
+  const save = (): Promise<void> => {
+    window.clearTimeout(timer);
+    saving = saving.catch(() => {}).then(async () => {
+      if (state.deleted || version === savedVersion) return;
+      const target = version;
+      const now = new Date().toISOString();
+      const next = record(now);
+      if (new TextEncoder().encode(JSON.stringify(next)).length > RECORD_BYTE_BUDGET) {
+        setStatus('This form is too large to save. Remove some questions or options.');
+        return;
+      }
+      setStatus('Saving…');
+      try {
+        await store.putForm(rkey, next);
+        state.exists = true;
+        state.createdAt ||= now;
+        if (state.published) await store.formSpaces().putQuestions(rkey, questionsRecord(now));
+        savedVersion = Math.max(savedVersion, target);
+        try { localStorage.removeItem(backupKey); } catch { /* best effort */ }
+        setStatus(version === savedVersion ? (state.published ? 'Saved · Live' : 'Saved') : 'Unsaved changes');
+      } catch (error) {
+        setStatus(`Not saved: ${errorMessage(error)}`);
+        throw error;
+      }
+    });
+    return saving;
+  };
+  window.addEventListener('beforeunload', (event) => {
+    if (version !== savedVersion && !state.deleted) { void save(); event.preventDefault(); }
+  });
+
+  // --- Title, description ---
+  const setTitle = (value: string, from: HTMLInputElement) => {
+    state.title = value;
+    if (from !== titleInput) titleInput.value = value;
+    if (from !== headingInput) headingInput.value = value;
+    document.title = `${value.trim() || 'Untitled form'} — AT Forms`;
+    markDirty();
+  };
+  titleInput.addEventListener('input', () => setTitle(titleInput.value, titleInput));
+  headingInput.addEventListener('input', () => setTitle(headingInput.value, headingInput));
+  const autosize = (area: HTMLTextAreaElement) => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight}px`; };
+  descriptionInput.addEventListener('input', () => { state.description = descriptionInput.value; autosize(descriptionInput); markDirty(); });
+
+  // --- Items ---
+  const optionIcon = (type: ItemType) => (type === 'checkboxes' ? 'fa-regular fa-square' : type === 'dropdown' ? 'fa-solid fa-list-ol' : 'fa-regular fa-circle');
+  const typeOptions = QUESTION_TYPES.map((q) => `<option value="${q.type}">${esc(q.label)}</option>`).join('');
+
+  const itemCard = (item: FormItem, index: number): HTMLLIElement => {
+    const li = document.createElement('li');
+    li.className = `form-card form-card--editing form-item form-item--${item.type}`;
+    li.dataset.item = item.id;
+    const question = isQuestion(item);
+    const placeholder = question ? 'Question' : item.type === 'section' ? 'Section title' : item.type === 'image' ? 'Image title (optional)' : 'Title';
+    li.innerHTML = `
+      ${item.type === 'section' ? `<div class="form-item__section-label">Section ${state.items.slice(0, index + 1).filter((i) => i.type === 'section').length + 1}</div>` : ''}
+      <div class="form-item__row">
+        <input class="form-item__title" data-field="title" type="text" placeholder="${placeholder}" aria-label="${placeholder}">
+        ${question
+          ? `<select class="form-item__type" data-field="type" aria-label="Question type">${typeOptions}</select>`
+          : `<span class="form-item__kind"><i class="fa-solid ${item.type === 'image' ? 'fa-image' : item.type === 'section' ? 'fa-grip-lines' : 'fa-heading'}" aria-hidden="true"></i> ${esc(typeLabel(item.type))}</span>`}
+      </div>
+      ${item.type === 'image' ? '' : `<textarea class="form-item__description" data-field="description" rows="1" placeholder="${item.type === 'text' || item.type === 'section' ? 'Description (optional)' : 'Description or help text (optional)'}" aria-label="Description"></textarea>`}
+      <div class="form-item__body" data-body></div>
+      <div class="form-item__foot">
+        <button type="button" class="form-icon-button" data-move="-1" title="Move up" aria-label="Move up"${index === 0 ? ' disabled' : ''}><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+        <button type="button" class="form-icon-button" data-move="1" title="Move down" aria-label="Move down"${index === state.items.length - 1 ? ' disabled' : ''}><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+        <span class="form-item__spacer"></span>
+        <button type="button" class="form-icon-button" data-duplicate title="Duplicate" aria-label="Duplicate"><i class="fa-regular fa-copy" aria-hidden="true"></i></button>
+        <button type="button" class="form-icon-button" data-remove title="Delete" aria-label="Delete"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>
+        ${question ? '<span class="form-item__divider" aria-hidden="true"></span><label class="form-switch form-switch--small"><input type="checkbox" data-field="required"><span class="form-switch__text">Required</span></label>' : ''}
+      </div>`;
+
+    const title = li.querySelector<HTMLInputElement>('[data-field="title"]')!;
+    title.value = item.title;
+    title.addEventListener('input', () => { item.title = title.value; markDirty(); });
+    const description = li.querySelector<HTMLTextAreaElement>('[data-field="description"]');
+    if (description) {
+      description.value = item.description || '';
+      requestAnimationFrame(() => autosize(description));
+      description.addEventListener('input', () => { item.description = description.value || undefined; autosize(description); markDirty(); });
+    }
+    const type = li.querySelector<HTMLSelectElement>('[data-field="type"]');
+    if (type) {
+      type.value = item.type;
+      type.addEventListener('change', () => { changeType(item, type.value as QuestionType); renderItems(`[data-item="${item.id}"] [data-field="type"]`); markDirty(); });
+    }
+    const required = li.querySelector<HTMLInputElement>('[data-field="required"]');
+    if (required) {
+      required.checked = Boolean(item.required);
+      required.addEventListener('change', () => { item.required = required.checked || undefined; markDirty(); });
+    }
+    li.querySelectorAll<HTMLButtonElement>('[data-move]').forEach((button) => button.addEventListener('click', () => {
+      const to = index + Number(button.dataset.move);
+      if (to < 0 || to >= state.items.length) return;
+      [state.items[index], state.items[to]] = [state.items[to], state.items[index]];
+      renderItems(`[data-item="${item.id}"] [data-move="${button.dataset.move}"]`);
+      markDirty();
+    }));
+    li.querySelector('[data-duplicate]')!.addEventListener('click', () => {
+      if (state.items.length >= MAX_ITEMS) return;
+      const copy: FormItem = JSON.parse(JSON.stringify(item));
+      copy.id = newItemId();
+      state.items.splice(index + 1, 0, copy);
+      renderItems(`[data-item="${copy.id}"] [data-field="title"]`);
+      markDirty();
+    });
+    li.querySelector('[data-remove]')!.addEventListener('click', () => {
+      state.items.splice(index, 1);
+      const next = state.items[Math.min(index, state.items.length - 1)];
+      renderItems(next ? `[data-item="${next.id}"] [data-field="title"]` : undefined);
+      markDirty();
+    });
+    li.addEventListener('focusin', () => { focusIndex = state.items.indexOf(item); });
+    li.querySelector('[data-body]')!.replaceWith(itemBody(item));
+    return li;
+  };
+
+  const changeType = (item: FormItem, type: QuestionType) => {
+    const hadOptions = hasOptions(item.type);
+    item.type = type;
+    if (hasOptions(type) && !hadOptions) item.options = ['Option 1'];
+    if (!hasOptions(type)) { delete item.options; delete item.other; }
+    if (type === 'dropdown') delete item.other;
+    if (type !== 'short' && type !== 'paragraph') delete item.validation;
+    if (type === 'paragraph' && item.validation) delete item.validation.format;
+    if (type === 'file') item.files ??= { types: ['image', 'video', 'document'], max: 1 };
+    else delete item.files;
+  };
+
+  const itemBody = (item: FormItem): HTMLElement => {
+    const body = document.createElement('div');
+    body.className = 'form-item__body';
+    if (hasOptions(item.type)) {
+      const options = item.options || [];
+      const ul = document.createElement('ul');
+      ul.className = 'form-edit-options';
+      options.forEach((option, i) => {
+        const row = document.createElement('li');
+        row.className = 'form-edit-option';
+        row.innerHTML = `${item.type === 'dropdown' ? `<span class="form-edit-option__number">${i + 1}.</span>` : `<i class="${optionIcon(item.type)}" aria-hidden="true"></i>`}
+          <input type="text" class="form-edit-option__input" aria-label="Option ${i + 1}">
+          <button type="button" class="form-icon-button" title="Remove option" aria-label="Remove option ${i + 1}"${options.length === 1 ? ' disabled' : ''}><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
+        const input = row.querySelector('input')!;
+        input.value = option;
+        input.addEventListener('input', () => { options[i] = input.value; markDirty(); });
+        input.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' && options.length < MAX_OPTIONS) {
+            event.preventDefault();
+            options.splice(i + 1, 0, `Option ${options.length + 1}`);
+            renderItems(`[data-item="${item.id}"] .form-edit-option:nth-child(${i + 2}) input`, true);
+            markDirty();
+          }
+        });
+        row.querySelector('button')!.addEventListener('click', () => {
+          options.splice(i, 1);
+          renderItems(`[data-item="${item.id}"] .form-edit-option:nth-child(${Math.max(1, i)}) input`);
+          markDirty();
+        });
+        ul.append(row);
+      });
+      if (item.other) {
+        const row = document.createElement('li');
+        row.className = 'form-edit-option form-edit-option--other';
+        row.innerHTML = `<i class="${optionIcon(item.type)}" aria-hidden="true"></i><span class="form-edit-option__other">Other…</span><button type="button" class="form-icon-button" title="Remove Other" aria-label="Remove Other"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
+        row.querySelector('button')!.addEventListener('click', () => { delete item.other; renderItems(); markDirty(); });
+        ul.append(row);
+      }
+      const add = document.createElement('li');
+      add.className = 'form-edit-option form-edit-option--add';
+      add.innerHTML = `<i class="${optionIcon(item.type)}" aria-hidden="true"></i><button type="button" class="form-link-button" data-add-option>Add option</button>${item.type !== 'dropdown' && !item.other ? ' <span class="form-edit-option__or">or</span> <button type="button" class="form-link-button" data-add-other>add “Other”</button>' : ''}`;
+      add.querySelector('[data-add-option]')!.addEventListener('click', () => {
+        if (options.length >= MAX_OPTIONS) return;
+        options.push(`Option ${options.length + 1}`);
+        renderItems(`[data-item="${item.id}"] .form-edit-option:nth-child(${options.length}) input`, true);
+        markDirty();
+      });
+      add.querySelector('[data-add-other]')?.addEventListener('click', () => { item.other = true; renderItems(); markDirty(); });
+      ul.append(add);
+      body.append(ul);
+    } else if (item.type === 'short' || item.type === 'paragraph') {
+      body.innerHTML = `
+        <div class="form-edit-sample">${item.type === 'short' ? 'Short answer text' : 'Long answer text'}</div>
+        <div class="form-edit-rules">
+          ${item.type === 'short' ? `<label>Answer must be <select data-format><option value="">any text</option><option value="email">an email address</option><option value="url">a link</option><option value="number">a number</option></select></label>` : ''}
+          <label>Maximum length <input type="number" min="1" max="20000" step="1" placeholder="none" data-max></label>
+        </div>`;
+      const format = body.querySelector<HTMLSelectElement>('[data-format]');
+      if (format) {
+        format.value = item.validation?.format || '';
+        format.addEventListener('change', () => {
+          item.validation = { ...item.validation, format: (format.value || undefined) as never };
+          if (!item.validation.format) delete item.validation.format;
+          markDirty();
+        });
+      }
+      const max = body.querySelector<HTMLInputElement>('[data-max]')!;
+      max.value = item.validation?.maxLength ? String(item.validation.maxLength) : '';
+      max.addEventListener('input', () => {
+        const n = Number(max.value);
+        item.validation = { ...item.validation };
+        if (Number.isInteger(n) && n >= 1 && n <= 20000) item.validation.maxLength = n; else delete item.validation.maxLength;
+        markDirty();
+      });
+    } else if (item.type === 'date' || item.type === 'time') {
+      body.innerHTML = `<div class="form-edit-sample"><i class="fa-regular fa-${item.type === 'date' ? 'calendar' : 'clock'}" aria-hidden="true"></i> ${item.type === 'date' ? 'Month, day, year' : 'Time'}</div>`;
+    } else if (item.type === 'file') {
+      const files = item.files ??= { types: ['image', 'video', 'document'], max: 1 };
+      body.innerHTML = `
+        <div class="form-edit-rules form-edit-rules--files">
+          <fieldset><legend>Allowed files</legend>${FILE_KINDS.map((k) => `<label><input type="checkbox" value="${k.kind}"> ${k.label}</label>`).join('')}</fieldset>
+          <label>Maximum number of files <select data-max-files>${Array.from({ length: MAX_FILES }, (_v, i) => `<option value="${i + 1}">${i + 1}</option>`).join('')}</select></label>
+          <p class="form-edit-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Files are uploaded to each respondent's own PDS, so the largest file size is whatever their PDS allows.</p>
+        </div>`;
+      body.querySelectorAll<HTMLInputElement>('fieldset input').forEach((box) => {
+        box.checked = files.types.includes(box.value as FileKind);
+        box.addEventListener('change', () => {
+          const next = FILE_KINDS.map((k) => k.kind).filter((kind) => body.querySelector<HTMLInputElement>(`fieldset input[value="${kind}"]`)!.checked);
+          if (!next.length) { box.checked = true; return; }
+          files.types = next;
+          markDirty();
+        });
+      });
+      const maxFiles = body.querySelector<HTMLSelectElement>('[data-max-files]')!;
+      maxFiles.value = String(files.max);
+      maxFiles.addEventListener('change', () => { files.max = Number(maxFiles.value); markDirty(); });
+    } else if (item.type === 'image') {
+      body.innerHTML = `
+        <figure class="form-image form-image--edit" data-image></figure>
+        <div class="form-edit-rules">
+          <button type="button" class="button" data-image-pick><i class="fa-solid fa-upload" aria-hidden="true"></i> ${item.image ? 'Replace image' : 'Upload image'}</button>
+          <label class="form-edit-rules__grow">Alt text <input type="text" class="form-field" data-alt placeholder="Describe the image for people who can't see it"></label>
+        </div>`;
+      const figure = body.querySelector<HTMLElement>('[data-image]')!;
+      const showImage = async () => {
+        const cid = blobCid(item.image);
+        const url = localImages.get(item.id) || (cid ? await store.blobUrl(cid) : undefined);
+        if (url) { const img = document.createElement('img'); img.src = url; img.alt = item.alt || ''; figure.replaceChildren(img); } else figure.innerHTML = `<span class="form-image__missing">${item.image ? 'This image could not be loaded.' : 'No image yet.'}</span>`;
+      };
+      void showImage();
+      body.querySelector('[data-image-pick]')!.addEventListener('click', () => { pickImageFor = item; imageFile.click(); });
+      const alt = body.querySelector<HTMLInputElement>('[data-alt]')!;
+      alt.value = item.alt || '';
+      alt.addEventListener('input', () => { item.alt = alt.value || undefined; markDirty(); });
+    }
+    return body;
+  };
+
+  let pickImageFor: FormItem | undefined;
+  imageFile.addEventListener('change', () => {
+    const file = imageFile.files?.[0];
+    imageFile.value = '';
+    const item = pickImageFor;
+    pickImageFor = undefined;
+    if (!file || !item) return;
+    if (!file.type.startsWith('image/')) { setStatus('Choose an image file.'); return; }
+    setStatus('Uploading image…');
+    store.uploadBlob(file).then((blob) => {
+      item.image = blob;
+      localImages.set(item.id, URL.createObjectURL(file));
+      renderItems();
+      markDirty();
+    }, (error) => setStatus(`Image not uploaded: ${errorMessage(error)}`));
+  });
+
+  const renderItems = (focus?: string, select = false) => {
+    list.replaceChildren(...state.items.map(itemCard));
+    if (!state.items.length) {
+      const empty = document.createElement('li');
+      empty.className = 'form-items__empty';
+      empty.textContent = 'This form has no questions yet. Add one below.';
+      list.append(empty);
+    }
+    if (focus) {
+      const el = root.querySelector<HTMLInputElement>(focus);
+      el?.focus();
+      if (select) el?.select();
+    }
+  };
+
+  const addItem = (type: ItemType) => {
+    if (state.items.length >= MAX_ITEMS) { setStatus(`A form can have up to ${MAX_ITEMS} items.`); return; }
+    const item = newItem(type);
+    const at = focusIndex >= 0 && focusIndex < state.items.length ? focusIndex + 1 : state.items.length;
+    state.items.splice(at, 0, item);
+    focusIndex = at;
+    renderItems(`[data-item="${item.id}"] [data-field="title"]`);
+    root.querySelector(`[data-item="${item.id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    markDirty();
+    if (type === 'image') { pickImageFor = item; imageFile.click(); }
+  };
+  root.querySelectorAll<HTMLButtonElement>('[data-add]').forEach((button) => {
+    button.addEventListener('click', () => addItem(button.dataset.add as ItemType));
+  });
+
+  // --- Settings ---
+  const closedField = $('[data-closed-message-field]');
+  const renderSettings = () => {
+    root.querySelectorAll<HTMLInputElement>('[data-setting]').forEach((box) => { box.checked = Boolean(state.settings[box.dataset.setting as 'accepting']); });
+    root.querySelectorAll<HTMLTextAreaElement>('[data-setting-text]').forEach((area) => { area.value = String(state.settings[area.dataset.settingText as 'confirmation'] ?? ''); });
+    closedField.hidden = state.settings.accepting;
+  };
+  root.querySelectorAll<HTMLInputElement>('[data-setting]').forEach((box) => box.addEventListener('change', () => {
+    (state.settings as Record<string, unknown>)[box.dataset.setting!] = box.checked;
+    renderSettings();
+    results?.refreshHeader();
+    markDirty();
+  }));
+  root.querySelectorAll<HTMLTextAreaElement>('[data-setting-text]').forEach((area) => area.addEventListener('input', () => {
+    (state.settings as Record<string, unknown>)[area.dataset.settingText!] = area.value;
+    markDirty();
+  }));
+
+  // --- Tabs ---
+  let results: ResultsHandle | undefined;
+  const showTab = (next: Tab) => {
+    root.querySelectorAll<HTMLElement>('[data-form-tab]').forEach((button) => button.setAttribute('aria-selected', String(button.dataset.formTab === next)));
+    root.querySelectorAll<HTMLElement>('[data-form-panel]').forEach((panel) => { panel.hidden = panel.dataset.formPanel !== next; });
+    if (next === 'responses') {
+      if (!results) {
+        results = mountResults($('[data-form-panel="responses"]'), {
+          store, rkey,
+          state: () => ({ items: state.items, published: state.published, hidden: state.hiddenResponses, sheet: state.sheet, settings: state.settings, title: state.title, folder: state.folder }),
+          record: () => record(new Date().toISOString()),
+          setHidden: (hidden) => { state.hiddenResponses = hidden; markDirty(); },
+          setSheet: (sheet) => { state.sheet = sheet; markDirty(); },
+          setAccepting: (accepting) => { state.settings.accepting = accepting; renderSettings(); markDirty(); },
+          onCount: showCount,
+          onSend: () => openSend(),
+          flush: save,
+        });
+      } else results.reload();
+    }
+  };
+  root.querySelectorAll<HTMLButtonElement>('[data-form-tab]').forEach((button) => button.addEventListener('click', () => showTab(button.dataset.formTab as Tab)));
+  const countBadge = $('[data-form-count]');
+  const showCount = (count: number | undefined) => { countBadge.hidden = !count; countBadge.textContent = String(count ?? ''); };
+
+  // --- Folder and tags ---
+  const folders = new Map<string, Folder>();
+  const tags = new Map<string, Tag>();
+  const folderButton = $<HTMLButtonElement>('[data-form-folder]');
+  const renderOrganize = () => {
+    const folder = state.folder ? folders.get(state.folder) : undefined;
+    const name = $('[data-form-folder-name]');
+    name.hidden = !folder;
+    name.textContent = folder?.name || '';
+    folderButton.title = folder ? `In ${folderAncestors(folders, folder.rkey).map((f) => f.name).join(' › ')}` : 'Move to folder';
+    const box = $('[data-form-tags]');
+    box.replaceChildren(...state.tags.flatMap((key) => {
+      const tag = tags.get(key);
+      return tag ? [tagChip(tag, { onRemove: () => { state.tags = state.tags.filter((t) => t !== key); renderOrganize(); markDirty(); } })] : [];
+    }));
+  };
+  folderButton.addEventListener('click', () => {
+    showFolderPicker(folderButton, {
+      folders, current: state.folder,
+      onPick: (folder) => { state.folder = folder; renderOrganize(); markDirty(); },
+      onCreate: async (name) => { const folder = await createFolder(store, name); folders.set(folder.rkey, folder); return folder; },
+      onError: (error) => setStatus(errorMessage(error)),
+    });
+  });
+  const tagButton = $<HTMLButtonElement>('[data-form-tag-button]');
+  tagButton.addEventListener('click', () => {
+    showTagPicker(tagButton, {
+      tags: () => [...tags.values()],
+      selected: () => new Set(state.tags),
+      onToggle: (key, on) => { state.tags = on ? [...state.tags.filter((t) => t !== key), key] : state.tags.filter((t) => t !== key); renderOrganize(); markDirty(); },
+      onCreate: async (name) => { const tag = await createTag(store, name, nextTagColor([...tags.values()])); tags.set(tag.rkey, tag); return tag; },
+      onError: (error) => setStatus(errorMessage(error)),
+    });
+  });
+
+  // --- Send ---
+  const dialog = $<HTMLDialogElement>('[data-form-send-dialog]');
+  const sendStatus = $('[data-send-status]');
+  const link = () => `${window.location.origin}${respondPath(store.did, rkey)}`;
+  const renderSend = () => {
+    $('[data-send-unpublished]').hidden = state.published;
+    $('[data-send-published]').hidden = !state.published;
+    $<HTMLInputElement>('[data-send-link]').value = link();
+    $<HTMLAnchorElement>('[data-send-open]').href = respondPath(store.did, rkey);
+  };
+  const openSend = () => {
+    sendStatus.textContent = '';
+    sendStatus.classList.remove('is-error');
+    renderSend();
+    dialog.showModal();
+  };
+  $('[data-form-send]').addEventListener('click', openSend);
+  dialog.querySelectorAll('[data-send-close]').forEach((button) => button.addEventListener('click', () => dialog.close()));
+  $('[data-send-publish]').addEventListener('click', async (event) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    button.disabled = true;
+    sendStatus.classList.remove('is-error');
+    sendStatus.textContent = 'Making the form\'s spaces on your PDS…';
+    try {
+      // Save first, so the questions people see are the latest.
+      if (!state.exists) version += 1;
+      await save();
+      await store.formSpaces().publish(rkey, questionsRecord(new Date().toISOString()));
+      state.published = true;
+      version += 1;
+      await save();
+      sendStatus.textContent = '';
+      renderSend();
+      results?.reload();
+      $<HTMLInputElement>('[data-send-link]').select();
+    } catch (error) {
+      sendStatus.classList.add('is-error');
+      sendStatus.textContent = error instanceof FormPermissionError || error instanceof PermissionError
+        ? 'AT Forms needs new permissions to publish forms. Sign out, then sign in again and approve them.'
+        : `The form couldn't be published: ${errorMessage(error)}`;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $('[data-send-copy]').addEventListener('click', () => {
+    void navigator.clipboard.writeText(link()).then(
+      () => { sendStatus.textContent = 'Link copied.'; },
+      () => { $<HTMLInputElement>('[data-send-link]').select(); sendStatus.textContent = 'Press Ctrl+C to copy the link.'; },
+    );
+  });
+  const qrToggle = $<HTMLButtonElement>('[data-send-qr-toggle]');
+  qrToggle.addEventListener('click', async () => {
+    const box = $('[data-send-qr]');
+    const show = box.hidden;
+    qrToggle.setAttribute('aria-pressed', String(show));
+    if (show) {
+      const { default: qrcode } = await import('qrcode-generator');
+      const code = qrcode(0, 'M');
+      code.addData(link());
+      code.make();
+      $('[data-send-qr-code]').innerHTML = code.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+    }
+    box.hidden = !show;
+  });
+
+  // --- Preview ---
+  const previewLayer = $('[data-form-preview-layer]');
+  $('[data-form-preview]').addEventListener('click', () => {
+    previewLayer.hidden = false;
+    document.body.classList.add('is-previewing');
+    mountFill($('[data-preview-body]'), {
+      title: state.title,
+      description: state.description,
+      items: itemsFrom(storedItems(state.items)),
+      imageUrl: async (blob) => {
+        const item = state.items.find((i) => i.image === blob);
+        const cid = blobCid(blob);
+        return (item && localImages.get(item.id)) || (cid ? store.blobUrl(cid) : undefined);
+      },
+      onSubmit: async (_result, setStatusText) => { setStatusText('This is a preview, so nothing was sent.'); throw new Error('This is a preview, so nothing was sent.'); },
+    });
+    previewLayer.scrollTop = 0;
+  });
+  $('[data-preview-close]').addEventListener('click', () => { previewLayer.hidden = true; document.body.classList.remove('is-previewing'); });
+
+  // --- Account ---
+  $('[data-form-account]').addEventListener('click', () => {
+    if (!window.confirm(`Sign out${accountLabel ? ` of ${accountLabel}` : ''}?`)) return;
+    void save().finally(onSignOut);
+  });
+
+  // --- Load ---
+  const hydrate = (value: Record<string, unknown>) => {
+    state.title = typeof value.title === 'string' ? value.title : '';
+    state.description = typeof value.description === 'string' ? value.description : '';
+    state.items = itemsFrom(value.items);
+    state.settings = settingsFrom(value.settings);
+    state.published = value.published === true;
+    state.hiddenResponses = Array.isArray(value.hiddenResponses) ? value.hiddenResponses.filter((k): k is string => typeof k === 'string') : [];
+    state.sheet = value.sheet && typeof value.sheet === 'object' ? value.sheet : undefined;
+    state.folder = docFolder(value);
+    state.tags = docTags(value);
+    if (typeof value.createdAt === 'string') state.createdAt = value.createdAt;
+  };
+  try {
+    setStatus('Opening your private space…');
+    const [remote, folderRecords, tagRecords] = await Promise.all([
+      store.getForm(rkey),
+      store.listFolders().catch(() => []),
+      store.listTags().catch(() => []),
+    ]);
+    for (const folder of folderRecords.map(folderFrom)) folders.set(folder.rkey, folder);
+    for (const tag of tagRecords.map(tagFrom)) tags.set(tag.rkey, tag);
+    let backup: { savedAt: number; record: Record<string, unknown> } | undefined;
+    try { backup = JSON.parse(localStorage.getItem(backupKey) || 'null') || undefined; } catch { backup = undefined; }
+    if (remote) {
+      state.exists = true;
+      const remoteAt = Date.parse(typeof remote.updatedAt === 'string' ? remote.updatedAt : '') || 0;
+      // A newer local backup (from a save that didn't make it) wins, except
+      // for what other pages change: the response list and the sheet link.
+      if (backup && backup.savedAt > remoteAt) hydrate({ ...backup.record, published: remote.published, hiddenResponses: remote.hiddenResponses, sheet: remote.sheet });
+      else hydrate(remote);
+    } else if (backup) {
+      hydrate(backup.record);
+    } else {
+      // A new form starts with one multiple choice question, like Google Forms.
+      state.items = [newItem('choice')];
+      state.folder = takeNewDocumentFolder(rkey);
+    }
+  } catch (error) {
+    setStatus('');
+    $('[data-form-gate]').hidden = false;
+    $('[data-form-gate-message]').textContent = error instanceof PermissionError ? error.message : `Could not open this form: ${errorMessage(error)}`;
+    root.querySelectorAll<HTMLElement>('[data-form-panel], .form-tabs').forEach((el) => { el.hidden = true; });
+    return;
+  }
+
+  titleInput.value = state.title;
+  headingInput.value = state.title;
+  descriptionInput.value = state.description;
+  requestAnimationFrame(() => autosize(descriptionInput));
+  document.title = `${state.title.trim() || 'Untitled form'} — AT Forms`;
+  renderItems();
+  renderSettings();
+  renderOrganize();
+  loaded = true;
+  setStatus(state.exists ? (state.published ? 'Saved · Live' : 'Saved') : 'New form');
+  if (!state.exists) { version += 1; void save(); headingInput.focus(); }
+  if (state.published) {
+    // The response count, in the background.
+    void store.formSpaces().listResponses(rkey).then((responses) => {
+      const hidden = new Set(state.hiddenResponses);
+      showCount(responses.filter((r) => !hidden.has(r.key)).length);
+    }, () => {});
+  }
+  if (new URLSearchParams(window.location.search).get('tab') === 'responses') showTab('responses');
+}

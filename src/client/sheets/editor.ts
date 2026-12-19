@@ -219,6 +219,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     exists: false,
     folder: undefined as string | undefined,
     tags: [] as string[],
+    // The form whose responses this spreadsheet collects (AT Forms), if any.
+    form: undefined as string | undefined,
     showFormulas: false,
   };
   let workbook: Workbook = workbookFrom(undefined);
@@ -1005,6 +1007,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     };
     if (state.folder) record.folder = state.folder;
     if (state.tags.length) record.tags = state.tags;
+    if (state.form) record.form = state.form;
     return record;
   };
   const backupKey = `docs:sheet-backup:${did}:${rkey}`;
@@ -1078,7 +1081,9 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       setStatus('Making a copy…');
       const copyKey = createTid();
       const now = new Date().toISOString();
-      await store.putSheet(copyKey, { ...sheetRecord(now), createdAt: now, title: `Copy of ${state.title || 'Untitled spreadsheet'}` });
+      // A copy isn't linked to the form.
+      const { form: _form, ...copy } = sheetRecord(now);
+      await store.putSheet(copyKey, { ...copy, createdAt: now, title: `Copy of ${state.title || 'Untitled spreadsheet'}` });
       window.location.assign(sheetPath(copyKey));
     } catch (error) {
       setStatus(`Could not make a copy: ${errorMessage(error)}`);
@@ -1475,11 +1480,22 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     workbook = workbookFrom(value.workbook);
     state.folder = docFolder(value);
     state.tags = docTags(value);
+    state.form = typeof value.form === 'string' && value.form ? value.form : undefined;
   };
   let restoredFromBackup = false;
   try {
     setStatus('Opening your private space…');
-    const remote = await store.getSheet(rkey);
+    let remote = await store.getSheet(rkey);
+    // A spreadsheet linked to a form gets its new responses first.
+    if (remote && typeof remote.form === 'string') {
+      setStatus('Adding new form responses…');
+      try {
+        const { syncSheetForForm } = await import('../forms/linked.ts');
+        remote = await syncSheetForForm(store, rkey, remote);
+      } catch (error) {
+        console.warn('Could not add form responses', error);
+      }
+    }
     const backup = loadBackup();
     if (remote) {
       state.exists = true;

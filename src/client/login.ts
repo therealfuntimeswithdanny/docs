@@ -31,15 +31,32 @@ async function searchActors(query: string, signal: AbortSignal): Promise<Actor[]
   });
 }
 
-export function mountLogin(root: HTMLElement, { next, message = '' }: { next: string; message?: string }) {
-  document.title = `Sign in — ${APP_NAME}`;
+export type LoginOptions = {
+  next: string;
+  message?: string;
+  // For someone only answering a form: what the page says, and the smaller
+  // scope it asks for.
+  scope?: string;
+  heading?: string;
+  lede?: string;
+  note?: string;
+  icon?: string;
+};
+
+export function mountLogin(root: HTMLElement, {
+  next, message = '', scope, heading = `Sign in to ${APP_NAME}`,
+  lede = 'Use your Bluesky handle or any AT Protocol account. Your documents stay private, stored on your own PDS.',
+  note = 'No new account or password. You approve AT Drive: Docs on your own PDS.',
+  icon = 'fa-solid fa-file-lines',
+}: LoginOptions) {
+  document.title = `${heading} — ${APP_NAME}`;
   document.body.classList.remove('is-editor');
   root.innerHTML = `
     <main class="signin">
       <div class="signin__card">
-        <a href="/" class="signin__home" aria-label="${esc(APP_NAME)} home"><i class="fa-solid fa-file-lines signin__logo" aria-hidden="true"></i></a>
-        <h1>Sign in to ${esc(APP_NAME)}</h1>
-        <p class="signin__lede">Use your Bluesky handle or any AT Protocol account. Your documents stay private, stored on your own PDS.</p>
+        <a href="/" class="signin__home" aria-label="${esc(APP_NAME)} home"><i class="${esc(icon)} signin__logo" aria-hidden="true"></i></a>
+        <h1>${esc(heading)}</h1>
+        <p class="signin__lede">${esc(lede)}</p>
         <form class="signin__form" data-signin autocomplete="off">
           <label class="visually-hidden" for="signin-handle">Your handle</label>
           <div class="signin__field">
@@ -51,7 +68,7 @@ export function mountLogin(root: HTMLElement, { next, message = '' }: { next: st
           <button type="submit" class="button button--primary">Sign in</button>
         </form>
         <p class="signin__error" data-signin-error role="alert">${esc(message)}</p>
-        <p class="signin__note"><i class="fa-solid fa-lock" aria-hidden="true"></i> No new account or password. You approve AT Drive: Docs on your own PDS. <a href="/legal/privacy">Privacy policy</a></p>
+        <p class="signin__note"><i class="fa-solid fa-lock" aria-hidden="true"></i> ${esc(note)} <a href="/legal/privacy">Privacy policy</a></p>
       </div>
     </main>`;
 
@@ -90,7 +107,7 @@ export function mountLogin(root: HTMLElement, { next, message = '' }: { next: st
     button.disabled = true;
     input.disabled = true;
     error.textContent = '';
-    signIn(handle, next).catch((reason) => {
+    signIn(handle, next, scope).catch((reason) => {
       button.disabled = false;
       input.disabled = false;
       input.focus();

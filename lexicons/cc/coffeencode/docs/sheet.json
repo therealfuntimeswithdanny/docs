@@ -32,6 +32,11 @@
             "maxLength": 100,
             "items": { "type": "string", "format": "record-key" },
             "description": "Record keys of the cc.coffeencode.docs.tag records on this spreadsheet."
+          },
+          "form": {
+            "type": "string",
+            "format": "record-key",
+            "description": "Record key of the cc.coffeencode.docs.form whose responses this spreadsheet collects (AT Forms). Opening the spreadsheet adds the form's new responses to it."
           }
         }
       }

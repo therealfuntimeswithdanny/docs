@@ -1,0 +1,273 @@
+import { Client } from '@atproto/lex';
+import { memberspace, SpaceClient, SpaceManager } from '@atproto/lex-space';
+import type { OAuthSession } from '@atproto/oauth-client-browser';
+import * as formSpace from '../lexicons/cc/coffeencode/docs/formSpace.ts';
+import * as responseSpace from '../lexicons/cc/coffeencode/docs/responseSpace.ts';
+import { responseFrom, type FormResponse } from './model.ts';
+
+// The two spaces of a published form, both with the form owner as their
+// authority and the form's rkey as their key:
+//
+// - at:space/{owner}/cc.coffeencode.docs.formSpace/{rkey} holds the questions
+//   (one cc.coffeencode.docs.formQuestions record, "self"). Its memberspace
+//   policy has publicRead, so anyone signed in with the link can read it, and
+//   only the owner writes to it.
+// - at:space/{owner}/cc.coffeencode.docs.responseSpace/{rkey} holds the
+//   answers. Its policy has publicWrite and not publicRead: any account can
+//   add a cc.coffeencode.docs.formResponse to its own repo in the space, and
+//   only the owner can read them. Each person writes only to their own repo,
+//   so nobody can change anyone else's response.
+//
+// Space records never reach the public firehose, so neither the questions
+// nor the answers can be listed by anyone else.
+
+export const QUESTIONS_COLLECTION = 'cc.coffeencode.docs.formQuestions';
+export const RESPONSE_COLLECTION = 'cc.coffeencode.docs.formResponse';
+
+type Did = `did:${string}:${string}`;
+type Nsid = `${string}.${string}.${string}`;
+
+const errorText = (error: unknown) => {
+  if (!error || typeof error !== 'object') return String(error);
+  const e = error as { error?: unknown; message?: unknown };
+  return [e.error, e.message].filter((part) => typeof part === 'string' && part).join(': ') || String(error);
+};
+const isNotFound = (error: unknown) => /RecordNotFound|not found|404/i.test(errorText(error));
+
+export class FormPermissionError extends Error {}
+export class FormNotFoundError extends Error {}
+
+const wrap = (error: unknown, what = 'this form'): Error => {
+  const text = errorText(error);
+  if (/SpaceNotFound|SpaceDeleted/i.test(text)) return new FormNotFoundError(`${what[0].toUpperCase()}${what.slice(1)} doesn't exist, or its owner deleted it.`);
+  if (/AuthMissing|Forbidden|InsufficientScope|NotAuthorized|scope|401|403/i.test(text)) {
+    return new FormPermissionError('AT Forms doesn\'t have permission for this yet. Sign out, then sign in again and approve the permissions.');
+  }
+  return error instanceof Error ? error : new Error(text);
+};
+
+// Uploads a file to the signed-in person's PDS, as any blob.
+export async function uploadBlob(session: OAuthSession, file: File): Promise<unknown> {
+  const response = await session.fetchHandler('/xrpc/com.atproto.repo.uploadBlob', {
+    method: 'POST',
+    headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    body: file,
+  });
+  if (response.ok) {
+    const result = await response.json() as { blob?: unknown };
+    if (!result.blob) throw new Error('Your PDS did not return the uploaded file.');
+    return result.blob;
+  }
+  if (response.status === 401 || response.status === 403) {
+    throw new FormPermissionError('AT Forms doesn\'t have permission to upload this kind of file. Sign out, then sign in again and approve the permissions.');
+  }
+  if (response.status === 413) throw new Error(`“${file.name}” is larger than your PDS accepts.`);
+  const payload = await response.json().catch(() => null) as { error?: string; message?: string } | null;
+  throw new Error([payload?.error, payload?.message].filter(Boolean).join(': ') || `Upload failed (${response.status}).`);
+}
+
+// The CID of a blob ref, as stored in a record.
+export function blobCid(blob: unknown): string | undefined {
+  if (!blob || typeof blob !== 'object') return undefined;
+  const ref = (blob as { ref?: unknown }).ref;
+  if (typeof ref === 'string') return ref;
+  if (ref && typeof ref === 'object') {
+    const link = (ref as { $link?: unknown }).$link;
+    if (typeof link === 'string') return link;
+    const text = String(ref);
+    if (text && text !== '[object Object]') return text;
+  }
+  return undefined;
+}
+export const blobMime = (blob: unknown) => (blob && typeof blob === 'object' && typeof (blob as { mimeType?: unknown }).mimeType === 'string' ? (blob as { mimeType: string }).mimeType : '');
+export const blobSize = (blob: unknown) => (blob && typeof blob === 'object' && typeof (blob as { size?: unknown }).size === 'number' ? (blob as { size: number }).size : 0);
+
+export class FormSpaces {
+  readonly did: string;
+  private readonly client: Client;
+  private questionSpaces = new Map<string, SpaceClient<typeof formSpace.main>>();
+  private responseSpaces = new Map<string, SpaceClient<typeof responseSpace.main>>();
+  private blobUrls = new Map<string, Promise<string | undefined>>();
+
+  constructor(readonly session: OAuthSession) {
+    this.did = session.did;
+    this.client = new Client(session);
+  }
+
+  private questions(authority: string, rkey: string) {
+    const key = `${authority} ${rkey}`;
+    let space = this.questionSpaces.get(key);
+    if (!space) {
+      space = SpaceClient.openSpace(formSpace.main, { authority: authority as Did, skey: rkey }, { agent: this.client.agent });
+      this.questionSpaces.set(key, space);
+    }
+    return space;
+  }
+
+  private responses(authority: string, rkey: string) {
+    const key = `${authority} ${rkey}`;
+    let space = this.responseSpaces.get(key);
+    if (!space) {
+      space = SpaceClient.openSpace(responseSpace.main, { authority: authority as Did, skey: rkey }, { agent: this.client.agent });
+      this.responseSpaces.set(key, space);
+    }
+    return space;
+  }
+
+  // --- The owner ---
+
+  // Creates the form's two spaces (each only if missing) and writes its
+  // questions. Safe to call again.
+  async publish(rkey: string, questions: Record<string, unknown>) {
+    try {
+      await this.createSpace(formSpace.main, rkey, memberspace.policy.$build({ publicRead: true, publicWrite: false }));
+      await this.createSpace(responseSpace.main, rkey, memberspace.policy.$build({ publicRead: false, publicWrite: true }));
+    } catch (error) { throw wrap(error); }
+    await this.putQuestions(rkey, questions);
+  }
+
+  private async createSpace(ns: typeof formSpace.main | typeof responseSpace.main, rkey: string, policy: ReturnType<typeof memberspace.policy.$build>) {
+    try {
+      const space = await SpaceClient.createSpace(this.client.agent, ns as typeof formSpace.main, { skey: rkey, policy });
+      if (ns === formSpace.main) this.questionSpaces.set(`${this.did} ${rkey}`, space);
+      else this.responseSpaces.set(`${this.did} ${rkey}`, space as unknown as SpaceClient<typeof responseSpace.main>);
+    } catch (error) {
+      if (/SpaceAlreadyExists|already exists/i.test(errorText(error))) return;
+      throw error;
+    }
+  }
+
+  async putQuestions(rkey: string, record: Record<string, unknown>) {
+    const space = this.questions(this.did, rkey);
+    try {
+      await space.putRecord({ ...record, $type: QUESTIONS_COLLECTION } as Parameters<typeof space.putRecord>[0], 'self');
+    } catch (error) { throw wrap(error); }
+  }
+
+  // Deletes both spaces. Responses stay in their authors' repos, in a space
+  // that no longer exists.
+  async deleteSpaces(rkey: string) {
+    for (const type of [formSpace.$spaceType, responseSpace.$spaceType]) {
+      try {
+        const uri = `at:space/${this.did}/${type}/${rkey}`;
+        await new SpaceManager(this.client.agent as ConstructorParameters<typeof SpaceManager>[0], uri as ConstructorParameters<typeof SpaceManager>[1]).deleteSpace();
+      } catch (error) {
+        if (!/SpaceNotFound|SpaceDeleted|not found/i.test(errorText(error))) throw wrap(error);
+      }
+    }
+    this.questionSpaces.delete(`${this.did} ${rkey}`);
+    this.responseSpaces.delete(`${this.did} ${rkey}`);
+  }
+
+  // Every response in the form's response space: each account in its writer
+  // set, and the responses in its repo there.
+  async listResponses(rkey: string): Promise<FormResponse[]> {
+    const space = this.responses(this.did, rkey);
+    const repos: string[] = [];
+    try {
+      for await (const writer of space.writers()) {
+        if (writer.$type === 'com.atproto.space.defs#repoWrite' && !repos.includes(writer.repo)) repos.push(writer.repo);
+      }
+    } catch (error) { throw wrap(error); }
+    const all: FormResponse[] = [];
+    const readRepo = async (repo: string) => {
+      let cursor: string | undefined;
+      const seen = new Set<string>();
+      do {
+        const response = await space.listRecords({ repo: repo as Did, collection: RESPONSE_COLLECTION as Nsid, limit: 100, ...(cursor ? { cursor } : {}) } as Parameters<typeof space.listRecords>[0]);
+        const body = response.body as { records?: Array<{ rkey?: string; uri?: string; value?: unknown }>; cursor?: string };
+        for (const record of body.records || []) {
+          const key = typeof record.rkey === 'string' ? record.rkey : typeof record.uri === 'string' ? record.uri.split('/').pop() : undefined;
+          if (key && record.value && typeof record.value === 'object') all.push(responseFrom(repo, key, record.value as Record<string, unknown>));
+        }
+        cursor = body.cursor && !seen.has(body.cursor) && body.records?.length ? body.cursor : undefined;
+        if (cursor) seen.add(cursor);
+      } while (cursor);
+    };
+    // A few repos at a time; one that can't be read (deactivated, say) is skipped.
+    for (let i = 0; i < repos.length; i += 6) {
+      await Promise.all(repos.slice(i, i + 6).map((repo) => readRepo(repo).catch(() => {})));
+    }
+    return all.sort((a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));
+  }
+
+  // A file someone attached to their response, for the owner.
+  responseFileUrl(rkey: string, repo: string, blob: unknown) {
+    const cid = blobCid(blob);
+    if (!cid) return Promise.resolve(undefined);
+    return this.cachedBlob(`r ${rkey} ${repo} ${cid}`, () => this.responses(this.did, rkey).getBlob({ repo: repo as Did, cid } as Parameters<SpaceClient['getBlob']>[0]), blobMime(blob));
+  }
+
+  // --- Everyone with the link ---
+
+  async getQuestions(authority: string, rkey: string): Promise<Record<string, unknown>> {
+    const space = this.questions(authority, rkey);
+    try {
+      const response = await space.getRecord(QUESTIONS_COLLECTION as Nsid, 'self', { repo: authority as Did } as Parameters<typeof space.getRecord>[2]);
+      const value = (response.body as { value?: unknown }).value;
+      if (!value || typeof value !== 'object') throw new FormNotFoundError('This form has no questions yet.');
+      return value as Record<string, unknown>;
+    } catch (error) {
+      if (error instanceof FormNotFoundError) throw error;
+      if (isNotFound(error)) throw new FormNotFoundError('This form doesn\'t exist, or its owner deleted it.');
+      throw wrap(error);
+    }
+  }
+
+  // An image in the form, from the owner's repo in the questions space.
+  imageUrl(authority: string, rkey: string, blob: unknown) {
+    const cid = blobCid(blob);
+    if (!cid) return Promise.resolve(undefined);
+    return this.cachedBlob(`q ${authority} ${rkey} ${cid}`, () => this.questions(authority, rkey).getBlob({ repo: authority as Did, cid } as Parameters<SpaceClient['getBlob']>[0]), blobMime(blob));
+  }
+
+  // The signed-in person's own responses to a form, from their own repo.
+  async ownResponses(authority: string, rkey: string): Promise<FormResponse[]> {
+    const space = this.responses(authority, rkey);
+    try {
+      const response = await space.listRecords({ collection: RESPONSE_COLLECTION as Nsid, limit: 100 } as Parameters<typeof space.listRecords>[0]);
+      const body = response.body as { records?: Array<{ rkey?: string; uri?: string; value?: unknown }> };
+      return (body.records || []).flatMap((record) => {
+        const key = typeof record.rkey === 'string' ? record.rkey : typeof record.uri === 'string' ? record.uri.split('/').pop() : undefined;
+        return key && record.value && typeof record.value === 'object' ? [responseFrom(this.did, key, record.value as Record<string, unknown>)] : [];
+      });
+    } catch (error) {
+      // Nothing written yet.
+      if (isNotFound(error) || /RepoNotFound|SpaceNotFound/i.test(errorText(error))) return [];
+      throw wrap(error);
+    }
+  }
+
+  async putResponse(authority: string, rkey: string, responseRkey: string, record: Record<string, unknown>) {
+    const space = this.responses(authority, rkey);
+    try {
+      await space.putRecord({ ...record, $type: RESPONSE_COLLECTION } as Parameters<typeof space.putRecord>[0], responseRkey);
+    } catch (error) { throw wrap(error); }
+  }
+
+  async deleteResponse(authority: string, rkey: string, responseRkey: string) {
+    const space = this.responses(authority, rkey);
+    try {
+      await space.deleteRecord(RESPONSE_COLLECTION as Nsid, responseRkey);
+    } catch (error) {
+      if (!isNotFound(error)) throw wrap(error);
+    }
+  }
+
+  private cachedBlob(key: string, fetchBlob: () => Promise<unknown>, mime: string): Promise<string | undefined> {
+    let pending = this.blobUrls.get(key);
+    if (!pending) {
+      pending = (async () => {
+        try {
+          const response = await fetchBlob() as { body: Uint8Array; encoding?: string };
+          return URL.createObjectURL(new Blob([response.body as BlobPart], { type: mime || response.encoding || 'application/octet-stream' }));
+        } catch {
+          this.blobUrls.delete(key);
+          return undefined;
+        }
+      })();
+      this.blobUrls.set(key, pending);
+    }
+    return pending;
+  }
+}

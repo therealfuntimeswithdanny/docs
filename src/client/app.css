@@ -724,7 +724,7 @@ body.is-sheet { --sheet-formula-h: 34px; --sheet-tabs-h: 38px; --sheet-top: calc
 .sheet-body.doc-workspace { background: var(--paper); bottom: var(--sheet-tabs-h); left: 0; min-height: 0; padding: 0; position: fixed; right: 0; top: var(--sheet-top); }
 .sheet-editor.has-side .sheet-body.doc-workspace { right: var(--doc-side-w); }
 .sheet-editor .doc-side { bottom: var(--sheet-tabs-h); top: var(--sheet-top); }
-.sheet-grid-box { inset: 0; position: absolute; }
+.sheet-grid-box.sheet-scroll { inset: 0; position: absolute; }
 .sheet-find { top: calc(var(--sheet-top) + 8px); }
 
 .sheet-scroll { background: var(--paper); overflow: auto; overscroll-behavior: contain; position: relative; }

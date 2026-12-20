@@ -5,11 +5,11 @@ import {
 } from '../src/shared/features.ts';
 import { themeCss } from '../scripts/theme-css.mjs';
 
-const stages = stagesFrom({ docSharing: 'beta', sheets: 'alpha', forms: 'alpha' });
+const stages = stagesFrom({ docSharing: 'beta', sheets: 'alpha', forms: 'alpha', cellMerging: 'beta' });
 
 test('stages default to off for missing or unknown values', () => {
-  assert.deepEqual(stagesFrom({ docSharing: 'on', sheets: 'nonsense' }), { docSharing: 'on', sheets: 'off', forms: 'off' });
-  assert.deepEqual(stagesFrom(undefined), { docSharing: 'off', sheets: 'off', forms: 'off' });
+  assert.deepEqual(stagesFrom({ docSharing: 'on', sheets: 'nonsense' }), { docSharing: 'on', sheets: 'off', forms: 'off', cellMerging: 'off' });
+  assert.deepEqual(stagesFrom(undefined), { docSharing: 'off', sheets: 'off', forms: 'off', cellMerging: 'off' });
 });
 
 test('alpha and beta features start off and follow the person\'s choice', () => {
@@ -35,7 +35,7 @@ test('settings records are read leniently', () => {
 });
 
 test('settings lists features by section', () => {
-  assert.deepEqual(togglable(stages, 'beta').map((f) => f.id), ['docSharing']);
+  assert.deepEqual(togglable(stages, 'beta').map((f) => f.id), ['docSharing', 'cellMerging']);
   assert.deepEqual(togglable(stages, 'alpha').map((f) => f.id), ['sheets', 'forms']);
 });
 

@@ -19,7 +19,7 @@ type Main = { $type: "cc.coffeencode.docs.sheet";"createdAt":l.DatetimeString;"u
   "title"?:string;
 
   /**
-   * The spreadsheet's contents: { tabs: [{ id, name, cells, cols?, frozenRows?, frozenCols? }] }. cells maps an A1 address to { v, s? }: v is the text as typed (a number, text, or a formula starting with "="), so no floats are stored; s is the cell's formatting ({ b, i, u, s, color, fill, align, fmt, dp }). cols maps a column letter to its width in pixels.
+   * The spreadsheet's contents: { tabs: [{ id, name, cells, cols?, frozenRows?, frozenCols?, merges? }] }. cells maps an A1 address to { v, s? }: v is the text as typed (a number, text, or a formula starting with "="), so no floats are stored; s is the cell's formatting ({ b, i, u, s, color, fill, align, fmt, dp }). cols maps a column letter to its width in pixels. merges lists merged ranges as A1 strings like "B2:D3": the top-left cell holds the contents and the other cells in the range are empty.
    */
   "workbook":l.LexMap;
 

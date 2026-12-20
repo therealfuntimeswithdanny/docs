@@ -1,7 +1,7 @@
 import type { Engine } from './engine.ts';
 import { displayOf } from './format.ts';
 import {
-  addr, colName, colWidth, MAX_COLS, MAX_ROWS, MIN_COL_WIDTH, MAX_COL_WIDTH, ROW_HEIGHT, usedExtent, type CellStyle, type Tab,
+  addr, colName, colWidth, MAX_COLS, MAX_ROWS, mergeRects, MIN_COL_WIDTH, MAX_COL_WIDTH, ROW_HEIGHT, usedExtent, type CellStyle, type Rect, type Tab,
 } from './model.ts';
 import { normalize, type Range } from './ops.ts';
 
@@ -89,8 +89,43 @@ export class Grid {
     });
   }
 
+  // --- Merged cells ---
+  private mergeCache: { src: string[] | undefined; rects: Rect[] } = { src: undefined, rects: [] };
+  // The tab's merges as rectangles (read again only when they change).
+  merges(): Rect[] {
+    const tab = this.model.tab();
+    if (tab.merges !== this.mergeCache.src) this.mergeCache = { src: tab.merges, rects: mergeRects(tab) };
+    return this.mergeCache.rects;
+  }
+  mergeAt(p: Point): Rect | undefined {
+    return this.merges().find((m) => p.row >= m.r1 && p.row <= m.r2 && p.col >= m.c1 && p.col <= m.c2);
+  }
+  // Where one step from a cell lands. From inside a merge it starts at the
+  // merge's far edge, so the step leaves it instead of landing on a hidden cell.
+  step(p: Point, dRow: number, dCol: number): Point {
+    const m = this.mergeAt(p);
+    const row = m ? (dRow > 0 ? m.r2 : dRow < 0 ? m.r1 : p.row) : p.row;
+    const col = m ? (dCol > 0 ? m.c2 : dCol < 0 ? m.c1 : p.col) : p.col;
+    return { row: row + dRow, col: col + dCol };
+  }
+
   // --- Selection ---
-  range(): Range { return normalize({ r1: this.anchor.row, c1: this.anchor.col, r2: this.focus.row, c2: this.focus.col }); }
+  // The selected cells, widened to take in every merge they touch.
+  range(): Range {
+    let r = normalize({ r1: this.anchor.row, c1: this.anchor.col, r2: this.focus.row, c2: this.focus.col });
+    const merges = this.merges();
+    for (let changed = merges.length > 0; changed;) {
+      changed = false;
+      for (const m of merges) {
+        if (m.r1 > r.r2 || m.r2 < r.r1 || m.c1 > r.c2 || m.c2 < r.c1) continue;
+        if (m.r1 < r.r1 || m.r2 > r.r2 || m.c1 < r.c1 || m.c2 > r.c2) {
+          r = { r1: Math.min(r.r1, m.r1), r2: Math.max(r.r2, m.r2), c1: Math.min(r.c1, m.c1), c2: Math.max(r.c2, m.c2) };
+          changed = true;
+        }
+      }
+    }
+    return r;
+  }
   get active(): Point { return this.anchor; }
   inSelection(p: Point) {
     const r = this.range();
@@ -100,7 +135,10 @@ export class Grid {
     return { row: Math.max(0, Math.min(MAX_ROWS - 1, p.row)), col: Math.max(0, Math.min(MAX_COLS - 1, p.col)) };
   }
   select(anchor: Point, focus: Point = anchor, scroll = true) {
-    this.anchor = this.clamp(anchor);
+    // A merge is selected by its top-left cell, the one that holds its contents.
+    const start = this.clamp(anchor);
+    const merge = this.mergeAt(start);
+    this.anchor = merge ? { row: merge.r1, col: merge.c1 } : start;
     this.focus = this.clamp(focus);
     this.grow(this.focus);
     this.render();
@@ -120,7 +158,7 @@ export class Grid {
     const step: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
     if (event.key in step) {
       const [dr, dc] = step[event.key];
-      go(mod ? this.edge(from, dr, dc) : { row: from.row + dr, col: from.col + dc });
+      go(mod ? this.edge(from, dr, dc) : this.step(from, dr, dc));
       return true;
     }
     const page = Math.max(1, Math.floor(this.container.clientHeight / ROW_HEIGHT) - 2);
@@ -239,16 +277,44 @@ export class Grid {
     const totalWidth = ROW_HEADER_WIDTH + widths.reduce((a, b) => a + b, 0);
     const extra = this.options.cellClass;
 
-    const cell = (r: number, c: number, top?: number) => {
+    // Merged cells: the top-left cell is drawn once, spanning the rest, which
+    // aren't drawn. Only the rows being drawn count, so a merge that starts
+    // above them is drawn from the first row in view, and one that crosses the
+    // frozen rows (a separate part of the table) is drawn in two pieces.
+    type Span = { rows: number; cols: number; merge: Rect };
+    const spans = new Map<string, Span>();
+    const covered = new Set<string>();
+    for (const m of this.merges()) {
+      if (m.c1 >= this.colCount) continue;
+      const lastCol = Math.min(m.c2, this.colCount - 1);
+      const pieces: Array<[number, number]> = [];
+      if (m.r1 < fr) pieces.push([m.r1, Math.min(m.r2, fr - 1)]);
+      const first = Math.max(m.r1, from);
+      const last = Math.min(m.r2, to);
+      if (first <= last && last >= fr) pieces.push([Math.max(first, fr), last]);
+      for (const [top, bottom] of pieces) {
+        spans.set(`${top}:${m.c1}`, { rows: bottom - top + 1, cols: lastCol - m.c1 + 1, merge: m });
+        for (let r = top; r <= bottom; r += 1) for (let c = m.c1; c <= lastCol; c += 1) if (r !== top || c !== m.c1) covered.add(`${r}:${c}`);
+      }
+    }
+
+    const cell = (row: number, col: number, top?: number) => {
+      const span = spans.get(`${row}:${col}`);
+      // A merge is its top-left cell, wherever the piece being drawn begins.
+      const r = span ? span.merge.r1 : row;
+      const c = span ? span.merge.c1 : col;
+      const lastRow = row + (span?.rows ?? 1) - 1;
+      const lastCol = col + (span?.cols ?? 1) - 1;
       const key = addr(r, c);
       const stored = tab.cells[key];
       const inRange = r >= sel.r1 && r <= sel.r2 && c >= sel.c1 && c <= sel.c2;
       const classes = [];
       if (inRange) classes.push('is-sel');
       if (r === this.anchor.row && c === this.anchor.col) classes.push('is-active');
-      if (c < fc) classes.push('is-frozen-col');
-      if (c === fc - 1) classes.push('is-frozen-edge-col');
-      if (r === fr - 1) classes.push('is-frozen-edge-row');
+      if (span) classes.push('is-merged');
+      if (col < fc) classes.push('is-frozen-col');
+      if (lastCol === fc - 1) classes.push('is-frozen-edge-col');
+      if (lastRow === fr - 1) classes.push('is-frozen-edge-row');
       const more = extra?.(r, c);
       if (more) classes.push(more);
       let text = '';
@@ -265,14 +331,15 @@ export class Grid {
           if (shown.error) { classes.push('is-error'); title = shown.error; }
         }
       }
-      const sticky = [c < fc ? `left:${lefts[c]}px` : '', top !== undefined ? `top:${top}px` : ''].filter(Boolean).join(';');
+      const sticky = [col < fc ? `left:${lefts[col]}px` : '', top !== undefined ? `top:${top}px` : ''].filter(Boolean).join(';');
       const style = [css, sticky].filter(Boolean).join(';');
-      return `<td data-r="${r}" data-c="${c}"${classes.length ? ` class="${classes.join(' ')}"` : ''}${style ? ` style="${esc(style)}"` : ''}${title ? ` title="${esc(title)}"` : ''}>${esc(text)}</td>`;
+      const spanAttrs = `${span && span.rows > 1 ? ` rowspan="${span.rows}"` : ''}${span && span.cols > 1 ? ` colspan="${span.cols}"` : ''}`;
+      return `<td data-r="${r}" data-c="${c}"${spanAttrs}${classes.length ? ` class="${classes.join(' ')}"` : ''}${style ? ` style="${esc(style)}"` : ''}${title ? ` title="${esc(title)}"` : ''}>${esc(text)}</td>`;
     };
     const rowHtml = (r: number, top?: number) => {
       const headClass = r >= sel.r1 && r <= sel.r2 ? ' class="is-sel"' : '';
       let html = `<tr><th scope="row" data-row-head="${r}"${headClass}${top !== undefined ? ` style="top:${top}px"` : ''}>${r + 1}</th>`;
-      for (let c = 0; c < this.colCount; c += 1) html += cell(r, c, top);
+      for (let c = 0; c < this.colCount; c += 1) if (!covered.has(`${r}:${c}`)) html += cell(r, c, top);
       return `${html}</tr>`;
     };
 

@@ -1,0 +1,1690 @@
+import { confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog } from '../dialog.ts';
+import { wireAccountMenu } from '../accountMenu.ts';
+import { APP_NAME } from '../config.ts';
+import { buildMenubar, isMac, keyLabel, showContextMenu, type Menu, type MenuHandlers } from '../editor/chrome.ts';
+import { createShare } from '../editor/share.ts';
+import { createVersionHistory, VERSION_INTERVAL_MS } from '../editor/versions.ts';
+import { featureOn } from '../features.ts';
+import {
+  createFolder, createTag, docFolder, docTags, folderAncestors, folderFrom, nextTagColor, showFolderPicker, showTagPicker, tagChip, tagFrom,
+  type Folder, type Tag,
+} from '../organize.ts';
+import { sheetPath, SHEETS_PATH, takeNewDocumentFolder } from '../routes.ts';
+import { createTid, errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
+import { parseCsv, toCsv } from './csv.ts';
+import { Engine, FUNCTION_NAMES, isFormula, numberText } from './engine.ts';
+import { downloadBlob, safeFileName, tabDisplayRows, tabsFromFile } from './files.ts';
+import { displayOf } from './format.ts';
+import { Grid, type Point } from './grid.ts';
+import { FUNCTION_HELP } from './help.ts';
+import { sheetMarkup } from './markup.ts';
+import {
+  addr, clearHiddenCells, colName, emptyTab, MAX_COLS, MAX_ROWS, nextTabName, parseAddr, rectAddr, rectsOverlap, usedExtent, workbookFrom,
+  type CellStyle, type NumberFormat, type Tab, type Workbook,
+} from './model.ts';
+import {
+  copyClip, deleteCols, deleteRows, deleteTab, duplicateTab, fill, insertCols, insertRows, mergeBlocker, mergeCells, mergeLosesContent, moveTab,
+  normalize, pasteClip, renameTab, setCell, setStyle, sortBlocker, sortRange, uniqueTabName, unmergeCells, type Clip, type Range,
+} from './ops.ts';
+import { mountReadOnlyWorkbook } from './viewer.ts';
+
+// The spreadsheet editor at /app/sheets/{rkey}. The workbook lives in a
+// cc.coffeencode.docs.sheet record in the person's private space; it saves
+// every 15 seconds while there are changes, keeps a local backup, saves a
+// version every minute and, while shared, updates the public copy.
+
+const SYNC_INTERVAL_MS = 15000;
+const UNDO_LIMIT = 100;
+
+export type SheetEditorOptions = {
+  root: HTMLElement;
+  store: DocsStore;
+  rkey: string;
+  avatarUrl?: string;
+  accountLabel?: string;
+  onSignOut: () => void;
+  importFile?: File;
+};
+
+export { isSheetImportable, SHEET_IMPORT_ACCEPT } from './files.ts';
+
+const MENUS: Menu[] = [
+  { id: 'file', label: 'File', items: [
+    { id: 'share', label: 'Share…', icon: 'fa-solid fa-user-plus' },
+    'separator',
+    { id: 'moveToFolder', label: 'Move to folder…', icon: 'fa-solid fa-folder-tree' },
+    { id: 'tags', label: 'Tags…', icon: 'fa-solid fa-tag' },
+    'separator',
+    { id: 'save', label: 'Save now', shortcut: 'Mod+S', icon: 'fa-solid fa-floppy-disk' },
+    { id: 'saveVersion', label: 'Name this version…', icon: 'fa-solid fa-bookmark' },
+    { id: 'versionHistory', label: 'Version history', shortcut: 'Mod+Alt+Shift+H', icon: 'fa-solid fa-clock-rotate-left' },
+    'separator',
+    { id: 'newSheet', label: 'New spreadsheet', icon: 'fa-solid fa-file-circle-plus' },
+    { id: 'makeCopy', label: 'Make a copy', icon: 'fa-solid fa-copy' },
+    { id: 'openSheets', label: 'Open all spreadsheets', icon: 'fa-solid fa-folder-open' },
+    'separator',
+    { id: 'import', label: 'Import CSV or Excel as new sheets…', icon: 'fa-solid fa-file-import' },
+    { id: 'downloadXlsx', label: 'Download as Excel (.xlsx)', icon: 'fa-solid fa-file-excel' },
+    { id: 'downloadCsv', label: 'Download this sheet as CSV', icon: 'fa-solid fa-file-csv' },
+    'separator',
+    { id: 'rename', label: 'Rename', icon: 'fa-solid fa-i-cursor' },
+    { id: 'delete', label: 'Delete spreadsheet', icon: 'fa-solid fa-trash' },
+  ] },
+  { id: 'edit', label: 'Edit', items: [
+    { id: 'undo', label: 'Undo', shortcut: 'Mod+Z', icon: 'fa-solid fa-rotate-left' },
+    { id: 'redo', label: 'Redo', shortcut: isMac ? 'Mod+Shift+Z' : 'Mod+Y', icon: 'fa-solid fa-rotate-right' },
+    'separator',
+    { id: 'cut', label: 'Cut', shortcut: 'Mod+X', icon: 'fa-solid fa-scissors' },
+    { id: 'copy', label: 'Copy', shortcut: 'Mod+C', icon: 'fa-solid fa-copy' },
+    { id: 'paste', label: 'Paste', shortcut: 'Mod+V', icon: 'fa-solid fa-paste' },
+    { id: 'pasteValues', label: 'Paste values only', shortcut: 'Mod+Shift+V' },
+    'separator',
+    { id: 'fillDown', label: 'Fill down', shortcut: 'Mod+D', icon: 'fa-solid fa-arrow-down' },
+    { id: 'fillRight', label: 'Fill right', shortcut: 'Mod+R', icon: 'fa-solid fa-arrow-right' },
+    { id: 'clear', label: 'Delete values', shortcut: 'Delete', icon: 'fa-solid fa-eraser' },
+    'separator',
+    { id: 'selectAll', label: 'Select all', shortcut: 'Mod+A' },
+    { id: 'find', label: 'Find and replace', shortcut: 'Mod+F', icon: 'fa-solid fa-magnifying-glass' },
+  ] },
+  { id: 'view', label: 'View', items: [
+    { id: 'freezeRows0', label: 'Freeze: no rows' },
+    { id: 'freezeRows1', label: 'Freeze: 1 row' },
+    { id: 'freezeRows2', label: 'Freeze: 2 rows' },
+    { id: 'freezeRowsHere', label: 'Freeze rows up to the current row' },
+    'separator',
+    { id: 'freezeCols0', label: 'Freeze: no columns' },
+    { id: 'freezeCols1', label: 'Freeze: 1 column' },
+    { id: 'freezeColsHere', label: 'Freeze columns up to the current column' },
+    'separator',
+    { id: 'showFormulas', label: 'Show formulas', shortcut: 'Mod+`', icon: 'fa-solid fa-code' },
+  ] },
+  { id: 'insert', label: 'Insert', items: [
+    { id: 'rowAbove', label: 'Row above' },
+    { id: 'rowBelow', label: 'Row below' },
+    { id: 'colLeft', label: 'Column left' },
+    { id: 'colRight', label: 'Column right' },
+    'separator',
+    { id: 'addTab', label: 'Sheet', icon: 'fa-solid fa-plus' },
+    'separator',
+    { id: 'insertSum', label: 'SUM', icon: 'fa-solid fa-square-root-variable' },
+    { id: 'insertAverage', label: 'AVERAGE' },
+    { id: 'insertCount', label: 'COUNT' },
+    { id: 'insertMax', label: 'MAX' },
+    { id: 'insertMin', label: 'MIN' },
+    { id: 'functions', label: 'Function…' },
+    'separator',
+    { id: 'insertDate', label: 'Today’s date', shortcut: 'Mod+;', icon: 'fa-regular fa-calendar' },
+  ] },
+  { id: 'format', label: 'Format', items: [
+    { id: 'fmtAuto', label: 'Number: automatic' },
+    { id: 'fmtNumber', label: 'Number: 1,000.12', shortcut: 'Mod+Shift+1' },
+    { id: 'fmtCurrency', label: 'Number: currency', shortcut: 'Mod+Shift+4', icon: 'fa-solid fa-dollar-sign' },
+    { id: 'fmtPercent', label: 'Number: percent', shortcut: 'Mod+Shift+5', icon: 'fa-solid fa-percent' },
+    { id: 'fmtDate', label: 'Number: date', shortcut: 'Mod+Shift+3', icon: 'fa-regular fa-calendar' },
+    { id: 'fmtDatetime', label: 'Number: date and time' },
+    { id: 'fmtText', label: 'Plain text' },
+    { id: 'decimalsMore', label: 'More decimal places' },
+    { id: 'decimalsLess', label: 'Fewer decimal places' },
+    'separator',
+    { id: 'bold', label: 'Bold', shortcut: 'Mod+B', icon: 'fa-solid fa-bold' },
+    { id: 'italic', label: 'Italic', shortcut: 'Mod+I', icon: 'fa-solid fa-italic' },
+    { id: 'underline', label: 'Underline', shortcut: 'Mod+U', icon: 'fa-solid fa-underline' },
+    { id: 'strike', label: 'Strikethrough', shortcut: 'Mod+Shift+X', icon: 'fa-solid fa-strikethrough' },
+    'separator',
+    { id: 'alignLeft', label: 'Align left', icon: 'fa-solid fa-align-left' },
+    { id: 'alignCenter', label: 'Align center', icon: 'fa-solid fa-align-center' },
+    { id: 'alignRight', label: 'Align right', icon: 'fa-solid fa-align-right' },
+    'separator',
+    { id: 'mergeCells', label: 'Merge cells', shortcut: 'Mod+Alt+Shift+M', icon: 'fa-solid fa-arrows-left-right-to-line' },
+    { id: 'unmergeCells', label: 'Unmerge cells' },
+    'separator',
+    { id: 'textColor', label: 'Text color…', icon: 'fa-solid fa-font' },
+    { id: 'fillColor', label: 'Fill color…', icon: 'fa-solid fa-fill-drip' },
+    { id: 'resetColors', label: 'Reset colors' },
+    { id: 'colWidth', label: 'Column width…', icon: 'fa-solid fa-arrows-left-right' },
+    'separator',
+    { id: 'clearFormat', label: 'Clear formatting', shortcut: 'Mod+\\', icon: 'fa-solid fa-text-slash' },
+  ] },
+  { id: 'data', label: 'Data', items: [
+    { id: 'sortAsc', label: 'Sort by this column, A → Z', icon: 'fa-solid fa-arrow-down-a-z' },
+    { id: 'sortDesc', label: 'Sort by this column, Z → A', icon: 'fa-solid fa-arrow-down-z-a' },
+    { id: 'sortAscHeader', label: 'Sort below the header row, A → Z' },
+    { id: 'sortDescHeader', label: 'Sort below the header row, Z → A' },
+    'separator',
+    { id: 'deleteRows', label: 'Delete selected rows', icon: 'fa-solid fa-grip-lines' },
+    { id: 'deleteCols', label: 'Delete selected columns', icon: 'fa-solid fa-grip-lines-vertical' },
+  ] },
+  { id: 'help', label: 'Help', items: [
+    { id: 'shortcuts', label: 'Keyboard shortcuts', shortcut: 'Mod+/', icon: 'fa-regular fa-keyboard' },
+    { id: 'functions', label: 'Functions', icon: 'fa-solid fa-square-root-variable' },
+  ] },
+];
+
+const SHORTCUTS: Array<[string, string]> = [
+  ['Edit the cell', 'Enter / F2'],
+  ['Finish editing and move down / right', 'Enter / Tab'],
+  ['New line in a cell', 'Alt+Enter'],
+  ['Cancel editing', 'Esc'],
+  ['Move / extend the selection', '↑↓←→ / Shift+↑↓←→'],
+  ['Jump to the edge of the data', 'Mod+↑↓←→'],
+  ['Select the column / row', 'Ctrl+Space / Shift+Space'],
+  ['Select all', 'Mod+A'],
+  ['Delete values', 'Delete'],
+  ['Undo / redo', `Mod+Z / ${isMac ? 'Mod+Shift+Z' : 'Mod+Y'}`],
+  ['Cut / copy / paste', 'Mod+X / Mod+C / Mod+V'],
+  ['Paste values only', 'Mod+Shift+V'],
+  ['Fill down / right', 'Mod+D / Mod+R'],
+  ['Bold / italic / underline', 'Mod+B / Mod+I / Mod+U'],
+  ['Strikethrough', 'Mod+Shift+X'],
+  ['Number / date / currency / percent', 'Mod+Shift+1 / 3 / 4 / 5'],
+  ['Clear formatting', 'Mod+\\'],
+  ['Insert today’s date', 'Mod+;'],
+  ['Show formulas', 'Mod+`'],
+  ['Find and replace', 'Mod+F'],
+  ['Save now', 'Mod+S'],
+  ['Version history', 'Mod+Alt+Shift+H'],
+  ['Keyboard shortcuts', 'Mod+/'],
+];
+
+const sheetTitleOf = (record: Record<string, unknown> | undefined) => (typeof record?.title === 'string' ? record.title.trim() : '');
+
+export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile }: SheetEditorOptions) {
+  const did = store.did;
+  root.innerHTML = sheetMarkup;
+  const page = root.querySelector<HTMLElement>('[data-doc-editor]')!;
+  const $ = <T extends HTMLElement = HTMLElement>(selector: string) => page.querySelector<T>(selector)!;
+  const statusEl = $('[data-doc-status]');
+  const setStatus = (text: string) => { statusEl.textContent = text; statusEl.title = text; };
+  const titleInput = $<HTMLInputElement>('[data-sheet-title]');
+  const toolbar = $('[data-doc-toolbar]');
+  const mergingOn = featureOn('cellMerging');
+  const workspace = $('[data-doc-workspace]');
+  const footer = $('[data-sheet-footer]');
+  const nameBox = $<HTMLInputElement>('[data-sheet-name-box]');
+  const formulaInput = $<HTMLTextAreaElement>('[data-sheet-formula]');
+  const tabsList = $('[data-sheet-tabs]');
+  const summary = $('[data-sheet-summary]');
+  const suggestList = $('[data-sheet-suggest]');
+  const formatSelect = $<HTMLSelectElement>('[data-sheet-format]');
+  const colorInput = $<HTMLInputElement>('[data-sheet-color]');
+  const fillInput = $<HTMLInputElement>('[data-sheet-fill]');
+
+  if (avatarUrl) {
+    const avatar = $<HTMLImageElement>('[data-doc-avatar]');
+    avatar.src = avatarUrl;
+    avatar.hidden = false;
+    $('[data-doc-avatar-placeholder]').hidden = true;
+  }
+
+  const state = {
+    createdAt: undefined as string | undefined,
+    title: '',
+    version: 0,
+    savedVersion: -1,
+    syncing: false,
+    deleted: false,
+    exists: false,
+    folder: undefined as string | undefined,
+    tags: [] as string[],
+    // The form whose responses this spreadsheet collects (AT Forms), if any.
+    form: undefined as string | undefined,
+    showFormulas: false,
+  };
+  let workbook: Workbook = workbookFrom(undefined);
+  // Menus and the toolbar do nothing until the spreadsheet has opened.
+  let loaded = false;
+  let active = 0;
+  const engine = new Engine(workbook);
+  const markDirty = () => { state.version += 1; queueBackup(); };
+
+  wireAccountMenu($('[data-doc-account]'), {
+    accountLabel,
+    onSignOut: () => {
+      if (state.version !== state.savedVersion && state.exists) {
+        setStatus('Saving before you sign out…');
+        void sync(true).then(onSignOut, async () => { if (await confirmUnsavedSignOut()) onSignOut(); });
+        return;
+      }
+      void confirmSignOut(accountLabel).then((ok) => { if (ok) onSignOut(); });
+    },
+  });
+
+  // --- Grid ---
+  const tab = () => workbook.tabs[active];
+  let editing: { row: number; col: number; tab: number; original: string; typed: boolean } | undefined;
+  const findState = { query: '', matchCase: false, matches: [] as Point[], index: -1 };
+  const matchKeys = new Set<string>();
+  const grid = new Grid($('[data-sheet-grid]'), {
+    tab, tabIndex: () => active, engine: () => engine, showFormulas: () => state.showFormulas,
+  }, {
+    onSelectionChange: () => { if (!editing) showActiveCell(); updateToolbar(); updateSummary(); },
+    onActivate: () => startEdit(),
+    onResizeColumn: (col, width) => change(() => {
+      tab().cols = { ...(tab().cols || {}), [colName(col)]: width };
+    }),
+    onContextMenu: (event) => showCellMenu(event.clientX, event.clientY),
+    capturePointer: (at, phase) => pickReference(at, phase),
+    cellClass: (r, c) => (matchKeys.has(`${r}:${c}`) ? (findState.matches[findState.index]?.row === r && findState.matches[findState.index]?.col === c ? 'is-match is-current-match' : 'is-match') : ''),
+  });
+  const cellEditor = document.createElement('textarea');
+  cellEditor.className = 'sheet-cell-editor';
+  cellEditor.hidden = true;
+  cellEditor.spellcheck = false;
+  cellEditor.setAttribute('aria-label', 'Edit cell');
+  grid.container.append(cellEditor);
+
+  const rawAt = (p: Point) => tab().cells[addr(p.row, p.col)]?.v ?? '';
+  const styleAt = (p: Point) => tab().cells[addr(p.row, p.col)]?.s;
+
+  const rangeLabel = () => {
+    const r = grid.range();
+    const a = addr(r.r1, r.c1);
+    return r.r1 === r.r2 && r.c1 === r.c2 ? a : `${a}:${addr(r.r2, r.c2)}`;
+  };
+  const showActiveCell = () => {
+    nameBox.value = rangeLabel();
+    formulaInput.value = rawAt(grid.active);
+  };
+
+  // --- Undo ---
+  type Snapshot = { json: string; active: number; anchor: Point; focus: Point };
+  const undoStack: Snapshot[] = [];
+  const redoStack: Snapshot[] = [];
+  const snapshot = (): Snapshot => ({ json: JSON.stringify(workbook), active, anchor: grid.anchor, focus: grid.focus });
+  const restoreSnapshot = (s: Snapshot) => {
+    workbook = workbookFrom(JSON.parse(s.json));
+    active = Math.min(s.active, workbook.tabs.length - 1);
+    afterChange();
+    grid.select(s.anchor, s.focus);
+  };
+  const afterChange = () => {
+    engine.reset(workbook);
+    markDirty();
+    renderTabs();
+    grid.render();
+    showActiveCell();
+    updateToolbar();
+    updateSummary();
+    if (findState.query) runFind(false);
+  };
+  // Every change goes through here, as one undo step.
+  const change = (mutate: () => void) => {
+    const before = snapshot();
+    try {
+      mutate();
+      // Pasting or filling over a merge can't leave anything in the cells it hides.
+      if (tab().merges) clearHiddenCells(tab());
+    } catch (error) {
+      workbook = workbookFrom(JSON.parse(before.json));
+      setStatus(errorMessage(error));
+      engine.reset(workbook);
+      grid.render();
+      return false;
+    }
+    if (JSON.stringify(workbook) === before.json) { grid.render(); return false; }
+    undoStack.push(before);
+    if (undoStack.length > UNDO_LIMIT) undoStack.shift();
+    redoStack.length = 0;
+    afterChange();
+    return true;
+  };
+  const undo = () => {
+    const s = undoStack.pop();
+    if (!s) return;
+    redoStack.push(snapshot());
+    restoreSnapshot(s);
+  };
+  const redo = () => {
+    const s = redoStack.pop();
+    if (!s) return;
+    undoStack.push(snapshot());
+    restoreSnapshot(s);
+  };
+
+  // --- Editing a cell ---
+  const positionEditor = () => {
+    if (!editing) return;
+    const el = grid.cellElement({ row: editing.row, col: editing.col });
+    if (!el) { cellEditor.style.visibility = 'hidden'; return; }
+    cellEditor.style.visibility = '';
+    const box = grid.container.getBoundingClientRect();
+    const rect = el.getBoundingClientRect();
+    cellEditor.style.left = `${rect.left - box.left + grid.container.scrollLeft}px`;
+    cellEditor.style.top = `${rect.top - box.top + grid.container.scrollTop}px`;
+    cellEditor.style.minWidth = `${rect.width}px`;
+    cellEditor.style.minHeight = `${rect.height}px`;
+    cellEditor.style.width = `${Math.min(600, Math.max(rect.width, cellEditor.value.split('\n').reduce((w, line) => Math.max(w, line.length), 0) * 8 + 16))}px`;
+    const style = styleAt(editing);
+    cellEditor.style.fontWeight = style?.b ? '700' : '';
+    cellEditor.style.fontStyle = style?.i ? 'italic' : '';
+    cellEditor.style.textAlign = style?.align && !cellEditor.value.startsWith('=') ? style.align : 'left';
+  };
+  grid.container.addEventListener('scroll', () => requestAnimationFrame(positionEditor), { passive: true });
+
+  const startEdit = (initial?: string, via: 'cell' | 'bar' = 'cell') => {
+    if (editing) return;
+    if (versionsOpen()) return;
+    const p = grid.active;
+    grid.select(p);
+    const original = rawAt(p);
+    editing = { row: p.row, col: p.col, tab: active, original, typed: initial !== undefined };
+    const value = initial ?? original;
+    cellEditor.value = value;
+    formulaInput.value = value;
+    cellEditor.hidden = false;
+    page.classList.add('is-editing-cell');
+    requestAnimationFrame(positionEditor);
+    positionEditor();
+    if (via === 'cell') {
+      cellEditor.focus({ preventScroll: true });
+      cellEditor.setSelectionRange(value.length, value.length);
+    }
+    refPick = undefined;
+    updateSuggest();
+  };
+  const finishEdit = (commit: boolean, move?: [number, number]) => {
+    if (!editing) return;
+    const e = editing;
+    const value = cellEditor.value;
+    editing = undefined;
+    refPick = undefined;
+    cellEditor.hidden = true;
+    page.classList.remove('is-editing-cell');
+    hideSuggest();
+    if (commit && value !== e.original) {
+      if (active !== e.tab) active = e.tab;
+      change(() => {
+        const existing = workbook.tabs[e.tab].cells[addr(e.row, e.col)];
+        setCell(workbook.tabs[e.tab], e.row, e.col, { v: tidyInput(value), s: existing?.s });
+      });
+    }
+    if (move) grid.select(grid.step({ row: e.row, col: e.col }, move[0], move[1]));
+    else grid.render();
+    showActiveCell();
+    grid.container.focus({ preventScroll: true });
+  };
+  // A formula missing closing parentheses gets them, as other spreadsheets do.
+  const tidyInput = (value: string) => {
+    if (!isFormula(value)) return value;
+    let depth = 0;
+    let quoted = false;
+    for (const ch of value) {
+      if (ch === '"') quoted = !quoted;
+      else if (!quoted && ch === '(') depth += 1;
+      else if (!quoted && ch === ')') depth -= 1;
+    }
+    return depth > 0 && !quoted ? value + ')'.repeat(depth) : value;
+  };
+
+  const editorFor = () => (document.activeElement === formulaInput ? formulaInput : cellEditor);
+  const syncEditors = (from: HTMLTextAreaElement) => {
+    const other = from === cellEditor ? formulaInput : cellEditor;
+    other.value = from.value;
+    positionEditor();
+    updateSuggest();
+  };
+  cellEditor.addEventListener('input', () => { refPick = undefined; syncEditors(cellEditor); });
+  formulaInput.addEventListener('focus', () => { if (!editing) startEdit(undefined, 'bar'); });
+  formulaInput.addEventListener('input', () => { refPick = undefined; syncEditors(formulaInput); });
+  formulaInput.addEventListener('blur', () => {
+    // Clicking into the cell editor or a suggestion keeps editing.
+    window.setTimeout(() => {
+      const focused = document.activeElement;
+      if (editing && focused !== cellEditor && focused !== formulaInput && !suggestList.contains(focused)) finishEdit(true);
+    });
+  });
+  cellEditor.addEventListener('blur', () => {
+    window.setTimeout(() => {
+      const focused = document.activeElement;
+      if (editing && focused !== cellEditor && focused !== formulaInput && !suggestList.contains(focused) && !grid.container.contains(focused)) finishEdit(true);
+    });
+  });
+
+  const editorKeydown = (event: KeyboardEvent) => {
+    const input = event.currentTarget as HTMLTextAreaElement;
+    if (!editing) return;
+    if (!suggestList.hidden) {
+      const items = [...suggestList.querySelectorAll<HTMLElement>('li')];
+      const current = items.findIndex((item) => item.getAttribute('aria-selected') === 'true');
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const next = (current + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+        items.forEach((item, i) => item.setAttribute('aria-selected', String(i === next)));
+        return;
+      }
+      if ((event.key === 'Tab' || event.key === 'Enter') && current >= 0) {
+        event.preventDefault();
+        acceptSuggestion(items[current].dataset.fn || '');
+        return;
+      }
+      if (event.key === 'Escape') { event.preventDefault(); hideSuggest(); return; }
+    }
+    if (event.key === 'Enter' && (event.altKey || (event.ctrlKey && !isMac))) {
+      event.preventDefault();
+      const start = input.selectionStart;
+      input.setRangeText('\n', start, input.selectionEnd, 'end');
+      syncEditors(input);
+      return;
+    }
+    if (event.key === 'Enter') { event.preventDefault(); finishEdit(true, [event.shiftKey ? -1 : 1, 0]); return; }
+    if (event.key === 'Tab') { event.preventDefault(); finishEdit(true, [0, event.shiftKey ? -1 : 1]); return; }
+    if (event.key === 'Escape') { event.preventDefault(); finishEdit(false); return; }
+    // Typing straight into a cell: arrows finish and move, unless it's a formula.
+    const arrows: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+    if (input === cellEditor && editing.typed && event.key in arrows && !input.value.startsWith('=') && !event.shiftKey) {
+      event.preventDefault();
+      finishEdit(true, arrows[event.key]);
+    }
+  };
+  cellEditor.addEventListener('keydown', editorKeydown);
+  formulaInput.addEventListener('keydown', editorKeydown);
+
+  // Clicking cells while writing a formula puts their address in it.
+  let refPick: { start: number; end: number; anchor: Point } | undefined;
+  const canPick = () => {
+    if (!editing || editing.tab !== active) return false;
+    const input = editorFor();
+    const text = input.value;
+    if (!text.startsWith('=')) return false;
+    const caret = input.selectionStart;
+    if (refPick && caret === refPick.end) return true;
+    return /[=(,+\-*/^&<>:;]\s*$/.test(text.slice(0, caret));
+  };
+  const pickReference = (at: Point, phase: 'down' | 'move' | 'up') => {
+    if (phase === 'down' && !canPick()) {
+      if (editing) finishEdit(true);
+      return false;
+    }
+    if (!editing) return false;
+    const input = editorFor();
+    if (phase === 'down') {
+      const caret = input.selectionStart;
+      const start = refPick && caret === refPick.end ? refPick.start : caret;
+      refPick = { start, end: caret, anchor: at };
+    }
+    if (!refPick) return true;
+    const a = refPick.anchor;
+    const text = a.row === at.row && a.col === at.col ? addr(at.row, at.col)
+      : `${addr(Math.min(a.row, at.row), Math.min(a.col, at.col))}:${addr(Math.max(a.row, at.row), Math.max(a.col, at.col))}`;
+    input.setRangeText(text, refPick.start, refPick.end, 'end');
+    refPick.end = refPick.start + text.length;
+    syncEditors(input);
+    hideSuggest();
+    input.focus({ preventScroll: true });
+    return true;
+  };
+
+  // --- Function suggestions ---
+  const hideSuggest = () => { suggestList.hidden = true; suggestList.replaceChildren(); };
+  const suggestToken = () => {
+    const input = editorFor();
+    if (!input.value.startsWith('=')) return undefined;
+    const before = input.value.slice(0, input.selectionStart);
+    const m = /(^=|[=(,+\-*/^&<>;\s])([A-Za-z][A-Za-z0-9.]*)$/.exec(before);
+    return m ? { word: m[2], start: before.length - m[2].length, end: input.selectionStart } : undefined;
+  };
+  const updateSuggest = () => {
+    const token = editing ? suggestToken() : undefined;
+    const word = token?.word.toUpperCase();
+    const names = word ? FUNCTION_NAMES.filter((name) => name.startsWith(word) && name !== word).slice(0, 8) : [];
+    if (!names.length) { hideSuggest(); return; }
+    suggestList.replaceChildren(...names.map((name, i) => {
+      const item = document.createElement('li');
+      item.dataset.fn = name;
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', String(i === 0));
+      const help = FUNCTION_HELP[name];
+      item.innerHTML = '<strong></strong><span></span>';
+      item.querySelector('strong')!.textContent = help?.[0] || `${name}()`;
+      item.querySelector('span')!.textContent = help?.[1] || '';
+      item.addEventListener('mousedown', (event) => { event.preventDefault(); acceptSuggestion(name); });
+      return item;
+    }));
+    suggestList.hidden = false;
+    const input = editorFor();
+    const rect = input.getBoundingClientRect();
+    const box = workspace.getBoundingClientRect();
+    suggestList.style.left = `${Math.max(4, rect.left - box.left)}px`;
+    suggestList.style.top = `${rect.bottom - box.top + 2}px`;
+  };
+  const acceptSuggestion = (name: string) => {
+    const token = suggestToken();
+    if (!token || !name) return;
+    const input = editorFor();
+    input.setRangeText(`${name}(`, token.start, token.end, 'end');
+    syncEditors(input);
+    hideSuggest();
+    input.focus();
+  };
+
+  // --- Keyboard on the grid ---
+  grid.container.addEventListener('keydown', (event) => {
+    if (event.target !== grid.container) return;
+    const mod = event.ctrlKey || event.metaKey;
+    const key = event.key;
+    if (key === 'Escape' && !findBar.hidden) { closeFind(); return; }
+    if (grid.handleNavKey(event)) { event.preventDefault(); return; }
+    if (key === 'Enter' || key === 'F2') { event.preventDefault(); startEdit(); return; }
+    if (key === 'Tab') { event.preventDefault(); grid.select(grid.step(grid.active, 0, event.shiftKey ? -1 : 1)); return; }
+    if (key === 'Delete' || key === 'Backspace') { event.preventDefault(); run('clear'); return; }
+    if (key === ' ' && event.shiftKey && !mod) { event.preventDefault(); selectRows(); return; }
+    if (key === ' ' && event.ctrlKey) { event.preventDefault(); selectCols(); return; }
+    if (mod && event.altKey && event.shiftKey && event.code === 'KeyM') { event.preventDefault(); run('toggleMerge'); return; }
+    if (mod && !event.altKey) {
+      const k = key.toLowerCase();
+      const id = k === 'z' ? (event.shiftKey ? 'redo' : 'undo') : k === 'y' ? 'redo'
+        : k === 'b' ? 'bold' : k === 'i' ? 'italic' : k === 'u' ? 'underline'
+          : k === 'x' && event.shiftKey ? 'strike' : k === 'd' ? 'fillDown' : k === 'r' ? 'fillRight'
+            : k === 'a' ? 'selectAll' : k === '\\' ? 'clearFormat' : k === '`' ? 'showFormulas'
+              : k === ';' ? 'insertDate'
+                : event.shiftKey && (event.code === 'Digit1') ? 'fmtNumber'
+                  : event.shiftKey && (event.code === 'Digit3') ? 'fmtDate'
+                    : event.shiftKey && (event.code === 'Digit4') ? 'fmtCurrency'
+                      : event.shiftKey && (event.code === 'Digit5') ? 'fmtPercent'
+                        : undefined;
+      if (id) { event.preventDefault(); run(id); }
+      return;
+    }
+    if (!mod && !event.altKey && key.length === 1) {
+      event.preventDefault();
+      startEdit(key);
+    }
+  });
+  // Typing into a cell on a phone: the on-screen keyboard sends input, not keys.
+  grid.container.addEventListener('beforeinput', (event) => {
+    if (editing || event.target !== grid.container) return;
+    const data = (event as InputEvent).data;
+    if (data) { event.preventDefault(); startEdit(data); }
+  });
+
+  const selectRows = () => {
+    const r = grid.range();
+    grid.select({ row: r.r1, col: 0 }, { row: r.r2, col: grid.colCount - 1 });
+  };
+  const selectCols = () => {
+    const r = grid.range();
+    grid.select({ row: 0, col: r.c1 }, { row: Math.max(grid.rowCount - 1, usedExtent(tab()).rows), col: r.c2 });
+  };
+
+  // The name box: type a cell or range to go there.
+  nameBox.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { showActiveCell(); grid.container.focus(); return; }
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    const text = nameBox.value.trim().toUpperCase();
+    const [a, b] = text.split(':');
+    const p1 = parseAddr(a || '');
+    const p2 = b ? parseAddr(b) : p1;
+    if (!p1 || !p2) { setStatus(`“${nameBox.value}” isn't a cell like B4 or a range like A1:C10.`); return; }
+    grid.select(p1, p2);
+    grid.container.focus();
+  });
+  nameBox.addEventListener('focus', () => nameBox.select());
+
+  // --- Clipboard ---
+  let clip: (Clip & { text: string; tab: number }) | undefined;
+  const clipText = (range: Range) => {
+    const { r1, r2, c1, c2 } = normalize(range);
+    const rows: string[][] = [];
+    for (let r = r1; r <= r2; r += 1) {
+      const row: string[] = [];
+      for (let c = c1; c <= c2; c += 1) {
+        const cell = tab().cells[addr(r, c)];
+        row.push(cell ? displayOf(engine.result(active, r, c), cell.s).text : '');
+      }
+      rows.push(row);
+    }
+    return rows;
+  };
+  const tsv = (rows: string[][]) => rows.map((row) => row.map((v) => (/[\t\n"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join('\t')).join('\n');
+  const htmlTable = (rows: string[][]) => `<table>${rows.map((row) => `<tr>${row.map((v) => `<td>${v.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</td>`).join('')}</tr>`).join('')}</table>`;
+  const copySelection = (cut: boolean) => {
+    const range = grid.range();
+    const usedRows = usedExtent(tab());
+    const bounded = { ...range, r2: Math.min(range.r2, Math.max(range.r1, usedRows.rows)), c2: Math.min(range.c2, Math.max(range.c1, usedRows.cols)) };
+    const rows = clipText(bounded);
+    clip = { ...copyClip(tab(), bounded), cut, text: tsv(rows), tab: active };
+    return { text: clip.text, html: htmlTable(rows) };
+  };
+  const pasteText = (text: string, valuesOnly: boolean) => {
+    const target = grid.range();
+    // Our own copy: formulas and formatting come along.
+    if (clip && text.replace(/\r\n/g, '\n') === clip.text) {
+      const source = clip;
+      change(() => {
+        const height = source.cells.length;
+        const width = Math.max(1, ...source.cells.map((row) => row.length));
+        // One copied cell (or block) over a bigger selection fills it.
+        const tall = target.r2 - target.r1 + 1;
+        const wide = target.c2 - target.c1 + 1;
+        const repeatRows = !source.cut && tall % height === 0 ? tall / height : 1;
+        const repeatCols = !source.cut && wide % width === 0 ? wide / width : 1;
+        for (let i = 0; i < repeatRows; i += 1) for (let j = 0; j < repeatCols; j += 1) {
+          pasteClip(tab(), source, target.r1 + i * height, target.c1 + j * width, valuesOnly);
+        }
+        if (source.cut) {
+          const from = workbook.tabs[source.tab];
+          source.cells.forEach((row, i) => row.forEach((_cell, j) => {
+            const r = source.from.row + i;
+            const c = source.from.col + j;
+            const inside = source.tab === active && r >= target.r1 && r < target.r1 + height && c >= target.c1 && c < target.c1 + width;
+            if (!inside) setCell(from, r, c, undefined);
+          }));
+        }
+        if (valuesOnly) {
+          // Formulas become the values they showed.
+          for (let i = 0; i < height; i += 1) for (let j = 0; j < width; j += 1) {
+            const cell = source.cells[i]?.[j];
+            if (cell && isFormula(cell.v)) {
+              const r = target.r1 + i;
+              const c = target.c1 + j;
+              const shown = displayOf(engine.result(source.tab, source.from.row + i, source.from.col + j), cell.s).text;
+              setCell(tab(), r, c, { v: shown, s: tab().cells[addr(r, c)]?.s });
+            }
+          }
+        }
+        grid.selectRange({ r1: target.r1, c1: target.c1, r2: target.r1 + Math.max(height * repeatRows, 1) - 1, c2: target.c1 + Math.max(width * repeatCols, 1) - 1 }, false);
+      });
+      if (source.cut) clip = undefined;
+      return;
+    }
+    const rows = parseCsv(text.replace(/\r\n/g, '\n').replace(/\n$/, ''), '\t');
+    if (!rows.length) return;
+    change(() => {
+      const fillAll = rows.length === 1 && rows[0].length === 1;
+      if (fillAll) {
+        for (let r = target.r1; r <= Math.min(target.r2, MAX_ROWS - 1); r += 1) for (let c = target.c1; c <= target.c2; c += 1) {
+          setCell(tab(), r, c, { v: rows[0][0], s: tab().cells[addr(r, c)]?.s });
+        }
+        return;
+      }
+      rows.forEach((row, i) => row.forEach((value, j) => {
+        const r = target.r1 + i;
+        const c = target.c1 + j;
+        if (r < MAX_ROWS && c < MAX_COLS) setCell(tab(), r, c, { v: value, s: tab().cells[addr(r, c)]?.s });
+      }));
+      grid.selectRange({ r1: target.r1, c1: target.c1, r2: target.r1 + rows.length - 1, c2: target.c1 + Math.max(...rows.map((row) => row.length)) - 1 }, false);
+    });
+  };
+  const gridHasFocus = () => document.activeElement === grid.container;
+  let pasteValuesNext = false;
+  document.addEventListener('copy', (event) => {
+    if (!gridHasFocus() || editing) return;
+    const { text, html } = copySelection(false);
+    event.clipboardData?.setData('text/plain', text);
+    event.clipboardData?.setData('text/html', html);
+    event.preventDefault();
+  });
+  document.addEventListener('cut', (event) => {
+    if (!gridHasFocus() || editing) return;
+    const { text, html } = copySelection(true);
+    event.clipboardData?.setData('text/plain', text);
+    event.clipboardData?.setData('text/html', html);
+    event.preventDefault();
+  });
+  document.addEventListener('paste', (event) => {
+    if (!gridHasFocus() || editing) return;
+    event.preventDefault();
+    pasteText(event.clipboardData?.getData('text/plain') || '', pasteValuesNext);
+    pasteValuesNext = false;
+  });
+  // Mod+Shift+V: let the browser fire a paste, and take values only.
+  document.addEventListener('keydown', (event) => {
+    if (gridHasFocus() && (event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'v') pasteValuesNext = true;
+  }, true);
+
+  // --- Formatting ---
+  const applyStyle = (update: (style: CellStyle) => CellStyle) => change(() => setStyle(tab(), grid.range(), update));
+  const toggle = (key: 'b' | 'i' | 'u' | 's') => {
+    const on = !styleAt(grid.active)?.[key];
+    applyStyle((s) => ({ ...s, [key]: on }));
+  };
+  const setFormat = (fmt: NumberFormat) => applyStyle((s) => ({ ...s, fmt: fmt === 'auto' ? undefined : fmt, dp: undefined }));
+  const shiftDecimals = (delta: number) => {
+    const p = grid.active;
+    const result = engine.result(active, p.row, p.col);
+    const style = styleAt(p);
+    const current = style?.dp ?? result.hint?.dp ?? (typeof result.value === 'number'
+      ? (style?.fmt === 'currency' || style?.fmt === 'number' || style?.fmt === 'percent' ? 2 : (numberText(result.value).split('.')[1]?.length ?? 0)) : 0);
+    const dp = Math.max(0, Math.min(10, current + delta));
+    applyStyle((s) => ({ ...s, dp }));
+  };
+
+  // --- Merged cells ---
+  const selectionMerged = () => { const r = grid.range(); return grid.merges().some((m) => rectsOverlap(m, r)); };
+  const selectionIsOneMerge = () => {
+    const r = grid.range();
+    return grid.merges().some((m) => m.r1 === r.r1 && m.r2 === r.r2 && m.c1 === r.c1 && m.c2 === r.c2);
+  };
+  const mergeSelection = async () => {
+    if (!mergingOn) return;
+    const r = grid.range();
+    const blocked = mergeBlocker(tab(), r);
+    if (blocked) { setStatus(blocked); return; }
+    if (mergeLosesContent(tab(), r)) {
+      const ok = await confirmDialog('Merging keeps only the top-left cell\u2019s value and deletes the values in the other cells.', {
+        title: 'Merge cells?', confirmLabel: 'Merge', danger: true,
+      });
+      if (!ok) return;
+    }
+    let merged: Range | undefined;
+    if (change(() => { merged = mergeCells(tab(), r); }) && merged) {
+      grid.selectRange(merged);
+      setStatus(`Merged ${rectAddr(merged)}. Press ${keyLabel('Mod+Z')} to undo.`);
+    }
+  };
+  const unmergeSelection = () => {
+    const r = grid.range();
+    let count = 0;
+    if (change(() => { count = unmergeCells(tab(), r); })) {
+      grid.selectRange(r);
+      setStatus(count === 1 ? 'Unmerged the cells.' : `Unmerged ${count} groups of cells.`);
+    }
+  };
+
+  const updateToolbar = () => {
+    const style = styleAt(grid.active);
+    const pressed = (action: string, on: boolean) => toolbar.querySelector(`[data-action="${action}"]`)?.setAttribute('aria-pressed', String(on));
+    pressed('bold', Boolean(style?.b));
+    pressed('italic', Boolean(style?.i));
+    pressed('underline', Boolean(style?.u));
+    pressed('strike', Boolean(style?.s));
+    pressed('alignLeft', style?.align === 'left');
+    pressed('alignCenter', style?.align === 'center');
+    pressed('alignRight', style?.align === 'right');
+    pressed('fmtCurrency', style?.fmt === 'currency');
+    pressed('fmtPercent', style?.fmt === 'percent');
+    pressed('showFormulas', state.showFormulas);
+    pressed('freezeRow', Boolean(tab().frozenRows));
+    // The merge button shows when merging is on, and otherwise only on a merge, so it can be undone.
+    const merged = selectionMerged();
+    const mergeButton = toolbar.querySelector<HTMLButtonElement>('[data-action="toggleMerge"]');
+    if (mergeButton) mergeButton.hidden = !mergingOn && !merged;
+    pressed('toggleMerge', merged);
+    formatSelect.value = style?.fmt || 'auto';
+    $('[data-sheet-color-bar]').style.background = style?.color || 'var(--ink)';
+    $('[data-sheet-fill-bar]').style.background = style?.fill || 'transparent';
+    const undoButton = toolbar.querySelector<HTMLButtonElement>('[data-action="undo"]');
+    const redoButton = toolbar.querySelector<HTMLButtonElement>('[data-action="redo"]');
+    if (undoButton) undoButton.disabled = !undoStack.length;
+    if (redoButton) redoButton.disabled = !redoStack.length;
+  };
+
+  // Sum, average and count of the selection, like other spreadsheets show.
+  const updateSummary = () => {
+    const r = grid.range();
+    const cells = (r.r2 - r.r1 + 1) * (r.c2 - r.c1 + 1);
+    if (cells < 2) { summary.textContent = ''; return; }
+    const used = usedExtent(tab());
+    let sum = 0;
+    let count = 0;
+    let filled = 0;
+    for (let row = r.r1; row <= Math.min(r.r2, used.rows); row += 1) {
+      for (let col = r.c1; col <= Math.min(r.c2, used.cols); col += 1) {
+        if (!tab().cells[addr(row, col)]) continue;
+        const v = engine.value(active, row, col);
+        if (v !== null && v !== '') filled += 1;
+        if (typeof v === 'number') { sum += v; count += 1; }
+      }
+    }
+    const n = (x: number) => Number(x.toPrecision(12)).toLocaleString(undefined, { maximumFractionDigits: 10 });
+    summary.textContent = count ? `Sum: ${n(sum)} · Average: ${n(sum / count)} · Count: ${count}` : filled ? `Count: ${filled}` : '';
+  };
+
+  // --- Tabs ---
+  const switchTab = (index: number) => {
+    if (editing) finishEdit(true);
+    if (index === active || index < 0 || index >= workbook.tabs.length) return;
+    active = index;
+    grid.resetSize();
+    grid.container.scrollTo(0, 0);
+    renderTabs();
+    grid.select({ row: 0, col: 0 });
+    if (findState.query) runFind(false);
+  };
+  const renameActiveTab = async (index = active) => {
+    const name = await promptDialog('Enter a new name for the tab.', workbook.tabs[index].name, { title: 'Rename sheet', confirmLabel: 'Rename' });
+    if (!name?.trim()) return;
+    change(() => { renameTab(workbook, index, name); });
+  };
+  const tabMenu = (x: number, y: number, index: number) => {
+    showContextMenu(x, y, [
+      { id: 'rename', label: 'Rename' },
+      { id: 'duplicate', label: 'Duplicate' },
+      { id: 'delete', label: 'Delete' },
+      'separator',
+      { id: 'left', label: 'Move left' },
+      { id: 'right', label: 'Move right' },
+    ], {
+      state: (id) => ({ enabled: id === 'delete' ? workbook.tabs.length > 1 : id === 'left' ? index > 0 : id === 'right' ? index < workbook.tabs.length - 1 : true }),
+      run: async (id) => {
+        if (id === 'rename') void renameActiveTab(index);
+        if (id === 'duplicate') { let at = index; if (change(() => { at = duplicateTab(workbook, index); })) switchTab(at); }
+        if (id === 'delete') {
+          if (!await confirmDialog('Formulas that use it will show #REF!. Undo brings it back.', { title: `Delete the sheet “${workbook.tabs[index].name}”?`, confirmLabel: 'Delete sheet', danger: true })) return;
+          change(() => { deleteTab(workbook, index); active = Math.min(active, workbook.tabs.length - 1); });
+          grid.resetSize();
+        }
+        if (id === 'left' || id === 'right') {
+          const to = index + (id === 'left' ? -1 : 1);
+          change(() => { moveTab(workbook, index, to); if (active === index) active = to; else if (active === to) active = index; });
+        }
+      },
+    });
+  };
+  const renderTabs = () => {
+    tabsList.replaceChildren(...workbook.tabs.map((t, i) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'sheet-tab';
+      button.setAttribute('role', 'tab');
+      button.setAttribute('aria-selected', String(i === active));
+      button.title = 'Double-click to rename; right-click for more';
+      button.append(t.name);
+      const caret = document.createElement('span');
+      caret.className = 'sheet-tab__menu';
+      caret.innerHTML = '<i class="fa-solid fa-caret-down" aria-hidden="true"></i>';
+      caret.setAttribute('aria-label', `Options for ${t.name}`);
+      button.append(caret);
+      button.addEventListener('click', (event) => {
+        if ((event.target as HTMLElement).closest('.sheet-tab__menu')) {
+          const rect = button.getBoundingClientRect();
+          tabMenu(rect.left, rect.top - 180, i);
+          return;
+        }
+        switchTab(i);
+      });
+      button.addEventListener('dblclick', () => renameActiveTab(i));
+      button.addEventListener('contextmenu', (event) => { event.preventDefault(); tabMenu(event.clientX, event.clientY - 180, i); });
+      return button;
+    }));
+    tabsList.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
+
+  // --- Find and replace ---
+  const findBar = $('[data-find-bar]');
+  const findInput = $<HTMLInputElement>('[data-find-input]');
+  const replaceInput = $<HTMLInputElement>('[data-replace-input]');
+  const findCount = $('[data-find-count]');
+  const runFind = (jump: boolean) => {
+    findState.query = findInput.value;
+    findState.matchCase = $<HTMLInputElement>('[data-find-case]').checked;
+    findState.matches = [];
+    matchKeys.clear();
+    if (findState.query) {
+      const q = findState.matchCase ? findState.query : findState.query.toLowerCase();
+      const norm = (s: string) => (findState.matchCase ? s : s.toLowerCase());
+      for (const [key, cell] of Object.entries(tab().cells)) {
+        const p = parseAddr(key)!;
+        const shown = displayOf(engine.result(active, p.row, p.col), cell.s).text;
+        if (norm(shown).includes(q) || norm(cell.v).includes(q)) { findState.matches.push(p); matchKeys.add(`${p.row}:${p.col}`); }
+      }
+      findState.matches.sort((a, b) => a.row - b.row || a.col - b.col);
+    }
+    if (jump) {
+      const a = grid.active;
+      const next = findState.matches.findIndex((m) => m.row > a.row || (m.row === a.row && m.col >= a.col));
+      findState.index = findState.matches.length ? (next < 0 ? 0 : next) : -1;
+      if (findState.index >= 0) grid.select(findState.matches[findState.index]);
+    } else if (findState.index >= findState.matches.length) findState.index = findState.matches.length - 1;
+    findCount.textContent = findState.query ? (findState.matches.length ? `${findState.index + 1} of ${findState.matches.length}` : 'No results') : '';
+    grid.render();
+  };
+  const stepFind = (delta: number) => {
+    if (!findState.matches.length) return;
+    findState.index = (findState.index + delta + findState.matches.length) % findState.matches.length;
+    grid.select(findState.matches[findState.index]);
+    findCount.textContent = `${findState.index + 1} of ${findState.matches.length}`;
+  };
+  const openFind = () => { findBar.hidden = false; findInput.focus(); findInput.select(); };
+  const closeFind = () => {
+    findBar.hidden = true;
+    findInput.value = '';
+    findState.query = '';
+    findState.matches = [];
+    matchKeys.clear();
+    grid.render();
+    grid.container.focus();
+  };
+  const replaceIn = (p: Point) => {
+    const cell = tab().cells[addr(p.row, p.col)];
+    if (!cell) return;
+    const flags = findState.matchCase ? 'g' : 'gi';
+    const pattern = new RegExp(findState.query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags);
+    const v = cell.v.replace(pattern, () => replaceInput.value);
+    if (v !== cell.v) setCell(tab(), p.row, p.col, { v, s: cell.s });
+  };
+  findInput.addEventListener('input', () => runFind(true));
+  findInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') { event.preventDefault(); stepFind(event.shiftKey ? -1 : 1); }
+    if (event.key === 'Escape') { event.preventDefault(); closeFind(); }
+  });
+  replaceInput.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); closeFind(); } });
+  $('[data-find-next]').addEventListener('click', () => stepFind(1));
+  $('[data-find-prev]').addEventListener('click', () => stepFind(-1));
+  $('[data-find-close]').addEventListener('click', closeFind);
+  $('[data-find-case]').addEventListener('change', () => runFind(true));
+  $('[data-replace-one]').addEventListener('click', () => {
+    const p = findState.matches[findState.index];
+    if (!p) return;
+    change(() => replaceIn(p));
+    runFind(false);
+    stepFind(0);
+  });
+  $('[data-replace-all]').addEventListener('click', () => {
+    const count = findState.matches.length;
+    if (!count) return;
+    change(() => { for (const p of findState.matches) replaceIn(p); });
+    setStatus(`Replaced in ${count} cell${count === 1 ? '' : 's'}.`);
+    runFind(false);
+  });
+
+  // --- Folders and tags ---
+  const folders = new Map<string, Folder>();
+  const tags = new Map<string, Tag>();
+  const folderButton = $<HTMLButtonElement>('[data-doc-folder]');
+  const tagButton = $<HTMLButtonElement>('[data-doc-tag-button]');
+  let organizeLoad: Promise<void> | undefined;
+  const loadOrganize = () => {
+    organizeLoad ??= Promise.all([store.listFolders(), store.listTags()]).then(([folderRecords, tagRecords]) => {
+      for (const folder of folderRecords.map(folderFrom)) folders.set(folder.rkey, folder);
+      for (const t of tagRecords.map(tagFrom)) tags.set(t.rkey, t);
+      renderOrganize();
+    }, (error) => { organizeLoad = undefined; throw error; });
+    return organizeLoad;
+  };
+  const renderOrganize = () => {
+    const path = folderAncestors(folders, state.folder);
+    const folder = path[path.length - 1];
+    const folderName = $('[data-doc-folder-name]');
+    folderName.textContent = folder?.name || '';
+    folderName.hidden = !folder;
+    folderButton.title = folder ? `In ${path.map((f) => f.name).join(' › ')}. Move to another folder` : 'Move to folder';
+    $('[data-doc-tags]').replaceChildren(...state.tags.flatMap((key) => {
+      const t = tags.get(key);
+      return t ? [tagChip(t, { onRemove: () => setTags(state.tags.filter((k) => k !== key)) })] : [];
+    }));
+  };
+  const fileSheet = () => { renderOrganize(); markDirty(); void sync(); };
+  const setTags = (next: string[]) => { state.tags = next; fileSheet(); };
+  const openFolderPicker = async () => {
+    try { await loadOrganize(); } catch (error) { setStatus(`Folders couldn't load: ${errorMessage(error)}`); return; }
+    showFolderPicker(folderButton, {
+      folders,
+      current: state.folder && folders.has(state.folder) ? state.folder : undefined,
+      onPick: (folder) => { state.folder = folder; fileSheet(); },
+      onCreate: async (name) => { const folder = await createFolder(store, name); folders.set(folder.rkey, folder); return folder; },
+      onError: (error) => setStatus(errorMessage(error)),
+    });
+  };
+  const openTagPicker = async () => {
+    try { await loadOrganize(); } catch (error) { setStatus(`Tags couldn't load: ${errorMessage(error)}`); return; }
+    showTagPicker(tagButton, {
+      tags: () => [...tags.values()],
+      selected: () => new Set(state.tags),
+      onToggle: (key, on) => setTags(on ? [...state.tags.filter((k) => k !== key), key] : state.tags.filter((k) => k !== key)),
+      onCreate: async (name) => { const t = await createTag(store, name, nextTagColor([...tags.values()])); tags.set(t.rkey, t); return t; },
+      onError: (error) => setStatus(errorMessage(error)),
+    });
+  };
+
+  // --- Title ---
+  const showTitle = () => {
+    if (document.activeElement !== titleInput) titleInput.value = state.title;
+    document.title = `${state.title || 'Untitled spreadsheet'} — ${APP_NAME}`;
+  };
+  const commitTitle = () => {
+    const title = titleInput.value.trim().slice(0, 500);
+    if (title === state.title) return;
+    state.title = title;
+    showTitle();
+    markDirty();
+    void sync();
+  };
+  titleInput.addEventListener('change', commitTitle);
+  titleInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') { event.preventDefault(); commitTitle(); grid.container.focus(); }
+    if (event.key === 'Escape') { titleInput.value = state.title; grid.container.focus(); }
+  });
+
+  // --- Saving ---
+  const sheetRecord = (now: string) => {
+    const record: Record<string, unknown> = {
+      createdAt: state.createdAt || now,
+      updatedAt: now,
+      title: state.title,
+      workbook,
+    };
+    if (state.folder) record.folder = state.folder;
+    if (state.tags.length) record.tags = state.tags;
+    if (state.form) record.form = state.form;
+    return record;
+  };
+  const backupKey = `docs:sheet-backup:${did}:${rkey}`;
+  const writeBackup = () => {
+    if (state.deleted) return;
+    try { localStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), record: sheetRecord(new Date().toISOString()) })); } catch { /* full or unavailable */ }
+  };
+  const loadBackup = (): { savedAt: number; record: Record<string, unknown> } | undefined => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(backupKey) || 'null') as { savedAt?: unknown; record?: unknown } | null;
+      if (!parsed || typeof parsed.savedAt !== 'number' || !parsed.record || typeof parsed.record !== 'object') return undefined;
+      return { savedAt: parsed.savedAt, record: parsed.record as Record<string, unknown> };
+    } catch { return undefined; }
+  };
+  const clearBackup = () => { try { localStorage.removeItem(backupKey); } catch { /* ignore */ } };
+  let backupTimer: number | undefined;
+  function queueBackup() {
+    if (backupTimer) window.clearTimeout(backupTimer);
+    backupTimer = window.setTimeout(writeBackup, 1000);
+  }
+
+  let inFlight: Promise<void> | undefined;
+  const sync = (manual = false): Promise<void> => {
+    if (state.deleted) return Promise.resolve();
+    if (inFlight) {
+      if (!manual) return inFlight.catch(() => {});
+      return inFlight.catch(() => {}).then(() => (state.version !== state.savedVersion ? sync(true) : undefined));
+    }
+    const runSave = saveOnce(manual).finally(() => { inFlight = undefined; });
+    inFlight = runSave;
+    return runSave;
+  };
+  const saveOnce = async (manual: boolean) => {
+    state.syncing = true;
+    const versionAtStart = state.version;
+    setStatus('Saving…');
+    try {
+      const now = new Date().toISOString();
+      state.createdAt = state.createdAt || now;
+      const record = sheetRecord(now);
+      const size = new TextEncoder().encode(JSON.stringify(record)).length;
+      if (size > RECORD_BYTE_BUDGET) {
+        throw new Error(`This spreadsheet is too large to save (${Math.round(size / 1024)} KB; your PDS takes about ${Math.round(RECORD_BYTE_BUDGET / 1024)} KB). Remove some cells or formatting, or split it into two spreadsheets. Your changes are kept in this browser for now.`);
+      }
+      await store.putSheet(rkey, record);
+      state.exists = true;
+      state.savedVersion = versionAtStart;
+      if (state.version === state.savedVersion) clearBackup();
+      const time = new Date().toLocaleTimeString(undefined, { timeStyle: 'short' });
+      if (!share.known) await share.load();
+      if (share.shared) {
+        try {
+          await share.publish(workbook as unknown as Record<string, unknown>, now);
+          setStatus(`Saved at ${time} · shared copy updated`);
+        } catch (error) {
+          setStatus(`Saved at ${time}, but the shared copy couldn't be updated: ${errorMessage(error)}`);
+        }
+      } else setStatus(`Saved at ${time}`);
+    } catch (error) {
+      writeBackup();
+      setStatus(errorMessage(error) || 'The spreadsheet could not be saved.');
+      if (manual) throw error;
+    } finally {
+      state.syncing = false;
+    }
+  };
+
+  const makeCopy = async () => {
+    try {
+      if (!state.exists || state.version !== state.savedVersion) await sync(true);
+      setStatus('Making a copy…');
+      const copyKey = createTid();
+      const now = new Date().toISOString();
+      // A copy isn't linked to the form.
+      const { form: _form, ...copy } = sheetRecord(now);
+      await store.putSheet(copyKey, { ...copy, createdAt: now, title: `Copy of ${state.title || 'Untitled spreadsheet'}` });
+      window.location.assign(sheetPath(copyKey));
+    } catch (error) {
+      setStatus(`Could not make a copy: ${errorMessage(error)}`);
+    }
+  };
+
+  const deleteSheet = async () => {
+    if (!await confirmDialog('This deletes the spreadsheet and its version history. This cannot be undone.', { title: 'Delete this spreadsheet?', confirmLabel: 'Delete', danger: true })) return;
+    state.deleted = true;
+    if (backupTimer) window.clearTimeout(backupTimer);
+    setStatus('Deleting…');
+    try {
+      await inFlight?.catch(() => {});
+      if (state.exists) await store.deleteSheet(rkey);
+      clearBackup();
+      state.savedVersion = state.version;
+      window.location.assign(SHEETS_PATH);
+    } catch (error) {
+      state.deleted = false;
+      setStatus(errorMessage(error));
+    }
+  };
+
+  // --- Import and download ---
+  const isBlankWorkbook = () => workbook.tabs.length === 1 && !Object.keys(workbook.tabs[0].cells).length;
+  const importInto = async (file: File) => {
+    setStatus(`Importing ${file.name}…`);
+    const { tabs: imported, truncated } = await tabsFromFile(file);
+    const replace = isBlankWorkbook();
+    change(() => {
+      if (replace) workbook.tabs = [];
+      for (const t of imported) {
+        t.name = uniqueTabName(workbook, t.name);
+        workbook.tabs.push(t);
+      }
+      active = replace ? 0 : workbook.tabs.length - imported.length;
+    });
+    if (!state.title) {
+      state.title = file.name.replace(/\.[^.]+$/, '');
+      showTitle();
+    }
+    grid.resetSize();
+    grid.select({ row: 0, col: 0 });
+    setStatus(`Imported ${file.name}${truncated ? ` (only the first ${MAX_ROWS.toLocaleString()} rows and ${MAX_COLS} columns)` : ''}. Press ${keyLabel('Mod+Z')} to undo.`);
+  };
+  const importInput = $<HTMLInputElement>('[data-sheet-import-file]');
+  importInput.addEventListener('change', () => {
+    const file = importInput.files?.[0];
+    importInput.value = '';
+    if (file) importInto(file).catch((error) => setStatus(`Could not import ${file.name}: ${errorMessage(error)}`));
+  });
+  const downloadXlsx = async () => {
+    setStatus('Preparing the Excel file…');
+    try {
+      const { workbookToXlsx } = await import('./xlsx.ts');
+      const bytes = workbookToXlsx(workbook, state.title || 'Untitled spreadsheet');
+      downloadBlob(new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), safeFileName(state.title, 'xlsx'));
+      setStatus('Downloaded as Excel.');
+    } catch (error) {
+      setStatus(`Could not make the Excel file: ${errorMessage(error)}`);
+    }
+  };
+  const downloadCsv = () => {
+    const csv = toCsv(tabDisplayRows(workbook, active, engine));
+    const name = workbook.tabs.length > 1 ? `${state.title || 'Untitled spreadsheet'} - ${tab().name}` : state.title;
+    downloadBlob(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }), safeFileName(name, 'csv'));
+  };
+
+  // --- Dialogs ---
+  page.querySelectorAll<HTMLButtonElement>('[data-dialog-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog')?.close()));
+  page.querySelectorAll<HTMLDialogElement>('dialog').forEach((dialog) => {
+    dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
+    dialog.addEventListener('close', () => { if (!editing) grid.container.focus({ preventScroll: true }); });
+  });
+  const shortcutList = $('[data-shortcut-list]');
+  for (const [label, keys] of mergingOn ? [...SHORTCUTS, ['Merge or unmerge cells', 'Mod+Alt+Shift+M'] as [string, string]] : SHORTCUTS) {
+    const row = document.createElement('div');
+    const dt = document.createElement('dt');
+    dt.textContent = label;
+    const dd = document.createElement('dd');
+    keys.split(' / ').forEach((combo, i) => {
+      if (i) dd.append(' / ');
+      const kbd = document.createElement('kbd');
+      kbd.textContent = combo.length === 1 ? combo : keyLabel(combo);
+      dd.append(kbd);
+    });
+    row.append(dt, dd);
+    shortcutList.append(row);
+  }
+  const functionsDialog = $<HTMLDialogElement>('[data-functions-dialog]');
+  const functionsSearch = $<HTMLInputElement>('[data-functions-search]');
+  const functionsList = $('[data-functions-list]');
+  const renderFunctions = () => {
+    const q = functionsSearch.value.trim().toUpperCase();
+    functionsList.replaceChildren(...FUNCTION_NAMES.filter((name) => !q || name.includes(q) || (FUNCTION_HELP[name]?.[1] || '').toUpperCase().includes(q)).map((name) => {
+      const item = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.innerHTML = '<code></code><span></span>';
+      b.querySelector('code')!.textContent = FUNCTION_HELP[name]?.[0] || `${name}()`;
+      b.querySelector('span')!.textContent = FUNCTION_HELP[name]?.[1] || '';
+      b.addEventListener('click', () => { functionsDialog.close(); insertFunction(name); });
+      item.append(b);
+      return item;
+    }));
+  };
+  functionsSearch.addEventListener('input', renderFunctions);
+  functionsSearch.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') { event.preventDefault(); functionsList.querySelector('button')?.click(); }
+  });
+  // Starts a formula with this function in the active cell, over the
+  // selection when there's a range selected (or the numbers above).
+  const insertFunction = (name: string) => {
+    const r = grid.range();
+    let target = grid.active;
+    let arg = '';
+    if (r.r1 !== r.r2 || r.c1 !== r.c2) {
+      arg = `${addr(r.r1, r.c1)}:${addr(r.r2, r.c2)}`;
+      target = r.r1 === r.r2 ? { row: r.r1, col: Math.min(MAX_COLS - 1, r.c2 + 1) } : { row: Math.min(MAX_ROWS - 1, r.r2 + 1), col: r.c1 };
+    } else if (['SUM', 'AVERAGE', 'COUNT', 'MAX', 'MIN'].includes(name)) {
+      // The run of numbers just above, as AutoSum does.
+      let top = target.row - 1;
+      while (top >= 0 && typeof engine.value(active, top, target.col) === 'number') top -= 1;
+      if (top < target.row - 1) arg = `${addr(top + 1, target.col)}:${addr(target.row - 1, target.col)}`;
+    }
+    grid.select(target);
+    startEdit(`=${name}(${arg}`);
+    if (!arg) return;
+    cellEditor.value = `=${name}(${arg})`;
+    syncEditors(cellEditor);
+    cellEditor.setSelectionRange(cellEditor.value.length - 1, cellEditor.value.length - 1);
+  };
+
+  const pickColor = (input: HTMLInputElement) => { input.click(); };
+  colorInput.addEventListener('input', () => applyStyle((s) => ({ ...s, color: colorInput.value })));
+  fillInput.addEventListener('input', () => applyStyle((s) => ({ ...s, fill: fillInput.value })));
+  formatSelect.addEventListener('change', () => { setFormat(formatSelect.value as NumberFormat); grid.container.focus(); });
+
+  // --- Context menu ---
+  const showCellMenu = (x: number, y: number) => {
+    const r = grid.range();
+    const rows = r.r2 - r.r1 + 1;
+    const cols = r.c2 - r.c1 + 1;
+    showContextMenu(x, y, [
+      { id: 'cut', label: 'Cut' }, { id: 'copy', label: 'Copy' }, { id: 'paste', label: 'Paste' },
+      'separator',
+      ...(mergingOn && (rows > 1 || cols > 1) && !selectionIsOneMerge() ? [{ id: 'mergeCells', label: 'Merge cells' }] : []),
+      ...(selectionMerged() ? [{ id: 'unmergeCells', label: 'Unmerge cells' }] : []),
+      ...((mergingOn && (rows > 1 || cols > 1) && !selectionIsOneMerge()) || selectionMerged() ? ['separator' as const] : []),
+      { id: 'rowAbove', label: `Insert ${rows > 1 ? `${rows} rows` : 'row'} above` }, { id: 'rowBelow', label: `Insert ${rows > 1 ? `${rows} rows` : 'row'} below` },
+      { id: 'colLeft', label: `Insert ${cols > 1 ? `${cols} columns` : 'column'} left` }, { id: 'colRight', label: `Insert ${cols > 1 ? `${cols} columns` : 'column'} right` },
+      'separator',
+      { id: 'deleteRows', label: rows > 1 ? `Delete rows ${r.r1 + 1}–${r.r2 + 1}` : `Delete row ${r.r1 + 1}` },
+      { id: 'deleteCols', label: cols > 1 ? `Delete columns ${colName(r.c1)}–${colName(r.c2)}` : `Delete column ${colName(r.c1)}` },
+      { id: 'clear', label: 'Delete values' },
+      'separator',
+      { id: 'sortAsc', label: 'Sort A → Z' }, { id: 'sortDesc', label: 'Sort Z → A' },
+    ], handlers);
+  };
+
+  // --- Actions ---
+  const versionsPanel = $('[data-doc-versions]');
+  const versionsOpen = () => !$('[data-version-viewer]').hidden;
+  const clipboardAction = async (id: 'cut' | 'copy' | 'paste') => {
+    try {
+      if (id === 'paste') { pasteText(await navigator.clipboard.readText(), false); return; }
+      const { text } = copySelection(id === 'cut');
+      await navigator.clipboard.writeText(text);
+    } catch {
+      setStatus(`Your browser didn't allow that from the menu. Use ${keyLabel(`Mod+${id === 'cut' ? 'X' : id === 'copy' ? 'C' : 'V'}`)} instead.`);
+    }
+  };
+  const freeze = (key: 'frozenRows' | 'frozenCols', count: number) => {
+    // A merge can't straddle the line, so freezing there would break it.
+    const cuts = grid.merges().some((m) => (key === 'frozenRows' ? m.r1 < count && m.r2 >= count : m.c1 < count && m.c2 >= count));
+    if (count > 0 && cuts) { setStatus('Can\u2019t freeze there: it would cut through merged cells. Unmerge them first.'); return; }
+    return change(() => {
+      if (count > 0) tab()[key] = Math.min(count, key === 'frozenRows' ? 20 : 10);
+      else delete tab()[key];
+    });
+  };
+  const sort = (ascending: boolean, skipHeader = false) => {
+    const r = grid.range();
+    const used = usedExtent(tab());
+    if (used.rows < 0) return;
+    const single = r.r1 === r.r2;
+    // One cell (or one row) selected: sort the whole sheet by that column.
+    const range = single ? { r1: skipHeader || tab().frozenRows ? Math.max(tab().frozenRows || 0, skipHeader ? 1 : 0) : 0, c1: 0, r2: used.rows, c2: used.cols }
+      : { ...r, r1: r.r1 + (skipHeader ? 1 : 0), r2: Math.min(r.r2, used.rows), c2: Math.min(r.c2, Math.max(r.c1, used.cols)) };
+    if (range.r2 <= range.r1) return;
+    const blocked = sortBlocker(tab(), range);
+    if (blocked) { setStatus(blocked); return; }
+    change(() => sortRange(workbook, active, range, grid.active.col, ascending, engine));
+    setStatus(`Sorted ${range.r2 - range.r1 + 1} rows by column ${colName(grid.active.col)}.`);
+  };
+  const structuralChange = (kind: string) => {
+    const r = grid.range();
+    const rows = r.r2 - r.r1 + 1;
+    const cols = r.c2 - r.c1 + 1;
+    change(() => {
+      if (kind === 'rowAbove') insertRows(workbook, active, r.r1, rows);
+      if (kind === 'rowBelow') insertRows(workbook, active, r.r2 + 1, rows);
+      if (kind === 'colLeft') insertCols(workbook, active, r.c1, cols);
+      if (kind === 'colRight') insertCols(workbook, active, r.c2 + 1, cols);
+      if (kind === 'deleteRows') deleteRows(workbook, active, r.r1, rows);
+      if (kind === 'deleteCols') deleteCols(workbook, active, r.c1, cols);
+    });
+    if (kind === 'rowBelow') grid.select({ row: r.r2 + 1, col: r.c1 });
+    if (kind === 'colRight') grid.select({ row: r.r1, col: r.c2 + 1 });
+  };
+
+  const handlers: MenuHandlers = {
+    run: (id) => run(id),
+    state: (id) => {
+      const style = styleAt(grid.active);
+      const checked = (on: boolean) => ({ enabled: true, checked: on });
+      switch (id) {
+        case 'undo': return { enabled: undoStack.length > 0 };
+        case 'redo': return { enabled: redoStack.length > 0 };
+        case 'bold': return checked(Boolean(style?.b));
+        case 'italic': return checked(Boolean(style?.i));
+        case 'underline': return checked(Boolean(style?.u));
+        case 'strike': return checked(Boolean(style?.s));
+        case 'alignLeft': return checked(style?.align === 'left');
+        case 'alignCenter': return checked(style?.align === 'center');
+        case 'alignRight': return checked(style?.align === 'right');
+        case 'fmtAuto': return checked(!style?.fmt);
+        case 'fmtNumber': return checked(style?.fmt === 'number');
+        case 'fmtCurrency': return checked(style?.fmt === 'currency');
+        case 'fmtPercent': return checked(style?.fmt === 'percent');
+        case 'fmtDate': return checked(style?.fmt === 'date');
+        case 'fmtDatetime': return checked(style?.fmt === 'datetime');
+        case 'fmtText': return checked(style?.fmt === 'text');
+        case 'showFormulas': return checked(state.showFormulas);
+        case 'freezeRows0': return checked(!tab().frozenRows);
+        case 'freezeRows1': return checked(tab().frozenRows === 1);
+        case 'freezeRows2': return checked(tab().frozenRows === 2);
+        case 'freezeCols0': return checked(!tab().frozenCols);
+        case 'freezeCols1': return checked(tab().frozenCols === 1);
+        case 'versionHistory': return checked(!versionsPanel.hidden);
+        case 'mergeCells': { const r = grid.range(); return { enabled: (r.r1 !== r.r2 || r.c1 !== r.c2) && !selectionIsOneMerge() }; }
+        case 'unmergeCells': return { enabled: selectionMerged() };
+        case 'deleteRows': case 'deleteCols': return { enabled: true };
+        default: return { enabled: true };
+      }
+    },
+  };
+
+  function run(id: string) {
+    if (!loaded) return;
+    if (editing && !['save', 'share', 'versionHistory', 'shortcuts'].includes(id)) finishEdit(true);
+    const r = grid.range();
+    switch (id) {
+      case 'undo': undo(); break;
+      case 'redo': redo(); break;
+      case 'cut': case 'copy': case 'paste': void clipboardAction(id); break;
+      case 'pasteValues': setStatus(`Press ${keyLabel('Mod+Shift+V')} to paste values only.`); break;
+      case 'fillDown': change(() => fill(tab(), r.r1 === r.r2 ? { ...r, r1: Math.max(0, r.r1 - 1) } : r, 'down')); break;
+      case 'fillRight': change(() => fill(tab(), r.c1 === r.c2 ? { ...r, c1: Math.max(0, r.c1 - 1) } : r, 'right')); break;
+      case 'clear': change(() => {
+        for (const key of Object.keys(tab().cells)) {
+          const p = parseAddr(key)!;
+          if (p.row >= r.r1 && p.row <= r.r2 && p.col >= r.c1 && p.col <= r.c2) setCell(tab(), p.row, p.col, { v: '', s: tab().cells[key].s });
+        }
+      }); break;
+      case 'selectAll': grid.select({ row: 0, col: 0 }, { row: Math.max(grid.rowCount - 1, usedExtent(tab()).rows), col: grid.colCount - 1 }, false); break;
+      case 'find': openFind(); break;
+      case 'bold': toggle('b'); break;
+      case 'italic': toggle('i'); break;
+      case 'underline': toggle('u'); break;
+      case 'strike': toggle('s'); break;
+      case 'alignLeft': applyStyle((s) => ({ ...s, align: s.align === 'left' ? undefined : 'left' })); break;
+      case 'alignCenter': applyStyle((s) => ({ ...s, align: s.align === 'center' ? undefined : 'center' })); break;
+      case 'alignRight': applyStyle((s) => ({ ...s, align: s.align === 'right' ? undefined : 'right' })); break;
+      case 'fmtAuto': setFormat('auto'); break;
+      case 'fmtNumber': setFormat('number'); break;
+      case 'fmtCurrency': setFormat(styleAt(grid.active)?.fmt === 'currency' ? 'auto' : 'currency'); break;
+      case 'fmtPercent': setFormat(styleAt(grid.active)?.fmt === 'percent' ? 'auto' : 'percent'); break;
+      case 'fmtDate': setFormat('date'); break;
+      case 'fmtDatetime': setFormat('datetime'); break;
+      case 'fmtText': setFormat('text'); break;
+      case 'decimalsMore': shiftDecimals(1); break;
+      case 'decimalsLess': shiftDecimals(-1); break;
+      case 'textColor': pickColor(colorInput); break;
+      case 'fillColor': pickColor(fillInput); break;
+      case 'resetColors': applyStyle((s) => ({ ...s, color: undefined, fill: undefined })); break;
+      case 'clearFormat': applyStyle(() => ({})); break;
+      case 'colWidth': {
+        const current = tab().cols?.[colName(r.c1)] ?? 100;
+        void (async () => {
+          const input = await promptDialog('Width in pixels, from 24 to 1000.', String(current), {
+            title: `Width of column${r.c1 === r.c2 ? ` ${colName(r.c1)}` : `s ${colName(r.c1)}–${colName(r.c2)}`}`,
+            confirmLabel: 'Set width',
+            inputMode: 'numeric',
+          });
+          const width = Math.round(Number(input));
+          if (!input || !Number.isFinite(width)) return;
+          change(() => {
+            const cols = { ...(tab().cols || {}) };
+            for (let c = r.c1; c <= r.c2; c += 1) cols[colName(c)] = Math.max(24, Math.min(1000, width));
+            tab().cols = cols;
+          });
+        })();
+        break;
+      }
+      case 'mergeCells': void mergeSelection(); break;
+      case 'unmergeCells': unmergeSelection(); break;
+      case 'toggleMerge': if (selectionMerged()) unmergeSelection(); else void mergeSelection(); break;
+      case 'freezeRow': freeze('frozenRows', tab().frozenRows ? 0 : Math.max(1, grid.active.row + 1)); break;
+      case 'freezeRows0': freeze('frozenRows', 0); break;
+      case 'freezeRows1': freeze('frozenRows', 1); break;
+      case 'freezeRows2': freeze('frozenRows', 2); break;
+      case 'freezeRowsHere': freeze('frozenRows', grid.active.row + 1); break;
+      case 'freezeCols0': freeze('frozenCols', 0); break;
+      case 'freezeCols1': freeze('frozenCols', 1); break;
+      case 'freezeColsHere': freeze('frozenCols', grid.active.col + 1); break;
+      case 'showFormulas': state.showFormulas = !state.showFormulas; grid.render(); updateToolbar(); break;
+      case 'rowAbove': case 'rowBelow': case 'colLeft': case 'colRight': case 'deleteRows': case 'deleteCols': structuralChange(id); break;
+      case 'addTab': {
+        let at = 0;
+        change(() => { workbook.tabs.splice(active + 1, 0, emptyTab(nextTabName(workbook))); at = active + 1; });
+        switchTab(at);
+        break;
+      }
+      case 'insertSum': insertFunction('SUM'); break;
+      case 'insertAverage': insertFunction('AVERAGE'); break;
+      case 'insertCount': insertFunction('COUNT'); break;
+      case 'insertMax': insertFunction('MAX'); break;
+      case 'insertMin': insertFunction('MIN'); break;
+      case 'functions': functionsSearch.value = ''; renderFunctions(); functionsDialog.showModal(); functionsSearch.focus(); break;
+      case 'insertDate': {
+        const now = new Date();
+        const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        change(() => setCell(tab(), grid.active.row, grid.active.col, { v: iso, s: styleAt(grid.active) }));
+        break;
+      }
+      case 'sortAsc': sort(true); break;
+      case 'sortDesc': sort(false); break;
+      case 'sortAscHeader': sort(true, true); break;
+      case 'sortDescHeader': sort(false, true); break;
+      case 'share': share.open(); break;
+      case 'moveToFolder': void openFolderPicker(); break;
+      case 'tags': void openTagPicker(); break;
+      case 'save':
+        if (!state.exists) markDirty();
+        void sync(true).then(() => { if (!statusEl.textContent?.startsWith('Saved')) return; }, () => {});
+        break;
+      case 'saveVersion': {
+        void (async () => {
+          const name = await promptDialog('Leave it empty to save it without a name.', '', { title: 'Name this version', confirmLabel: 'Save version' });
+          if (name === null) return;
+          try {
+            if (state.version !== state.savedVersion || !state.exists) await sync(true);
+            await versions.save('manual', name.trim() || undefined);
+            setStatus(`Saved the version${name.trim() ? ` “${name.trim()}”` : ''}.`);
+            versions.openPanel();
+            $('[data-action="versionHistory"]').setAttribute('aria-pressed', 'true');
+          } catch (error) { setStatus(`Could not save the version: ${errorMessage(error)}`); }
+        })();
+        break;
+      }
+      case 'versionHistory': {
+        versions.togglePanel();
+        $('[data-action="versionHistory"]').setAttribute('aria-pressed', String(!versionsPanel.hidden));
+        page.classList.toggle('has-side', !versionsPanel.hidden);
+        break;
+      }
+      case 'newSheet': window.location.assign(sheetPath(createTid())); break;
+      case 'makeCopy': void makeCopy(); break;
+      case 'openSheets': window.location.assign(SHEETS_PATH); break;
+      case 'import': importInput.click(); break;
+      case 'downloadXlsx': void downloadXlsx(); break;
+      case 'downloadCsv': downloadCsv(); break;
+      case 'rename': titleInput.focus(); titleInput.select(); break;
+      case 'delete': void deleteSheet(); break;
+      case 'shortcuts': $<HTMLDialogElement>('[data-shortcuts-dialog]').showModal(); break;
+      default: break;
+    }
+    if (!editing && !['find', 'functions', 'rename', 'shortcuts', 'share', 'moveToFolder', 'tags', 'textColor', 'fillColor'].includes(id)) {
+      grid.container.focus({ preventScroll: true });
+    }
+  }
+
+  // Merging cells is a beta feature: switched off, its menu items are gone.
+  // Merges a sheet already has still show, and can still be unmerged from the
+  // toolbar and the right-click menu.
+  const menus = mergingOn ? MENUS : MENUS.map((menu) => ({ ...menu, items: menu.items.filter((item) => item === 'separator' || (item.id !== 'mergeCells' && item.id !== 'unmergeCells')) }))
+    .map((menu) => ({ ...menu, items: menu.items.filter((item, i, all) => !(item === 'separator' && all[i - 1] === 'separator')) }));
+  buildMenubar($('[data-doc-menubar]'), handlers, menus);
+  toolbar.addEventListener('mousedown', (event) => { if ((event.target as HTMLElement).closest('button')) event.preventDefault(); });
+  toolbar.addEventListener('click', (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-action]');
+    if (button && toolbar.contains(button)) run(button.dataset.action || '');
+  });
+  toolbar.querySelectorAll<HTMLElement>('[data-shortcut]').forEach((button) => {
+    button.title = `${button.title} (${keyLabel(button.dataset.shortcut || '')})`;
+  });
+  page.querySelectorAll<HTMLButtonElement>('.doc-bar [data-action], .doc-side [data-action], .sheet-tabs [data-action]').forEach((button) => {
+    button.addEventListener('click', () => run(button.dataset.action || ''));
+  });
+  // Shortcuts that work wherever focus is (but not while typing in a field).
+  document.addEventListener('keydown', (event) => {
+    if (!(event.metaKey || event.ctrlKey)) return;
+    const key = event.key.toLowerCase();
+    const id = key === 's' && !event.shiftKey ? 'save'
+      : key === '/' ? 'shortcuts'
+        : key === 'h' && event.altKey && event.shiftKey ? 'versionHistory'
+          : key === 'f' && !event.shiftKey ? 'find'
+            : undefined;
+    if (!id) return;
+    event.preventDefault();
+    if (id === 'find' && findBar.contains(event.target as Node)) { findInput.select(); return; }
+    run(id);
+  });
+
+  // --- Load ---
+  const hydrate = (value: Record<string, unknown>) => {
+    if (typeof value.createdAt === 'string' && !state.createdAt) state.createdAt = value.createdAt;
+    state.title = sheetTitleOf(value);
+    workbook = workbookFrom(value.workbook);
+    state.folder = docFolder(value);
+    state.tags = docTags(value);
+    state.form = typeof value.form === 'string' && value.form ? value.form : undefined;
+  };
+  let restoredFromBackup = false;
+  try {
+    setStatus('Opening your private space…');
+    let remote = await store.getSheet(rkey);
+    // A spreadsheet linked to a form gets its new responses first.
+    if (remote && typeof remote.form === 'string') {
+      setStatus('Adding new form responses…');
+      try {
+        const { syncSheetForForm } = await import('../forms/linked.ts');
+        remote = await syncSheetForForm(store, rkey, remote);
+      } catch (error) {
+        console.warn('Could not add form responses', error);
+      }
+    }
+    const backup = loadBackup();
+    if (remote) {
+      state.exists = true;
+      state.createdAt = typeof remote.createdAt === 'string' ? remote.createdAt : undefined;
+      const remoteUpdatedAt = Date.parse(typeof remote.updatedAt === 'string' ? remote.updatedAt : '') || 0;
+      if (backup && backup.savedAt > remoteUpdatedAt) { restoredFromBackup = true; hydrate(backup.record); } else hydrate(remote);
+    } else if (backup) {
+      restoredFromBackup = true;
+      hydrate(backup.record);
+    } else {
+      state.folder = takeNewDocumentFolder(rkey);
+    }
+  } catch (error) {
+    setStatus(errorMessage(error));
+    const gate = $('[data-doc-gate]');
+    gate.hidden = false;
+    $('[data-doc-gate-message]').textContent = error instanceof PermissionError ? error.message : `Could not open this spreadsheet: ${errorMessage(error)}`;
+    return;
+  }
+  engine.reset(workbook);
+
+  const versions = createVersionHistory({
+    store,
+    documentRkey: rkey,
+    currentDocument: () => JSON.parse(JSON.stringify(workbook)) as Record<string, unknown>,
+    restore: (content) => {
+      const restored = workbookFrom(content);
+      change(() => { workbook.tabs = restored.tabs; active = Math.min(active, workbook.tabs.length - 1); });
+      grid.resetSize();
+    },
+    blobUrl: () => Promise.resolve(undefined),
+    setStatus,
+    panel: versionsPanel,
+    viewer: $('[data-version-viewer]'),
+    onViewerToggle: (open) => {
+      page.classList.toggle('is-viewing-version', open);
+      if (!open) grid.container.focus({ preventScroll: true });
+    },
+    versions: {
+      put: (key, record) => store.putSheetVersion(key, record),
+      list: (cursor) => store.listSheetVersions(cursor),
+      owner: 'sheet',
+      title: () => state.title || 'Untitled spreadsheet',
+      render: (body, content) => { mountReadOnlyWorkbook(body, workbookFrom(content)); },
+      empty: 'No versions yet. One is saved every minute while you work.',
+    },
+  });
+  versionsPanel.querySelector('[data-version-close]')?.addEventListener('click', () => {
+    $('[data-action="versionHistory"]').setAttribute('aria-pressed', 'false');
+    page.classList.remove('has-side');
+  });
+
+  const visibility = $('[data-doc-visibility]');
+  const shareIcon = $('[data-doc-share-icon]');
+  const share = createShare({
+    kind: 'sheet',
+    store,
+    rkey,
+    page,
+    avatarUrl,
+    accountLabel,
+    title: () => state.title || 'Untitled spreadsheet',
+    currentDocument: () => workbook as unknown as Record<string, unknown>,
+    flush: async () => {
+      if (!state.exists) markDirty();
+      if (state.version !== state.savedVersion) await sync(true);
+    },
+    onSharedChange: (shared) => {
+      shareIcon.setAttribute('class', `fa-solid ${shared ? 'fa-earth-americas' : shared === undefined ? 'fa-circle-question' : 'fa-lock'}`);
+      visibility.innerHTML = shared
+        ? '<i class="fa-solid fa-earth-americas" aria-hidden="true"></i> Shared via link'
+        : shared === undefined
+          ? '<i class="fa-solid fa-circle-question" aria-hidden="true"></i> Sharing unknown'
+          : '<i class="fa-solid fa-lock" aria-hidden="true"></i> Private';
+      visibility.title = shared
+        ? 'Anyone with the link can see this spreadsheet. Its public copy is a record on your PDS.'
+        : shared === undefined
+          ? 'Couldn\'t check whether this spreadsheet is shared. Saving checks again; open Share to see.'
+          : 'Only you can read this spreadsheet. It is stored in a private space on your own PDS.';
+      visibility.classList.toggle('is-shared', shared === true);
+    },
+  });
+  void share.load();
+  void loadOrganize().catch(() => { /* the pickers retry and report it */ });
+
+  window.addEventListener('beforeunload', (event) => {
+    if ((state.version !== state.savedVersion || editing) && !state.syncing) { event.preventDefault(); event.returnValue = ''; }
+  });
+  window.setInterval(() => { if (state.version !== state.savedVersion) void sync(); }, SYNC_INTERVAL_MS);
+  window.setInterval(() => {
+    if (state.exists && !state.deleted && !versions.saving) void versions.save('auto');
+  }, VERSION_INTERVAL_MS);
+  window.addEventListener('pagehide', () => { if (state.version !== state.savedVersion && !state.deleted) writeBackup(); });
+  try { versions.markSaved(JSON.parse(JSON.stringify(workbook)) as Record<string, unknown>); } catch { /* the first auto version captures it */ }
+
+  loaded = true;
+  showTitle();
+  renderTabs();
+  workspace.hidden = false;
+  footer.hidden = false;
+  grid.render();
+  grid.select({ row: 0, col: 0 });
+  updateToolbar();
+  if (restoredFromBackup || !state.exists) {
+    markDirty();
+    void sync();
+  } else {
+    state.savedVersion = state.version;
+  }
+  setStatus(restoredFromBackup
+    ? 'Restored unsaved changes from this browser — saving…'
+    : state.exists ? 'All changes saved' : 'New spreadsheet — it saves automatically');
+  if (!state.exists && !state.title && !importFile) { titleInput.focus(); } else grid.container.focus({ preventScroll: true });
+  if (importFile) await importInto(importFile).catch((error) => setStatus(`Could not import ${importFile.name}: ${errorMessage(error)}`));
+}
+

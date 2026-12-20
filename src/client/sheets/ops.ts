@@ -2,7 +2,8 @@ import {
   adjustFormula, CellError, dropSheetInFormula, isFormula, renameSheetInFormula, shiftFormula, type Engine, type Scalar, type Structural,
 } from './engine.ts';
 import {
-  addr, cleanTabName, colIndex, colName, MAX_COLS, MAX_ROWS, newTabId, parseAddr, type Cell, type CellStyle, type Tab, type Workbook,
+  addr, cleanTabName, colIndex, colName, MAX_COLS, MAX_ROWS, mergeRects, newTabId, parseAddr, rectAddr, rectsOverlap,
+  type Cell, type CellStyle, type Rect, type Tab, type Workbook,
 } from './model.ts';
 
 // Changes to a workbook that rewrite formulas so they keep pointing at the
@@ -56,6 +57,7 @@ function structural(workbook: Workbook, tabIndex: number, axis: 'row' | 'col', a
     moved[axis === 'row' ? addr(index, p.col) : addr(p.row, index)] = cell;
   }
   tab.cells = moved;
+  if (tab.merges) moveMerges(tab, axis, at, count, limit);
   if (axis === 'col' && tab.cols) {
     const cols: Record<string, number> = {};
     for (const [name, width] of Object.entries(tab.cols)) {
@@ -69,6 +71,34 @@ function structural(workbook: Workbook, tabIndex: number, axis: 'row' | 'col', a
     tab.cols = Object.keys(cols).length ? cols : undefined;
     if (!tab.cols) delete tab.cols;
   }
+}
+
+// Merges follow an insert or delete: they move with the cells beside them,
+// grow when rows or columns are inserted inside them, shrink when some of
+// theirs are deleted, and go once they're down to a single cell.
+function moveMerges(tab: Tab, axis: 'row' | 'col', at: number, count: number, limit: number) {
+  const merges: Rect[] = [];
+  for (const m of mergeRects(tab)) {
+    const [from, to] = axis === 'row' ? [m.r1, m.r2] : [m.c1, m.c2];
+    let start = from;
+    let end = to;
+    if (count > 0) {
+      if (at <= from) { start += count; end += count; } else if (at <= to) end += count;
+    } else {
+      const removed = -count;
+      const overlap = Math.max(0, Math.min(to, at + removed - 1) - Math.max(from, at) + 1);
+      const length = to - from + 1 - overlap;
+      if (length <= 0) continue;
+      start = from - Math.max(0, Math.min(at + removed, from) - at);
+      end = start + length - 1;
+    }
+    if (start >= limit) continue;
+    end = Math.min(end, limit - 1);
+    const moved = axis === 'row' ? { ...m, r1: start, r2: end } : { ...m, c1: start, c2: end };
+    if (moved.r1 === moved.r2 && moved.c1 === moved.c2) continue;
+    merges.push(moved);
+  }
+  if (merges.length) tab.merges = merges.map(rectAddr); else delete tab.merges;
 }
 
 export const insertRows = (wb: Workbook, tab: number, at: number, count = 1) => structural(wb, tab, 'row', at, count);
@@ -87,11 +117,19 @@ function sortCompare(a: Scalar, b: Scalar): number {
   return 0;
 }
 
+// Rows can't move past merged cells, so a range with any in it isn't sorted.
+export function sortBlocker(tab: Tab, range: Range): string | undefined {
+  return mergeRects(tab).some((m) => rectsOverlap(m, normalize(range)))
+    ? 'Can\u2019t sort a range that has merged cells. Unmerge them first, or sort below them.' : undefined;
+}
+
 // Sorts the rows of a range by the values in one of its columns. Blanks go
 // last either way. Formulas move with their rows.
 export function sortRange(wb: Workbook, tabIndex: number, range: Range, byCol: number, ascending: boolean, engine: Engine) {
   const tab = wb.tabs[tabIndex];
   const { r1, r2, c1, c2 } = normalize(range);
+  const blocked = sortBlocker(tab, { r1, r2, c1, c2 });
+  if (blocked) throw new Error(blocked);
   const rows = [];
   for (let r = r1; r <= r2; r += 1) {
     const cells: Array<Cell | undefined> = [];
@@ -111,6 +149,69 @@ export function sortRange(wb: Workbook, tabIndex: number, range: Range, byCol: n
       setCell(tab, r, c1 + j, moved);
     });
   });
+}
+
+// --- Merging cells ---
+
+// The rectangle that covers a range and every merge it touches.
+export function expandToMerges(tab: Tab, range: Range): Rect {
+  let rect = normalize(range);
+  const merges = mergeRects(tab);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const m of merges) {
+      if (!rectsOverlap(m, rect)) continue;
+      const next = { r1: Math.min(rect.r1, m.r1), r2: Math.max(rect.r2, m.r2), c1: Math.min(rect.c1, m.c1), c2: Math.max(rect.c2, m.c2) };
+      if (next.r1 !== rect.r1 || next.r2 !== rect.r2 || next.c1 !== rect.c1 || next.c2 !== rect.c2) { rect = next; changed = true; }
+    }
+  }
+  return rect;
+}
+
+// Why a range can't be merged, if it can't.
+export function mergeBlocker(tab: Tab, range: Range): string | undefined {
+  const rect = expandToMerges(tab, range);
+  if (rect.r1 === rect.r2 && rect.c1 === rect.c2) return 'Select two or more cells to merge.';
+  const fr = tab.frozenRows || 0;
+  const fc = tab.frozenCols || 0;
+  if (rect.r1 < fr && rect.r2 >= fr) return 'Can\u2019t merge cells across the frozen rows. Unfreeze them first.';
+  if (rect.c1 < fc && rect.c2 >= fc) return 'Can\u2019t merge cells across the frozen columns. Unfreeze them first.';
+  return undefined;
+}
+
+// Whether merging would throw away anything but the top-left cell's contents.
+export function mergeLosesContent(tab: Tab, range: Range): boolean {
+  const rect = expandToMerges(tab, range);
+  for (const [key, cell] of Object.entries(tab.cells)) {
+    const at = parseAddr(key);
+    if (!at || !cell.v) continue;
+    if (at.row >= rect.r1 && at.row <= rect.r2 && at.col >= rect.c1 && at.col <= rect.c2 && (at.row !== rect.r1 || at.col !== rect.c1)) return true;
+  }
+  return false;
+}
+
+// Merges a range into one cell. The top-left cell keeps its contents and
+// formatting; the other cells are emptied. Returns the merged rectangle.
+export function mergeCells(tab: Tab, range: Range): Rect {
+  const blocked = mergeBlocker(tab, range);
+  if (blocked) throw new Error(blocked);
+  const rect = expandToMerges(tab, range);
+  const kept = mergeRects(tab).filter((m) => !rectsOverlap(m, rect));
+  tab.merges = [...kept, rect].sort((a, b) => a.r1 - b.r1 || a.c1 - b.c1).map(rectAddr);
+  for (const key of Object.keys(tab.cells)) {
+    const at = parseAddr(key);
+    if (at && at.row >= rect.r1 && at.row <= rect.r2 && at.col >= rect.c1 && at.col <= rect.c2 && (at.row !== rect.r1 || at.col !== rect.c1)) delete tab.cells[key];
+  }
+  return rect;
+}
+
+// Splits every merge a range touches back into single cells. Returns how many.
+export function unmergeCells(tab: Tab, range: Range): number {
+  const rect = normalize(range);
+  const merges = mergeRects(tab);
+  const kept = merges.filter((m) => !rectsOverlap(m, rect));
+  if (kept.length) tab.merges = kept.map(rectAddr); else delete tab.merges;
+  return merges.length - kept.length;
 }
 
 export function uniqueTabName(wb: Workbook, name: string, except?: number): string {

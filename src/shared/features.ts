@@ -10,7 +10,7 @@
 // and opening a shared link work for everyone, whatever the owner has chosen.
 
 export type Stage = 'off' | 'alpha' | 'beta' | 'on';
-export type FeatureId = 'docSharing' | 'sheets' | 'forms';
+export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging';
 export type Theme = 'system' | 'light' | 'dark';
 
 export type Feature = { id: FeatureId; name: string; icon: string; description: string };
@@ -34,6 +34,12 @@ export const FEATURES: Feature[] = [
     name: 'AT Forms',
     icon: 'fa-solid fa-clipboard-list',
     description: 'Make forms and surveys, collect answers from anyone with an AT Protocol account, and see the results.',
+  },
+  {
+    id: 'cellMerging',
+    name: 'Merged cells in AT Sheets',
+    icon: 'fa-solid fa-arrows-left-right-to-line',
+    description: 'Merge a block of cells into one, for titles and grouped headings. Needs AT Sheets turned on. Merges carry over to and from Excel files.',
   },
 ];
 

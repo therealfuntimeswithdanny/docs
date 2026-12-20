@@ -4,18 +4,18 @@
    copies the colors and buttons below: change them in both files. */
 :root {
   color-scheme: light;
-  --ink: #2b1d12; --paper: #fffdf8; --paper-deep: #f3ece0; --accent: #6f6335; --muted: #6d675a;
-  --line: rgba(111, 99, 53, .28); --line-strong: #8a7d4d; --danger: #a63d2a;
-  --heading-font: Lora, serif; --canvas: #ebe5d9; --accent-rgb: 111, 99, 53; --tint-rgb: 178, 172, 136;
-  --radius-sm: 4px; --radius: 6px; --radius-lg: 8px; --radius-xl: 10px;
-  --reader-font: 'Source Sans 3', sans-serif; --ui-font: 'Source Sans 3', sans-serif;
+  --ink: #3b2417; --paper: #fbf5ec; --paper-deep: #f1e4d3; --accent: #9a5b2e; --muted: #7a6350;
+  --line: rgba(120, 80, 50, .26); --line-strong: #a98468; --danger: #b3261e;
+  --heading-font: Fraunces, Georgia, serif; --canvas: #e8d8c3; --accent-rgb: 154, 91, 46; --tint-rgb: 190, 140, 100;
+  --radius-sm: 6px; --radius: 10px; --radius-lg: 12px; --radius-xl: 16px;
+  --reader-font: Newsreader, Georgia, serif; --ui-font: Karla, system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --ink: #ffffff; --paper: #281914; --paper-deep: #3b2a1d; --accent: #b2ac88; --muted: #b2ac88;
-    --line: rgba(178, 172, 136, .42); --line-strong: #b2ac88; --danger: #f2a18d;
-    --canvas: #1c110c; --accent-rgb: 178, 172, 136;
+    --ink: #f6ead9; --paper: #261812; --paper-deep: #35241b; --accent: #e0a370; --muted: #c2a78d;
+    --line: rgba(224, 163, 112, .35); --line-strong: #c08a5c; --danger: #f2a18d;
+    --canvas: #170e0a; --accent-rgb: 224, 163, 112; --tint-rgb: 224, 163, 112;
   }
 }
 * { box-sizing: border-box; }
@@ -1095,3 +1095,7 @@ body.is-previewing { overflow: hidden; }
   .form-item__row > .form-item__title { flex: none; width: 100%; }
   .form-bars__row { grid-template-columns: minmax(70px, 38%) 1fr; }
 }
+
+/* Cafe: pill buttons, and documents set in the reading serif at a slightly larger size. */
+.button, .auth-signout { border-radius: 999px; }
+.doc-page__editor { font-size: 19px; line-height: 1.75; }

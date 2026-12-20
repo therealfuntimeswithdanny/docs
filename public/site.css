@@ -4,17 +4,17 @@
    the app's, so change them in both files. */
 :root {
   color-scheme: light;
-  --ink: #2b1d12; --paper: #fffdf8; --paper-deep: #f3ece0; --accent: #6f6335; --muted: #6d675a;
-  --line: rgba(111, 99, 53, .28); --line-strong: #8a7d4d; --danger: #a63d2a;
-  --heading-font: Lora, serif;
-  --radius-sm: 4px; --radius: 6px; --radius-lg: 8px; --radius-xl: 12px; --radius-2xl: 16px;
-  --reader-font: 'Source Sans 3', sans-serif; --ui-font: 'Source Sans 3', sans-serif;
+  --ink: #3b2417; --paper: #fbf5ec; --paper-deep: #f1e4d3; --accent: #9a5b2e; --muted: #7a6350;
+  --line: rgba(120, 80, 50, .26); --line-strong: #a98468; --danger: #b3261e;
+  --heading-font: Fraunces, Georgia, serif;
+  --radius-sm: 6px; --radius: 10px; --radius-lg: 12px; --radius-xl: 18px; --radius-2xl: 26px;
+  --reader-font: Newsreader, Georgia, serif; --ui-font: Karla, system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --ink: #ffffff; --paper: #281914; --paper-deep: #3b2a1d; --accent: #b2ac88; --muted: #b2ac88;
-    --line: rgba(178, 172, 136, .42); --line-strong: #b2ac88; --danger: #f2a18d;
+    --ink: #f6ead9; --paper: #261812; --paper-deep: #35241b; --accent: #e0a370; --muted: #c2a78d;
+    --line: rgba(224, 163, 112, .35); --line-strong: #c08a5c; --danger: #f2a18d;
   }
 }
 * { box-sizing: border-box; }
@@ -170,3 +170,9 @@ a { color: var(--accent); }
 .landing__alpha i { color: var(--danger); margin-right: 4px; }
 .beta-tag { background: var(--paper-deep); border: 1px solid var(--line-strong); border-radius: 999px; color: var(--accent); font: 700 10px/1 var(--ui-font, inherit); letter-spacing: .06em; margin-left: 6px; padding: 3px 7px; text-transform: uppercase; vertical-align: middle; }
 .beta-tag--alpha { border-color: var(--danger); color: var(--danger); }
+
+/* Cafe: warm foam-to-latte wash behind the hero, softer pills and quieter shadows. */
+.landing__hero { background: radial-gradient(ellipse 70% 60% at 50% 0%, var(--paper-deep), transparent 70%); }
+.landing__hero h1 { font-weight: 600; letter-spacing: -.015em; }
+.button { border-radius: 999px; }
+.landing__shot img, .landing__showcase-shot img { box-shadow: 0 20px 50px rgba(59, 36, 23, .18); }

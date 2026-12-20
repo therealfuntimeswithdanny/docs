@@ -223,26 +223,12 @@ body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .lan
   .beta-tag--alpha { background: rgba(255, 152, 70, .18); border-color: #ff9a4d; color: #ffb27a; }
 }
 
-/* Suite landing page: more yellow and orange. A warm wash behind the hero, yellow and orange
-   labels, icons and glows that alternate down the page, and a solid yellow privacy band. */
+/* Suite landing page: a soft yellow and orange wash behind the hero, and labels in amber and
+   orange text (no fills, glows or tinted cards). */
 body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) { background-image: radial-gradient(70% 520px at 10% 0, rgba(251, 188, 4, .34), transparent), radial-gradient(60% 520px at 96% 0, rgba(255, 128, 32, .24), transparent); background-repeat: no-repeat; background-size: 100% 760px; }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__eyebrow { background: #fff0b3; border-color: #f9ab00; color: #5c3b00; }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__kicker { background: #fff0b3; border-radius: 999px; color: #5c3b00; display: inline-flex; padding: 4px 12px; }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__showcase:nth-of-type(even) .landing__kicker { background: #ffdcc0; color: #7a2f00; }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__showcase-shot img { box-shadow: 0 20px 50px rgba(249, 171, 0, .32); }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__showcase:nth-of-type(even) .landing__showcase-shot img { box-shadow: 0 20px 50px rgba(234, 106, 10, .30); }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__grid article { background: color-mix(in srgb, #fbbc04 9%, var(--paper)); border-top: 4px solid #fbbc04; }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__grid article:nth-child(even) { background: color-mix(in srgb, #f07a14 8%, var(--paper)); border-top-color: #f07a14; }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__grid i { align-items: center; background: #fbbc04; border-radius: 50%; color: #1f1f1f; display: inline-flex; font-size: 20px; height: 44px; justify-content: center; width: 44px; }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__grid article:nth-child(even) i { background: #f07a14; }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__privacy > div { background: #fbbc04; border-color: #fbbc04; color: #1f1f1f; }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__privacy h2, body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__privacy p { color: #1f1f1f; }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__privacy a { color: #1f1f1f; text-decoration: underline; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__kicker { color: var(--accent); }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__showcase:nth-of-type(even) .landing__kicker { color: #b4400a; }
 @media (prefers-color-scheme: dark) {
   body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) { background-image: radial-gradient(70% 520px at 10% 0, rgba(251, 188, 4, .22), transparent), radial-gradient(60% 520px at 96% 0, rgba(255, 128, 32, .16), transparent); }
-  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__eyebrow, body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__kicker { background: rgba(253, 214, 99, .16); border-color: #fdd663; color: #fdd663; }
-  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__showcase:nth-of-type(even) .landing__kicker { background: rgba(255, 152, 70, .18); color: #ffb27a; }
-  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__showcase-shot img { box-shadow: 0 20px 50px rgba(249, 171, 0, .18); }
-  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__showcase:nth-of-type(even) .landing__showcase-shot img { box-shadow: 0 20px 50px rgba(234, 106, 10, .2); }
-  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__privacy > div { background: #fdd663; border-color: #fdd663; }
+  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__showcase:nth-of-type(even) .landing__kicker { color: #ffb27a; }
 }

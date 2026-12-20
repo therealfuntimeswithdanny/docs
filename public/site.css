@@ -4,17 +4,17 @@
    the app's, so change them in both files. */
 :root {
   color-scheme: light;
-  --ink: #2b1d12; --paper: #fffdf8; --paper-deep: #f3ece0; --accent: #6f6335; --muted: #6d675a;
-  --line: rgba(111, 99, 53, .28); --line-strong: #8a7d4d; --danger: #a63d2a;
-  --heading-font: Lora, serif;
-  --radius-sm: 4px; --radius: 6px; --radius-lg: 8px; --radius-xl: 12px; --radius-2xl: 16px;
-  --reader-font: 'Source Sans 3', sans-serif; --ui-font: 'Source Sans 3', sans-serif;
+  --ink: #2b1b4d; --paper: #fffdf7; --paper-deep: #ffeed6; --accent: #d1245f; --muted: #6b5b8f;
+  --line: rgba(43, 27, 77, .2); --line-strong: #8b7bb5; --danger: #c4321a;
+  --heading-font: Fredoka, 'Nunito', system-ui, sans-serif;
+  --radius-sm: 8px; --radius: 14px; --radius-lg: 18px; --radius-xl: 24px; --radius-2xl: 32px;
+  --reader-font: Nunito, system-ui, sans-serif; --ui-font: Nunito, system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --ink: #ffffff; --paper: #281914; --paper-deep: #3b2a1d; --accent: #b2ac88; --muted: #b2ac88;
-    --line: rgba(178, 172, 136, .42); --line-strong: #b2ac88; --danger: #f2a18d;
+    --ink: #fff3e0; --paper: #1f1535; --paper-deep: #2d2050; --accent: #ff7eb6; --muted: #c4b5e8;
+    --line: rgba(196, 181, 232, .35); --line-strong: #9d86d8; --danger: #ff9a85;
   }
 }
 * { box-sizing: border-box; }
@@ -170,3 +170,15 @@ a { color: var(--accent); }
 .landing__alpha i { color: var(--danger); margin-right: 4px; }
 .beta-tag { background: var(--paper-deep); border: 1px solid var(--line-strong); border-radius: 999px; color: var(--accent); font: 700 10px/1 var(--ui-font, inherit); letter-spacing: .06em; margin-left: 6px; padding: 3px 7px; text-transform: uppercase; vertical-align: middle; }
 .beta-tag--alpha { border-color: var(--danger); color: var(--danger); }
+
+/* Playful: pill buttons with a chunky press shadow, a gradient headline and bouncy cards. */
+.button { border-radius: 999px; }
+.button--primary { box-shadow: 0 4px 0 rgba(43, 27, 77, .35); transition: transform .12s ease, box-shadow .12s ease; }
+.button--primary:hover { box-shadow: 0 6px 0 rgba(43, 27, 77, .35); transform: translateY(-2px); }
+.button--primary:active { box-shadow: 0 1px 0 rgba(43, 27, 77, .35); transform: translateY(3px); }
+.landing__hero h1 { background: linear-gradient(100deg, #d1245f 10%, #7c4dff 55%, #0a8f8f 95%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.landing__grid article, .landing__card { border-width: 2px; }
+@media (prefers-color-scheme: dark) {
+  .button--primary { box-shadow: 0 4px 0 rgba(0, 0, 0, .45); }
+  .landing__hero h1 { background-image: linear-gradient(100deg, #ff7eb6 10%, #a78bfa 55%, #5eead4 95%); }
+}

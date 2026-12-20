@@ -4,18 +4,18 @@
    copies the colors and buttons below: change them in both files. */
 :root {
   color-scheme: light;
-  --ink: #2b1d12; --paper: #fffdf8; --paper-deep: #f3ece0; --accent: #6f6335; --muted: #6d675a;
-  --line: rgba(111, 99, 53, .28); --line-strong: #8a7d4d; --danger: #a63d2a;
-  --heading-font: Lora, serif; --canvas: #ebe5d9; --accent-rgb: 111, 99, 53; --tint-rgb: 178, 172, 136;
-  --radius-sm: 4px; --radius: 6px; --radius-lg: 8px; --radius-xl: 10px;
-  --reader-font: 'Source Sans 3', sans-serif; --ui-font: 'Source Sans 3', sans-serif;
+  --ink: #2b1b4d; --paper: #fffdf7; --paper-deep: #ffeed6; --accent: #d1245f; --muted: #6b5b8f;
+  --line: rgba(43, 27, 77, .2); --line-strong: #8b7bb5; --danger: #c4321a;
+  --heading-font: Fredoka, 'Nunito', system-ui, sans-serif; --canvas: #ece3ff; --accent-rgb: 209, 36, 95; --tint-rgb: 124, 77, 255;
+  --radius-sm: 8px; --radius: 14px; --radius-lg: 18px; --radius-xl: 24px;
+  --reader-font: Nunito, system-ui, sans-serif; --ui-font: Nunito, system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --ink: #ffffff; --paper: #281914; --paper-deep: #3b2a1d; --accent: #b2ac88; --muted: #b2ac88;
-    --line: rgba(178, 172, 136, .42); --line-strong: #b2ac88; --danger: #f2a18d;
-    --canvas: #1c110c; --accent-rgb: 178, 172, 136;
+    --ink: #fff3e0; --paper: #1f1535; --paper-deep: #2d2050; --accent: #ff7eb6; --muted: #c4b5e8;
+    --line: rgba(196, 181, 232, .35); --line-strong: #9d86d8; --danger: #ff9a85;
+    --canvas: #150d28; --accent-rgb: 255, 126, 182; --tint-rgb: 167, 139, 250;
   }
 }
 * { box-sizing: border-box; }
@@ -1095,3 +1095,10 @@ body.is-previewing { overflow: hidden; }
   .form-item__row > .form-item__title { flex: none; width: 100%; }
   .form-bars__row { grid-template-columns: minmax(70px, 38%) 1fr; }
 }
+
+/* Playful: pill buttons with a chunky press shadow. */
+.button, .auth-signout { border-radius: 999px; }
+.button--primary { box-shadow: 0 3px 0 rgba(43, 27, 77, .3); }
+.button--primary:active { box-shadow: 0 1px 0 rgba(43, 27, 77, .3); transform: translateY(2px); }
+@media (prefers-color-scheme: dark) { .button--primary { box-shadow: 0 3px 0 rgba(0, 0, 0, .45); } }
+.doc-page__editor { font-size: 18px; line-height: 1.75; }

@@ -34,3 +34,5 @@ binding = "BROWSER"
 [[previews.r2_buckets]]
 binding = "PREVIEWS"
 bucket_name = "docs-previews"
+
+

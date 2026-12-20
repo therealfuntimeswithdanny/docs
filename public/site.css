@@ -6,9 +6,9 @@
   color-scheme: light;
   --ink: #1f1f1f; --paper: #ffffff; --paper-deep: #edf2fa; --accent: #0b57d0; --muted: #444746;
   --line: #e1e3e1; --line-strong: #747775; --danger: #b3261e;
-  --heading-font: 'Google Sans', Roboto, system-ui, sans-serif;
+  --heading-font: 'Merriweather Sans', Lato, system-ui, sans-serif;
   --radius-sm: 4px; --radius: 8px; --radius-lg: 12px; --radius-xl: 16px; --radius-2xl: 24px;
-  --reader-font: Arial, 'Liberation Sans', Helvetica, sans-serif; --ui-font: Roboto, system-ui, sans-serif;
+  --reader-font: Arial, 'Liberation Sans', Helvetica, sans-serif; --ui-font: Lato, system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -201,6 +201,16 @@ a { color: var(--accent); }
 .button:not(.button--primary) { color: var(--accent); }
 .landing__nav nav a:not(.button), .landing__brand { font-family: var(--ui-font); }
 .landing__brand, .landing__hero h1, .landing__section > h2, .landing__cta h2, .landing__showcase h3,
-.landing__grid h3, .landing__privacy h2 { font-weight: 500; }
+.landing__grid h3, .landing__privacy h2 { font-weight: 600; }
 .landing__hero h1 { letter-spacing: -.015em; }
 .landing__shot img, .landing__showcase-shot img { box-shadow: 0 1px 3px rgba(60, 64, 67, .3), 0 4px 8px 3px rgba(60, 64, 67, .15); }
+
+/* Drive yellow: the suite home, settings, sign-in and landing page. Yellow fills carry dark text;
+   links, icons and focus rings use a deeper amber so they stay readable on white. */
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) { --accent: #a35a00; --accent-rgb: 163, 90, 0; --accent-fill: #fbbc04; --accent-fill-hover: #f9ab00; --on-accent: #1f1f1f; }
+@media (prefers-color-scheme: dark) {
+  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) { --accent: #fdd663; --accent-rgb: 253, 214, 99; --accent-fill: #fdd663; --accent-fill-hover: #fcc934; --on-accent: #1f1f1f; }
+}
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .button--primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .button--primary:hover { background: var(--accent-fill-hover); border-color: var(--accent-fill-hover); }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__eyebrow i { background: var(--accent-fill); color: var(--on-accent); }

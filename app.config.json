@@ -1,5 +1,10 @@
 {
   "name": "AT Drive: Docs",
   "origin": "https://docs.coffeencode.cc",
-  "scope": "atproto space:cc.coffeencode.docs.space space:cc.coffeencode.docs.space?manage=create blob:image/* blob:video/* blob:text/* blob:application/* repo:cc.coffeencode.dictionary?action=create&action=update repo:cc.coffeencode.docs.share repo:cc.coffeencode.docs.sheetShare repo:cc.coffeencode.docs.comment repo:cc.coffeencode.docs.folder repo:cc.coffeencode.docs.tag space:cc.coffeencode.drive.formSpace?manage=create&manage=update&manage=delete space:cc.coffeencode.drive.formSpace?authority=*&action=read space:cc.coffeencode.drive.formResponseSpace?manage=create&manage=update&manage=delete space:cc.coffeencode.drive.formResponseSpace?authority=*&action=read_self&action=create&action=update&action=delete"
+  "scope": "atproto space:cc.coffeencode.docs.space space:cc.coffeencode.docs.space?manage=create blob:image/* blob:video/* blob:text/* blob:application/* repo:cc.coffeencode.dictionary?action=create&action=update repo:cc.coffeencode.docs.share repo:cc.coffeencode.docs.sheetShare repo:cc.coffeencode.docs.comment repo:cc.coffeencode.docs.folder repo:cc.coffeencode.docs.tag space:cc.coffeencode.drive.formSpace?manage=create&manage=update&manage=delete space:cc.coffeencode.drive.formSpace?authority=*&action=read space:cc.coffeencode.drive.formResponseSpace?manage=create&manage=update&manage=delete space:cc.coffeencode.drive.formResponseSpace?authority=*&action=read_self&action=create&action=update&action=delete",
+  "features": {
+    "docSharing": "beta",
+    "sheets": "alpha",
+    "forms": "alpha"
+  }
 }

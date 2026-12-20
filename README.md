@@ -11,6 +11,26 @@ the spreadsheet side, lists your spreadsheets at `/app/sheets` and opens one at
 `/app/sheets/<rkey>`. **AT Forms** builds forms at `/app/forms` and
 `/app/forms/<rkey>`; people answer one at `/app/forms/<owner DID>/<rkey>`.
 
+## Feature flags and Settings
+
+Each feature that isn't finished has a stage in [`app.config.json`](app.config.json)
+(`features`), changed by editing it and deploying:
+
+| Stage | What people see |
+| --- | --- |
+| `off` | Hidden, and nobody can turn it on |
+| `alpha` | Off until someone turns it on in Settings, under "Alpha (experimental)", which warns it may change or lose work |
+| `beta` | The same, under "Beta features" |
+| `on` | Shipped to everyone; the toggle is gone |
+
+Today AT Sheets and AT Forms are alpha and sharing documents is beta; the
+document editor itself has no flag. A feature that's off is hidden from its
+owner only: answering a form and opening a shared link always work, and
+nothing is deleted. Choices are saved in the `cc.coffeencode.docs.settings`
+record (below), so they follow the account. Settings, at `/app/settings`, also
+shows the account and picks the theme (System, Light or Dark). The flags live
+in `src/shared/features.ts`.
+
 ## What it does
 
 - A list of your documents with new, rename, make a copy and delete; search
@@ -89,6 +109,7 @@ on your PDS. Its records:
 | `cc.coffeencode.docs.tag` | TID | A tag with a name and color; documents list theirs in `tags` |
 | `cc.coffeencode.docs.sheet` | TID | A spreadsheet: title, `folder`, `tags` and the `workbook` (its sheets, each with cells keyed by address such as `B7`, column widths and frozen panes) |
 | `cc.coffeencode.docs.sheetVersion` | TID | A saved version of one spreadsheet |
+| `cc.coffeencode.docs.settings` | `self` | Settings: `theme` and the alpha and beta `features` turned on |
 | `cc.coffeencode.drive.form` | TID | A form's draft: title, description, items (questions, text, images, sections), settings, `folder`, `tags`, whether it's published, hidden responses and the linked sheet |
 
 Records can't hold floating-point numbers, so each cell keeps what was typed

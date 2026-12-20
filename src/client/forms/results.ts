@@ -1,6 +1,7 @@
 import { confirmDialog } from '../dialog.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
 import { sheetPath } from '../routes.ts';
+import { featureOn } from '../features.ts';
 import { errorMessage, type DocsStore } from '../store.ts';
 import { createFormSheet, LinkedSheetMissing, loadProfiles, syncFormSheet, type Profile } from './linked.ts';
 import {
@@ -95,7 +96,8 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
   const renderSheetButton = () => {
     const link = sheetLinkFrom(ctx.state().sheet);
     sheetBox.replaceChildren();
-    if (!ctx.state().published) return;
+    // Linking needs AT Sheets, an alpha feature that may be switched off.
+    if (!ctx.state().published || !featureOn('sheets')) return;
     const button = document.createElement(link ? 'a' : 'button');
     button.className = 'button';
     if (link) {

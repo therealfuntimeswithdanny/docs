@@ -8,6 +8,7 @@ import * as DocsDictionary from "./dictionary.defs.ts";
 import * as DocsFolder from "./folder.defs.ts";
 import * as DocsSheet from "./sheet.defs.ts";
 import * as DocsSheetVersion from "./sheetVersion.defs.ts";
+import * as DocsSettings from "./settings.defs.ts";
 import * as DocsVersion from "./version.defs.ts";
 import * as DocsTag from "./tag.defs.ts";
 import * as DriveForm from "../drive/form.defs.ts";
@@ -18,8 +19,8 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** A person's private AT Drive workspace. Each account has one, governed by a personalspace policy, so only that account can read it. It holds their documents, spreadsheets and forms, saved versions, spelling dictionary, folders and tags. */
-const main = /*#__PURE__*/ l.space("literal:self", $nsid, [/*#__PURE__*/ l.typedRef(() => DocsDocument.main),/*#__PURE__*/ l.typedRef(() => DocsVersion.main),/*#__PURE__*/ l.typedRef(() => DocsDictionary.main),/*#__PURE__*/ l.typedRef(() => DocsFolder.main),/*#__PURE__*/ l.typedRef(() => DocsTag.main),/*#__PURE__*/ l.typedRef(() => DocsSheet.main),/*#__PURE__*/ l.typedRef(() => DocsSheetVersion.main),/*#__PURE__*/ l.typedRef(() => DriveForm.main)]);
+/** A person's private AT Drive workspace. Each account has one, governed by a personalspace policy, so only that account can read it. It holds their documents, spreadsheets and forms, saved versions, spelling dictionary, folders, tags and settings. */
+const main = /*#__PURE__*/ l.space("literal:self", $nsid, [/*#__PURE__*/ l.typedRef(() => DocsDocument.main),/*#__PURE__*/ l.typedRef(() => DocsVersion.main),/*#__PURE__*/ l.typedRef(() => DocsDictionary.main),/*#__PURE__*/ l.typedRef(() => DocsFolder.main),/*#__PURE__*/ l.typedRef(() => DocsTag.main),/*#__PURE__*/ l.typedRef(() => DocsSheet.main),/*#__PURE__*/ l.typedRef(() => DocsSheetVersion.main),/*#__PURE__*/ l.typedRef(() => DriveForm.main),/*#__PURE__*/ l.typedRef(() => DocsSettings.main)]);
 
 export { main };
 

@@ -7,6 +7,7 @@ export * as comment from "./docs/comment.ts";
 export * as dictionary from "./docs/dictionary.ts";
 export * as document from "./docs/document.ts";
 export * as folder from "./docs/folder.ts";
+export * as settings from "./docs/settings.ts";
 export * as share from "./docs/share.ts";
 export * as sheet from "./docs/sheet.ts";
 export * as sheetShare from "./docs/sheetShare.ts";

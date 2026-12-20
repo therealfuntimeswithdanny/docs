@@ -18,8 +18,9 @@ import { createFolder, createTag, docFolder, docTags, folderAncestors, folderFro
 import { draftEscapeHtml } from '../html.ts';
 import { createTid, errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
 import {
-  buildMenubar, isMac, keyLabel, renderShortcutList, showContextMenu, showTablePicker, type MenuState,
+  buildMenubar, isMac, keyLabel, MENUS, renderShortcutList, showContextMenu, showTablePicker, withoutMenuItem, type MenuState,
 } from './chrome.ts';
+import { featureOn } from '../features.ts';
 import {
   clearFormatting, currentAlignment, currentBlockKind, editorKeymap, insertBlock, insertTable,
   linkAtSelection, markActive, markdownInputRules, moveBlock, selectedParagraphs, setAlignment, setBlock, setLink,
@@ -64,6 +65,11 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const did = store.did;
   root.innerHTML = editorMarkup;
   const page = root.querySelector<HTMLElement>('[data-doc-editor]')!;
+  // Sharing is a beta feature. Switched off, the Share button and menu item
+  // are hidden, but a document that's already shared stays shared and its
+  // public copy keeps up with each save.
+  const sharingOn = featureOn('docSharing');
+  if (!sharingOn) page.querySelector('.doc-bar__share[data-action="share"]')?.remove();
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => page.querySelector<T>(selector);
 
   const statusEl = $('[data-doc-status]')!;
@@ -564,7 +570,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     }
   };
   const handlers = { run, state: menuState };
-  buildMenubar(menubar, handlers);
+  buildMenubar(menubar, handlers, sharingOn ? MENUS : withoutMenuItem(MENUS, 'share'));
 
   const slashItems = (): SlashItem[] => {
     const item = (name: string, keywords: string, icon: string, id: string): SlashItem => ({ name, keywords, icon, run: () => run(id) });

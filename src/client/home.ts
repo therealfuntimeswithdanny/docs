@@ -15,6 +15,7 @@ import {
 import { copyOfForm, formSearchText } from './forms/model.ts';
 import { isSheetImportable, SHEET_IMPORT_ACCEPT } from './sheets/files.ts';
 import { copyOfRecord } from './copy.ts';
+import { featureOn, stageTag } from './features.ts';
 import { documentText, highlightHtml, parseQuery, searchDocument, type SearchQuery } from './search.ts';
 import { createTid, errorMessage, PermissionError, type DocsStore, type StoredRecord } from './store.ts';
 
@@ -149,6 +150,14 @@ const viewFromLocation = (): View => {
 
 export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOut, onImport, onImportSheet }: HomeOptions) {
   document.title = APP_NAME;
+  // AT Sheets and AT Forms are alpha features: switched off, everything of
+  // theirs is hidden here (their files are left alone).
+  const sheetsOn = featureOn('sheets');
+  const formsOn = featureOn('forms');
+  const hide = (on: boolean) => (on ? '' : ' hidden');
+  const nouns = ['document', ...(sheetsOn ? ['spreadsheet'] : []), ...(formsOn ? ['form'] : [])];
+  const listOf = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`);
+  const plurals = listOf(nouns.map((noun) => `${noun}s`)).replace(/ or ([^ ]+)$/, ' and $1');
   root.innerHTML = `
     <div class="home">
       <header class="home__bar">
@@ -162,8 +171,8 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
           <a class="home__tab" href="${APP_PATH}" data-home-tab="all"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> All files</a>
           <a class="home__tab" href="${folderPath()}" data-home-tab="folders"><i class="fa-solid fa-folder" aria-hidden="true"></i> Folders</a>
           <a class="home__tab" href="${DOCS_PATH}" data-home-tab="documents"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Documents</a>
-          <a class="home__tab" href="${SHEETS_PATH}" data-home-tab="sheets"><i class="fa-solid fa-table" aria-hidden="true"></i> Sheets <span class="beta-tag">Beta</span></a>
-          <a class="home__tab" href="${FORMS_PATH}" data-home-tab="forms"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Forms <span class="beta-tag">Beta</span></a>
+          <a class="home__tab" href="${SHEETS_PATH}" data-home-tab="sheets"${hide(sheetsOn)}><i class="fa-solid fa-table" aria-hidden="true"></i> Sheets ${stageTag('sheets')}</a>
+          <a class="home__tab" href="${FORMS_PATH}" data-home-tab="forms"${hide(formsOn)}><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Forms ${stageTag('forms')}</a>
         </nav>
         <nav class="home__crumbs" data-home-crumbs aria-label="Folder path" hidden></nav>
         <div class="home__head">
@@ -176,15 +185,15 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
                 <button type="button" class="button" data-menu-button="import" aria-haspopup="menu" aria-expanded="false"><i class="fa-solid fa-file-import" aria-hidden="true"></i> Import <i class="fa-solid fa-chevron-down menu-wrap__caret" aria-hidden="true"></i></button>
                 <ul class="menu-wrap__menu" role="menu" hidden>
                   <li role="none"><button type="button" role="menuitem" data-import-kind="document"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Document <small>.md, .docx</small></button></li>
-                  <li role="none"><button type="button" role="menuitem" data-import-kind="sheet"><i class="fa-solid fa-table" aria-hidden="true"></i> Spreadsheet <small>.csv, .xlsx</small></button></li>
+                  <li role="none"${hide(sheetsOn)}><button type="button" role="menuitem" data-import-kind="sheet"><i class="fa-solid fa-table" aria-hidden="true"></i> Spreadsheet <small>.csv, .xlsx</small></button></li>
                 </ul>
               </span>
               <span class="menu-wrap">
                 <button type="button" class="button button--primary" data-menu-button="new" aria-haspopup="menu" aria-expanded="false"><i class="fa-solid fa-plus" aria-hidden="true"></i> New <i class="fa-solid fa-chevron-down menu-wrap__caret" aria-hidden="true"></i></button>
                 <ul class="menu-wrap__menu" role="menu" hidden>
                   <li role="none"><button type="button" role="menuitem" data-new-kind="document"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Document</button></li>
-                  <li role="none"><button type="button" role="menuitem" data-new-kind="sheet"><i class="fa-solid fa-table" aria-hidden="true"></i> Spreadsheet</button></li>
-                  <li role="none"><button type="button" role="menuitem" data-new-kind="form"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Form</button></li>
+                  <li role="none"${hide(sheetsOn)}><button type="button" role="menuitem" data-new-kind="sheet"><i class="fa-solid fa-table" aria-hidden="true"></i> Spreadsheet</button></li>
+                  <li role="none"${hide(formsOn)}><button type="button" role="menuitem" data-new-kind="form"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Form</button></li>
                 </ul>
               </span>
             </span>
@@ -310,11 +319,12 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       return;
     }
     // Each tab imports its own kind of file; a folder takes either.
-    if (view.tab !== 'documents' && isSheetImportable(file)) { onImportSheet(file, currentFolder()); return; }
+    if (sheetsOn && view.tab !== 'documents' && isSheetImportable(file)) { onImportSheet(file, currentFolder()); return; }
     if (view.tab !== 'sheets' && isImportable(file)) { onImport(file, currentFolder()); return; }
     status.textContent = view.tab === 'sheets' ? 'AT Drive: Sheets can import CSV (.csv, .tsv) and Excel (.xlsx) files.'
       : view.tab === 'documents' ? 'AT Drive: Docs can import Markdown (.md) and Word (.docx) files.'
-        : 'AT Drive can import Markdown (.md) and Word (.docx) files as documents, and CSV (.csv, .tsv) and Excel (.xlsx) files as spreadsheets.';
+        : sheetsOn ? 'AT Drive can import Markdown (.md) and Word (.docx) files as documents, and CSV (.csv, .tsv) and Excel (.xlsx) files as spreadsheets.'
+          : 'AT Drive: Docs can import Markdown (.md) and Word (.docx) files.';
   });
   wireAccountMenu($('[data-home-account]'), {
     accountLabel,
@@ -578,10 +588,10 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     // Forms have nothing to import.
     importButton.hidden = menus || forms;
     if (!menus) closeMenus();
-    importInput.accept = sheets ? SHEET_IMPORT_ACCEPT : view.tab === 'folders' || view.tab === 'all' ? `${IMPORT_ACCEPT},${SHEET_IMPORT_ACCEPT}` : IMPORT_ACCEPT;
+    importInput.accept = sheets ? SHEET_IMPORT_ACCEPT : sheetsOn && (view.tab === 'folders' || view.tab === 'all') ? `${IMPORT_ACCEPT},${SHEET_IMPORT_ACCEPT}` : IMPORT_ACCEPT;
     importButton.title = sheets ? 'Import a CSV or Excel (.xlsx) file as a new spreadsheet'
-      : view.tab === 'folders' ? 'Import a Markdown, Word, CSV or Excel file into this folder'
-        : view.tab === 'all' ? 'Import a Markdown, Word, CSV or Excel file'
+      : view.tab === 'folders' ? `Import a Markdown, Word${sheetsOn ? ', CSV or Excel' : ' or'} file into this folder`
+        : view.tab === 'all' ? `Import a Markdown${sheetsOn ? ', Word, CSV or Excel' : ' or Word'} file`
         : 'Import a Markdown (.md) or Word (.docx) file as a new document';
 
     if (view.tab === 'all') {
@@ -593,7 +603,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       renderTagBar();
       shownFolders = folderChildren(folders, undefined).filter((f) => matches(f.name));
       docs = rows.filter((row) => [...tagFilter].every((key) => row.tags.includes(key)) && docMatches(row));
-      empty = !rows.length && !folders.size ? 'You have nothing here yet. Start a new document, spreadsheet or form.'
+      empty = !rows.length && !folders.size ? `You have nothing here yet. Start a new ${listOf(nouns)}.`
         : searching ? `Nothing matches “${search.value.trim()}”${tagFilter.size ? ' with those tags' : ''}.`
           : tagFilter.size ? 'No files have all of those tags.' : '';
     } else if (view.tab !== 'folders') {
@@ -625,8 +635,8 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         && docMatches(row));
       empty = missing ? 'That folder no longer exists.'
         : searching ? `Nothing here matches “${search.value.trim()}”.`
-          : folder ? 'This folder is empty. Move documents, spreadsheets and forms here with the folder button on one, or start a new one.'
-            : !folders.size ? 'You have no folders yet. Make one to sort your documents, spreadsheets and forms.' : '';
+          : folder ? `This folder is empty. Move ${plurals} here with the folder button on one, or start a new one.`
+            : !folders.size ? `You have no folders yet. Make one to sort your ${plurals}.` : '';
     }
 
     folderGrid.replaceChildren(...shownFolders.map(folderItem));
@@ -822,8 +832,8 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       // Spreadsheets, folders and tags are extras: if they can't load, the documents still do.
       const [docs, sheetRecords, formRecords, folderRecords, tagRecords] = await Promise.all([
         store.listDocuments(),
-        store.listSheets().catch((error) => { notice = `Spreadsheets couldn't load: ${errorMessage(error)}`; return []; }),
-        store.listForms().catch((error) => { notice = `Forms couldn't load: ${errorMessage(error)}`; return []; }),
+        !sheetsOn ? [] : store.listSheets().catch((error) => { notice = `Spreadsheets couldn't load: ${errorMessage(error)}`; return []; }),
+        !formsOn ? [] : store.listForms().catch((error) => { notice = `Forms couldn't load: ${errorMessage(error)}`; return []; }),
         store.listFolders().catch((error) => { notice = `Folders couldn't load: ${errorMessage(error)}`; return undefined; }),
         store.listTags().catch((error) => { notice = `Tags couldn't load: ${errorMessage(error)}`; return undefined; }),
       ]);

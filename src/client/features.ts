@@ -1,0 +1,76 @@
+import config from '../../app.config.json' with { type: 'json' };
+import {
+  DEFAULT_SETTINGS, type FeatureId, isEnabled, type Settings, settingsFrom, stagesFrom, type Theme,
+} from '../shared/features.ts';
+import type { DocsStore } from './store.ts';
+
+// The signed-in person's settings, loaded once when the app starts (see
+// main.ts) and read by every page through featureOn(). A copy is kept in
+// localStorage, so a PDS that can't be reached doesn't hide what they turned on.
+// The theme also has a copy of its own, which /theme.js applies before the
+// stylesheet loads, so the page doesn't flash the wrong colors.
+
+export const STAGES = stagesFrom(config.features);
+export const THEME_KEY = 'docs:theme';
+const cacheKey = (did: string) => `docs:settings:${did}`;
+
+let current: Settings = DEFAULT_SETTINGS;
+
+export const currentSettings = () => current;
+
+// The Alpha or Beta tag shown beside a feature's name, if it has one.
+export const stageTag = (id: FeatureId) => (STAGES[id] === 'alpha' ? '<span class="beta-tag beta-tag--alpha">Alpha</span>'
+  : STAGES[id] === 'beta' ? '<span class="beta-tag">Beta</span>' : '');
+export const featureOn = (id: FeatureId) => isEnabled(id, STAGES, current);
+
+export function applyTheme(theme: Theme) {
+  if (theme === 'system') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  try {
+    if (theme === 'system') localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, theme);
+  } catch { /* best effort */ }
+}
+
+function readCache(did: string): Settings | undefined {
+  try {
+    const text = localStorage.getItem(cacheKey(did));
+    return text ? settingsFrom(JSON.parse(text)) : undefined;
+  } catch { return undefined; }
+}
+
+function writeCache(did: string, settings: Settings) {
+  try { localStorage.setItem(cacheKey(did), JSON.stringify(settings)); } catch { /* best effort */ }
+}
+
+export async function loadSettings(store: DocsStore): Promise<Settings> {
+  try {
+    current = settingsFrom(await store.getSettings());
+    writeCache(store.did, current);
+  } catch {
+    current = readCache(store.did) ?? DEFAULT_SETTINGS;
+  }
+  applyTheme(current.theme);
+  return current;
+}
+
+// Saves run one after another, so quick changes land in order.
+let saving: Promise<void> = Promise.resolve();
+
+// Apply new settings now and save them. If saving fails, the previous settings
+// come back and the error is thrown.
+export function saveSettings(store: DocsStore, next: Settings): Promise<void> {
+  const previous = current;
+  current = next;
+  applyTheme(next.theme);
+  const run = saving.then(async () => {
+    try {
+      await store.putSettings({ theme: next.theme, features: next.features, updatedAt: new Date().toISOString() });
+      writeCache(store.did, next);
+    } catch (error) {
+      if (current === next) { current = previous; applyTheme(previous.theme); }
+      throw error;
+    }
+  });
+  saving = run.catch(() => {});
+  return run;
+}

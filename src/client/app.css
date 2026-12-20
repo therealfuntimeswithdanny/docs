@@ -6,9 +6,9 @@
   color-scheme: light;
   --ink: #1f1f1f; --paper: #ffffff; --paper-deep: #edf2fa; --accent: #0b57d0; --muted: #444746;
   --line: #e1e3e1; --line-strong: #747775; --danger: #b3261e;
-  --heading-font: 'Google Sans', Roboto, system-ui, sans-serif; --canvas: #f9fbfd; --accent-rgb: 11, 87, 208; --tint-rgb: 68, 71, 70; --sel: #1a73e8;
+  --heading-font: 'Merriweather Sans', Lato, system-ui, sans-serif; --canvas: #f9fbfd; --accent-rgb: 11, 87, 208; --tint-rgb: 68, 71, 70; --sel: #1a73e8;
   --radius-sm: 4px; --radius: 8px; --radius-lg: 12px; --radius-xl: 16px;
-  --reader-font: Arial, 'Liberation Sans', Helvetica, sans-serif; --ui-font: Roboto, system-ui, sans-serif;
+  --reader-font: Arial, 'Liberation Sans', Helvetica, sans-serif; --ui-font: Lato, system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -1125,7 +1125,7 @@ body.is-form, body.is-respond { --accent: #7248b9; --accent-rgb: 114, 72, 185; -
 
 /* Pill buttons, Google-style headings weight. */
 .button, .auth-signout { border-radius: 999px; }
-.signin h1, .home__brand, .home__head h1, .settings h1, .settings__section h2, .doc-side__header h2, .comments__header h2 { font-weight: 500; }
+.signin h1, .home__brand, .home__head h1, .settings h1, .settings__section h2, .doc-side__header h2, .comments__header h2 { font-weight: 600; }
 
 /* Docs: a quiet page on a pale canvas, set in Arial like a Google Docs page. */
 .doc-page { border-color: var(--line); box-shadow: 0 1px 3px rgba(60, 64, 67, .15); }
@@ -1150,3 +1150,23 @@ body.is-form, body.is-respond { --accent: #7248b9; --accent-rgb: 114, 72, 185; -
 .form-card--head, .form-card--section, .form-item--section { border-top-color: var(--accent); }
 .form-item__section-label, .form-tabs__count { background: var(--accent); }
 .doc-toolbar button[aria-pressed="true"] { background: rgba(var(--accent-rgb), .16); }
+
+/* Drive yellow: the suite home, settings, sign-in and landing page. Yellow fills carry dark text;
+   links, icons and focus rings use a deeper amber so they stay readable on white. */
+body.app-shell:not(.is-editor):not(.is-form):not(.is-respond):not(.is-shared) { --accent: #a35a00; --accent-rgb: 163, 90, 0; --accent-fill: #fbbc04; --accent-fill-hover: #f9ab00; --on-accent: #1f1f1f; }
+@media (prefers-color-scheme: dark) {
+  body.app-shell:not(.is-editor):not(.is-form):not(.is-respond):not(.is-shared) { --accent: #fdd663; --accent-rgb: 253, 214, 99; --accent-fill: #fdd663; --accent-fill-hover: #fcc934; --on-accent: #1f1f1f; }
+}
+body.app-shell:not(.is-editor):not(.is-form):not(.is-respond):not(.is-shared) .button--primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
+body.app-shell:not(.is-editor):not(.is-form):not(.is-respond):not(.is-shared) .button--primary:hover { background: var(--accent-fill-hover); border-color: var(--accent-fill-hover); }
+body.app-shell:not(.is-editor):not(.is-form):not(.is-respond):not(.is-shared) .home__tab.is-current { border-bottom-color: var(--accent-fill); }
+body.app-shell:not(.is-editor):not(.is-form):not(.is-respond):not(.is-shared) .settings-theme__option input:checked + span { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
+body.app-shell:not(.is-editor):not(.is-form):not(.is-respond):not(.is-shared) .switch[aria-checked="true"] { background: var(--accent-fill); border-color: var(--accent-fill); }
+
+/* Stage tags: alpha is orange, beta is yellow. */
+.beta-tag { background: #fff3bf; border-color: #f9ab00; color: #6b4600; }
+.beta-tag--alpha { background: #ffe0c2; border-color: #ea6a0a; color: #8a3300; }
+@media (prefers-color-scheme: dark) {
+  .beta-tag { background: rgba(253, 214, 99, .16); border-color: #fdd663; color: #fdd663; }
+  .beta-tag--alpha { background: rgba(255, 152, 70, .18); border-color: #ff9a4d; color: #ffb27a; }
+}

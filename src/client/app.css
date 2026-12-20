@@ -1162,3 +1162,11 @@ body.app-shell:not(.is-editor):not(.is-form):not(.is-respond):not(.is-shared) .b
 body.app-shell:not(.is-editor):not(.is-form):not(.is-respond):not(.is-shared) .home__tab.is-current { border-bottom-color: var(--accent-fill); }
 body.app-shell:not(.is-editor):not(.is-form):not(.is-respond):not(.is-shared) .settings-theme__option input:checked + span { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
 body.app-shell:not(.is-editor):not(.is-form):not(.is-respond):not(.is-shared) .switch[aria-checked="true"] { background: var(--accent-fill); border-color: var(--accent-fill); }
+
+/* Stage tags: alpha is orange, beta is yellow. */
+.beta-tag { background: #fff3bf; border-color: #f9ab00; color: #6b4600; }
+.beta-tag--alpha { background: #ffe0c2; border-color: #ea6a0a; color: #8a3300; }
+@media (prefers-color-scheme: dark) {
+  .beta-tag { background: rgba(253, 214, 99, .16); border-color: #fdd663; color: #fdd663; }
+  .beta-tag--alpha { background: rgba(255, 152, 70, .18); border-color: #ff9a4d; color: #ffb27a; }
+}

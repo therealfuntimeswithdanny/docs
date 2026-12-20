@@ -1,0 +1,83 @@
+// Feature flags. Each feature has a stage, set in app.config.json ("features")
+// and changed by editing it and deploying:
+// - off: hidden from everyone, and nobody can turn it on.
+// - alpha: off unless a person turns it on in Settings, under "Alpha
+//   (experimental)", which warns that it may change or lose work.
+// - beta: the same, under "Beta".
+// - on: shipped to everyone; the toggle is gone.
+// A person's choices live in their settings record (cc.coffeencode.docs.settings/self
+// in their private space). Flags only gate the owner's side: answering a form
+// and opening a shared link work for everyone, whatever the owner has chosen.
+
+export type Stage = 'off' | 'alpha' | 'beta' | 'on';
+export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging';
+export type Theme = 'system' | 'light' | 'dark';
+
+export type Feature = { id: FeatureId; name: string; icon: string; description: string };
+
+// In the order Settings lists them.
+export const FEATURES: Feature[] = [
+  {
+    id: 'docSharing',
+    name: 'Sharing in AT Docs',
+    icon: 'fa-solid fa-user-plus',
+    description: 'Share a document with a link, so anyone can read it, download it or, if you allow it, comment. A shared copy is public on your PDS.',
+  },
+  {
+    id: 'sheets',
+    name: 'AT Sheets',
+    icon: 'fa-solid fa-table',
+    description: 'Spreadsheets with formulas, CSV and Excel import, version history and sharing by link.',
+  },
+  {
+    id: 'forms',
+    name: 'AT Forms',
+    icon: 'fa-solid fa-clipboard-list',
+    description: 'Make forms and surveys, collect answers from anyone with an AT Protocol account, and see the results.',
+  },
+  {
+    id: 'cellMerging',
+    name: 'Merged cells in AT Sheets',
+    icon: 'fa-solid fa-arrows-left-right-to-line',
+    description: 'Merge a block of cells into one, for titles and grouped headings. Needs AT Sheets turned on. Merges carry over to and from Excel files.',
+  },
+];
+
+const STAGES: Stage[] = ['off', 'alpha', 'beta', 'on'];
+const isStage = (value: unknown): value is Stage => STAGES.includes(value as Stage);
+export const isFeatureId = (value: unknown): value is FeatureId => FEATURES.some((feature) => feature.id === value);
+
+// The stages from the config. A feature the config leaves out, or gives an
+// unknown stage, is off.
+export function stagesFrom(config: unknown): Record<FeatureId, Stage> {
+  const raw = config && typeof config === 'object' ? config as Record<string, unknown> : {};
+  return Object.fromEntries(FEATURES.map(({ id }) => [id, isStage(raw[id]) ? raw[id] : 'off'])) as Record<FeatureId, Stage>;
+}
+
+export type Settings = { theme: Theme; features: FeatureId[] };
+export const DEFAULT_SETTINGS: Settings = { theme: 'system', features: [] };
+
+export const themeFrom = (value: unknown): Theme => (value === 'light' || value === 'dark' ? value : 'system');
+
+// A settings record (or a cached copy of one), read leniently.
+export function settingsFrom(value: unknown): Settings {
+  const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  const features = Array.isArray(raw.features) ? [...new Set(raw.features.filter(isFeatureId))] : [];
+  return { theme: themeFrom(raw.theme), features };
+}
+
+export function isEnabled(id: FeatureId, stages: Record<FeatureId, Stage>, settings: Settings): boolean {
+  const stage = stages[id];
+  if (stage === 'on') return true;
+  if (stage === 'off') return false;
+  return settings.features.includes(id);
+}
+
+// The features a person can switch, by section.
+export const togglable = (stages: Record<FeatureId, Stage>, stage: 'alpha' | 'beta') =>
+  FEATURES.filter((feature) => stages[feature.id] === stage);
+
+export function withFeature(settings: Settings, id: FeatureId, on: boolean): Settings {
+  const features = settings.features.filter((f) => f !== id);
+  return { ...settings, features: on ? [...features, id] : features };
+}

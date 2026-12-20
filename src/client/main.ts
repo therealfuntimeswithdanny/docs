@@ -7,6 +7,8 @@ import {
   rememberNewDocumentFolder, RESPOND_ROUTE, safeNext, SETTINGS_ROUTE, SHEET_ROUTE, sheetPath, SHEETS_ROUTE, withoutOAuthParams,
 } from './routes.ts';
 import { createTid, DocsStore, errorMessage, isRecordKey } from './store.ts';
+import { featureOn, loadSettings } from './features.ts';
+import type { FeatureId } from '../shared/features.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
 import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
 
@@ -68,6 +70,14 @@ async function respondHere(session?: OAuthSession, message = ''): Promise<boolea
   return true;
 }
 
+// The alpha or beta feature this page of the app belongs to, if it's off.
+function featureOffHere(): FeatureId | undefined {
+  const path = window.location.pathname;
+  if ((SHEET_ROUTE.test(path) || SHEETS_ROUTE.test(path)) && !featureOn('sheets')) return 'sheets';
+  if ((FORM_ROUTE.test(path) || FORMS_ROUTE.test(path)) && !featureOn('forms')) return 'forms';
+  return undefined;
+}
+
 async function showApp(session: OAuthSession) {
   const shared = sharedHere(session);
   if (shared) { await shared; return; }
@@ -79,14 +89,22 @@ async function showApp(session: OAuthSession) {
   }
 
   const store = new DocsStore(session);
-  const profile = await loadProfile(session.did);
+  // Settings decide the theme and which alpha and beta features show.
+  const [profile] = await Promise.all([loadProfile(session.did), loadSettings(store)]);
   const accountLabel = profile.handle ? `@${profile.handle}` : session.did;
   const onSignOut = () => { void signOut(session).then(() => window.location.assign('/')); };
   const common = { root, store, avatarUrl: profile.avatar, accountLabel, onSignOut };
 
   if (SETTINGS_ROUTE.test(window.location.pathname)) {
     const { mountSettings } = await import('./settings.ts');
-    mountSettings(root);
+    mountSettings({ ...common, handle: profile.handle });
+    return;
+  }
+  // A feature that's switched off is hidden: its pages say where to turn it on.
+  const off = featureOffHere();
+  if (off) {
+    const { mountFeatureOff } = await import('./settings.ts');
+    mountFeatureOff(root, off);
     return;
   }
   const match = window.location.pathname.match(DOCUMENT_ROUTE);

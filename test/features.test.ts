@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  DEFAULT_SETTINGS, isEnabled, settingsFrom, stagesFrom, togglable, withFeature,
+} from '../src/shared/features.ts';
+import { themeCss } from '../scripts/theme-css.mjs';
+
+const stages = stagesFrom({ docSharing: 'beta', sheets: 'alpha', forms: 'alpha' });
+
+test('stages default to off for missing or unknown values', () => {
+  assert.deepEqual(stagesFrom({ docSharing: 'on', sheets: 'nonsense' }), { docSharing: 'on', sheets: 'off', forms: 'off' });
+  assert.deepEqual(stagesFrom(undefined), { docSharing: 'off', sheets: 'off', forms: 'off' });
+});
+
+test('alpha and beta features start off and follow the person\'s choice', () => {
+  assert.equal(isEnabled('sheets', stages, DEFAULT_SETTINGS), false);
+  assert.equal(isEnabled('docSharing', stages, DEFAULT_SETTINGS), false);
+  const on = withFeature(withFeature(DEFAULT_SETTINGS, 'sheets', true), 'docSharing', true);
+  assert.equal(isEnabled('sheets', stages, on), true);
+  assert.equal(isEnabled('docSharing', stages, on), true);
+  assert.equal(isEnabled('forms', stages, on), false);
+  assert.equal(isEnabled('sheets', stages, withFeature(on, 'sheets', false)), false);
+});
+
+test('on ignores the choice; off ignores it too', () => {
+  const shipped = stagesFrom({ docSharing: 'on', sheets: 'off', forms: 'beta' });
+  assert.equal(isEnabled('docSharing', shipped, DEFAULT_SETTINGS), true);
+  assert.equal(isEnabled('sheets', shipped, settingsFrom({ features: ['sheets'] })), false);
+});
+
+test('settings records are read leniently', () => {
+  assert.deepEqual(settingsFrom({ theme: 'dark', features: ['forms', 'forms', 'nope', 3] }), { theme: 'dark', features: ['forms'] });
+  assert.deepEqual(settingsFrom({ theme: 'sepia' }), DEFAULT_SETTINGS);
+  assert.deepEqual(settingsFrom(null), DEFAULT_SETTINGS);
+});
+
+test('settings lists features by section', () => {
+  assert.deepEqual(togglable(stages, 'beta').map((f) => f.id), ['docSharing']);
+  assert.deepEqual(togglable(stages, 'alpha').map((f) => f.id), ['sheets', 'forms']);
+});
+
+test('dark blocks follow the system unless a theme is forced, without changing specificity', () => {
+  const css = `a { color: red; }
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #fff; }
+  body.is-editor, [data-color="a,b"] { --x: 1; }
+}
+b { color: blue; }`;
+  const out = themeCss(css);
+  assert.ok(out.includes('@media (prefers-color-scheme: dark) {\n:root:where(:not([data-theme="light"])) { --ink: #fff; }'));
+  assert.ok(out.includes(':where(:root:not([data-theme="light"])) body.is-editor, :where(:root:not([data-theme="light"])) [data-color="a,b"] {'));
+  assert.ok(out.includes('\n:root:where([data-theme="dark"]) { --ink: #fff; }'));
+  assert.ok(out.includes(':where(:root[data-theme="dark"]) body.is-editor, :where(:root[data-theme="dark"]) [data-color="a,b"]'));
+  assert.ok(out.startsWith('a { color: red; }') && out.endsWith('b { color: blue; }'));
+});
+
+test('one-line dark blocks are rewritten too', () => {
+  const out = themeCss('@media (prefers-color-scheme: dark) { .x.is-on { color: green; } }');
+  assert.ok(out.includes(':where(:root:not([data-theme="light"])) .x.is-on { color: green; }'));
+  assert.ok(out.includes(':where(:root[data-theme="dark"]) .x.is-on'));
+});

@@ -6,6 +6,9 @@
 // demo, &post=<at-uri>&cid=<cid>&handle=<handle>&did=<did> fill in the post
 // and mention. ?home=<path> shows the home page at that path instead (for
 // example /app or /app/folders/garden). ?sheet=<rkey> opens a demo spreadsheet.
+// Every alpha and beta feature is on unless ?features=<comma list> names the
+// ones to turn on (empty for none); ?settings shows the Settings page.
+// ?shared=<rkey> starts with that document shared.
 import { DOMParser } from 'prosemirror-model';
 import { schema } from '../../src/client/editor/schema.ts';
 import { leafletBlocksFromDoc } from '../../src/client/editor/leaflet.ts';
@@ -152,8 +155,16 @@ const sheetVersions: StoredRecord[] = [
 ];
 
 const shares = new Map<string, Record<string, unknown>>();
+if (params.get('shared')) shares.set(params.get('shared')!, { title: 'Shared', document: {}, access: 'reader', updatedAt: iso(1) });
+let settings: Record<string, unknown> | undefined = {
+  theme: params.get('theme') || 'system',
+  features: (params.get('features') ?? 'docSharing,sheets,forms').split(',').filter(Boolean),
+  updatedAt: iso(0),
+};
 const store = {
   did: DID,
+  async getSettings() { return settings; },
+  async putSettings(record: Record<string, unknown>) { settings = record; },
   async getShare(rkey: string) { return shares.get(rkey); },
   async putShare(rkey: string, record: Record<string, unknown>) { shares.set(rkey, record); },
   async deleteShare(rkey: string) { shares.delete(rkey); },
@@ -177,6 +188,7 @@ const store = {
   async deleteSheet(rkey: string) { sheets.delete(rkey); },
   async listSheetVersions(): Promise<ListPage> { return { records: sheetVersions }; },
   async putSheetVersion() { /* demo: keep the seeded list stable */ },
+  async listForms() { return []; },
   async listFolders() { return folders; },
   async putFolder() { /* demo */ },
   async deleteFolder() { /* demo */ },
@@ -195,7 +207,13 @@ const store = {
 
 const root = document.getElementById('app')!;
 const home = params.get('home');
-if (home) {
+const { loadSettings } = await import('../../src/client/features.ts');
+await loadSettings(store);
+if (params.has('settings')) {
+  window.history.replaceState(null, '', '/app/settings');
+  const { mountSettings } = await import('../../src/client/settings.ts');
+  mountSettings({ root, store, accountLabel: '@demo', handle: 'demo.bsky.social', onSignOut: () => {} });
+} else if (home) {
   window.history.replaceState(null, '', home);
   const { mountHome } = await import('../../src/client/home.ts');
   await mountHome({ root, store, accountLabel: '@demo', onSignOut: () => {}, onImport: () => {} });

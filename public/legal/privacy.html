@@ -20,8 +20,8 @@
         <summary>Tools <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></summary>
         <ul class="landing__tools-menu">
           <li><a href="/docs" aria-current="page"><i class="fa-solid fa-file-lines" aria-hidden="true"></i><span><strong>AT Docs</strong><small>Write and export documents</small></span></a></li>
-          <li><a href="/sheets"><i class="fa-solid fa-table-cells" aria-hidden="true"></i><span><strong>AT Sheets</strong> <span class="beta-tag">Beta</span><small>Formulas, CSV and Excel</small></span></a></li>
-          <li><a href="/forms"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i><span><strong>AT Forms</strong> <span class="beta-tag">Beta</span><small>Collect answers privately</small></span></a></li>
+          <li><a href="/sheets"><i class="fa-solid fa-table-cells" aria-hidden="true"></i><span><strong>AT Sheets</strong> <span class="beta-tag beta-tag--alpha">Alpha</span><small>Formulas, CSV and Excel</small></span></a></li>
+          <li><a href="/forms"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i><span><strong>AT Forms</strong> <span class="beta-tag beta-tag--alpha">Alpha</span><small>Collect answers privately</small></span></a></li>
         </ul>
       </details>
       <a href="/legal/privacy" aria-current="page">Privacy</a>
@@ -42,6 +42,7 @@
     <ul>
       <li>your documents, including their title, content and recent undo history</li>
       <li>the versions AT Drive: Docs saves while you write, and the names you give them</li>
+      <li>your settings: the theme you picked and the alpha and beta features you turned on</li>
     </ul>
     <p>Only your account can read the space. Spaces are private through access control, not end-to-end encryption, so whoever runs your PDS (for most people, Bluesky) can technically read the data, just as they can with the rest of your account. Spaces are still in public beta.</p>
     <p>Your personal spelling dictionary is <strong>not</strong> in the private space. The words you add to it, and a list of hashes for the warnings you chose to ignore (not the text they were about), are kept in a <strong>public record</strong> (<code>cc.coffeencode.dictionary</code>) on your PDS, so that Coffee &amp; Code and other apps can share it. Anyone can read that record. AT Drive: Docs only ever adds words to it.</p>
@@ -50,6 +51,7 @@
     <h3>In your browser</h3>
     <ul>
       <li>Your sign-in session, kept by the AT Protocol sign-in library in your browser's storage so you stay signed in.</li>
+      <li>A copy of your settings (theme and features), so pages open in the right colors and with the features you turned on.</li>
       <li>A short-lived backup of any changes that haven't saved yet, so a closed tab or lost connection doesn't lose your work. It's removed once the change is saved.</li>
       <li>The last account you signed in with, your editor preferences (like whether the outline or spellchecker is on), and a copy of your dictionary for offline use.</li>
     </ul>

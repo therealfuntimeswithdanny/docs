@@ -4,7 +4,7 @@ export const LOGIN_PATH = '/app/login';
 export const documentPath = (rkey: string) => `${APP_PATH}/document/${encodeURIComponent(rkey)}`;
 export const DOCUMENT_ROUTE = /^\/app\/document\/([^/]+)\/?$/;
 
-// Settings: /app/settings. A placeholder until the page is built.
+// Settings: /app/settings (account, theme, alpha and beta features).
 export const SETTINGS_PATH = `${APP_PATH}/settings`;
 export const SETTINGS_ROUTE = /^\/app\/settings\/?$/;
 

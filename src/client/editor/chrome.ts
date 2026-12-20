@@ -133,6 +133,17 @@ export const MENUS: Menu[] = [
 export type MenuState = { enabled: boolean; checked?: boolean };
 export type MenuHandlers = { run: (id: string) => void; state: (id: string) => MenuState };
 
+// The menus without one item, and without a separator it leaves at the start
+// or end of its menu, or next to another.
+export function withoutMenuItem(menus: Menu[], id: string): Menu[] {
+  return menus.map((menu) => {
+    const items = menu.items.filter((item) => item === 'separator' || item.id !== id);
+    const tidy = items.filter((item, i) => item !== 'separator'
+      || (i > 0 && i < items.length - 1 && items[i - 1] !== 'separator'));
+    return { ...menu, items: tidy };
+  });
+}
+
 export function buildMenubar(container: HTMLElement, handlers: MenuHandlers, menus: Menu[] = MENUS) {
   let openMenu: { menu: Menu; button: HTMLButtonElement; panel: HTMLElement } | undefined;
   const close = () => {

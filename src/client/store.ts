@@ -33,6 +33,8 @@ export const SHEET_VERSION_COLLECTION = 'cc.coffeencode.docs.sheetVersion';
 // Forms (AT Forms): the owner's working copy. Published forms also have two
 // spaces of their own (see forms/spaces.ts).
 export const FORM_COLLECTION = 'cc.coffeencode.drive.form';
+// The person's settings (theme, alpha and beta features): one record, rkey self.
+export const SETTINGS_COLLECTION = 'cc.coffeencode.docs.settings';
 export const SPACE_TYPE = docsSpace.$spaceType;
 
 // The reference PDS rejects JSON request bodies over 150 KB; leave headroom
@@ -253,6 +255,12 @@ export class DocsStore {
     return this.put({ ...record, $type: TAG_COLLECTION }, rkey);
   }
   deleteTag(rkey: string) { return this.remove(TAG_COLLECTION, rkey); }
+
+  // --- Settings ---
+  getSettings() { return this.get(SETTINGS_COLLECTION, 'self'); }
+  putSettings(record: Record<string, unknown>) {
+    return this.put({ ...record, $type: SETTINGS_COLLECTION }, 'self');
+  }
 
   // --- Versions ---
   listVersions(cursor?: string) { return this.list(VERSION_COLLECTION, cursor); }

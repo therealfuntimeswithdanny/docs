@@ -1,6 +1,7 @@
 import { copyFile, cp, mkdir, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { themeCssPlugin } from './theme-css.mjs';
 
 // Builds the browser app into dist/: the static page, the bundled and
 // code-split client, its stylesheet, and the spellchecker's WASM.
@@ -28,4 +29,6 @@ await build({
   define: { 'process.env.NODE_ENV': '"production"' },
   // harper.js has a Node-only import('fs') fallback that never runs here.
   external: ['fs'],
+  // Lets Settings force the light or dark theme (see theme-css.mjs).
+  plugins: [themeCssPlugin(path('src/client/app.css'))],
 });

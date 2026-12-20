@@ -1,0 +1,29 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.docs.settings",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "A person's AT Drive settings, in their private AT Drive space: their theme and the alpha and beta features they have turned on.",
+      "record": {
+        "type": "object",
+        "required": ["updatedAt"],
+        "properties": {
+          "theme": {
+            "type": "string",
+            "knownValues": ["system", "light", "dark"],
+            "description": "The app's colors. Clients treat a missing or unknown value as system."
+          },
+          "features": {
+            "type": "array",
+            "maxLength": 100,
+            "items": { "type": "string", "maxLength": 100, "knownValues": ["docSharing", "sheets", "forms"] },
+            "description": "Alpha and beta features this person has turned on. Features that have shipped to everyone, or are switched off, ignore it."
+          },
+          "updatedAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

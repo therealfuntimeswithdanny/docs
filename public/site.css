@@ -223,12 +223,19 @@ body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .lan
   .beta-tag--alpha { background: rgba(255, 152, 70, .18); border-color: #ff9a4d; color: #ffb27a; }
 }
 
-/* Suite landing page: a soft yellow and orange wash behind the hero, and labels in amber and
-   orange text (no fills, glows or tinted cards). */
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) { background-image: radial-gradient(70% 520px at 10% 0, rgba(251, 188, 4, .34), transparent), radial-gradient(60% 520px at 96% 0, rgba(255, 128, 32, .24), transparent); background-repeat: no-repeat; background-size: 100% 760px; }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__kicker { color: var(--accent); }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__showcase:nth-of-type(even) .landing__kicker { color: #b4400a; }
+/* Suite landing page: high contrast. Near-black text, deeper amber and orange for labels and links,
+   firm outlines on buttons and the privacy card, and heavier headings. No washes, glows or tinted fills. */
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) { --ink: #111111; --muted: #2b2b2b; --line: #9aa0a6; --line-strong: #1f1f1f; --accent: #7a4300; --accent-rgb: 122, 67, 0; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__hero h1, body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__showcase h3, body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__privacy h2 { font-weight: 700; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__kicker { color: #7a4300; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__showcase:nth-of-type(even) .landing__kicker { color: #8f2f00; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .button { border-width: 2px; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .button:not(.button--primary) { border-color: var(--ink); color: var(--ink); }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__showcase-shot img, body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__shot img { border: 2px solid var(--ink); }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__privacy > div { background: var(--paper); border: 2px solid var(--ink); }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__privacy a { color: var(--ink); text-decoration: underline; text-decoration-thickness: 2px; }
 @media (prefers-color-scheme: dark) {
-  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) { background-image: radial-gradient(70% 520px at 10% 0, rgba(251, 188, 4, .22), transparent), radial-gradient(60% 520px at 96% 0, rgba(255, 128, 32, .16), transparent); }
+  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) { --ink: #ffffff; --muted: #e3e3e3; --line: #80868b; --line-strong: #e3e3e3; --accent: #fdd663; --accent-rgb: 253, 214, 99; }
+  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__kicker { color: #fdd663; }
   body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__showcase:nth-of-type(even) .landing__kicker { color: #ffb27a; }
 }

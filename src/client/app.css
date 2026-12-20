@@ -4,18 +4,18 @@
    copies the colors and buttons below: change them in both files. */
 :root {
   color-scheme: light;
-  --ink: #0f172a; --paper: #ffffff; --paper-deep: #f6f7f9; --accent: #2f5bea; --muted: #586274;
+  --ink: #0f172a; --paper: #ffffff; --paper-deep: #f6f7f9; --accent: #0a66d6; --muted: #586274;
   --line: rgba(15, 23, 42, .12); --line-strong: #b8c0cc; --danger: #d92d20;
-  --heading-font: 'Inter Tight', Inter, system-ui, sans-serif; --canvas: #eef0f4; --accent-rgb: 47, 91, 234; --tint-rgb: 100, 116, 139;
+  --heading-font: 'Inter Tight', Inter, system-ui, sans-serif; --canvas: #eef0f4; --accent-rgb: 10, 102, 214; --tint-rgb: 100, 116, 139;
   --radius-sm: 3px; --radius: 5px; --radius-lg: 6px; --radius-xl: 8px;
   --reader-font: Inter, system-ui, sans-serif; --ui-font: Inter, system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --ink: #e8ecf3; --paper: #0f1218; --paper-deep: #171b23; --accent: #7c9cff; --muted: #98a2b3;
+    --ink: #e8ecf3; --paper: #0f1218; --paper-deep: #171b23; --accent: #4da3ff; --muted: #98a2b3;
     --line: rgba(148, 163, 184, .22); --line-strong: #475066; --danger: #ff8a80;
-    --canvas: #0a0c10; --accent-rgb: 124, 156, 255; --tint-rgb: 148, 163, 184;
+    --canvas: #0a0c10; --accent-rgb: 77, 163, 255; --tint-rgb: 148, 163, 184;
   }
 }
 * { box-sizing: border-box; }
@@ -1099,3 +1099,15 @@ body.is-previewing { overflow: hidden; }
 /* Clean: tighter heading tracking and a calmer document column. */
 .doc-page__editor { font-size: 17px; line-height: 1.65; }
 .doc-page__editor .editor-title { letter-spacing: -.03em; }
+
+/* Clean: the blue is for things you can act on (buttons, links, focus, selected states).
+   Brand marks, decorative icons, labels, badges and card borders stay neutral. */
+.signin__logo, .home__brand i, .home__account, .doc-bar__avatar, .doc-bar__home, .shared-bar__brand, .shared-og__brand,
+.draft-slash-menu__item i, .org-pop__item > i:first-child, .doc-versions__name, .doc-atom__status, .doc-bar__private.is-shared,
+.settings-account__avatar--none, .settings-feature__icon, .feature-off__icon, .share-confirm__icon, .beta-tag,
+.form-add__button i, .form-send__points i, .form-respondent > i, .form-person > i, .form-message__icon, .form-empty__icon { color: var(--muted); }
+.form-card--head, .form-card--section, .form-item--section { border-top-color: var(--ink); }
+.form-item__section-label, .form-tabs__count, .doc-bar__badge { background: var(--ink); }
+.draft-preview blockquote, .doc-page__editor blockquote { border-left-color: var(--line-strong); }
+.prose-table--striped tbody tr:nth-child(even) { background: rgba(var(--tint-rgb), .08); }
+:root { --grid-line: rgba(var(--tint-rgb), .2); }

@@ -65,11 +65,12 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const did = store.did;
   root.innerHTML = editorMarkup;
   const page = root.querySelector<HTMLElement>('[data-doc-editor]')!;
-  // Sharing is a beta feature. Switched off, the Share button and menu item
-  // are hidden, but a document that's already shared stays shared and its
-  // public copy keeps up with each save.
+  // Sharing is a beta feature. Switched off, the Share menu item is gone and
+  // the Share button shows only on a document that's already shared, so it
+  // can still be unshared; its public copy keeps up with each save.
   const sharingOn = featureOn('docSharing');
-  if (!sharingOn) page.querySelector('.doc-bar__share[data-action="share"]')?.remove();
+  const shareButton = page.querySelector<HTMLElement>('.doc-bar__share[data-action="share"]');
+  if (shareButton) shareButton.hidden = !sharingOn;
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => page.querySelector<T>(selector);
 
   const statusEl = $('[data-doc-status]')!;
@@ -1122,6 +1123,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       else commentsPanel.clear();
     },
     onSharedChange: (shared) => {
+      if (shareButton) shareButton.hidden = !sharingOn && shared !== true;
       shareIcon?.setAttribute('class', `fa-solid ${shared ? 'fa-earth-americas' : shared === undefined ? 'fa-circle-question' : 'fa-lock'}`);
       if (!visibility) return;
       visibility.innerHTML = shared

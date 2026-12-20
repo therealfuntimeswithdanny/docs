@@ -39,7 +39,7 @@ test('settings lists features by section', () => {
   assert.deepEqual(togglable(stages, 'alpha').map((f) => f.id), ['sheets', 'forms']);
 });
 
-test('dark blocks follow the system unless a theme is forced', () => {
+test('dark blocks follow the system unless a theme is forced, without changing specificity', () => {
   const css = `a { color: red; }
 @media (prefers-color-scheme: dark) {
   :root { --ink: #fff; }
@@ -47,15 +47,15 @@ test('dark blocks follow the system unless a theme is forced', () => {
 }
 b { color: blue; }`;
   const out = themeCss(css);
-  assert.match(out, /@media \(prefers-color-scheme: dark\) \{\n:root:not\(\[data-theme="light"\]\) \{ --ink: #fff; \}/);
-  assert.match(out, /:root:not\(\[data-theme="light"\]\) body\.is-editor, :root:not\(\[data-theme="light"\]\) \[data-color="a,b"\] \{/);
-  assert.match(out, /\n:root\[data-theme="dark"\] \{ --ink: #fff; \}/);
-  assert.match(out, /:root\[data-theme="dark"\] body\.is-editor, :root\[data-theme="dark"\] \[data-color="a,b"\]/);
+  assert.ok(out.includes('@media (prefers-color-scheme: dark) {\n:root:where(:not([data-theme="light"])) { --ink: #fff; }'));
+  assert.ok(out.includes(':where(:root:not([data-theme="light"])) body.is-editor, :where(:root:not([data-theme="light"])) [data-color="a,b"] {'));
+  assert.ok(out.includes('\n:root:where([data-theme="dark"]) { --ink: #fff; }'));
+  assert.ok(out.includes(':where(:root[data-theme="dark"]) body.is-editor, :where(:root[data-theme="dark"]) [data-color="a,b"]'));
   assert.ok(out.startsWith('a { color: red; }') && out.endsWith('b { color: blue; }'));
 });
 
 test('one-line dark blocks are rewritten too', () => {
   const out = themeCss('@media (prefers-color-scheme: dark) { .x.is-on { color: green; } }');
-  assert.match(out, /:root:not\(\[data-theme="light"\]\) \.x\.is-on \{ color: green; \}/);
-  assert.match(out, /:root\[data-theme="dark"\] \.x\.is-on/);
+  assert.ok(out.includes(':where(:root:not([data-theme="light"])) .x.is-on { color: green; }'));
+  assert.ok(out.includes(':where(:root[data-theme="dark"]) .x.is-on'));
 });

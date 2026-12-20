@@ -7,8 +7,10 @@
 // all app.css uses.
 
 const MEDIA = /@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*\{/g;
-const FOLLOW_SYSTEM = ':root:not([data-theme="light"])';
-const FORCED_DARK = ':root[data-theme="dark"]';
+// Wrapped in :where() so they add no specificity: the cascade stays exactly
+// as written, with dark rules winning or losing as they did before.
+const FOLLOW_SYSTEM = ':not([data-theme="light"])';
+const FORCED_DARK = '[data-theme="dark"]';
 
 // The index of the brace that closes the one before `start`.
 function closingBrace(css, start) {
@@ -36,8 +38,8 @@ function selectors(list) {
   return parts.map((part) => part.trim()).filter(Boolean);
 }
 
-const scope = (selector, root) => (selector.startsWith(':root') ? `${root}${selector.slice(':root'.length)}`
-  : /^html(?![\w-])/.test(selector) ? `${root}${selector.slice(4)}` : `${root} ${selector}`);
+const scope = (selector, theme) => (selector.startsWith(':root') ? `:root:where(${theme})${selector.slice(':root'.length)}`
+  : /^html(?![\w-])/.test(selector) ? `html:where(${theme})${selector.slice(4)}` : `:where(:root${theme}) ${selector}`);
 
 function scopeRules(body, root) {
   let out = '';

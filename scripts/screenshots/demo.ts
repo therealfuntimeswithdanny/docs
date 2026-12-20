@@ -8,6 +8,7 @@
 // example /app or /app/folders/garden). ?sheet=<rkey> opens a demo spreadsheet.
 // Every alpha and beta feature is on unless ?features=<comma list> names the
 // ones to turn on (empty for none); ?settings shows the Settings page.
+// ?shared=<rkey> starts with that document shared.
 import { DOMParser } from 'prosemirror-model';
 import { schema } from '../../src/client/editor/schema.ts';
 import { leafletBlocksFromDoc } from '../../src/client/editor/leaflet.ts';
@@ -154,6 +155,7 @@ const sheetVersions: StoredRecord[] = [
 ];
 
 const shares = new Map<string, Record<string, unknown>>();
+if (params.get('shared')) shares.set(params.get('shared')!, { title: 'Shared', document: {}, access: 'reader', updatedAt: iso(1) });
 let settings: Record<string, unknown> | undefined = {
   theme: params.get('theme') || 'system',
   features: (params.get('features') ?? 'docSharing,sheets,forms').split(',').filter(Boolean),

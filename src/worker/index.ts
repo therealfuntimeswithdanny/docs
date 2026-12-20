@@ -7,7 +7,7 @@ import { SHARED_ROUTE } from '../shared/share.ts';
 import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
 
 // The Worker only serves the app: static assets (with security headers), the
-// OAuth client metadata document, and the single-page routes. It stores
+// OAuth client metadata document, and each page's HTML file (see routes.ts). It stores
 // nothing about anyone's documents; those live in each person's own PDS.
 // Shared documents are public records it reads to write link previews, and
 // their preview images are kept in R2 (see share.ts).

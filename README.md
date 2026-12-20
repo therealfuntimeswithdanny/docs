@@ -129,7 +129,12 @@ knows their CID. The spelling dictionary is the public, shared
 record: AT Drive: Docs reads it, merges, and writes it back with `swapRecord`, and only
 ever adds words. Treat AT Drive: Docs as private from the public, not from your host.
 
-The Worker only serves the app and the OAuth client metadata. Sign-in happens
+The Worker only serves the app and the OAuth client metadata. Every page of the
+app is its own static HTML file with its own script: all files (`/app`),
+documents (`/app/docs`), folders, sheets, forms, settings, sign-in, the three
+editors and the pages for shared files and for answering a form. The table in
+[`src/shared/pages.ts`](src/shared/pages.ts) lists them, `npm run build`
+writes each one to `dist/`, and the Worker maps every URL to its file. Sign-in happens
 in the browser (atproto OAuth with DPoP), and the browser talks to your PDS
 directly.
 
@@ -298,7 +303,7 @@ served by the Worker from the same config.
 ## Project layout
 
 ```
-src/client/        browser app (entry: main.ts)
+src/client/        browser app (a script per page in pages/, sharing boot.ts)
   editor/          the ProseMirror editor
   store.ts         reads and writes the private space (and share records)
   shared.ts        the public page for a shared document

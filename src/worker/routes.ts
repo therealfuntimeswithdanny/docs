@@ -1,12 +1,19 @@
-// Maps a request path to the static asset that answers it.
-// /            the landing page (index.html)
-// /app, /app/… the app shell (app.html); the client routes from there
-// /d/{rkey}    old document links, moved to /app/document/{rkey}
+import { pageAsset, pageFor } from '../shared/pages.ts';
+
+// Maps a request path to the static asset that answers it. Every page of the
+// app is its own HTML file (see shared/pages.ts):
+// /                     the landing page (index.html)
+// /app                  all files (app.html)
+// /app/docs, /app/settings, /app/document/{rkey}, …  that page's file
+// anything else in /app goes back to /app
+// /d/{rkey}             old document links, moved to /app/document/{rkey}
 export type Route = { asset: string } | { redirect: string } | undefined;
 
 export function routeFor(pathname: string): Route {
   const legacy = pathname.match(/^\/d\/([^/]+)\/?$/);
   if (legacy) return { redirect: `/app/document/${legacy[1]}` };
-  if (pathname === '/app' || pathname.startsWith('/app/')) return { asset: '/app' };
+  const page = pageFor(pathname);
+  if (page) return { asset: pageAsset(page) };
+  if (pathname.startsWith('/app/')) return { redirect: '/app' };
   return undefined;
 }

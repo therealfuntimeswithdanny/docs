@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { test } from 'node:test';
+import { PAGES, pageAsset, pageFile, pageFor, pageScript, type PageId } from '../src/shared/pages.ts';
+import { routeFor } from '../src/worker/routes.ts';
+
+const DID = 'did:plc:abcdefghijklmnopqrstuvwx';
+
+const cases: Array<[string, PageId]> = [
+  ['/app', 'all'],
+  ['/app/', 'all'],
+  ['/app/docs', 'docs'],
+  ['/app/folders', 'folders'],
+  ['/app/folders/3lxyz', 'folders'],
+  ['/app/sheets', 'sheets'],
+  ['/app/sheets/3lxyz', 'sheet'],
+  [`/app/sheets/${DID}/3lxyz`, 'shared-sheet'],
+  ['/app/forms', 'forms'],
+  ['/app/forms/3lxyz', 'form'],
+  [`/app/forms/${DID}/3lxyz`, 'respond'],
+  ['/app/document/3lxyz', 'document'],
+  [`/app/document/${DID}/3lxyz`, 'shared-document'],
+  ['/app/settings', 'settings'],
+  ['/app/login', 'login'],
+];
+
+test('every path of the app maps to its own page', () => {
+  for (const [path, page] of cases) {
+    assert.equal(pageFor(path), page, path);
+    assert.deepEqual(routeFor(path), { asset: pageAsset(page) }, path);
+  }
+});
+
+test('unknown paths under /app go back to /app; other paths are not the app', () => {
+  for (const path of ['/app/nope', '/app/document', '/app/docs/extra', '/app/docs.html', '/app/document/a/b/c']) {
+    assert.deepEqual(routeFor(path), { redirect: '/app' }, path);
+  }
+  assert.equal(routeFor('/'), undefined);
+  assert.equal(routeFor('/docs'), undefined);
+  assert.equal(routeFor('/appendix'), undefined);
+});
+
+test('old /d/ links move to /app/document', () => {
+  assert.deepEqual(routeFor('/d/3lxyz'), { redirect: '/app/document/3lxyz' });
+});
+
+test('each page has its own HTML file, script and entry', () => {
+  assert.equal(new Set(PAGES.map((page) => page.id)).size, PAGES.length);
+  assert.equal(new Set(PAGES.map((page) => pageFile(page.id))).size, PAGES.length);
+  for (const { id } of PAGES) {
+    assert.ok(existsSync(new URL(`../src/client/pages/${id}.ts`, import.meta.url)), `src/client/pages/${id}.ts`);
+    assert.equal(pageScript(id), `/assets/pages/${id}.js`);
+  }
+  // Every page can be reached by some path.
+  assert.deepEqual(new Set(cases.map(([, page]) => page)), new Set(PAGES.map((page) => page.id)));
+});

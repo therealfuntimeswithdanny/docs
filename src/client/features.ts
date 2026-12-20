@@ -5,7 +5,7 @@ import {
 import type { DocsStore } from './store.ts';
 
 // The signed-in person's settings, loaded once when the app starts (see
-// main.ts) and read by every page through featureOn(). A copy is kept in
+// boot.ts) and read by every page through featureOn(). A copy is kept in
 // localStorage, so a PDS that can't be reached doesn't hide what they turned on.
 // The theme also has a copy of its own, which /theme.js applies before the
 // stylesheet loads, so the page doesn't flash the wrong colors.

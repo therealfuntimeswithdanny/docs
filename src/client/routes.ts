@@ -1,4 +1,6 @@
-// The app lives under /app; the site root is the landing page.
+// The app lives under /app; the site root is the landing page. Each kind of
+// page is its own HTML file (src/shared/pages.ts); the patterns here read the
+// record key from the address inside the page that stands for many paths.
 export const APP_PATH = '/app';
 export const LOGIN_PATH = '/app/login';
 export const documentPath = (rkey: string) => `${APP_PATH}/document/${encodeURIComponent(rkey)}`;

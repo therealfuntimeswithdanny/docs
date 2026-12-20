@@ -29,7 +29,9 @@ await build({
   chunkNames: 'chunks/[name]-[hash]', logLevel: 'warning', external: ['fs'],
   define: { 'process.env.NODE_ENV': '"production"' },
 });
-const shell = (await readFile(join(root, 'public/app.html'), 'utf8')).replace('/assets/main.js', '/assets/demo.js');
+const appHtml = await readFile(join(root, 'dist/app.html'), 'utf8');
+const shell = appHtml.replace('/assets/pages/all.js', '/assets/demo.js');
+if (shell === appHtml) throw new Error('dist/app.html does not load /assets/pages/all.js; the demo shell would run the real app.');
 await writeFile(join(demoDir, 'demo.html'), shell);
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.png': 'image/png' };

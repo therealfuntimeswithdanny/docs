@@ -1,4 +1,5 @@
 import config from '../../app.config.json' with { type: 'json' };
+import { pageAsset } from '../shared/pages.ts';
 import {
   fetchSharedDocument, previewImagePath, sharedPath, shareDescription,
 } from '../shared/share.ts';
@@ -7,7 +8,7 @@ import {
 } from '../shared/sheetShare.ts';
 
 // Shared documents, as the Worker serves them:
-// - /app/document/{did}/{rkey} is the app shell with link preview tags (title,
+// - /app/document/{did}/{rkey} is that page's HTML with link preview tags (title,
 //   first two lines, a screenshot) and the record itself inlined, so the page
 //   and link unfurlers both get the document in one request.
 // - /og/{did}/{rkey}.png is that screenshot: Browser Run renders the page in
@@ -94,7 +95,7 @@ export async function sharedPage(env: ShareEnv, request: Request, did: string, r
   const info = KINDS[kind];
   const [shared, shell] = await Promise.all([
     info.fetch(did, rkey).catch(() => undefined),
-    env.ASSETS.fetch(new Request(new URL('/app', url), request)),
+    env.ASSETS.fetch(new Request(new URL(pageAsset(kind === 'sheet' ? 'shared-sheet' : 'shared-document'), url), request)),
   ]);
   const data = shared ? { ...shared } : null;
   let rewriter = new HTMLRewriter().on('head', {

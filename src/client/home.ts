@@ -16,6 +16,7 @@ import { copyOfForm, formSearchText } from './forms/model.ts';
 import { isSheetImportable, SHEET_IMPORT_ACCEPT } from './sheets/files.ts';
 import { copyOfRecord } from './copy.ts';
 import { featureOn, stageTag } from './features.ts';
+import { pageFor } from '../shared/pages.ts';
 import { documentText, highlightHtml, parseQuery, searchDocument, type SearchQuery } from './search.ts';
 import { createTid, errorMessage, PermissionError, type DocsStore, type StoredRecord } from './store.ts';
 
@@ -244,8 +245,10 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const showError = (error: unknown) => { notice = errorMessage(error); status.textContent = notice; };
   const currentFolder = () => (view.tab === 'folders' && view.folder && folders.has(view.folder) ? view.folder : undefined);
 
-  // --- Navigation between tabs and folders, without page loads ---
+  // --- Navigation inside a page, without a page load ---
   const go = (path: string) => {
+    // Each page is its own HTML file: a path that belongs to another page loads it.
+    if (pageFor(path) !== pageFor(window.location.pathname)) { window.location.assign(path); return; }
     if (path !== window.location.pathname) window.history.pushState(null, '', path);
     view = viewFromLocation();
     search.value = '';

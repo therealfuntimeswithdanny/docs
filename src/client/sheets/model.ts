@@ -37,6 +37,9 @@ export type Tab = {
   cols?: Record<string, number>;
   frozenRows?: number;
   frozenCols?: number;
+  // Merged cells, as A1 ranges like "B2:D3". The top-left cell holds the
+  // contents; the rest are hidden and empty.
+  merges?: string[];
 };
 
 export type Workbook = { tabs: Tab[] };
@@ -68,6 +71,72 @@ export function parseAddr(text: string): { row: number; col: number } | undefine
   const col = colIndex(match[1]);
   if (row < 0 || row >= MAX_ROWS || col < 0 || col >= MAX_COLS) return undefined;
   return { row, col };
+}
+
+// A rectangle of cells, both corners included, with r1 <= r2 and c1 <= c2.
+export type Rect = { r1: number; c1: number; r2: number; c2: number };
+
+export const MAX_MERGES = 2000;
+
+export function rectAddr(rect: Rect): string {
+  return `${addr(rect.r1, rect.c1)}:${addr(rect.r2, rect.c2)}`;
+}
+
+// "B2:D3" as a rectangle, or undefined if it isn't a range of two or more cells.
+export function parseRect(text: string): Rect | undefined {
+  const parts = text.split(':');
+  if (parts.length !== 2) return undefined;
+  const a = parseAddr(parts[0]);
+  const b = parseAddr(parts[1]);
+  if (!a || !b) return undefined;
+  const rect = { r1: Math.min(a.row, b.row), r2: Math.max(a.row, b.row), c1: Math.min(a.col, b.col), c2: Math.max(a.col, b.col) };
+  return rect.r1 === rect.r2 && rect.c1 === rect.c2 ? undefined : rect;
+}
+
+export const rectsOverlap = (a: Rect, b: Rect) => a.r1 <= b.r2 && b.r1 <= a.r2 && a.c1 <= b.c2 && b.c1 <= a.c2;
+
+// The merges of a tab as rectangles. Anything unreadable is skipped.
+export function mergeRects(tab: Tab): Rect[] {
+  const rects: Rect[] = [];
+  for (const text of tab.merges || []) {
+    const rect = parseRect(text);
+    if (rect) rects.push(rect);
+  }
+  return rects;
+}
+
+// The merge a cell belongs to, if any.
+export function mergeAt(tab: Tab, row: number, col: number): Rect | undefined {
+  if (!tab.merges?.length) return undefined;
+  return mergeRects(tab).find((m) => row >= m.r1 && row <= m.r2 && col >= m.c1 && col <= m.c2);
+}
+
+// Merges read from storage or a file: valid ranges inside the sheet, none
+// overlapping another (the first one wins), in a stable order.
+export function cleanMerges(value: unknown, maxRow = MAX_ROWS - 1, maxCol = MAX_COLS - 1): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const kept: Rect[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string') continue;
+    const rect = parseRect(entry);
+    if (!rect || rect.r2 > maxRow || rect.c2 > maxCol) continue;
+    if (kept.some((other) => rectsOverlap(other, rect))) continue;
+    kept.push(rect);
+    if (kept.length >= MAX_MERGES) break;
+  }
+  if (!kept.length) return undefined;
+  return kept.sort((a, b) => a.r1 - b.r1 || a.c1 - b.c1).map(rectAddr);
+}
+
+// Empties the cells a merge hides: only its top-left cell can hold anything.
+export function clearHiddenCells(tab: Tab) {
+  const merges = mergeRects(tab);
+  if (!merges.length) return;
+  for (const key of Object.keys(tab.cells)) {
+    const at = parseAddr(key);
+    if (!at) continue;
+    if (merges.some((m) => at.row >= m.r1 && at.row <= m.r2 && at.col >= m.c1 && at.col <= m.c2 && (at.row !== m.r1 || at.col !== m.c1))) delete tab.cells[key];
+  }
 }
 
 // --- Construction and validation ---
@@ -150,6 +219,8 @@ export function workbookFrom(value: unknown): Workbook {
     const frozenCols = int(t.frozenCols, 1, 10);
     if (frozenRows) tab.frozenRows = frozenRows;
     if (frozenCols) tab.frozenCols = frozenCols;
+    const merges = cleanMerges(t.merges);
+    if (merges) { tab.merges = merges; clearHiddenCells(tab); }
     tabs.push(tab);
   }
   return tabs.length ? { tabs } : emptyWorkbook();

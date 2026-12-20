@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { strFromU8, unzipSync } from 'fflate';
 import { parseCsv, tabFromRows, toCsv } from '../src/client/sheets/csv.ts';
 import { emptyTab, type Workbook } from '../src/client/sheets/model.ts';
 import { formatFromCode, formulaFromExcel, formulaToExcel, workbookToXlsx, xlsxToTabs } from '../src/client/sheets/xlsx.ts';
@@ -87,4 +88,19 @@ test('an .xlsx file round-trips values, formulas, styles, widths and frozen pane
 
 test('a file that is not a workbook is refused clearly', () => {
   assert.throws(() => xlsxToTabs(new Uint8Array([1, 2, 3])), /not a valid Excel workbook/);
+});
+
+test('merged cells survive an Excel round trip, and the file lists them after the data', () => {
+  const tab = emptyTab('Report');
+  tab.cells = { A1: { v: 'Quarterly report', s: { b: true } }, A3: { v: 'x' }, B3: { v: 'kept' }, B4: { v: 'hidden?' } };
+  tab.merges = ['A1:D1', 'B3:B5', 'A1:A1', 'bad'];
+  const bytes = workbookToXlsx({ tabs: [tab] }, 'Report');
+  const sheet = strFromU8(unzipSync(bytes)['xl/worksheets/sheet1.xml']);
+  assert.ok(sheet.includes('<mergeCells count="2"><mergeCell ref="A1:D1"/><mergeCell ref="B3:B5"/></mergeCells>'));
+  assert.ok(sheet.indexOf('</sheetData>') < sheet.indexOf('<mergeCells'));
+  const { tabs } = xlsxToTabs(bytes);
+  assert.deepEqual(tabs[0].merges, ['A1:D1', 'B3:B5']);
+  // What a merge hides doesn't come back.
+  assert.deepEqual(Object.keys(tabs[0].cells).sort(), ['A1', 'A3', 'B3']);
+  assert.equal(xlsxToTabs(workbookToXlsx({ tabs: [emptyTab('Plain')] })).tabs[0].merges, undefined);
 });

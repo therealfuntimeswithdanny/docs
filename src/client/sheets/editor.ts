@@ -4,6 +4,7 @@ import { APP_NAME } from '../config.ts';
 import { buildMenubar, isMac, keyLabel, showContextMenu, type Menu, type MenuHandlers } from '../editor/chrome.ts';
 import { createShare } from '../editor/share.ts';
 import { createVersionHistory, VERSION_INTERVAL_MS } from '../editor/versions.ts';
+import { featureOn } from '../features.ts';
 import {
   createFolder, createTag, docFolder, docTags, folderAncestors, folderFrom, nextTagColor, showFolderPicker, showTagPicker, tagChip, tagFrom,
   type Folder, type Tag,
@@ -18,12 +19,12 @@ import { Grid, type Point } from './grid.ts';
 import { FUNCTION_HELP } from './help.ts';
 import { sheetMarkup } from './markup.ts';
 import {
-  addr, colName, emptyTab, MAX_COLS, MAX_ROWS, nextTabName, parseAddr, usedExtent, workbookFrom,
+  addr, clearHiddenCells, colName, emptyTab, MAX_COLS, MAX_ROWS, nextTabName, parseAddr, rectAddr, rectsOverlap, usedExtent, workbookFrom,
   type CellStyle, type NumberFormat, type Tab, type Workbook,
 } from './model.ts';
 import {
-  copyClip, deleteCols, deleteRows, deleteTab, duplicateTab, fill, insertCols, insertRows, moveTab, normalize, pasteClip, renameTab,
-  setCell, setStyle, sortRange, uniqueTabName, type Clip, type Range,
+  copyClip, deleteCols, deleteRows, deleteTab, duplicateTab, fill, insertCols, insertRows, mergeBlocker, mergeCells, mergeLosesContent, moveTab,
+  normalize, pasteClip, renameTab, setCell, setStyle, sortBlocker, sortRange, uniqueTabName, unmergeCells, type Clip, type Range,
 } from './ops.ts';
 import { mountReadOnlyWorkbook } from './viewer.ts';
 
@@ -134,6 +135,9 @@ const MENUS: Menu[] = [
     { id: 'alignCenter', label: 'Align center', icon: 'fa-solid fa-align-center' },
     { id: 'alignRight', label: 'Align right', icon: 'fa-solid fa-align-right' },
     'separator',
+    { id: 'mergeCells', label: 'Merge cells', shortcut: 'Mod+Alt+Shift+M', icon: 'fa-solid fa-arrows-left-right-to-line' },
+    { id: 'unmergeCells', label: 'Unmerge cells' },
+    'separator',
     { id: 'textColor', label: 'Text color…', icon: 'fa-solid fa-font' },
     { id: 'fillColor', label: 'Fill color…', icon: 'fa-solid fa-fill-drip' },
     { id: 'resetColors', label: 'Reset colors' },
@@ -193,6 +197,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const setStatus = (text: string) => { statusEl.textContent = text; statusEl.title = text; };
   const titleInput = $<HTMLInputElement>('[data-sheet-title]');
   const toolbar = $('[data-doc-toolbar]');
+  const mergingOn = featureOn('cellMerging');
   const workspace = $('[data-doc-workspace]');
   const footer = $('[data-sheet-footer]');
   const nameBox = $<HTMLInputElement>('[data-sheet-name-box]');
@@ -307,6 +312,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const before = snapshot();
     try {
       mutate();
+      // Pasting or filling over a merge can't leave anything in the cells it hides.
+      if (tab().merges) clearHiddenCells(tab());
     } catch (error) {
       workbook = workbookFrom(JSON.parse(before.json));
       setStatus(errorMessage(error));
@@ -391,7 +398,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         setCell(workbook.tabs[e.tab], e.row, e.col, { v: tidyInput(value), s: existing?.s });
       });
     }
-    if (move) grid.select({ row: e.row + move[0], col: e.col + move[1] });
+    if (move) grid.select(grid.step({ row: e.row, col: e.col }, move[0], move[1]));
     else grid.render();
     showActiveCell();
     grid.container.focus({ preventScroll: true });
@@ -558,10 +565,11 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (key === 'Escape' && !findBar.hidden) { closeFind(); return; }
     if (grid.handleNavKey(event)) { event.preventDefault(); return; }
     if (key === 'Enter' || key === 'F2') { event.preventDefault(); startEdit(); return; }
-    if (key === 'Tab') { event.preventDefault(); grid.select({ row: grid.active.row, col: grid.active.col + (event.shiftKey ? -1 : 1) }); return; }
+    if (key === 'Tab') { event.preventDefault(); grid.select(grid.step(grid.active, 0, event.shiftKey ? -1 : 1)); return; }
     if (key === 'Delete' || key === 'Backspace') { event.preventDefault(); run('clear'); return; }
     if (key === ' ' && event.shiftKey && !mod) { event.preventDefault(); selectRows(); return; }
     if (key === ' ' && event.ctrlKey) { event.preventDefault(); selectCols(); return; }
+    if (mod && event.altKey && event.shiftKey && event.code === 'KeyM') { event.preventDefault(); run('toggleMerge'); return; }
     if (mod && !event.altKey) {
       const k = key.toLowerCase();
       const id = k === 'z' ? (event.shiftKey ? 'redo' : 'undo') : k === 'y' ? 'redo'
@@ -742,6 +750,38 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     applyStyle((s) => ({ ...s, dp }));
   };
 
+  // --- Merged cells ---
+  const selectionMerged = () => { const r = grid.range(); return grid.merges().some((m) => rectsOverlap(m, r)); };
+  const selectionIsOneMerge = () => {
+    const r = grid.range();
+    return grid.merges().some((m) => m.r1 === r.r1 && m.r2 === r.r2 && m.c1 === r.c1 && m.c2 === r.c2);
+  };
+  const mergeSelection = async () => {
+    if (!mergingOn) return;
+    const r = grid.range();
+    const blocked = mergeBlocker(tab(), r);
+    if (blocked) { setStatus(blocked); return; }
+    if (mergeLosesContent(tab(), r)) {
+      const ok = await confirmDialog('Merging keeps only the top-left cell\u2019s value and deletes the values in the other cells.', {
+        title: 'Merge cells?', confirmLabel: 'Merge', danger: true,
+      });
+      if (!ok) return;
+    }
+    let merged: Range | undefined;
+    if (change(() => { merged = mergeCells(tab(), r); }) && merged) {
+      grid.selectRange(merged);
+      setStatus(`Merged ${rectAddr(merged)}. Press ${keyLabel('Mod+Z')} to undo.`);
+    }
+  };
+  const unmergeSelection = () => {
+    const r = grid.range();
+    let count = 0;
+    if (change(() => { count = unmergeCells(tab(), r); })) {
+      grid.selectRange(r);
+      setStatus(count === 1 ? 'Unmerged the cells.' : `Unmerged ${count} groups of cells.`);
+    }
+  };
+
   const updateToolbar = () => {
     const style = styleAt(grid.active);
     const pressed = (action: string, on: boolean) => toolbar.querySelector(`[data-action="${action}"]`)?.setAttribute('aria-pressed', String(on));
@@ -756,6 +796,11 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     pressed('fmtPercent', style?.fmt === 'percent');
     pressed('showFormulas', state.showFormulas);
     pressed('freezeRow', Boolean(tab().frozenRows));
+    // The merge button shows when merging is on, and otherwise only on a merge, so it can be undone.
+    const merged = selectionMerged();
+    const mergeButton = toolbar.querySelector<HTMLButtonElement>('[data-action="toggleMerge"]');
+    if (mergeButton) mergeButton.hidden = !mergingOn && !merged;
+    pressed('toggleMerge', merged);
     formatSelect.value = style?.fmt || 'auto';
     $('[data-sheet-color-bar]').style.background = style?.color || 'var(--ink)';
     $('[data-sheet-fill-bar]').style.background = style?.fill || 'transparent';
@@ -1164,7 +1209,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     dialog.addEventListener('close', () => { if (!editing) grid.container.focus({ preventScroll: true }); });
   });
   const shortcutList = $('[data-shortcut-list]');
-  for (const [label, keys] of SHORTCUTS) {
+  for (const [label, keys] of mergingOn ? [...SHORTCUTS, ['Merge or unmerge cells', 'Mod+Alt+Shift+M'] as [string, string]] : SHORTCUTS) {
     const row = document.createElement('div');
     const dt = document.createElement('dt');
     dt.textContent = label;
@@ -1235,6 +1280,9 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     showContextMenu(x, y, [
       { id: 'cut', label: 'Cut' }, { id: 'copy', label: 'Copy' }, { id: 'paste', label: 'Paste' },
       'separator',
+      ...(mergingOn && (rows > 1 || cols > 1) && !selectionIsOneMerge() ? [{ id: 'mergeCells', label: 'Merge cells' }] : []),
+      ...(selectionMerged() ? [{ id: 'unmergeCells', label: 'Unmerge cells' }] : []),
+      ...((mergingOn && (rows > 1 || cols > 1) && !selectionIsOneMerge()) || selectionMerged() ? ['separator' as const] : []),
       { id: 'rowAbove', label: `Insert ${rows > 1 ? `${rows} rows` : 'row'} above` }, { id: 'rowBelow', label: `Insert ${rows > 1 ? `${rows} rows` : 'row'} below` },
       { id: 'colLeft', label: `Insert ${cols > 1 ? `${cols} columns` : 'column'} left` }, { id: 'colRight', label: `Insert ${cols > 1 ? `${cols} columns` : 'column'} right` },
       'separator',
@@ -1258,10 +1306,15 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       setStatus(`Your browser didn't allow that from the menu. Use ${keyLabel(`Mod+${id === 'cut' ? 'X' : id === 'copy' ? 'C' : 'V'}`)} instead.`);
     }
   };
-  const freeze = (key: 'frozenRows' | 'frozenCols', count: number) => change(() => {
-    if (count > 0) tab()[key] = Math.min(count, key === 'frozenRows' ? 20 : 10);
-    else delete tab()[key];
-  });
+  const freeze = (key: 'frozenRows' | 'frozenCols', count: number) => {
+    // A merge can't straddle the line, so freezing there would break it.
+    const cuts = grid.merges().some((m) => (key === 'frozenRows' ? m.r1 < count && m.r2 >= count : m.c1 < count && m.c2 >= count));
+    if (count > 0 && cuts) { setStatus('Can\u2019t freeze there: it would cut through merged cells. Unmerge them first.'); return; }
+    return change(() => {
+      if (count > 0) tab()[key] = Math.min(count, key === 'frozenRows' ? 20 : 10);
+      else delete tab()[key];
+    });
+  };
   const sort = (ascending: boolean, skipHeader = false) => {
     const r = grid.range();
     const used = usedExtent(tab());
@@ -1271,6 +1324,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const range = single ? { r1: skipHeader || tab().frozenRows ? Math.max(tab().frozenRows || 0, skipHeader ? 1 : 0) : 0, c1: 0, r2: used.rows, c2: used.cols }
       : { ...r, r1: r.r1 + (skipHeader ? 1 : 0), r2: Math.min(r.r2, used.rows), c2: Math.min(r.c2, Math.max(r.c1, used.cols)) };
     if (range.r2 <= range.r1) return;
+    const blocked = sortBlocker(tab(), range);
+    if (blocked) { setStatus(blocked); return; }
     change(() => sortRange(workbook, active, range, grid.active.col, ascending, engine));
     setStatus(`Sorted ${range.r2 - range.r1 + 1} rows by column ${colName(grid.active.col)}.`);
   };
@@ -1319,6 +1374,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         case 'freezeCols0': return checked(!tab().frozenCols);
         case 'freezeCols1': return checked(tab().frozenCols === 1);
         case 'versionHistory': return checked(!versionsPanel.hidden);
+        case 'mergeCells': { const r = grid.range(); return { enabled: (r.r1 !== r.r2 || r.c1 !== r.c2) && !selectionIsOneMerge() }; }
+        case 'unmergeCells': return { enabled: selectionMerged() };
         case 'deleteRows': case 'deleteCols': return { enabled: true };
         default: return { enabled: true };
       }
@@ -1382,6 +1439,9 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         })();
         break;
       }
+      case 'mergeCells': void mergeSelection(); break;
+      case 'unmergeCells': unmergeSelection(); break;
+      case 'toggleMerge': if (selectionMerged()) unmergeSelection(); else void mergeSelection(); break;
       case 'freezeRow': freeze('frozenRows', tab().frozenRows ? 0 : Math.max(1, grid.active.row + 1)); break;
       case 'freezeRows0': freeze('frozenRows', 0); break;
       case 'freezeRows1': freeze('frozenRows', 1); break;
@@ -1457,7 +1517,12 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     }
   }
 
-  buildMenubar($('[data-doc-menubar]'), handlers, MENUS);
+  // Merging cells is a beta feature: switched off, its menu items are gone.
+  // Merges a sheet already has still show, and can still be unmerged from the
+  // toolbar and the right-click menu.
+  const menus = mergingOn ? MENUS : MENUS.map((menu) => ({ ...menu, items: menu.items.filter((item) => item === 'separator' || (item.id !== 'mergeCells' && item.id !== 'unmergeCells')) }))
+    .map((menu) => ({ ...menu, items: menu.items.filter((item, i, all) => !(item === 'separator' && all[i - 1] === 'separator')) }));
+  buildMenubar($('[data-doc-menubar]'), handlers, menus);
   toolbar.addEventListener('mousedown', (event) => { if ((event.target as HTMLElement).closest('button')) event.preventDefault(); });
   toolbar.addEventListener('click', (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-action]');

@@ -2,7 +2,7 @@ import { strToU8, strFromU8, unzipSync, zipSync } from 'fflate';
 import { CellError, Engine, isFormula, numberText, parseLiteral, shiftFormula, tokenize, type Hint, type Scalar } from './engine.ts';
 import { formatDatePattern } from './engine.ts';
 import {
-  addr, cleanTabName, colIndex, colName, DEFAULT_COL_WIDTH, MAX_COLS, MAX_ROWS, newTabId, parseAddr,
+  addr, cleanMerges, cleanTabName, clearHiddenCells, colIndex, colName, DEFAULT_COL_WIDTH, MAX_COLS, MAX_ROWS, newTabId, parseAddr,
   type CellStyle, type NumberFormat, type Tab, type Workbook,
 } from './model.ts';
 import { child, children, escapeXml, find, parseXml, type XmlNode } from './xml.ts';
@@ -154,12 +154,14 @@ function sheetXml(tab: Tab, tabIndex: number, engine: Engine, styles: StyleTable
     .sort((a, b) => a.index - b.index)
     .map(({ index, width }) => `<col min="${index + 1}" max="${index + 1}" width="${(width / PX_PER_CHAR).toFixed(2)}" customWidth="1"/>`)
     .join('');
+  const mergeList = cleanMerges(tab.merges) || [];
+  const merges = mergeList.length ? `<mergeCells count="${mergeList.length}">${mergeList.map((ref) => `<mergeCell ref="${ref}"/>`).join('')}</mergeCells>` : '';
   const fr = tab.frozenRows || 0;
   const fc = tab.frozenCols || 0;
   const pane = fr || fc
     ? `<pane${fc ? ` xSplit="${fc}"` : ''}${fr ? ` ySplit="${fr}"` : ''} topLeftCell="${addr(fr, fc)}" activePane="${fr && fc ? 'bottomRight' : fr ? 'bottomLeft' : 'topRight'}" state="frozen"/>` : '';
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0"${tabIndex === 0 ? ' tabSelected="1"' : ''}>${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/>${cols ? `<cols>${cols}</cols>` : ''}<sheetData>${[...rows.entries()].map(([row, cells]) => `<row r="${row + 1}">${cells.join('')}</row>`).join('')}</sheetData></worksheet>`;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0"${tabIndex === 0 ? ' tabSelected="1"' : ''}>${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/>${cols ? `<cols>${cols}</cols>` : ''}<sheetData>${[...rows.entries()].map(([row, cells]) => `<row r="${row + 1}">${cells.join('')}</row>`).join('')}</sheetData>${merges}</worksheet>`;
 }
 
 export function workbookToXlsx(workbook: Workbook, title = 'Spreadsheet'): Uint8Array {
@@ -319,6 +321,9 @@ export function xlsxToTabs(bytes: Uint8Array): ImportResult {
       if (ys > 0 && ys <= 20) tab.frozenRows = ys;
       if (xs > 0 && xs <= 10) tab.frozenCols = xs;
     }
+    // Merged ranges past the rows and columns that were kept are dropped.
+    const merges = cleanMerges(children(child(ws, 'mergeCells'), 'mergeCell').map((m) => m.attrs.ref || ''));
+    if (merges) { tab.merges = merges; clearHiddenCells(tab); }
     tabs.push(tab);
   }
   if (!tabs.length) throw new Error('That workbook has no sheets AT Drive could read.');

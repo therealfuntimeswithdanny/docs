@@ -57,6 +57,7 @@ export const sheetMarkup = `
       ${button('alignLeft', 'fa-solid fa-align-left', 'Align left', ' aria-pressed="false"')}
       ${button('alignCenter', 'fa-solid fa-align-center', 'Align center', ' aria-pressed="false"')}
       ${button('alignRight', 'fa-solid fa-align-right', 'Align right', ' aria-pressed="false"')}
+      ${button('toggleMerge', 'fa-solid fa-arrows-left-right-to-line', 'Merge or unmerge cells', ' aria-pressed="false" hidden data-shortcut="Mod+Alt+Shift+M"')}
       <span class="doc-toolbar__sep" aria-hidden="true"></span>
       ${button('freezeRow', 'fa-solid fa-snowflake', 'Freeze rows up to the selected row (again to unfreeze)', ' aria-pressed="false"')}
       ${button('sortAsc', 'fa-solid fa-arrow-down-a-z', 'Sort by this column, A to Z')}

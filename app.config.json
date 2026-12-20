@@ -5,6 +5,7 @@
   "features": {
     "docSharing": "beta",
     "sheets": "alpha",
-    "forms": "alpha"
+    "forms": "alpha",
+    "cellMerging": "beta"
   }
 }

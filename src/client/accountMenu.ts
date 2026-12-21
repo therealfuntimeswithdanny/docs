@@ -14,52 +14,56 @@ export function wireAccountMenu(button: HTMLElement, { accountLabel, onSignOut }
   button.setAttribute('aria-haspopup', 'menu');
   button.setAttribute('aria-expanded', 'false');
 
-  const wrap = document.createElement('span');
-  wrap.className = 'menu-wrap';
-  const menu = document.createElement('ul');
-  menu.className = 'menu-wrap__menu account-menu';
-  menu.setAttribute('role', 'menu');
-  menu.hidden = true;
-  if (accountLabel) {
-    const who = document.createElement('li');
-    who.className = 'account-menu__who';
-    who.setAttribute('role', 'none');
-    who.textContent = accountLabel;
-    menu.append(who);
+  // Pages that are plain HTML already hold the menu beside the button:
+  // <span class="menu-wrap"><button>…</button><ul class="account-menu">…</ul></span>.
+  // Editors, built in script, get one made here.
+  let wrap = button.parentElement?.classList.contains('menu-wrap') ? button.parentElement : undefined;
+  let menu = wrap?.querySelector<HTMLElement>('.account-menu') ?? undefined;
+  if (!wrap || !menu) {
+    wrap = document.createElement('span');
+    wrap.className = 'menu-wrap';
+    menu = document.createElement('ul');
+    menu.className = 'menu-wrap__menu account-menu';
+    menu.setAttribute('role', 'menu');
+    menu.hidden = true;
+    menu.insertAdjacentHTML('beforeend', `
+      <li class="account-menu__who" role="none" data-account-who hidden></li>
+      <li role="none"><a role="menuitem" href="${SETTINGS_PATH}"><i class="fa-solid fa-gear" aria-hidden="true"></i> Settings</a></li>
+      <li role="none"><button type="button" role="menuitem" data-account-logout><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Log out</button></li>`);
+    button.replaceWith(wrap);
+    wrap.append(button, menu);
   }
-  menu.insertAdjacentHTML('beforeend', `
-    <li role="none"><a role="menuitem" href="${SETTINGS_PATH}"><i class="fa-solid fa-gear" aria-hidden="true"></i> Settings</a></li>
-    <li role="none"><button type="button" role="menuitem" data-account-logout><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Log out</button></li>`);
+  const who = menu.querySelector<HTMLElement>('[data-account-who]');
+  if (who && accountLabel) { who.textContent = accountLabel; who.hidden = false; }
+  const box: HTMLElement = wrap;
+  const panel: HTMLElement = menu;
 
-  button.replaceWith(wrap);
-  wrap.append(button, menu);
-
-  const items = () => [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const items = () => [...panel.querySelectorAll<HTMLElement>('[role="menuitem"]')];
 
   const onDocumentClick = (event: MouseEvent) => {
-    if (!wrap.contains(event.target as Node)) close();
+    if (!box.contains(event.target as Node)) close();
   };
   function close(refocus = false) {
-    if (menu.hidden) return;
-    menu.hidden = true;
+    if (panel.hidden) return;
+    panel.hidden = true;
     button.setAttribute('aria-expanded', 'false');
     document.removeEventListener('click', onDocumentClick);
     if (refocus) button.focus();
   }
   const open = () => {
-    menu.hidden = false;
+    panel.hidden = false;
     button.setAttribute('aria-expanded', 'true');
     document.addEventListener('click', onDocumentClick);
     items()[0]?.focus();
   };
 
-  button.addEventListener('click', () => (menu.hidden ? open() : close()));
-  menu.querySelector('[data-account-logout]')!.addEventListener('click', () => {
+  button.addEventListener('click', () => (panel.hidden ? open() : close()));
+  panel.querySelector('[data-account-logout]')!.addEventListener('click', () => {
     close();
     onSignOut();
   });
-  wrap.addEventListener('keydown', (event) => {
-    if (menu.hidden) return;
+  box.addEventListener('keydown', (event) => {
+    if (panel.hidden) return;
     if (event.key === 'Escape') { close(true); return; }
     if (event.key === 'Tab') { close(); return; }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {

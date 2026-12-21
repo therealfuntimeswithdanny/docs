@@ -133,8 +133,8 @@ The Worker only serves the app and the OAuth client metadata. Every page of the
 app is its own static HTML file with its own script: all files (`/app`),
 documents (`/app/docs`), folders, sheets, forms, settings, sign-in, the three
 editors and the pages for shared files and for answering a form. The table in
-[`src/shared/pages.ts`](src/shared/pages.ts) lists them, `npm run build`
-writes each one to `dist/`, and the Worker maps every URL to its file. Sign-in happens
+[`src/shared/pages.ts`](src/shared/pages.ts) lists them, They are plain HTML files in
+[`public/app.html`](public/app.html) and [`public/app/`](public/app), and every page except the editors holds its layout and wording as HTML: the file browser (all files, folders, documents, sheets, forms), sign-in, settings, shared files, answering a form, and the "feature is off" pages. Scripts only fill in your data and switch which part shows; words they need live in a `<template id="page-text">` (see `src/client/pageText.ts`). The Worker maps every URL to its file. Sign-in happens
 in the browser (atproto OAuth with DPoP), and the browser talks to your PDS
 directly.
 

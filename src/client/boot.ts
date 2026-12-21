@@ -1,7 +1,7 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { hasDriveAccess, initAuth, loadProfile, signOut } from './auth.ts';
 import { RESPONDENT_SCOPE } from './config.ts';
-import { FORMS_LOGIN, mountLogin } from './login.ts';
+import { wireLogin } from './login.ts';
 import {
   APP_PATH, type AuthType, DOCUMENT_ROUTE, documentPath, FORM_ROUTE, LOGIN_PATH, loginPath, loginTarget,
   rememberNewDocumentFolder, RESPOND_ROUTE, safeNext, SHEET_ROUTE, sheetPath, withoutOAuthParams,
@@ -30,23 +30,39 @@ import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
 
 const root = document.getElementById('app')!;
 const here = () => window.location.pathname;
-const loadingHtml = (text: string) => `<div class="app-loading"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> ${text}</div>`;
+// The "Importing…" screen is a <template> in the file-list pages' HTML.
+const showImporting = () => root.replaceChildren(document.querySelector<HTMLTemplateElement>('#importing')!.content.cloneNode(true));
 
 // The alpha or beta feature a page belongs to. While it's off, the page says
 // where to turn it on.
 const PAGE_FEATURE: Partial<Record<PageId, FeatureId>> = { sheets: 'sheets', sheet: 'sheets', forms: 'forms', form: 'forms' };
 
-// Show the sign-in form in this page, remembering where to come back to and
-// what to ask for. Used where a message goes with it; otherwise a page without
-// a session goes to the sign-in page itself.
-function showSignIn(message = '') {
-  const { next, authType }: { next: string; authType: AuthType } = here() === LOGIN_PATH
-    ? loginTarget(window.location.search, window.location.origin)
-    : { next: safeNext(`${here()}${window.location.search}`), authType: 'full' };
-  window.history.replaceState(null, '', loginPath(next, authType));
-  document.body.className = 'app-shell';
-  if (authType === 'forms') mountLogin(root, { ...FORMS_LOGIN, next, message, scope: RESPONDENT_SCOPE });
-  else mountLogin(root, { next, message });
+// What the sign-in page is asked to say beyond its usual text, kept across the
+// jump to it from another page: an id of a message in login.html, or an error.
+const LOGIN_EXTRA_KEY = 'docs:login-extra';
+type LoginExtra = { notice?: string; message?: string };
+
+// Show the sign-in page's form (login.html is its own page, with all its
+// text): from another page, go there first. `extra` says what to add.
+function showSignIn(extra: LoginExtra = {}) {
+  if (here() !== LOGIN_PATH) {
+    try { sessionStorage.setItem(LOGIN_EXTRA_KEY, JSON.stringify(extra)); } catch { /* best effort */ }
+    window.location.replace(loginPath(safeNext(`${here()}${window.location.search}`)));
+    return;
+  }
+  let saved: LoginExtra = {};
+  try {
+    saved = JSON.parse(sessionStorage.getItem(LOGIN_EXTRA_KEY) || '{}') as LoginExtra;
+    sessionStorage.removeItem(LOGIN_EXTRA_KEY);
+  } catch { /* nothing saved */ }
+  const { next, authType }: { next: string; authType: AuthType } = loginTarget(window.location.search, window.location.origin);
+  wireLogin(root, {
+    next,
+    variant: authType === 'forms' ? 'forms' : 'full',
+    scope: authType === 'forms' ? RESPONDENT_SCOPE : undefined,
+    ...saved,
+    ...extra,
+  });
 }
 
 // Leave for the sign-in page, which brings you back here afterwards.
@@ -91,7 +107,7 @@ function recordKey(route: RegExp): string | undefined {
 async function showApp(page: PageId, session: OAuthSession) {
   // Signed in only to answer a form: AT Drive itself needs its permissions.
   if (!await hasDriveAccess(session)) {
-    showSignIn('You signed in only to answer a form. To open AT Drive, sign in again and approve its permissions.');
+    showSignIn({ notice: 'forms-only' });
     return;
   }
 
@@ -149,7 +165,7 @@ async function showApp(page: PageId, session: OAuthSession) {
       window.history.pushState(null, '', documentPath(rkey));
       window.addEventListener('popstate', () => window.location.reload(), { once: true });
       document.body.classList.add('is-editor');
-      root.innerHTML = loadingHtml('Importing…');
+      showImporting();
       void import('./editor/index.ts').then(({ mountEditor }) => mountEditor({ ...common, rkey, importFile: file }));
     },
     // The same for a CSV or Excel file, as a new spreadsheet.
@@ -159,7 +175,7 @@ async function showApp(page: PageId, session: OAuthSession) {
       window.history.pushState(null, '', sheetPath(rkey));
       window.addEventListener('popstate', () => window.location.reload(), { once: true });
       document.body.classList.add('is-editor', 'is-sheet');
-      root.innerHTML = loadingHtml('Importing…');
+      showImporting();
       void import('./sheets/editor.ts').then(({ mountSheetEditor }) => mountSheetEditor({ ...common, rkey, importFile: file }));
     },
   });
@@ -201,6 +217,6 @@ export async function boot(page: PageId) {
     // A shared document is readable whether or not sign-in works.
     if (isShared(page)) { await showShared(page); return; }
     if (page === 'respond') { await showRespond(undefined, `Sign-in failed: ${errorMessage(error)}`); return; }
-    showSignIn(`Sign-in failed: ${errorMessage(error)}`);
+    showSignIn({ message: `Sign-in failed: ${errorMessage(error)}` });
   }
 }

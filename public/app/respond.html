@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="AT Drive: Docs: write documents that stay private, stored in a private space on your own AT Protocol account.">
+  <title>AT Forms</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;1,400&family=Merriweather+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/pages/respond.js"></script>
+</head>
+<body class="app-shell">
+  <div id="app">
+    <main class="form-page" data-respond-main>
+      <div class="app-loading app-loading--form" aria-live="polite"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Opening the form…</div>
+    </main>
+    <main class="signin" hidden>
+      <div class="signin__card">
+        <div data-login-variant="respond" data-title="AT Forms">
+          <a href="/" class="signin__home" aria-label="AT Drive: Docs home"><i class="fa-solid fa-clipboard-list signin__logo" aria-hidden="true"></i></a>
+          <h1>Sign in to answer this form</h1>
+          <p class="signin__lede">Only people with this link can see this form. Sign in with your Bluesky handle or any AT Protocol account to answer it.</p>
+        </div>
+        <form class="signin__form" data-signin autocomplete="off">
+          <label class="visually-hidden" for="signin-handle">Your handle</label>
+          <div class="signin__field">
+            <i class="fa-solid fa-at signin__at" aria-hidden="true"></i>
+            <input id="signin-handle" name="handle" placeholder="you.bsky.social" autocapitalize="none" spellcheck="false" required
+              role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="signin-suggestions">
+            <ul class="signin__suggestions" id="signin-suggestions" role="listbox" aria-label="Matching accounts" hidden></ul>
+          </div>
+          <button type="submit" class="button button--primary">Sign in</button>
+        </form>
+        <p class="signin__error" data-signin-error role="alert"></p>
+        <p class="signin__error" data-login-notice="forms-only" role="alert" hidden>You signed in only to answer a form. To open AT Drive, sign in again and approve its permissions.</p>
+        <p class="signin__note"><i class="fa-solid fa-lock" aria-hidden="true"></i> <span data-login-variant="respond">AT Forms only asks to read this form and save your answer to your own PDS, where only the form's owner can read it.</span> <a href="/legal/privacy">Privacy policy</a></p>
+      </div>
+    </main>
+  </div>
+  <template id="respond-banner">
+    <div class="form-respondent">
+      <img data-banner-avatar alt="" hidden>
+      <i class="fa-solid fa-circle-user" data-banner-avatar-none aria-hidden="true"></i>
+      <span>Answering as <strong data-banner-who></strong>. The form's owner will see your handle with your answers.</span>
+      <button type="button" class="form-link-button" data-switch>Switch account</button>
+    </div>
+  </template>
+  <template id="respond-error">
+    <div class="form-card form-card--head form-message">
+      <i class="fa-solid fa-circle-question form-message__icon" data-error-icon aria-hidden="true"></i>
+      <h1 data-error-heading></h1>
+      <p data-error-text></p>
+      <p><button type="button" class="button" data-retry>Try again</button></p>
+    </div>
+  </template>
+  <template id="respond-message">
+    <div class="form-fill">
+      <div class="form-card form-card--head">
+        <h1 class="form-fill__title" data-message-title></h1>
+        <h2 class="form-message__heading" data-message-heading></h2>
+        <div data-message-body></div>
+        <p class="form-message__actions"></p>
+      </div>
+      <p class="form-page__foot">Made with <a href="/">AT Forms</a>. Your answers are saved to your own PDS.</p>
+    </div>
+  </template>
+  <template id="respond-foot">
+    <p class="form-page__foot">Made with <a href="/">AT Forms</a>. Your answers are saved to your own PDS, in a space only the form's owner can read.</p>
+  </template>
+  <template id="page-text">
+    <span data-text="not-found">Form not found</span>
+    <span data-text="failed">This form couldn't open</span>
+    <span data-text="untitled">Untitled form</span>
+    <span data-text="title-suffix">{title} — AT Forms</span>
+    <span data-text="submit">Submit</span>
+    <span data-text="save-changes">Save changes</span>
+    <span data-text="sending">Sending…</span>
+    <span data-text="uploading-one">Uploading {name}…</span>
+    <span data-text="uploading-many">Uploading file {done} of {total}…</span>
+    <span data-text="delete-action">Delete my response</span>
+    <span data-text="delete-title">Delete your response?</span>
+    <span data-text="delete-body">It is removed from your PDS, and the form's owner will no longer see it.</span>
+    <span data-text="delete-confirm">Delete</span>
+    <span data-text="delete-failed">Couldn't delete your response</span>
+    <span data-text="deleted-heading">Response deleted</span>
+    <span data-text="deleted-closed">Your response was deleted. This form is no longer accepting responses.</span>
+    <span data-text="edit-action">Edit your response</span>
+    <span data-text="another-action">Submit another response</span>
+    <span data-text="thanks-heading">Thanks!</span>
+    <span data-text="thanks-default">Your response has been recorded.</span>
+    <span data-text="closed-heading">Closed</span>
+    <span data-text="closed-default">This form is no longer accepting responses.</span>
+    <span data-text="already-heading">You've already responded</span>
+    <span data-text="already-edit">You can change your answers until the form closes.</span>
+    <span data-text="already-once">You can only answer this form once.</span>
+  </template>
+</body>
+</html>

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="AT Drive: Docs: write documents that stay private, stored in a private space on your own AT Protocol account.">
+  <title>AT Drive: Sheets</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;1,400&family=Merriweather+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/pages/shared-sheet.js"></script>
+</head>
+<body class="app-shell">
+  <div id="app">
+    <div class="app-loading" data-part="loading"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Loading…</div>
+    <section class="signin" aria-labelledby="shared-missing-title" data-part="missing" data-title="Spreadsheet not available - AT Drive: Sheets" hidden>
+      <div class="signin__card">
+        <i class="fa-solid fa-link-slash signin__logo" aria-hidden="true"></i>
+        <h1 id="shared-missing-title">This spreadsheet isn't shared</h1>
+        <p class="signin__lede">The link may be wrong, or its owner turned off sharing or deleted the spreadsheet.</p>
+        <p><a class="button" href="/">Go to AT Drive</a></p>
+      </div>
+    </section>
+    <div class="shared-sheet" data-part="viewer" hidden>
+      <header class="shared-bar">
+        <a class="shared-bar__brand" href="/" title="AT Drive: Sheets" aria-label="AT Drive home"><i class="fa-solid fa-table" aria-hidden="true"></i></a>
+        <div class="shared-bar__doc">
+          <p class="shared-bar__title" data-shared-title></p>
+          <p class="shared-bar__meta">
+            <span class="shared-bar__author"><span data-avatar><i class="fa-solid fa-circle-user" aria-hidden="true"></i></span><span data-shared-author></span></span>
+            <span data-shared-updated-wrap hidden>Updated <span data-shared-updated></span></span>
+            <span data-shared-access="view" title="Anyone with the link can view this spreadsheet."><i class="fa-solid fa-earth-americas" aria-hidden="true"></i> View only</span>
+          </p>
+        </div>
+        <div class="shared-bar__actions">
+          <button type="button" class="button" data-shared-download aria-haspopup="menu" aria-expanded="false"><i class="fa-solid fa-download" aria-hidden="true"></i> Download <i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>
+          <a class="button button--primary" data-shared-action="owner" href="/app" hidden><i class="fa-solid fa-pen" aria-hidden="true"></i> Open in editor</a>
+          <button type="button" class="button button--primary" data-shared-action="copy" data-shared-copy hidden><i class="fa-regular fa-copy" aria-hidden="true"></i> Make a copy</button>
+          <a class="button button--primary" data-shared-action="signin" href="/app/login" title="Sign in to copy this spreadsheet into your own private AT Drive"><i class="fa-regular fa-copy" aria-hidden="true"></i> Sign in to make a copy</a>
+        </div>
+      </header>
+      <p class="shared-status" data-shared-status role="status" aria-live="polite" hidden></p>
+      <div class="shared-sheet__cell" aria-live="polite"><span data-shared-cell-name>A1</span><span data-shared-cell-value></span></div>
+      <div class="shared-sheet__view" data-shared-view></div>
+    </div>
+  </div>
+  <div class="doc-menu" role="menu" data-shared-menu hidden>
+    <button type="button" class="doc-menu__item" role="menuitem" data-download="xlsx"><i class="fa-solid fa-file-excel" aria-hidden="true"></i><span class="doc-menu__label">Microsoft Excel (.xlsx)</span></button>
+    <button type="button" class="doc-menu__item" role="menuitem" data-download="csv"><i class="fa-solid fa-file-csv" aria-hidden="true"></i><span class="doc-menu__label">This sheet as CSV (.csv)</span></button>
+  </div>
+  <template id="page-text">
+    <span data-text="preparing">Preparing your download…</span>
+    <span data-text="download-failed">Could not create the download: {error}</span>
+    <span data-text="copying">Copying into your private space…</span>
+    <span data-text="copy-failed">Could not make a copy: {error}</span>
+    <span data-text="copy-title">Copy of {title}</span>
+    <span data-text="page-title">{title} - AT Drive: Sheets</span>
+  </template>
+</body>
+</html>

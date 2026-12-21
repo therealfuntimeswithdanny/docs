@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="AT Drive: Docs: write documents that stay private, stored in a private space on your own AT Protocol account.">
+  <title>AT Drive: Docs</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;1,400&family=Merriweather+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/pages/shared-document.js"></script>
+</head>
+<body class="app-shell">
+  <div id="app">
+    <div class="app-loading" data-part="loading"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Loading…</div>
+    <section class="signin" aria-labelledby="shared-missing-title" data-part="missing" data-title="Document not available - AT Drive: Docs" hidden>
+      <div class="signin__card">
+        <i class="fa-solid fa-link-slash signin__logo" aria-hidden="true"></i>
+        <h1 id="shared-missing-title">This document isn't shared</h1>
+        <p class="signin__lede">The link may be wrong, or its owner turned off sharing or deleted the document.</p>
+        <p><a class="button" href="/">Go to AT Drive: Docs</a></p>
+      </div>
+    </section>
+    <div class="shared-og" data-part="og" hidden>
+      <article class="shared-og__page draft-preview" data-shared-og-body></article>
+      <div class="shared-og__footer">
+        <span class="shared-og__author"><span data-avatar><i class="fa-solid fa-circle-user" aria-hidden="true"></i></span><span data-shared-author></span></span>
+        <span class="shared-og__brand"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> AT Drive: Docs</span>
+      </div>
+    </div>
+    <div class="shared-view" data-part="viewer" hidden>
+      <header class="shared-bar">
+        <a class="shared-bar__brand" href="/" title="AT Drive: Docs" aria-label="AT Drive: Docs home"><i class="fa-solid fa-file-lines" aria-hidden="true"></i></a>
+        <div class="shared-bar__doc">
+          <p class="shared-bar__title" data-shared-title></p>
+          <p class="shared-bar__meta">
+            <span class="shared-bar__author"><span data-avatar><i class="fa-solid fa-circle-user" aria-hidden="true"></i></span><span data-shared-author></span></span>
+            <span data-shared-updated-wrap hidden>Updated <span data-shared-updated></span></span>
+            <span data-shared-access="comment" title="Anyone with the link can read and comment on this document." hidden><i class="fa-regular fa-comment" aria-hidden="true"></i> Can comment</span>
+            <span data-shared-access="view" title="Anyone with the link can view this document."><i class="fa-solid fa-earth-americas" aria-hidden="true"></i> View only</span>
+          </p>
+        </div>
+        <div class="shared-bar__actions">
+          <button type="button" class="button" data-shared-download aria-haspopup="menu" aria-expanded="false"><i class="fa-solid fa-download" aria-hidden="true"></i> Download <i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>
+          <a class="button button--primary" data-shared-action="owner" href="/app" hidden><i class="fa-solid fa-pen" aria-hidden="true"></i> Open in editor</a>
+          <button type="button" class="button button--primary" data-shared-action="copy" data-shared-copy hidden><i class="fa-regular fa-copy" aria-hidden="true"></i> Make a copy</button>
+          <a class="button button--primary" data-shared-action="signin" href="/app/login" title="Sign in to copy this document into your own private AT Drive: Docs"><i class="fa-regular fa-copy" aria-hidden="true"></i> Sign in to make a copy</a>
+        </div>
+      </header>
+      <p class="shared-status" data-shared-status role="status" aria-live="polite" hidden></p>
+      <main class="shared-canvas" data-shared-canvas>
+        <article class="doc-page draft-preview shared-page" data-shared-article></article>
+        <aside class="comments" data-comments aria-label="Comments" hidden></aside>
+      </main>
+      <footer class="shared-footer">
+        Shared by <span data-shared-byline></span> with <a href="/">AT Drive: Docs</a>, a word processor for the AT Protocol.
+        It's a public record on their PDS. <a href="/app">Write your own</a>
+      </footer>
+    </div>
+  </div>
+  <div class="doc-menu" role="menu" data-shared-menu hidden>
+    <button type="button" class="doc-menu__item" role="menuitem" data-download="pdf"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i><span class="doc-menu__label">PDF document (.pdf)</span></button>
+    <button type="button" class="doc-menu__item" role="menuitem" data-download="docx"><i class="fa-solid fa-file-word" aria-hidden="true"></i><span class="doc-menu__label">Microsoft Word (.docx)</span></button>
+    <button type="button" class="doc-menu__item" role="menuitem" data-download="md"><i class="fa-brands fa-markdown" aria-hidden="true"></i><span class="doc-menu__label">Markdown (.md)</span></button>
+  </div>
+  <template id="page-text">
+    <span data-text="preparing">Preparing your download…</span>
+    <span data-text="download-failed">Could not create the download: {error}</span>
+    <span data-text="copying">Copying into your private space…</span>
+    <span data-text="copy-failed">Could not make a copy: {error}</span>
+    <span data-text="copy-title">Copy of {title}</span>
+  </template>
+</body>
+</html>

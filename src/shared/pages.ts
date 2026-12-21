@@ -1,9 +1,9 @@
 import { SHARED_ROUTE } from './share.ts';
 import { SHARED_SHEET_ROUTE } from './sheetShare.ts';
 
-// The app's pages. Each one is its own static HTML file (dist/app.html, or
-// dist/app/{id}.html) with its own script (dist/assets/pages/{id}.js), made
-// by scripts/build.mjs from this table. The URLs are unchanged: the Worker
+// The app's pages. Each one is its own hand-edited HTML file (public/app.html,
+// or public/app/{id}.html) that loads its own script (src/client/pages/{id}.ts,
+// built to /assets/pages/{id}.js). The URLs are unchanged: the Worker
 // maps a request path to the page's file (see worker/routes.ts), and a page
 // that stands for many paths (an editor, a folder) reads its record key from
 // the URL.
@@ -15,14 +15,13 @@ export type PageId =
 export type Page = {
   id: PageId;
   title: string;
-  // Classes on <body> before any script runs, so the first paint is right.
   bodyClass: string;
 };
 
 export const PAGES: Page[] = [
-  { id: 'all', title: 'AT Drive: Docs', bodyClass: 'app-shell' },
+  { id: 'all', title: 'AT Drive', bodyClass: 'app-shell' },
   { id: 'docs', title: 'AT Drive: Docs', bodyClass: 'app-shell' },
-  { id: 'folders', title: 'AT Drive: Docs', bodyClass: 'app-shell' },
+  { id: 'folders', title: 'Folders – AT Drive: Docs', bodyClass: 'app-shell' },
   { id: 'sheets', title: 'AT Drive: Sheets', bodyClass: 'app-shell' },
   { id: 'forms', title: 'AT Forms', bodyClass: 'app-shell' },
   { id: 'settings', title: 'Settings – AT Drive: Docs', bodyClass: 'app-shell' },

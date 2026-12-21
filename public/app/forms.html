@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="AT Drive: Docs: write documents that stay private, stored in a private space on your own AT Protocol account.">
+  <title>AT Forms</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;1,400&family=Merriweather+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/pages/forms.js"></script>
+</head>
+<body class="app-shell">
+  <div id="app">
+    <div class="home">
+      <header class="home__bar">
+        <a class="home__brand" href="/app/forms" data-home-brand><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> <span>AT Forms</span></a>
+        <label class="home__search"><span class="visually-hidden">Search</span><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" data-home-search placeholder="Search your forms" autocomplete="off"></label>
+        <a class="home__feedback" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener" title="Send feedback"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Feedback</a>
+        <span class="menu-wrap">
+          <button type="button" class="home__account" data-home-account aria-label="Account"><i class="fa-solid fa-circle-user" aria-hidden="true"></i></button>
+          <ul class="menu-wrap__menu account-menu" role="menu" hidden>
+            <li class="account-menu__who" role="none" data-account-who hidden></li>
+            <li role="none"><a role="menuitem" href="/app/settings"><i class="fa-solid fa-gear" aria-hidden="true"></i> Settings</a></li>
+            <li role="none"><button type="button" role="menuitem" data-account-logout><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Log out</button></li>
+          </ul>
+        </span>
+      </header>
+      <main>
+        <nav class="home__tabs" aria-label="Views">
+          <a class="home__tab" href="/app" data-home-tab="all"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> All files</a>
+          <a class="home__tab" href="/app/folders" data-home-tab="folders"><i class="fa-solid fa-folder" aria-hidden="true"></i> Folders</a>
+          <a class="home__tab" href="/app/docs" data-home-tab="documents"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Documents</a>
+          <a class="home__tab" href="/app/sheets" data-home-tab="sheets" data-feature="sheets" hidden><i class="fa-solid fa-table" aria-hidden="true"></i> Sheets <span data-stage="sheets"></span></a>
+          <a class="home__tab is-current" href="/app/forms" data-home-tab="forms" aria-current="page" data-feature="forms" hidden><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Forms <span data-stage="forms"></span></a>
+        </nav>
+        <nav class="home__crumbs" data-home-crumbs aria-label="Folder path" hidden></nav>
+        <div class="home__head">
+          <h1 data-home-heading>Your forms</h1>
+          <span class="home__actions">
+            <label class="home__sort" title="Sort documents"><i class="fa-solid fa-arrow-down-wide-short" aria-hidden="true"></i><span class="visually-hidden">Sort documents by</span><select data-home-sort><option value="updated">Last modified</option><option value="title">Title</option><option value="created">Date created</option></select></label>
+            <button type="button" class="button" data-home-import title="Import a file" hidden><i class="fa-solid fa-file-import" aria-hidden="true"></i> Import</button>
+            <span class="home__menus" data-home-all-actions hidden>
+              <span class="menu-wrap">
+                <button type="button" class="button" data-menu-button="import" aria-haspopup="menu" aria-expanded="false"><i class="fa-solid fa-file-import" aria-hidden="true"></i> Import <i class="fa-solid fa-chevron-down menu-wrap__caret" aria-hidden="true"></i></button>
+                <ul class="menu-wrap__menu" role="menu" hidden>
+                  <li role="none"><button type="button" role="menuitem" data-import-kind="document"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Document <small>.md, .docx</small></button></li>
+                  <li role="none" data-feature="sheets" hidden><button type="button" role="menuitem" data-import-kind="sheet"><i class="fa-solid fa-table" aria-hidden="true"></i> Spreadsheet <small>.csv, .xlsx</small></button></li>
+                </ul>
+              </span>
+              <span class="menu-wrap">
+                <button type="button" class="button button--primary" data-menu-button="new" aria-haspopup="menu" aria-expanded="false"><i class="fa-solid fa-plus" aria-hidden="true"></i> New <i class="fa-solid fa-chevron-down menu-wrap__caret" aria-hidden="true"></i></button>
+                <ul class="menu-wrap__menu" role="menu" hidden>
+                  <li role="none"><button type="button" role="menuitem" data-new-kind="document"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Document</button></li>
+                  <li role="none" data-feature="sheets" hidden><button type="button" role="menuitem" data-new-kind="sheet"><i class="fa-solid fa-table" aria-hidden="true"></i> Spreadsheet</button></li>
+                  <li role="none" data-feature="forms" hidden><button type="button" role="menuitem" data-new-kind="form"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Form</button></li>
+                </ul>
+              </span>
+            </span>
+            <button type="button" class="button" data-home-new-folder hidden><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New folder</button>
+            <button type="button" class="button button--primary" data-home-new><i class="fa-solid fa-plus" aria-hidden="true"></i> New form</button>
+          </span>
+          <input type="file" data-home-import-file accept=".md,.markdown,.mdx,.docx,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+        </div>
+        <div class="home__tags" data-home-tags hidden></div>
+        <ul class="folder-grid" data-home-folders hidden></ul>
+        <p class="home__status" data-home-status role="status" aria-live="polite">Opening your private space…</p>
+        <ul class="doc-list" data-home-list></ul>
+      </main>
+    </div>
+  </div>
+  <template id="importing"><div class="app-loading"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Importing…</div></template>
+  <template id="feature-off" data-title="AT Forms – AT Drive: Docs">
+    <main class="feature-off">
+      <i class="fa-solid fa-clipboard-list feature-off__icon" aria-hidden="true"></i>
+      <h1>AT Forms is off <span data-stage="forms"></span></h1>
+      <p data-off-variant="alpha">AT Forms is an alpha feature. Turn it on in Settings to use it. Any forms you've made are still saved.</p>
+      <p data-off-variant="beta" hidden>AT Forms is a beta feature. Turn it on in Settings to use it. Any forms you've made are still saved.</p>
+      <p data-off-variant="off" hidden>AT Forms isn't available right now. Any forms you've made are still saved.</p>
+      <p class="feature-off__actions">
+        <a class="button button--primary" data-off-settings href="/app/settings#feature-forms"><i class="fa-solid fa-gear" aria-hidden="true"></i> Open Settings</a>
+        <a class="button" href="/app">Back to your files</a>
+      </p>
+    </main>
+  </template>
+</body>
+</html>

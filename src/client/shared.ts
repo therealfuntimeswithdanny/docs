@@ -1,7 +1,7 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { loadProfile } from './auth.ts';
 import { documentToHtml, hydratePreviewImages } from './editor/preview.ts';
-import { draftEscapeHtml as esc } from './html.ts';
+import { fillAvatars, pageText, showPart } from './pageText.ts';
 import { documentPath, loginPath } from './routes.ts';
 import { createTid, DocsStore, errorMessage } from './store.ts';
 import { cdnBlobUrl } from '../shared/cdn.ts';
@@ -32,17 +32,11 @@ const formatDate = (iso?: string) => {
   return Number.isFinite(time) ? new Date(time).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '';
 };
 
+// The page's own HTML (public/app/shared-document.html) holds every state and
+// all of its text; these show the right one and fill in the document.
 function notFound(root: HTMLElement) {
-  document.title = 'Document not available - AT Drive: Docs';
-  root.innerHTML = `
-    <section class="signin" aria-labelledby="shared-missing-title">
-      <div class="signin__card">
-        <i class="fa-solid fa-link-slash signin__logo" aria-hidden="true"></i>
-        <h1 id="shared-missing-title">This document isn't shared</h1>
-        <p class="signin__lede">The link may be wrong, or its owner turned off sharing or deleted the document.</p>
-        <p><a class="button" href="/">Go to AT Drive: Docs</a></p>
-      </div>
-    </section>`;
+  showPart(root, 'missing');
+  document.title = root.querySelector<HTMLElement>('[data-part="missing"]')!.dataset.title ?? document.title;
   root.setAttribute('data-shared-ready', '');
 }
 
@@ -70,7 +64,7 @@ async function makeCopy(session: OAuthSession, shared: SharedDocument): Promise<
       return await store.uploadBlob(new File([await response.blob()], 'image', { type }));
     } catch { return blob; }
   }) as Record<string, unknown>;
-  const title = `Copy of ${shared.title}`;
+  const title = pageText('copy-title', { title: shared.title });
   const now = new Date().toISOString();
   const rkey = createTid();
   await store.putDocument(rkey, {
@@ -99,17 +93,12 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
   const displayUrl = (cid: string, element: Element) =>
     Promise.resolve(element.tagName === 'IMG' ? cdnBlobUrl(did, cid) : publicBlobUrl(shared.pds, did, cid));
   const body = documentToHtml({ ...shared.document, title: shared.title });
-  const avatar = profile.avatar ? `<img src="${esc(profile.avatar)}" alt="">` : '<i class="fa-solid fa-circle-user" aria-hidden="true"></i>';
+  fillAvatars(root, profile.avatar);
+  root.querySelectorAll('[data-shared-author]').forEach((element) => { element.textContent = author; });
 
   if (og) {
-    root.innerHTML = `
-      <div class="shared-og">
-        <article class="shared-og__page draft-preview">${body}</article>
-        <div class="shared-og__footer">
-          <span class="shared-og__author">${avatar}<span>${esc(author)}</span></span>
-          <span class="shared-og__brand"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> AT Drive: Docs</span>
-        </div>
-      </div>`;
+    showPart(root, 'og');
+    root.querySelector('[data-shared-og-body]')!.innerHTML = body;
     hydratePreviewImages(root, displayUrl);
     await whenReady(root);
     root.setAttribute('data-shared-ready', '');
@@ -118,45 +107,30 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
 
   const isOwner = session?.did === did;
   const here = sharedPath(did, rkey);
-  root.innerHTML = `
-    <div class="shared-view">
-      <header class="shared-bar">
-        <a class="shared-bar__brand" href="/" title="AT Drive: Docs" aria-label="AT Drive: Docs home"><i class="fa-solid fa-file-lines" aria-hidden="true"></i></a>
-        <div class="shared-bar__doc">
-          <p class="shared-bar__title">${esc(shared.title)}</p>
-          <p class="shared-bar__meta">
-            <span class="shared-bar__author">${avatar}${esc(author)}</span>
-            ${updated ? `<span>Updated ${esc(updated)}</span>` : ''}
-            ${shared.allowComments
-              ? '<span title="Anyone with the link can read and comment on this document."><i class="fa-regular fa-comment" aria-hidden="true"></i> Can comment</span>'
-              : '<span title="Anyone with the link can view this document."><i class="fa-solid fa-earth-americas" aria-hidden="true"></i> View only</span>'}
-          </p>
-        </div>
-        <div class="shared-bar__actions">
-          <button type="button" class="button" data-shared-download aria-haspopup="menu" aria-expanded="false"><i class="fa-solid fa-download" aria-hidden="true"></i> Download <i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>
-          ${isOwner
-            ? `<a class="button button--primary" href="${esc(documentPath(rkey))}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Open in editor</a>`
-            : session
-              ? '<button type="button" class="button button--primary" data-shared-copy><i class="fa-regular fa-copy" aria-hidden="true"></i> Make a copy</button>'
-              : `<a class="button button--primary" href="${esc(loginPath(here))}" title="Sign in to copy this document into your own private AT Drive: Docs"><i class="fa-regular fa-copy" aria-hidden="true"></i> Sign in to make a copy</a>`}
-        </div>
-      </header>
-      <p class="shared-status" data-shared-status role="status" aria-live="polite" hidden></p>
-      <main class="shared-canvas${shared.allowComments ? ' has-comments' : ''}">
-        <article class="doc-page draft-preview shared-page" data-shared-article aria-label="${esc(shared.title)}">${body}</article>
-        ${shared.allowComments ? '<aside class="comments" data-comments aria-label="Comments"></aside>' : ''}
-      </main>
-      <footer class="shared-footer">
-        Shared by ${esc(byline)} with <a href="/">AT Drive: Docs</a>, a word processor for the AT Protocol.
-        It's a public record on their PDS. <a href="/app">Write your own</a>
-      </footer>
-    </div>`;
+  showPart(root, 'viewer');
+  root.querySelector('[data-shared-title]')!.textContent = shared.title;
+  root.querySelector('[data-shared-byline]')!.textContent = byline;
+  if (updated) {
+    root.querySelector('[data-shared-updated]')!.textContent = updated;
+    root.querySelector<HTMLElement>('[data-shared-updated-wrap]')!.hidden = false;
+  }
+  root.querySelector<HTMLElement>('[data-shared-access="comment"]')!.hidden = !shared.allowComments;
+  root.querySelector<HTMLElement>('[data-shared-access="view"]')!.hidden = !!shared.allowComments;
+  const action = isOwner ? 'owner' : session ? 'copy' : 'signin';
+  root.querySelectorAll<HTMLElement>('[data-shared-action]').forEach((element) => { element.hidden = element.dataset.sharedAction !== action; });
+  root.querySelector<HTMLAnchorElement>('[data-shared-action="owner"]')!.href = documentPath(rkey);
+  root.querySelector<HTMLAnchorElement>('[data-shared-action="signin"]')!.href = loginPath(here);
+  root.querySelector<HTMLElement>('[data-shared-canvas]')!.classList.toggle('has-comments', !!shared.allowComments);
+  const article = root.querySelector<HTMLElement>('[data-shared-article]')!;
+  article.setAttribute('aria-label', shared.title);
+  article.innerHTML = body;
+  const commentsColumn = root.querySelector<HTMLElement>('[data-comments]')!;
+  commentsColumn.hidden = !shared.allowComments;
   hydratePreviewImages(root, displayUrl);
 
-  const commentsColumn = root.querySelector<HTMLElement>('[data-comments]');
-  if (commentsColumn) {
+  if (shared.allowComments) {
     const { mountSharedComments } = await import('./sharedComments.ts');
-    mountSharedComments({ shared, article: root.querySelector<HTMLElement>('[data-shared-article]')!, column: commentsColumn, session, isOwner });
+    mountSharedComments({ shared, article, column: commentsColumn, session, isOwner });
   }
 
   const statusEl = root.querySelector<HTMLElement>('[data-shared-status]')!;
@@ -164,7 +138,7 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
 
   const download = async (kind: 'pdf' | 'docx' | 'md') => {
     if (kind === 'pdf') { window.print(); return; }
-    setStatus('Preparing your download…');
+    setStatus(pageText('preparing'));
     try {
       const exportsModule = await import('./editor/export.ts');
       const document = { ...shared.document, title: shared.title };
@@ -175,41 +149,27 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
       }
       setStatus('');
     } catch (error) {
-      setStatus(`Could not create the download: ${errorMessage(error)}`);
+      setStatus(pageText('download-failed', { error: errorMessage(error) }));
     }
   };
 
   const downloadButton = root.querySelector<HTMLButtonElement>('[data-shared-download]')!;
-  let menu: HTMLElement | undefined;
-  const closeMenu = () => { menu?.remove(); menu = undefined; downloadButton.setAttribute('aria-expanded', 'false'); };
+  const menu = document.querySelector<HTMLElement>('[data-shared-menu]')!;
+  const closeMenu = () => { menu.hidden = true; downloadButton.setAttribute('aria-expanded', 'false'); };
   downloadButton.addEventListener('click', () => {
-    if (menu) { closeMenu(); return; }
-    menu = document.createElement('div');
-    menu.className = 'doc-menu';
-    menu.setAttribute('role', 'menu');
-    const items: Array<[kind: 'pdf' | 'docx' | 'md', label: string, icon: string]> = [
-      ['pdf', 'PDF document (.pdf)', 'fa-solid fa-file-pdf'],
-      ['docx', 'Microsoft Word (.docx)', 'fa-solid fa-file-word'],
-      ['md', 'Markdown (.md)', 'fa-brands fa-markdown'],
-    ];
-    for (const [kind, label, icon] of items) {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'doc-menu__item';
-      item.setAttribute('role', 'menuitem');
-      item.innerHTML = `<i class="${icon}" aria-hidden="true"></i><span class="doc-menu__label">${esc(label)}</span>`;
-      item.addEventListener('click', () => { closeMenu(); void download(kind); });
-      menu.append(item);
-    }
+    if (!menu.hidden) { closeMenu(); return; }
+    menu.hidden = false;
     const rect = downloadButton.getBoundingClientRect();
     menu.style.left = `${Math.max(4, Math.min(rect.left, window.innerWidth - 260))}px`;
     menu.style.top = `${rect.bottom + 4}px`;
-    document.body.append(menu);
     downloadButton.setAttribute('aria-expanded', 'true');
     menu.querySelector<HTMLElement>('button')?.focus();
   });
+  menu.querySelectorAll<HTMLElement>('[data-download]').forEach((item) => {
+    item.addEventListener('click', () => { closeMenu(); void download(item.dataset.download as 'pdf' | 'docx' | 'md'); });
+  });
   document.addEventListener('mousedown', (event) => {
-    if (menu && !menu.contains(event.target as Node) && !downloadButton.contains(event.target as Node)) closeMenu();
+    if (!menu.hidden && !menu.contains(event.target as Node) && !downloadButton.contains(event.target as Node)) closeMenu();
   });
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMenu(); });
 
@@ -217,10 +177,10 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
   if (copyButton && session) {
     copyButton.addEventListener('click', () => {
       copyButton.disabled = true;
-      setStatus('Copying into your private space…');
+      setStatus(pageText('copying'));
       makeCopy(session, shared).then(
         (newRkey) => window.location.assign(documentPath(newRkey)),
-        (error) => { copyButton.disabled = false; setStatus(`Could not make a copy: ${errorMessage(error)}`); },
+        (error) => { copyButton.disabled = false; setStatus(pageText('copy-failed', { error: errorMessage(error) })); },
       );
     });
   }

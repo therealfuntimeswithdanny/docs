@@ -54,3 +54,13 @@ test('each page has its own HTML file, script and entry', () => {
   // Every page can be reached by some path.
   assert.deepEqual(new Set(cases.map(([, page]) => page)), new Set(PAGES.map((page) => page.id)));
 });
+
+test('each page is a plain HTML file that loads its own script', async () => {
+  const { readFile } = await import('node:fs/promises');
+  for (const { id, title, bodyClass } of PAGES) {
+    const html = await readFile(new URL(`../public/${pageFile(id)}`, import.meta.url), 'utf8');
+    assert.ok(html.includes(`<script type="module" src="${pageScript(id)}"></script>`), `${id} script`);
+    assert.ok(html.includes(`<title>${title}</title>`), `${id} title`);
+    assert.ok(html.includes(`<body class="${bodyClass}">`), `${id} body class`);
+  }
+});

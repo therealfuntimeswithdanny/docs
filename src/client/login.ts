@@ -1,6 +1,5 @@
 import { signIn } from './auth.ts';
 import { cdnAvatar } from '../shared/cdn.ts';
-import { APP_NAME } from './config.ts';
 import { draftEscapeHtml as esc } from './html.ts';
 import { errorMessage } from './store.ts';
 
@@ -32,61 +31,39 @@ async function searchActors(query: string, signal: AbortSignal): Promise<Actor[]
   });
 }
 
+// Which wording the page shows. Every variant's text is in the page's HTML
+// (public/app/login.html, and public/app/respond.html for 'respond'):
+// - full: signing in to AT Drive.
+// - forms: signing in only to answer forms, with the smaller scope
+//   (RESPONDENT_SCOPE).
+// - respond: signing in to answer one particular form.
+export type LoginVariant = 'full' | 'forms' | 'respond';
+
 export type LoginOptions = {
   next: string;
+  variant?: LoginVariant;
+  // The id of a message in the page's HTML (data-login-notice) to show.
+  notice?: string;
+  // An error to show, such as why a sign-in failed.
   message?: string;
-  // For someone only answering a form: what the page says, and the smaller
-  // scope it asks for.
+  // The scope to ask for, when it isn't all of AT Drive (see RESPONDENT_SCOPE).
   scope?: string;
-  heading?: string;
-  lede?: string;
-  note?: string;
-  icon?: string;
 };
 
-// What the sign-in page says for ?authType=forms: signing in only to answer
-// forms, with the smaller scope (RESPONDENT_SCOPE).
-export const FORMS_LOGIN = {
-  heading: 'Sign in to answer forms',
-  lede: 'Use your Bluesky handle or any AT Protocol account. Only people with a form\'s link can see it.',
-  note: 'AT Forms only asks to read the forms you open and save your answers to your own PDS, where only each form\'s owner can read them.',
-  icon: 'fa-solid fa-clipboard-list',
-} satisfies Partial<LoginOptions>;
-
-export function mountLogin(root: HTMLElement, {
-  next, message = '', scope, heading = `Sign in to ${APP_NAME}`,
-  lede = 'Use your Bluesky handle or any AT Protocol account. Your documents stay private, stored on your own PDS.',
-  note = 'No new account or password. You approve AT Drive: Docs on your own PDS.',
-  icon = 'fa-solid fa-file-lines',
-}: LoginOptions) {
-  document.title = `${heading} — ${APP_NAME}`;
+// Wires up the sign-in card already in the page.
+export function wireLogin(root: HTMLElement, { next, variant = 'full', notice, message = '', scope }: LoginOptions) {
+  const card = root.querySelector<HTMLElement>('.signin')!;
+  card.hidden = false;
+  root.querySelectorAll<HTMLElement>('[data-login-variant]').forEach((part) => { part.hidden = part.dataset.loginVariant !== variant; });
+  root.querySelectorAll<HTMLElement>('[data-login-notice]').forEach((part) => { part.hidden = part.dataset.loginNotice !== notice; });
+  document.title = root.querySelector<HTMLElement>(`[data-login-variant="${variant}"]`)?.dataset.title ?? document.title;
   document.body.classList.remove('is-editor');
-  root.innerHTML = `
-    <main class="signin">
-      <div class="signin__card">
-        <a href="/" class="signin__home" aria-label="${esc(APP_NAME)} home"><i class="${esc(icon)} signin__logo" aria-hidden="true"></i></a>
-        <h1>${esc(heading)}</h1>
-        <p class="signin__lede">${esc(lede)}</p>
-        <form class="signin__form" data-signin autocomplete="off">
-          <label class="visually-hidden" for="signin-handle">Your handle</label>
-          <div class="signin__field">
-            <i class="fa-solid fa-at signin__at" aria-hidden="true"></i>
-            <input id="signin-handle" name="handle" placeholder="you.bsky.social" autocapitalize="none" spellcheck="false" required
-              role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="signin-suggestions">
-            <ul class="signin__suggestions" id="signin-suggestions" role="listbox" aria-label="Matching accounts" hidden></ul>
-          </div>
-          <button type="submit" class="button button--primary">Sign in</button>
-        </form>
-        <p class="signin__error" data-signin-error role="alert">${esc(message)}</p>
-        <p class="signin__note"><i class="fa-solid fa-lock" aria-hidden="true"></i> ${esc(note)} <a href="/legal/privacy">Privacy policy</a></p>
-      </div>
-    </main>`;
-
   const form = root.querySelector<HTMLFormElement>('[data-signin]')!;
   const input = form.querySelector<HTMLInputElement>('input')!;
   const button = form.querySelector<HTMLButtonElement>('button')!;
   const list = form.querySelector<HTMLUListElement>('.signin__suggestions')!;
   const error = root.querySelector<HTMLElement>('[data-signin-error]')!;
+  error.textContent = message;
 
   let actors: Actor[] = [];
   let active = -1;

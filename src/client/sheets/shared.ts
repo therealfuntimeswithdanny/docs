@@ -1,6 +1,6 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { loadProfile } from '../auth.ts';
-import { draftEscapeHtml as esc } from '../html.ts';
+import { fillAvatars, pageText, showPart } from '../pageText.ts';
 import { loginPath, sheetPath } from '../routes.ts';
 import { createTid, DocsStore, errorMessage } from '../store.ts';
 import { fetchSharedSheet, sharedSheetPath, type SharedSheet } from '../../shared/sheetShare.ts';
@@ -36,17 +36,11 @@ const formatDate = (iso?: string) => {
   return Number.isFinite(time) ? new Date(time).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '';
 };
 
+// The page's own HTML (public/app/shared-sheet.html) holds every state and
+// all of its text; these show the right one and fill in the spreadsheet.
 function notFound(root: HTMLElement) {
-  document.title = 'Spreadsheet not available - AT Drive: Sheets';
-  root.innerHTML = `
-    <section class="signin" aria-labelledby="shared-missing-title">
-      <div class="signin__card">
-        <i class="fa-solid fa-link-slash signin__logo" aria-hidden="true"></i>
-        <h1 id="shared-missing-title">This spreadsheet isn't shared</h1>
-        <p class="signin__lede">The link may be wrong, or its owner turned off sharing or deleted the spreadsheet.</p>
-        <p><a class="button" href="/">Go to AT Drive</a></p>
-      </div>
-    </section>`;
+  showPart(root, 'missing');
+  document.title = root.querySelector<HTMLElement>('[data-part="missing"]')!.dataset.title ?? document.title;
   root.setAttribute('data-shared-ready', '');
 }
 
@@ -56,41 +50,28 @@ export async function mountSharedSheet({ root, did, rkey, session, og = false }:
   const shared = await sharedSheet(did, rkey);
   if (!shared) { notFound(root); return; }
   const workbook = workbookFrom(shared.workbook);
-  document.title = `${shared.title} - AT Drive: Sheets`;
+  document.title = pageText('page-title', { title: shared.title });
 
   const profile = await loadProfile(did);
   const byline = profile.handle ? `@${profile.handle}` : did;
   const author = profile.displayName || byline;
   const updated = formatDate(shared.updatedAt);
-  const avatar = profile.avatar ? `<img src="${esc(profile.avatar)}" alt="">` : '<i class="fa-solid fa-circle-user" aria-hidden="true"></i>';
   const isOwner = session?.did === did;
   const here = sharedSheetPath(did, rkey);
 
-  root.innerHTML = `
-    <div class="shared-sheet${og ? ' is-og' : ''}">
-      <header class="shared-bar">
-        <a class="shared-bar__brand" href="/" title="AT Drive: Sheets" aria-label="AT Drive home"><i class="fa-solid fa-table" aria-hidden="true"></i></a>
-        <div class="shared-bar__doc">
-          <p class="shared-bar__title">${esc(shared.title)}</p>
-          <p class="shared-bar__meta">
-            <span class="shared-bar__author">${avatar}${esc(author)}</span>
-            ${updated ? `<span>Updated ${esc(updated)}</span>` : ''}
-            <span title="Anyone with the link can view this spreadsheet."><i class="fa-solid fa-earth-americas" aria-hidden="true"></i> View only</span>
-          </p>
-        </div>
-        <div class="shared-bar__actions">
-          <button type="button" class="button" data-shared-download aria-haspopup="menu" aria-expanded="false"><i class="fa-solid fa-download" aria-hidden="true"></i> Download <i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>
-          ${isOwner
-            ? `<a class="button button--primary" href="${esc(sheetPath(rkey))}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Open in editor</a>`
-            : session
-              ? '<button type="button" class="button button--primary" data-shared-copy><i class="fa-regular fa-copy" aria-hidden="true"></i> Make a copy</button>'
-              : `<a class="button button--primary" href="${esc(loginPath(here))}" title="Sign in to copy this spreadsheet into your own private AT Drive"><i class="fa-regular fa-copy" aria-hidden="true"></i> Sign in to make a copy</a>`}
-        </div>
-      </header>
-      <p class="shared-status" data-shared-status role="status" aria-live="polite" hidden></p>
-      <div class="shared-sheet__cell" aria-live="polite"><span data-shared-cell-name>A1</span><span data-shared-cell-value></span></div>
-      <div class="shared-sheet__view" data-shared-view></div>
-    </div>`;
+  showPart(root, 'viewer');
+  root.querySelector('.shared-sheet')!.classList.toggle('is-og', og);
+  fillAvatars(root, profile.avatar);
+  root.querySelector('[data-shared-author]')!.textContent = author;
+  root.querySelector('[data-shared-title]')!.textContent = shared.title;
+  if (updated) {
+    root.querySelector('[data-shared-updated]')!.textContent = updated;
+    root.querySelector<HTMLElement>('[data-shared-updated-wrap]')!.hidden = false;
+  }
+  const action = isOwner ? 'owner' : session ? 'copy' : 'signin';
+  root.querySelectorAll<HTMLElement>('[data-shared-action]').forEach((element) => { element.hidden = element.dataset.sharedAction !== action; });
+  root.querySelector<HTMLAnchorElement>('[data-shared-action="owner"]')!.href = sheetPath(rkey);
+  root.querySelector<HTMLAnchorElement>('[data-shared-action="signin"]')!.href = loginPath(here);
 
   const nameEl = root.querySelector<HTMLElement>('[data-shared-cell-name]')!;
   const valueEl = root.querySelector<HTMLElement>('[data-shared-cell-value]')!;
@@ -117,7 +98,7 @@ export async function mountSharedSheet({ root, did, rkey, session, og = false }:
   const download = async (kind: 'xlsx' | 'csv') => {
     try {
       if (kind === 'xlsx') {
-        setStatus('Preparing your download…');
+        setStatus(pageText('preparing'));
         const { workbookToXlsx } = await import('./xlsx.ts');
         const bytes = workbookToXlsx(workbook, shared.title);
         downloadBlob(new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), safeFileName(shared.title, 'xlsx'));
@@ -129,40 +110,27 @@ export async function mountSharedSheet({ root, did, rkey, session, og = false }:
       }
       setStatus('');
     } catch (error) {
-      setStatus(`Could not create the download: ${errorMessage(error)}`);
+      setStatus(pageText('download-failed', { error: errorMessage(error) }));
     }
   };
 
   const downloadButton = root.querySelector<HTMLButtonElement>('[data-shared-download]')!;
-  let menu: HTMLElement | undefined;
-  const closeMenu = () => { menu?.remove(); menu = undefined; downloadButton.setAttribute('aria-expanded', 'false'); };
+  const menu = document.querySelector<HTMLElement>('[data-shared-menu]')!;
+  const closeMenu = () => { menu.hidden = true; downloadButton.setAttribute('aria-expanded', 'false'); };
   downloadButton.addEventListener('click', () => {
-    if (menu) { closeMenu(); return; }
-    menu = document.createElement('div');
-    menu.className = 'doc-menu';
-    menu.setAttribute('role', 'menu');
-    const items: Array<[kind: 'xlsx' | 'csv', label: string, icon: string]> = [
-      ['xlsx', 'Microsoft Excel (.xlsx)', 'fa-solid fa-file-excel'],
-      ['csv', 'This sheet as CSV (.csv)', 'fa-solid fa-file-csv'],
-    ];
-    for (const [kind, label, icon] of items) {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'doc-menu__item';
-      item.setAttribute('role', 'menuitem');
-      item.innerHTML = `<i class="${icon}" aria-hidden="true"></i><span class="doc-menu__label">${esc(label)}</span>`;
-      item.addEventListener('click', () => { closeMenu(); void download(kind); });
-      menu.append(item);
-    }
+    if (!menu.hidden) { closeMenu(); return; }
+    menu.hidden = false;
     const rect = downloadButton.getBoundingClientRect();
     menu.style.left = `${Math.max(4, Math.min(rect.left, window.innerWidth - 260))}px`;
     menu.style.top = `${rect.bottom + 4}px`;
-    document.body.append(menu);
     downloadButton.setAttribute('aria-expanded', 'true');
     menu.querySelector<HTMLElement>('button')?.focus();
   });
+  menu.querySelectorAll<HTMLElement>('[data-download]').forEach((item) => {
+    item.addEventListener('click', () => { closeMenu(); void download(item.dataset.download as 'xlsx' | 'csv'); });
+  });
   document.addEventListener('mousedown', (event) => {
-    if (menu && !menu.contains(event.target as Node) && !downloadButton.contains(event.target as Node)) closeMenu();
+    if (!menu.hidden && !menu.contains(event.target as Node) && !downloadButton.contains(event.target as Node)) closeMenu();
   });
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMenu(); });
 
@@ -170,13 +138,13 @@ export async function mountSharedSheet({ root, did, rkey, session, og = false }:
   if (copyButton && session) {
     copyButton.addEventListener('click', () => {
       copyButton.disabled = true;
-      setStatus('Copying into your private space…');
+      setStatus(pageText('copying'));
       const store = new DocsStore(session);
       const newRkey = createTid();
       const now = new Date().toISOString();
-      store.putSheet(newRkey, { createdAt: now, updatedAt: now, title: `Copy of ${shared.title}`, workbook: workbook as unknown as Record<string, unknown> }).then(
+      store.putSheet(newRkey, { createdAt: now, updatedAt: now, title: pageText('copy-title', { title: shared.title }), workbook: workbook as unknown as Record<string, unknown> }).then(
         () => window.location.assign(sheetPath(newRkey)),
-        (error) => { copyButton.disabled = false; setStatus(`Could not make a copy: ${errorMessage(error)}`); },
+        (error) => { copyButton.disabled = false; setStatus(pageText('copy-failed', { error: errorMessage(error) })); },
       );
     });
   }

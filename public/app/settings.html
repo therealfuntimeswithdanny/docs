@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="AT Drive: Docs: write documents that stay private, stored in a private space on your own AT Protocol account.">
+  <title>Settings – AT Drive: Docs</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;1,400&family=Merriweather+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/pages/settings.js"></script>
+</head>
+<body class="app-shell">
+  <div id="app">
+    <div class="home settings-page">
+      <header class="home__bar">
+        <a class="home__brand" href="/app"><i class="fa-solid fa-hard-drive" aria-hidden="true"></i> <span>AT Drive</span></a>
+        <span class="settings-page__spacer"></span>
+        <span class="menu-wrap">
+          <button type="button" class="home__account" data-settings-account aria-label="Account"><i class="fa-solid fa-circle-user" aria-hidden="true"></i></button>
+          <ul class="menu-wrap__menu account-menu" role="menu" hidden>
+            <li class="account-menu__who" role="none" data-account-who hidden></li>
+            <li role="none"><a role="menuitem" href="/app/settings"><i class="fa-solid fa-gear" aria-hidden="true"></i> Settings</a></li>
+            <li role="none"><button type="button" role="menuitem" data-account-logout><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Log out</button></li>
+          </ul>
+        </span>
+      </header>
+      <main class="settings">
+        <a class="settings__back" href="/app"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to your files</a>
+        <h1>Settings</h1>
+        <p class="settings__status" data-settings-status role="status" aria-live="polite"
+          data-text-saving="Saving…" data-text-theme="Theme set to {name}." data-text-on="{name} is on." data-text-off="{name} is off." data-text-error="Couldn't save: {error}"></p>
+
+        <section class="settings__section" aria-labelledby="settings-account">
+          <h2 id="settings-account">Account</h2>
+          <div class="settings-account">
+            <i class="fa-solid fa-circle-user settings-account__avatar settings-account__avatar--none" aria-hidden="true" data-settings-avatar></i>
+            <div class="settings-account__who">
+              <strong data-settings-handle></strong>
+              <small data-settings-did></small>
+            </div>
+            <button type="button" class="button" data-settings-signout><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Log out</button>
+          </div>
+        </section>
+
+        <section class="settings__section" aria-labelledby="settings-appearance">
+          <h2 id="settings-appearance">Appearance</h2>
+          <div class="settings-theme" role="radiogroup" aria-labelledby="settings-appearance">
+            <label class="settings-theme__option">
+              <input type="radio" name="theme" value="system" checked>
+              <span><i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i> System</span>
+            </label>
+            <label class="settings-theme__option">
+              <input type="radio" name="theme" value="light">
+              <span><i class="fa-solid fa-sun" aria-hidden="true"></i> Light</span>
+            </label>
+            <label class="settings-theme__option">
+              <input type="radio" name="theme" value="dark">
+              <span><i class="fa-solid fa-moon" aria-hidden="true"></i> Dark</span>
+            </label>
+          </div>
+          <p class="settings__hint">System follows your device's light or dark setting.</p>
+        </section>
+
+        <section class="settings__section" aria-labelledby="settings-beta" data-settings-stage="beta" hidden>
+          <h2 id="settings-beta">Beta features</h2>
+          <p class="settings__hint">Nearly finished features you can try early. Turn one off and it's hidden again; your files stay where they are.</p>
+          <ul class="settings-features"></ul>
+        </section>
+
+        <section class="settings__section" aria-labelledby="settings-alpha" data-settings-stage="alpha" hidden>
+          <h2 id="settings-alpha">Alpha (experimental)</h2>
+          <p class="settings-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <span>Alpha features are still being built. They may change a lot, break, or lose work, so keep a copy of anything important.</span></p>
+          <ul class="settings-features"></ul>
+        </section>
+      </main>
+    </div>
+  </div>
+  <!-- Every feature's card; settings.ts moves each into its stage's list above. -->
+  <template id="settings-features">
+      <li class="settings-feature" id="feature-docSharing" data-feature-card="docSharing">
+        <i class="fa-solid fa-user-plus settings-feature__icon" aria-hidden="true"></i>
+        <div class="settings-feature__text">
+          <h3 id="feature-docSharing-name">Sharing in AT Docs <span data-stage="docSharing"></span></h3>
+          <p id="feature-docSharing-desc">Share a document with a link, so anyone can read it, download it or, if you allow it, comment. A shared copy is public on your PDS.</p>
+          <a class="settings-feature__feedback" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Send feedback</a>
+        </div>
+        <button type="button" class="switch" role="switch" aria-checked="false" data-feature="docSharing" aria-labelledby="feature-docSharing-name" aria-describedby="feature-docSharing-desc"><span class="switch__thumb"></span></button>
+      </li>
+      <li class="settings-feature" id="feature-sheets" data-feature-card="sheets">
+        <i class="fa-solid fa-table settings-feature__icon" aria-hidden="true"></i>
+        <div class="settings-feature__text">
+          <h3 id="feature-sheets-name">AT Sheets <span data-stage="sheets"></span></h3>
+          <p id="feature-sheets-desc">Spreadsheets with formulas, CSV and Excel import, version history and sharing by link.</p>
+          <a class="settings-feature__feedback" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Send feedback</a>
+        </div>
+        <button type="button" class="switch" role="switch" aria-checked="false" data-feature="sheets" aria-labelledby="feature-sheets-name" aria-describedby="feature-sheets-desc"><span class="switch__thumb"></span></button>
+      </li>
+      <li class="settings-feature" id="feature-forms" data-feature-card="forms">
+        <i class="fa-solid fa-clipboard-list settings-feature__icon" aria-hidden="true"></i>
+        <div class="settings-feature__text">
+          <h3 id="feature-forms-name">AT Forms <span data-stage="forms"></span></h3>
+          <p id="feature-forms-desc">Make forms and surveys, collect answers from anyone with an AT Protocol account, and see the results.</p>
+          <a class="settings-feature__feedback" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Send feedback</a>
+        </div>
+        <button type="button" class="switch" role="switch" aria-checked="false" data-feature="forms" aria-labelledby="feature-forms-name" aria-describedby="feature-forms-desc"><span class="switch__thumb"></span></button>
+      </li>
+      <li class="settings-feature" id="feature-cellMerging" data-feature-card="cellMerging">
+        <i class="fa-solid fa-arrows-left-right-to-line settings-feature__icon" aria-hidden="true"></i>
+        <div class="settings-feature__text">
+          <h3 id="feature-cellMerging-name">Merged cells in AT Sheets <span data-stage="cellMerging"></span></h3>
+          <p id="feature-cellMerging-desc">Merge a block of cells into one, for titles and grouped headings. Needs AT Sheets turned on. Merges carry over to and from Excel files.</p>
+          <a class="settings-feature__feedback" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Send feedback</a>
+        </div>
+        <button type="button" class="switch" role="switch" aria-checked="false" data-feature="cellMerging" aria-labelledby="feature-cellMerging-name" aria-describedby="feature-cellMerging-desc"><span class="switch__thumb"></span></button>
+      </li>
+  </template>
+</body>
+</html>

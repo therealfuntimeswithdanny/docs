@@ -16,6 +16,7 @@ import { copyOfForm, formSearchText } from './forms/model.ts';
 import { isSheetImportable, SHEET_IMPORT_ACCEPT } from './sheets/files.ts';
 import { copyOfRecord } from './copy.ts';
 import { featureOn, stageTag } from './features.ts';
+import type { FeatureId } from '../shared/features.ts';
 import { pageFor } from '../shared/pages.ts';
 import { documentText, highlightHtml, parseQuery, searchDocument, type SearchQuery } from './search.ts';
 import { createTid, errorMessage, PermissionError, type DocsStore, type StoredRecord } from './store.ts';
@@ -155,60 +156,19 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   // theirs is hidden here (their files are left alone).
   const sheetsOn = featureOn('sheets');
   const formsOn = featureOn('forms');
-  const hide = (on: boolean) => (on ? '' : ' hidden');
   const nouns = ['document', ...(sheetsOn ? ['spreadsheet'] : []), ...(formsOn ? ['form'] : [])];
   const listOf = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`);
   const plurals = listOf(nouns.map((noun) => `${noun}s`)).replace(/ or ([^ ]+)$/, ' and $1');
-  root.innerHTML = `
-    <div class="home">
-      <header class="home__bar">
-        <a class="home__brand" href="${APP_PATH}" data-home-brand><i class="fa-solid fa-file-lines" aria-hidden="true"></i> <span>${esc(APP_NAME)}</span></a>
-        <label class="home__search"><span class="visually-hidden">Search</span><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" data-home-search placeholder="Search your documents" autocomplete="off"></label>
-        <a class="home__feedback" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener" title="Send feedback"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Feedback</a>
-        <button type="button" class="home__account" data-home-account aria-label="Account">${avatarUrl ? `<img src="${esc(avatarUrl)}" alt="">` : '<i class="fa-solid fa-circle-user" aria-hidden="true"></i>'}</button>
-      </header>
-      <main>
-        <nav class="home__tabs" aria-label="Views">
-          <a class="home__tab" href="${APP_PATH}" data-home-tab="all"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> All files</a>
-          <a class="home__tab" href="${folderPath()}" data-home-tab="folders"><i class="fa-solid fa-folder" aria-hidden="true"></i> Folders</a>
-          <a class="home__tab" href="${DOCS_PATH}" data-home-tab="documents"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Documents</a>
-          <a class="home__tab" href="${SHEETS_PATH}" data-home-tab="sheets"${hide(sheetsOn)}><i class="fa-solid fa-table" aria-hidden="true"></i> Sheets ${stageTag('sheets')}</a>
-          <a class="home__tab" href="${FORMS_PATH}" data-home-tab="forms"${hide(formsOn)}><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Forms ${stageTag('forms')}</a>
-        </nav>
-        <nav class="home__crumbs" data-home-crumbs aria-label="Folder path" hidden></nav>
-        <div class="home__head">
-          <h1 data-home-heading>Your documents</h1>
-          <span class="home__actions">
-            <label class="home__sort" title="Sort documents"><i class="fa-solid fa-arrow-down-wide-short" aria-hidden="true"></i><span class="visually-hidden">Sort documents by</span><select data-home-sort>${Object.entries(SORTS).map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select></label>
-            <button type="button" class="button" data-home-import title="Import a file"><i class="fa-solid fa-file-import" aria-hidden="true"></i> Import</button>
-            <span class="home__menus" data-home-all-actions hidden>
-              <span class="menu-wrap">
-                <button type="button" class="button" data-menu-button="import" aria-haspopup="menu" aria-expanded="false"><i class="fa-solid fa-file-import" aria-hidden="true"></i> Import <i class="fa-solid fa-chevron-down menu-wrap__caret" aria-hidden="true"></i></button>
-                <ul class="menu-wrap__menu" role="menu" hidden>
-                  <li role="none"><button type="button" role="menuitem" data-import-kind="document"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Document <small>.md, .docx</small></button></li>
-                  <li role="none"${hide(sheetsOn)}><button type="button" role="menuitem" data-import-kind="sheet"><i class="fa-solid fa-table" aria-hidden="true"></i> Spreadsheet <small>.csv, .xlsx</small></button></li>
-                </ul>
-              </span>
-              <span class="menu-wrap">
-                <button type="button" class="button button--primary" data-menu-button="new" aria-haspopup="menu" aria-expanded="false"><i class="fa-solid fa-plus" aria-hidden="true"></i> New <i class="fa-solid fa-chevron-down menu-wrap__caret" aria-hidden="true"></i></button>
-                <ul class="menu-wrap__menu" role="menu" hidden>
-                  <li role="none"><button type="button" role="menuitem" data-new-kind="document"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Document</button></li>
-                  <li role="none"${hide(sheetsOn)}><button type="button" role="menuitem" data-new-kind="sheet"><i class="fa-solid fa-table" aria-hidden="true"></i> Spreadsheet</button></li>
-                  <li role="none"${hide(formsOn)}><button type="button" role="menuitem" data-new-kind="form"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Form</button></li>
-                </ul>
-              </span>
-            </span>
-            <button type="button" class="button" data-home-new-folder hidden><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New folder</button>
-            <button type="button" class="button button--primary" data-home-new><i class="fa-solid fa-plus" aria-hidden="true"></i> New document</button>
-          </span>
-          <input type="file" data-home-import-file accept="${IMPORT_ACCEPT}" hidden>
-        </div>
-        <div class="home__tags" data-home-tags hidden></div>
-        <ul class="folder-grid" data-home-folders hidden></ul>
-        <p class="home__status" data-home-status role="status" aria-live="polite">Opening your private space…</p>
-        <ul class="doc-list" data-home-list></ul>
-      </main>
-    </div>`;
+  // The page's markup is its own HTML file (public/app.html, public/app/docs.html, …);
+  // this fills in what depends on who is signed in and which features are on.
+  root.querySelectorAll<HTMLElement>('[data-feature]').forEach((element) => { element.hidden = !featureOn(element.dataset.feature as FeatureId); });
+  root.querySelectorAll<HTMLElement>('[data-stage]').forEach((element) => { element.innerHTML = stageTag(element.dataset.stage as FeatureId); });
+  if (avatarUrl) {
+    const avatar = document.createElement('img');
+    avatar.src = avatarUrl;
+    avatar.alt = '';
+    root.querySelector('[data-home-account]')!.replaceChildren(avatar);
+  }
 
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const status = $('[data-home-status]');
@@ -526,7 +486,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     }
     const manage = document.createElement('button');
     manage.type = 'button';
-    manage.className = 'home__tags-link';
+    manage.className = 'home__tags-link home__tags-link--manage';
     manage.innerHTML = `<i class="fa-solid fa-${all.length ? 'pen' : 'tag'}" aria-hidden="true"></i> ${all.length ? 'Edit tags' : `Make tags to sort your ${view.tab === 'sheets' ? 'spreadsheets' : view.tab === 'forms' ? 'forms' : 'documents'}`}`;
     manage.addEventListener('click', manageTags);
     tagBar.append(manage);

@@ -1,4 +1,4 @@
-import { confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog, toast } from '../dialog.ts';
+import { alertDialog, confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog, toast } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
 import { dropCursor } from 'prosemirror-dropcursor';
 import { gapCursor } from 'prosemirror-gapcursor';
@@ -995,7 +995,10 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       setStatus('All changes saved');
       toast('Saved as template', { label: 'View template', href: templatePath(templateRkey) });
     } catch (error) {
-      setStatus(`Could not save the template: ${errorMessage(error)}`);
+      setStatus('Template not saved');
+      // Said in a dialog, not only the status line: the Templates row can't show
+      // that one is missing (a sign-in without the permission still reads it).
+      await alertDialog(errorMessage(error), { title: 'Your template wasn\'t saved' });
     }
     view.focus();
   };

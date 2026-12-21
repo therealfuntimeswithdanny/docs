@@ -29,10 +29,15 @@ await build({
   chunkNames: 'chunks/[name]-[hash]', logLevel: 'warning', external: ['fs'],
   define: { 'process.env.NODE_ENV': '"production"' },
 });
-const appHtml = await readFile(join(root, 'dist/app.html'), 'utf8');
-const shell = appHtml.replace('/assets/pages/all.js', '/assets/demo.js');
-if (shell === appHtml) throw new Error('dist/app.html does not load /assets/pages/all.js; the demo shell would run the real app.');
-await writeFile(join(demoDir, 'demo.html'), shell);
+// The app's pages with the demo in place of their own script: demo.html is
+// the All files page, and demo-docs.html the Documents tab (which has the
+// Templates row).
+for (const [file, id, shellName] of [['app.html', 'all', 'demo.html'], ['app/docs.html', 'docs', 'demo-docs.html']]) {
+  const appHtml = await readFile(join(root, 'dist', file), 'utf8');
+  const shell = appHtml.replace(`/assets/pages/${id}.js`, '/assets/demo.js');
+  if (shell === appHtml) throw new Error(`dist/${file} does not load /assets/pages/${id}.js; the demo shell would run the real app.`);
+  await writeFile(join(demoDir, shellName), shell);
+}
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.png': 'image/png' };
 const server = createServer(async (request, response) => {
@@ -77,6 +82,7 @@ const allShots = [
     await page.hover('text=Download as Word (.docx)');
   } },
   { name: 'organize', home: '/app/docs', size: [1100, 720] },
+  { name: 'templates', shell: 'demo-docs', home: '/app/docs', size: [1100, 720], query: 'features=docSharing,sheets,forms,templates' },
   { name: 'sheets-editor', sheet: 'garden-budget', size: [1280, 800] },
   { name: 'sheets-history', sheet: 'garden-budget', size: [1100, 720], act: async (page) => {
     await page.click('.doc-bar__actions [data-action="versionHistory"]');
@@ -107,7 +113,7 @@ try {
       // Spelling marks on demo text are noise in a screenshot.
       if (!shot.spell) await context.addInitScript(() => localStorage.setItem('docs:spellcheck', 'off'));
       const page = await context.newPage();
-      await page.goto(`${origin}/demo.html?${shot.home ? `home=${encodeURIComponent(shot.home)}` : shot.sheet ? `sheet=${shot.sheet}` : `doc=${shot.doc}`}${shot.query ? `&${shot.query}` : ''}`);
+      await page.goto(`${origin}/${shot.shell || 'demo'}.html?${shot.home ? `home=${encodeURIComponent(shot.home)}` : shot.sheet ? `sheet=${shot.sheet}` : `doc=${shot.doc}`}${shot.query ? `&${shot.query}` : ''}`);
       await page.waitForSelector('body[data-ready="true"]');
       await page.evaluate(() => document.fonts.ready);
       await page.mouse.click(5, shot.size[1] - 10);

@@ -91,6 +91,20 @@ const tags: StoredRecord[] = [
   { rkey: 't-ideas', value: { name: 'Ideas', color: 'blue', createdAt: iso(6000) } },
   { rkey: 't-shared', value: { name: 'Shared', color: 'purple', createdAt: iso(6000) } },
 ];
+const templates: StoredRecord[] = [
+  { rkey: 'council-update', value: { createdAt: iso(900), updatedAt: iso(20), title: 'Council update', description: 'Monthly progress for the neighborhood council.', document: leaflet(`
+<h1 class="editor-title">Council update</h1>
+<p>What the garden group did this month, and what we need from the council.</p>
+<h2>Progress</h2><ul><li><p>Beds built</p></li><li><p>Volunteers signed up</p></li><li><p>Money raised</p></li></ul>
+<h2>Spending</h2><table><tr><th>Item</th><th>Budget</th><th>Spent</th></tr><tr><td>Lumber</td><td></td><td></td></tr><tr><td>Soil</td><td></td><td></td></tr><tr><td>Tools</td><td></td><td></td></tr></table>
+<h2>What we need</h2><ol><li><p>Decisions</p></li><li><p>Permits</p></li></ol>`) } },
+  { rkey: 'trip-journal', value: { createdAt: iso(5000), updatedAt: iso(4000), title: 'Trip journal', description: 'One page for each day away.', document: leaflet(`
+<h1 class="editor-title">Trip journal</h1>
+<p><strong>Where:</strong> </p><p><strong>Weather:</strong> </p>
+<h2>Today</h2><p>The route, the people and the best thing we ate.</p>
+<h2>Worth remembering</h2><ul><li><p>Seen</p></li><li><p>Heard</p></li><li><p>Learned</p></li></ul>
+<h2>Tomorrow</h2><p>Where to start, and when to set the alarm.</p>`) } },
+];
 const version = (minutesAgo: number, stage: number, kind: string, name?: string): StoredRecord => ({
   rkey: `v${minutesAgo}`,
   value: { document: 'proposal', createdAt: iso(minutesAgo), kind, title: 'Community garden proposal', content: leaflet(proposal(stage)), ...(name ? { name } : {}) },
@@ -189,6 +203,7 @@ const store = {
   async listSheetVersions(): Promise<ListPage> { return { records: sheetVersions }; },
   async putSheetVersion() { /* demo: keep the seeded list stable */ },
   async listForms() { return []; },
+  async listTemplates() { return templates; },
   async listFolders() { return folders; },
   async putFolder() { /* demo */ },
   async deleteFolder() { /* demo */ },

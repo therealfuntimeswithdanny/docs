@@ -265,7 +265,8 @@ and Forms tabs each show their templates in a row above the list, followed by
 the built-in starters (`starters.ts`, `sheetStarters.ts` and `formStarters.ts`
 in `src/client/templates/`). Each card's picture is the template itself, drawn
 in the browser, because Browser Run can't read a private record. Embeds are
-drawn as plain boxes, so the row contacts no other site. One feature flag
+drawn as plain boxes and web fonts aren't loaded, so the only thing a card
+fetches is an image in a template (from the PDS or atCDN). One feature flag
 (`templates`) covers all three; spreadsheet and form templates also need AT
 Sheets or AT Forms turned on.
 

@@ -317,7 +317,8 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     let firstBad: HTMLElement | undefined;
-    for (const item of pages[page].items) {
+    // Text and images have nothing to check, and no line for an error.
+    for (const item of pages[page].items.filter(isQuestion)) {
       const message = answerError(item, checked(item));
       if (message) errors.set(item.id, message); else errors.delete(item.id);
       const card = form.querySelector<HTMLElement>(`[data-item="${CSS.escape(item.id)}"]`);

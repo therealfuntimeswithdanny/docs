@@ -130,7 +130,7 @@ async function showApp(page: PageId, session: OAuthSession) {
 
   if (page === 'settings') {
     const { mountSettings } = await import('./settings.ts');
-    mountSettings({ ...common, handle: profile.handle });
+    mountSettings({ ...common, handle: profile.handle, displayName: profile.displayName });
     return;
   }
   // A feature that's switched off is hidden: its pages say where to turn it on.

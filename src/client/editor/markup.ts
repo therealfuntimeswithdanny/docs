@@ -1,12 +1,13 @@
 // The editor page's static markup. The editor fills it in by data attributes.
 import { commentsPanelMarkup } from './comments.ts';
 import { shareDialogMarkup } from './share.ts';
+import { DOCS_PATH } from '../routes.ts';
 
 export const editorMarkup = `
 <section class="doc-editor" data-doc-editor aria-labelledby="doc-editor-title">
   <h1 id="doc-editor-title" class="visually-hidden">Edit document</h1>
   <header class="doc-bar">
-    <a class="doc-bar__home" href="/app" title="All documents" aria-label="All documents"><i class="fa-solid fa-file-lines" aria-hidden="true"></i></a>
+    <a class="doc-bar__home" href="${DOCS_PATH}" title="All documents" aria-label="All documents"><i class="fa-solid fa-file-lines" aria-hidden="true"></i></a>
     <div class="doc-bar__main">
       <div class="doc-bar__title-row">
         <input class="doc-bar__title" data-doc-bar-title type="text" placeholder="Untitled document" aria-label="Document title" autocomplete="off" spellcheck="false">

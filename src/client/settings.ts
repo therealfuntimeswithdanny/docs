@@ -13,17 +13,21 @@ type SettingsOptions = {
   avatarUrl?: string;
   accountLabel: string;
   handle?: string;
+  displayName?: string;
   onSignOut: () => void;
 };
 
 // Settings are the page's own HTML (public/app/settings.html), with all its
 // text. This fills in the account, which toggles are on, and the feature cards.
-export function mountSettings({ root, store, avatarUrl, accountLabel, handle, onSignOut }: SettingsOptions) {
+export function mountSettings({ root, store, avatarUrl, accountLabel, handle, displayName, onSignOut }: SettingsOptions) {
   const settings = currentSettings();
   const on = (id: FeatureId) => settings.features.includes(id);
 
-  root.querySelector('[data-settings-handle]')!.textContent = handle ? `@${handle}` : accountLabel;
-  root.querySelector('[data-settings-did]')!.textContent = store.did;
+  // The Bluesky display name, then the handle under it. The DID is not shown.
+  root.querySelector('[data-settings-name]')!.textContent = displayName || (handle ? `@${handle}` : 'Bluesky account');
+  const handleLine = root.querySelector<HTMLElement>('[data-settings-handle]')!;
+  handleLine.textContent = handle ? `@${handle}` : '';
+  handleLine.hidden = !handle;
   if (avatarUrl) {
     const avatar = document.createElement('img');
     avatar.className = 'settings-account__avatar';

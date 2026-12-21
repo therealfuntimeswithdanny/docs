@@ -1,0 +1,51 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.docs.sheetTemplate",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A spreadsheet template in a person's private AT Drive: Docs space. New spreadsheets start as a copy of it.",
+      "record": {
+        "type": "object",
+        "required": [
+          "createdAt",
+          "updatedAt",
+          "title",
+          "workbook"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 5000,
+            "maxGraphemes": 500,
+            "description": "The template's name. Spreadsheets made from it start with this title."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 3000,
+            "maxGraphemes": 300,
+            "description": "What the template is for, shown with its name."
+          },
+          "workbook": {
+            "type": "unknown",
+            "description": "The spreadsheet's contents, in the same shape as cc.coffeencode.docs.sheet#workbook."
+          },
+          "source": {
+            "type": "string",
+            "format": "at-uri",
+            "description": "The cc.coffeencode.docs.sheetTemplateShare record this was saved from, when it began as someone else's public template. Used to credit its author."
+          }
+        }
+      }
+    }
+  }
+}

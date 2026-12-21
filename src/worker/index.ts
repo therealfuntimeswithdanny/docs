@@ -5,7 +5,7 @@ import { routeFor } from './routes.ts';
 import { previewImage, purgePreviewImages, sharedPage, type ShareEnv } from './share.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
 import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
-import { SHARED_TEMPLATE_ROUTE } from '../shared/templates.ts';
+import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, templateRoute } from '../shared/templates.ts';
 
 // The Worker only serves the app: static assets (with security headers), the
 // OAuth client metadata document, and each page's HTML file (see routes.ts). It stores
@@ -78,29 +78,29 @@ app.delete('/og/sheet/:did/:file', (c) => {
   return purgePreviewImages(c.env, c.req.raw, did, rkey, 'sheet');
 });
 
-app.get('/og/template/:did/:file', (c) => {
-  const did = c.req.param('did');
-  const rkey = c.req.param('file').replace(/\.png$/, '');
-  if (!SHARED_TEMPLATE_ROUTE.test(`/app/templates/${did}/${rkey}`)) return c.notFound();
-  return previewImage(c.env, c.req.raw, c.executionCtx, did, rkey, 'template');
-});
-
-app.delete('/og/template/:did/:file', (c) => {
-  const did = c.req.param('did');
-  const rkey = c.req.param('file').replace(/\.png$/, '');
-  if (!SHARED_TEMPLATE_ROUTE.test(`/app/templates/${did}/${rkey}`)) return c.notFound();
-  return purgePreviewImages(c.env, c.req.raw, did, rkey, 'template');
-});
+for (const kind of TEMPLATE_KIND_IDS) {
+  const { image, path, share } = TEMPLATE_KINDS[kind];
+  app.on(['GET', 'DELETE'], `/og/${image}/:did/:file`, (c) => {
+    const did = c.req.param('did');
+    const rkey = c.req.param('file').replace(/\.png$/, '');
+    if (templateRoute(`${path}/${did}/${rkey}`)?.view !== 'shared') return c.notFound();
+    return c.req.method === 'DELETE'
+      ? purgePreviewImages(c.env, c.req.raw, did, rkey, share)
+      : previewImage(c.env, c.req.raw, c.executionCtx, did, rkey, share);
+  });
+}
 
 app.all('*', async (c) => {
   const url = new URL(c.req.url);
   const reading = c.req.method === 'GET' || c.req.method === 'HEAD';
   const sharedDoc = reading ? url.pathname.match(SHARED_ROUTE) : null;
   const sharedSheet = reading && !sharedDoc ? url.pathname.match(SHARED_SHEET_ROUTE) : null;
-  const sharedTemplate = reading && !sharedDoc && !sharedSheet ? url.pathname.match(SHARED_TEMPLATE_ROUTE) : null;
-  const shared = sharedDoc || sharedSheet || sharedTemplate;
+  const template = reading ? templateRoute(url.pathname) : undefined;
+  const shared = sharedDoc ? { kind: 'document' as const, did: sharedDoc[1], rkey: decodeURIComponent(sharedDoc[2]) }
+    : sharedSheet ? { kind: 'sheet' as const, did: sharedSheet[1], rkey: decodeURIComponent(sharedSheet[2]) }
+      : template?.view === 'shared' ? { kind: TEMPLATE_KINDS[template.kind].share, did: template.did, rkey: template.rkey } : undefined;
   if (shared) {
-    const response = await sharedPage(c.env, c.req.raw, shared[1], decodeURIComponent(shared[2]), sharedSheet ? 'sheet' : sharedTemplate ? 'template' : 'document');
+    const response = await sharedPage(c.env, c.req.raw, shared.did, shared.rkey, shared.kind);
     return new Response(response.body, { status: response.status, headers: securityHeaders(new Headers(response.headers)) });
   }
   const route = routeFor(url.pathname);

@@ -24,6 +24,12 @@ const cases: Array<[string, PageId]> = [
   ['/app/templates/meeting-notes', 'template'],
   ['/app/templates/3lxyz/edit', 'template-edit'],
   [`/app/templates/${DID}/3lxyz`, 'shared-template'],
+  ['/app/sheet-templates/3lxyz', 'sheet-template'],
+  ['/app/sheet-templates/3lxyz/edit', 'sheet-template-edit'],
+  [`/app/sheet-templates/${DID}/3lxyz`, 'shared-sheet-template'],
+  ['/app/form-templates/3lxyz', 'form-template'],
+  ['/app/form-templates/3lxyz/edit', 'form-template-edit'],
+  [`/app/form-templates/${DID}/3lxyz`, 'shared-form-template'],
   ['/app/settings', 'settings'],
   ['/app/login', 'login'],
 ];
@@ -36,7 +42,7 @@ test('every path of the app maps to its own page', () => {
 });
 
 test('unknown paths under /app go back to /app; other paths are not the app', () => {
-  for (const path of ['/app/nope', '/app/document', '/app/docs/extra', '/app/docs.html', '/app/document/a/b/c', '/app/templates', '/app/templates/3lxyz/nope']) {
+  for (const path of ['/app/nope', '/app/document', '/app/docs/extra', '/app/docs.html', '/app/document/a/b/c', '/app/templates', '/app/sheet-templates', '/app/form-templates/a/b', '/app/templates/3lxyz/nope']) {
     assert.deepEqual(routeFor(path), { redirect: '/app' }, path);
   }
   assert.equal(routeFor('/'), undefined);

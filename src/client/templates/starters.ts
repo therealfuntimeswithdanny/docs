@@ -1,7 +1,7 @@
-import type { Template } from '../../shared/templates.ts';
+import type { Starter } from './view.ts';
 
-// The templates that come with the app, after a person's own in the Templates
-// row. They are plain data, opened at /app/templates/{id}. Text in [brackets]
+// The document templates that come with the app, after a person's own in the
+// Templates row. They are plain data, opened at /app/templates/{id}. Text in [brackets]
 // is for the writer to replace.
 
 type Block = Record<string, unknown>;
@@ -33,13 +33,11 @@ const table = (...rows: string[][]) => wrap({
   style: 'default',
 });
 
-export type Starter = Pick<Template, 'title' | 'description' | 'document'> & { id: string };
-
 const starter = (id: string, title: string, description: string, ...blocks: unknown[]): Starter => ({
   id,
   title,
   description,
-  document: { $type: 'pub.leaflet.document', title, pages: [{ $type: 'pub.leaflet.pages.linearDocument', blocks }] },
+  body: { $type: 'pub.leaflet.document', title, pages: [{ $type: 'pub.leaflet.pages.linearDocument', blocks }] },
 });
 
 export const STARTERS: Starter[] = [
@@ -111,5 +109,3 @@ export const STARTERS: Starter[] = [
     bullets('**[Area]:** [Skill, skill, skill]', '**[Area]:** [Skill, skill, skill]'),
   ),
 ];
-
-export const starterFor = (id: string) => STARTERS.find((entry) => entry.id === id);

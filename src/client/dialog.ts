@@ -127,9 +127,16 @@ export function choiceDialog<T extends string>(message: string, choices: Array<{
   }, message);
 }
 
-// Asks for a name and an optional description. The name can't be empty.
-export function detailsDialog(message: string, value: { title: string; description: string }, options: DialogOptions & { titleMax: number; descriptionMax: number }): Promise<{ title: string; description: string } | null> {
-  return open<{ title: string; description: string } | null>(null, options, (card, finish, ids) => {
+// Asks for a name and an optional description, and for one of `choices` if
+// there are any (the first is picked to start with). The name can't be empty.
+export type Details = { title: string; description: string; choice?: string };
+export type DetailsOptions = DialogOptions & {
+  titleMax: number;
+  descriptionMax: number;
+  choices?: { legend: string; options: Array<{ value: string; label: string; hint?: string }> };
+};
+export function detailsDialog(message: string, value: { title: string; description: string }, options: DetailsOptions): Promise<Details | null> {
+  return open<Details | null>(null, options, (card, finish, ids) => {
     const form = make('form', 'app-dialog__form');
     const field = (label: string, input: HTMLInputElement | HTMLTextAreaElement, max: number, initial: string) => {
       const row = make('label', 'app-dialog__field');
@@ -153,14 +160,36 @@ export function detailsDialog(message: string, value: { title: string; descripti
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       if (!name.value.trim()) { name.setCustomValidity('Enter a name.'); name.reportValidity(); return; }
-      finish({ title: name.value.trim(), description: description.value.trim() });
+      const choice = form.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.value;
+      finish({ title: name.value.trim(), description: description.value.trim(), ...(choice ? { choice } : {}) });
     });
     actions.append(cancel, confirm);
-    form.append(field('Name', name, options.titleMax, value.title), field('Description (optional)', description, options.descriptionMax, value.description), actions);
+    form.append(field('Name', name, options.titleMax, value.title), field('Description (optional)', description, options.descriptionMax, value.description));
+    if (options.choices) form.append(choiceFields(options.choices));
+    form.append(actions);
     form.setAttribute('aria-describedby', ids.message);
     card.append(form);
     return name;
   }, message);
+}
+
+function choiceFields({ legend, options }: NonNullable<DetailsOptions['choices']>) {
+  const set = make('fieldset', 'app-dialog__options');
+  set.append(make('legend', '', legend));
+  options.forEach(({ value, label, hint }, index) => {
+    const row = make('label', 'app-dialog__option');
+    const input = make('input', '');
+    input.type = 'radio';
+    input.name = 'details-choice';
+    input.value = value;
+    input.checked = index === 0;
+    const text = make('span', '');
+    text.append(make('span', '', label));
+    if (hint) text.append(make('small', '', hint));
+    row.append(input, text);
+    set.append(row);
+  });
+  return set;
 }
 
 // Shows a link with a button that copies it.

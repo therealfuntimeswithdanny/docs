@@ -1,5 +1,5 @@
 import config from '../../app.config.json' with { type: 'json' };
-import { pageAsset, type PageId } from '../shared/pages.ts';
+import { pageAsset, type PageId, TEMPLATE_PAGES } from '../shared/pages.ts';
 import {
   fetchSharedDocument, previewImagePath, sharedPath, shareDescription,
 } from '../shared/share.ts';
@@ -7,7 +7,7 @@ import {
   fetchSharedSheet, sharedSheetPath, sheetPreviewImagePath, sheetShareDescription,
 } from '../shared/sheetShare.ts';
 import {
-  fetchSharedTemplate, sharedTemplatePath, type SharedTemplate, templatePreviewImagePath, templateShareDescription,
+  fetchSharedTemplate, sharedTemplatePath, type SharedTemplate, type TemplateKind, templatePreviewImagePath, type TemplateShareKind, templateShareDescription,
 } from '../shared/templates.ts';
 
 // Shared documents, as the Worker serves them:
@@ -19,7 +19,8 @@ import {
 //   under sessions/{the shared page's URL without https://}/{cid}.png.
 // Shared spreadsheets work the same way, at /app/sheets/{did}/{rkey} and
 // /og/sheet/{did}/{rkey}.png, and published templates at
-// /app/templates/{did}/{rkey} and /og/template/{did}/{rkey}.png.
+// /app/templates/{did}/{rkey} and /og/template/{did}/{rkey}.png (and the same
+// under sheet-templates and form-templates).
 
 export type ShareEnv = { ASSETS: Fetcher; BROWSER?: BrowserRun; PREVIEWS?: R2Bucket };
 
@@ -35,7 +36,7 @@ export const inlineJson = (value: unknown) => JSON.stringify(value)
   .replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')
   .replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 
-export type ShareKind = 'document' | 'sheet' | 'template';
+export type ShareKind = 'document' | 'sheet' | TemplateShareKind;
 
 // What the Worker needs to know about one shared record, of either kind.
 type Shared = { did: string; rkey: string; cid?: string; title: string } & Record<string, unknown>;
@@ -50,6 +51,16 @@ type KindInfo = {
 };
 
 const SHEETS_NAME = 'AT Drive: Sheets';
+const FORMS_NAME = 'AT Forms';
+
+const templateInfo = (kind: TemplateKind, siteName: string): KindInfo => ({
+  siteName,
+  page: TEMPLATE_PAGES[kind].shared,
+  fetch: (did, rkey) => fetchSharedTemplate(kind, did, rkey),
+  describe: (shared) => templateShareDescription(kind, shared as unknown as SharedTemplate) || `A ${kind === 'sheet' ? 'spreadsheet' : kind} template made with ${siteName}.`,
+  path: (did, rkey) => sharedTemplatePath(kind, did, rkey),
+  imagePath: (did, rkey) => templatePreviewImagePath(kind, did, rkey),
+});
 
 const KINDS: Record<ShareKind, KindInfo> = {
   document: {
@@ -68,14 +79,9 @@ const KINDS: Record<ShareKind, KindInfo> = {
     path: sharedSheetPath,
     imagePath: sheetPreviewImagePath,
   },
-  template: {
-    siteName: config.name,
-    page: 'shared-template',
-    fetch: fetchSharedTemplate,
-    describe: (shared) => templateShareDescription(shared as unknown as SharedTemplate) || `A document template made with ${config.name}.`,
-    path: sharedTemplatePath,
-    imagePath: templatePreviewImagePath,
-  },
+  template: templateInfo('document', config.name),
+  sheetTemplate: templateInfo('sheet', SHEETS_NAME),
+  formTemplate: templateInfo('form', FORMS_NAME),
 };
 
 export function previewTags(shared: Shared, origin: string, kind: ShareKind = 'document'): string {

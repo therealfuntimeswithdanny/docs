@@ -49,9 +49,9 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'templates',
-    name: 'Templates in AT Docs',
+    name: 'Templates',
     icon: 'fa-solid fa-shapes',
-    description: 'Save a document as a template and start new documents from it, or from a few ready-made ones. Templates are private unless you publish one, which gives it a public link.',
+    description: 'Save a document, spreadsheet or form as a template and start new ones from it, or from a few ready-made ones. Templates are private unless you publish one, which gives it a public link.',
   },
 ];
 
@@ -66,9 +66,12 @@ export function stagesFrom(config: unknown): Record<FeatureId, Stage> {
   return Object.fromEntries(FEATURES.map(({ id }) => [id, isStage(raw[id]) ? raw[id] : 'off'])) as Record<FeatureId, Stage>;
 }
 
-// hideTemplates: the Templates row above the document list is closed.
-export type Settings = { theme: Theme; features: FeatureId[]; hideTemplates: boolean };
-export const DEFAULT_SETTINGS: Settings = { theme: 'system', features: [], hideTemplates: false };
+// Whether the Templates row above the list of documents, spreadsheets or
+// forms is closed.
+export const HIDE_TEMPLATES = ['hideTemplates', 'hideSheetTemplates', 'hideFormTemplates'] as const;
+export type HideTemplates = (typeof HIDE_TEMPLATES)[number];
+export type Settings = { theme: Theme; features: FeatureId[] } & Record<HideTemplates, boolean>;
+export const DEFAULT_SETTINGS: Settings = { theme: 'system', features: [], hideTemplates: false, hideSheetTemplates: false, hideFormTemplates: false };
 
 export const themeFrom = (value: unknown): Theme => (value === 'light' || value === 'dark' ? value : 'system');
 
@@ -76,7 +79,8 @@ export const themeFrom = (value: unknown): Theme => (value === 'light' || value 
 export function settingsFrom(value: unknown): Settings {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const features = Array.isArray(raw.features) ? [...new Set(raw.features.filter(isFeatureId))] : [];
-  return { theme: themeFrom(raw.theme), features, hideTemplates: raw.hideTemplates === true };
+  const [hideTemplates, hideSheetTemplates, hideFormTemplates] = HIDE_TEMPLATES.map((key) => raw[key] === true);
+  return { theme: themeFrom(raw.theme), features, hideTemplates, hideSheetTemplates, hideFormTemplates };
 }
 
 export function isEnabled(id: FeatureId, stages: Record<FeatureId, Stage>, settings: Settings): boolean {

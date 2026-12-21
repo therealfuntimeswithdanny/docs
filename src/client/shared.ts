@@ -4,6 +4,7 @@ import { mapBlobs } from './blobs.ts';
 import { documentToHtml, hydratePreviewImages } from './editor/preview.ts';
 import { hydrateEmbeds } from './editor/socialEmbed.ts';
 import { fillAvatars, pageText, showPart } from './pageText.ts';
+import { whenReady } from './whenReady.ts';
 import { documentPath, loginPath } from './routes.ts';
 import { createTid, DocsStore, errorMessage } from './store.ts';
 import { cdnBlobUrl } from '../shared/cdn.ts';
@@ -178,17 +179,4 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
     });
   }
   root.setAttribute('data-shared-ready', '');
-}
-
-// Fonts and images loaded (or a few seconds passed), so the screenshot is complete.
-export async function whenReady(root: HTMLElement) {
-  const images = [...root.querySelectorAll('img')].map((img) => new Promise<void>((resolve) => {
-    if (img.complete && img.naturalWidth) { resolve(); return; }
-    img.addEventListener('load', () => resolve(), { once: true });
-    img.addEventListener('error', () => resolve(), { once: true });
-  }));
-  await Promise.race([
-    Promise.all([document.fonts.ready, ...images]),
-    new Promise((resolve) => window.setTimeout(resolve, 6000)),
-  ]);
 }

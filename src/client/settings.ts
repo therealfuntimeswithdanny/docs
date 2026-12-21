@@ -108,8 +108,9 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
 // The page for a feature that's switched off: where to turn it on. Files made
 // with it are untouched. Its text is a <template id="feature-off"> in the HTML
 // of the feature's own pages (sheets.html, sheet.html, forms.html, form.html).
+// A page that needs two features names the second in the id (feature-off-sheets).
 export function mountFeatureOff(root: HTMLElement, id: FeatureId) {
-  const template = document.querySelector<HTMLTemplateElement>('#feature-off')!;
+  const template = document.querySelector<HTMLTemplateElement>(`#feature-off-${id}`) ?? document.querySelector<HTMLTemplateElement>('#feature-off')!;
   root.replaceChildren(template.content.cloneNode(true));
   const stage = STAGES[id];
   const variant = stage === 'alpha' || stage === 'beta' ? stage : 'off';

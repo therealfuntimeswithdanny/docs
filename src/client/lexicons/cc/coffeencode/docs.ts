@@ -11,6 +11,8 @@ export * as settings from "./docs/settings.ts";
 export * as share from "./docs/share.ts";
 export * as sheet from "./docs/sheet.ts";
 export * as sheetShare from "./docs/sheetShare.ts";
+export * as sheetTemplate from "./docs/sheetTemplate.ts";
+export * as sheetTemplateShare from "./docs/sheetTemplateShare.ts";
 export * as sheetVersion from "./docs/sheetVersion.ts";
 export * as space from "./docs/space.ts";
 export * as tag from "./docs/tag.ts";

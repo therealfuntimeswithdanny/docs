@@ -29,7 +29,7 @@ test('on ignores the choice; off ignores it too', () => {
 });
 
 test('settings records are read leniently', () => {
-  assert.deepEqual(settingsFrom({ theme: 'dark', features: ['forms', 'forms', 'nope', 3] }), { theme: 'dark', features: ['forms'], hideTemplates: false });
+  assert.deepEqual(settingsFrom({ theme: 'dark', features: ['forms', 'forms', 'nope', 3] }), { theme: 'dark', features: ['forms'], hideTemplates: false, hideSheetTemplates: false, hideFormTemplates: false });
   assert.deepEqual(settingsFrom({ theme: 'sepia' }), DEFAULT_SETTINGS);
   assert.deepEqual(settingsFrom(null), DEFAULT_SETTINGS);
 });
@@ -39,6 +39,9 @@ test('closing the Templates row is remembered through other changes', () => {
   assert.equal(closed.hideTemplates, true);
   assert.equal(withFeature(closed, 'forms', true).hideTemplates, true);
   assert.equal(settingsFrom({ hideTemplates: 'yes' }).hideTemplates, false);
+  // Each tab's row is remembered by itself.
+  const forms = settingsFrom({ hideFormTemplates: true });
+  assert.deepEqual([forms.hideTemplates, forms.hideSheetTemplates, forms.hideFormTemplates], [false, false, true]);
 });
 
 test('settings lists features by section', () => {

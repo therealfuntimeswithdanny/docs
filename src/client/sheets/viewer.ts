@@ -1,10 +1,20 @@
-import { Engine } from './engine.ts';
+import { Engine, isFormula } from './engine.ts';
 import { Grid } from './grid.ts';
-import type { Workbook } from './model.ts';
+import { addr, colName, type Tab, type Workbook } from './model.ts';
 import { ensureFonts } from './webFonts.ts';
 
 // A read-only view of a workbook: the grid and a row of sheet tabs. Used for
 // saved versions and shared spreadsheets.
+
+// The selected cells' address, and what's in the active one (a formula, not
+// its result), for the bar above the grid.
+export function showSelection(grid: Grid, tab: Tab | undefined, name: HTMLElement, value: HTMLElement) {
+  const r = grid.range();
+  const first = `${colName(r.c1)}${r.r1 + 1}`;
+  name.textContent = r.r1 === r.r2 && r.c1 === r.c2 ? first : `${first}:${colName(r.c2)}${r.r2 + 1}`;
+  const cell = tab?.cells[addr(grid.active.row, grid.active.col)];
+  value.textContent = cell ? (isFormula(cell.v) ? cell.v : cell.v.replace(/^'/, '')) : '';
+}
 
 export function mountReadOnlyWorkbook(container: HTMLElement, workbook: Workbook, onSelect?: (grid: Grid) => void) {
   container.classList.add('sheet-viewer');

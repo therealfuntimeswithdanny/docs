@@ -11,7 +11,7 @@ import { SHEET_SHARE_COLLECTION, sharedSheetPath } from '../../shared/sheetShare
 // Commenter (allowComments on the record: readers may then comment).
 
 // Templates are published from their own page, not from this dialog.
-type DialogKind = Exclude<ShareKind, 'template'>;
+type DialogKind = Extract<ShareKind, 'document' | 'sheet'>;
 
 export const shareDialogFor = (kind: DialogKind) => `
   <dialog class="doc-dialog share-dialog" data-share-dialog aria-labelledby="share-dialog-title">

@@ -1,24 +1,24 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { hasDriveAccess, loadProfile } from '../auth.ts';
-import { documentToHtml, hydratePreviewImages } from '../editor/preview.ts';
-import { hydrateEmbeds } from '../editor/socialEmbed.ts';
 import { featureOn, loadSettings, STAGES } from '../features.ts';
 import { fillAvatars, pageText, showPart } from '../pageText.ts';
 import { loginPath } from '../routes.ts';
-import { whenReady } from '../shared.ts';
 import { DocsStore, errorMessage } from '../store.ts';
 import { cdnBlobUrl } from '../../shared/cdn.ts';
 import { publicBlobUrl } from '../../shared/share.ts';
-import { fetchSharedTemplate, sharedTemplatePath, templatePath, type SharedTemplate } from '../../shared/templates.ts';
+import { fetchSharedTemplate, sharedTemplatePath, TEMPLATE_KINDS, type TemplateKind, templatePath, type SharedTemplate } from '../../shared/templates.ts';
 import { confirmUnpublish, saveSharedTemplate, useSharedTemplate } from './actions.ts';
+import { type BlobUrl, TEMPLATE_FILES } from './view.ts';
 
-// A published template, at /app/templates/{did}/{rkey}. Anyone can see it;
-// making a document from it or saving it to your own templates needs you to be
-// signed in. With ?view=og it lays out as the link preview card, which the
-// Worker screenshots. The text is in public/app/shared-template.html.
+// A published template, at /app/templates/{did}/{rkey} (and sheet-templates and
+// form-templates). Anyone can see it; making a file from it or saving it to
+// your own templates needs you to be signed in. With ?view=og it lays out as
+// the link preview card, which the Worker screenshots. Each kind has its own
+// page, which holds the text: public/app/shared-template.html,
+// shared-sheet-template.html and shared-form-template.html.
 
 // The Worker inlines the record into the page; read it from there.
-async function sharedTemplate(did: string, rkey: string): Promise<SharedTemplate | undefined> {
+async function sharedTemplate(kind: TemplateKind, did: string, rkey: string): Promise<SharedTemplate | undefined> {
   const inline = document.getElementById('docs-shared');
   if (inline) {
     try {
@@ -27,12 +27,12 @@ async function sharedTemplate(did: string, rkey: string): Promise<SharedTemplate
       if (data.did === did && data.rkey === rkey) return data;
     } catch { /* fall back to the PDS */ }
   }
-  return fetchSharedTemplate(did, rkey).catch(() => undefined);
+  return fetchSharedTemplate(kind, did, rkey).catch(() => undefined);
 }
 
-export async function mountSharedTemplate({ root, did, rkey, session, og = false }: { root: HTMLElement; did: string; rkey: string; session?: OAuthSession; og?: boolean }) {
+export async function mountSharedTemplate({ root, kind, did, rkey, session, og = false }: { root: HTMLElement; kind: TemplateKind; did: string; rkey: string; session?: OAuthSession; og?: boolean }) {
   if (og) document.body.classList.add('is-og');
-  const shared = await sharedTemplate(did, rkey);
+  const [shared, view] = await Promise.all([sharedTemplate(kind, did, rkey), TEMPLATE_FILES[kind].view()]);
   if (!shared) {
     showPart(root, 'missing');
     document.title = root.querySelector<HTMLElement>('[data-part="missing"]')!.dataset.title ?? document.title;
@@ -42,18 +42,15 @@ export async function mountSharedTemplate({ root, did, rkey, session, og = false
 
   const profile = await loadProfile(did);
   const byline = profile.handle ? `@${profile.handle}` : did;
-  const body = documentToHtml({ ...shared.document, title: shared.title });
   // As on shared documents: images on the page load through atCDN, videos from the PDS.
-  const displayUrl = (cid: string, element: Element) =>
-    Promise.resolve(element.tagName === 'IMG' ? cdnBlobUrl(did, cid) : publicBlobUrl(shared.pds, did, cid));
+  const displayUrl: BlobUrl = (cid, type) =>
+    Promise.resolve(type === 'image' ? cdnBlobUrl(did, cid) : publicBlobUrl(shared.pds, did, cid));
   fillAvatars(root, profile.avatar);
   root.querySelectorAll('[data-shared-author]').forEach((element) => { element.textContent = profile.displayName || byline; });
 
   if (og) {
     showPart(root, 'og');
-    root.querySelector('[data-shared-og-body]')!.innerHTML = body;
-    hydratePreviewImages(root, displayUrl);
-    await whenReady(root);
+    await view.show(root.querySelector<HTMLElement>('[data-shared-og-body]')!, shared, displayUrl);
     root.setAttribute('data-shared-ready', '');
     return;
   }
@@ -68,9 +65,7 @@ export async function mountSharedTemplate({ root, did, rkey, session, og = false
   $<HTMLAnchorElement>('[data-shared-profile]').href = `https://bsky.app/profile/${did}`;
   const article = $('[data-template-article]');
   article.setAttribute('aria-label', shared.title);
-  article.innerHTML = body;
-  hydrateEmbeds(article);
-  hydratePreviewImages(article, displayUrl);
+  void view.show(article, shared, displayUrl);
 
   const statusEl = $('[data-template-status]');
   const setStatus = (text: string) => { statusEl.textContent = text; statusEl.hidden = !text; };
@@ -78,11 +73,19 @@ export async function mountSharedTemplate({ root, did, rkey, session, og = false
   // Someone signed in only to answer a form can't store documents yet, so
   // they get the same Sign in button as a visitor.
   const store = session && await hasDriveAccess(session) ? new DocsStore(session) : undefined;
-  $<HTMLAnchorElement>('[data-shared-signin]').href = loginPath(sharedTemplatePath(did, rkey));
+  $<HTMLAnchorElement>('[data-shared-signin]').href = loginPath(sharedTemplatePath(kind, did, rkey));
   $('[data-shared-signin]').hidden = Boolean(store);
-  $('[data-template-use]').hidden = !store;
   root.setAttribute('data-shared-ready', '');
   if (!store) return;
+
+  // A new spreadsheet or form only opens with AT Sheets or AT Forms turned
+  // on, so without it this says where to do that. Saved templates show up in
+  // the Templates row, so that has to be on too.
+  await loadSettings(store);
+  const { feature } = TEMPLATE_FILES[kind];
+  const canOpen = !feature || featureOn(feature);
+  $('[data-template-use]').hidden = !canOpen;
+  if (!canOpen && STAGES[feature] !== 'off') $('[data-template-needs-app]').hidden = false;
 
   // Coming back with the Back button finds the buttons still off: start again.
   window.addEventListener('pageshow', (event) => { if (event.persisted) window.location.reload(); });
@@ -100,7 +103,7 @@ export async function mountSharedTemplate({ root, did, rkey, session, og = false
     }
   };
   $('[data-template-use]').addEventListener('click', () => void attempt('creating', 'create-failed', async () => {
-    window.location.assign(await useSharedTemplate(store, shared));
+    window.location.assign(await useSharedTemplate(store, kind, shared));
   }));
 
   if (isOwner) {
@@ -109,25 +112,24 @@ export async function mountSharedTemplate({ root, did, rkey, session, og = false
     const unpublish = $<HTMLButtonElement>('[data-template-unpublish]');
     unpublish.hidden = false;
     unpublish.addEventListener('click', async () => {
-      if (!await confirmUnpublish(shared.title)) return;
+      if (!await confirmUnpublish(kind, shared.title)) return;
       await attempt('unpublishing', 'unpublish-failed', async () => {
-        await store.deleteShare(rkey, 'template');
+        await store.deleteShare(rkey, TEMPLATE_KINDS[kind].share);
         showPart(root, 'unpublished');
       });
     });
     const open = $<HTMLAnchorElement>('[data-template-open]');
-    open.href = templatePath(rkey);
-    if (await store.getTemplate(rkey).catch(() => undefined)) open.hidden = false;
+    open.href = templatePath(kind, rkey);
+    if (await store.getTemplate(kind, rkey).catch(() => undefined)) open.hidden = false;
     return;
   }
 
-  // Saved templates show up in the Templates row, so the row has to be on.
-  await loadSettings(store);
+  if (!canOpen) return;
   if (featureOn('templates')) {
     const save = $<HTMLButtonElement>('[data-template-save]');
     save.hidden = false;
     save.addEventListener('click', () => void attempt('saving', 'save-failed', async () => {
-      window.location.assign(templatePath(await saveSharedTemplate(store, shared)));
+      window.location.assign(templatePath(kind, await saveSharedTemplate(store, kind, shared)));
     }));
   } else if (STAGES.templates !== 'off') {
     $('[data-template-turn-on]').hidden = false;

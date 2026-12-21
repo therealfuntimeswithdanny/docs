@@ -42,8 +42,8 @@
     <ul>
       <li>your documents, including their title, content and recent undo history</li>
       <li>the versions AT Drive: Docs saves while you write, and the names you give them</li>
-      <li>templates you save, including where you got a template you saved from someone else</li>
-      <li>your settings: the theme you picked, the alpha and beta features you turned on, and whether you closed the Templates row</li>
+      <li>templates you save from your documents, spreadsheets and forms, including where you got a template you saved from someone else</li>
+      <li>your settings: the theme you picked, the alpha and beta features you turned on, and which Templates rows you closed</li>
     </ul>
     <p>Only your account can read the space. Spaces are private through access control, not end-to-end encryption, so whoever runs your PDS (for most people, Bluesky) can technically read the data, just as they can with the rest of your account. Spaces are still in public beta.</p>
     <p>Your personal spelling dictionary is <strong>not</strong> in the private space. The words you add to it, and a list of hashes for the warnings you chose to ignore (not the text they were about), are kept in a <strong>public record</strong> (<code>cc.coffeencode.dictionary</code>) on your PDS, so that Coffee &amp; Code and other apps can share it. Anyone can read that record. AT Drive: Docs only ever adds words to it.</p>
@@ -63,7 +63,7 @@
     <p>People who open a shared link can download the document, and signed-in AT Drive: Docs users can make a copy of it in their own account.</p>
 
     <h3>Templates you publish</h3>
-    <p>Templates are private unless you publish one. Choosing <strong>Publish as template</strong> copies its name, description and content into a <strong>public record</strong> (<code>cc.coffeencode.docs.templateShare</code>) on your PDS. Anyone can read it, and apps that index the network can find, list and copy it. It changes only when you choose <strong>Update public template</strong>. Signed-in AT Drive: Docs users can make documents from it or save a copy to their own account, and a saved copy keeps a private link back to yours. Unpublishing deletes the record, but copies others already made remain. If you delete a published template, AT Drive: Docs asks whether to delete the public one too.</p>
+    <p>Templates are private unless you publish one. Choosing <strong>Publish as template</strong> copies its name, description and content into a <strong>public record</strong> (<code>cc.coffeencode.docs.templateShare</code> for a document, <code>cc.coffeencode.docs.sheetTemplateShare</code> for a spreadsheet, <code>cc.coffeencode.drive.formTemplateShare</code> for a form) on your PDS. Answers people gave to your forms are never put in a template from a form, or from the spreadsheet tab a form fills in. Anyone can read the public record, and apps that index the network can find, list and copy it. It changes only when you choose <strong>Update public template</strong>. Signed-in AT Drive: Docs users can make their own files from it or save a copy to their own account, and a saved copy keeps a private link back to yours. Unpublishing deletes the record, but copies others already made remain. If you delete a published template, AT Drive: Docs asks whether to delete the public one too.</p>
 
     <h3>Comments</h3>
     <p>If you share a document as <strong>Commenter</strong>, people with the link can sign in and comment on it. A comment is a <strong>public record</strong> (<code>cc.coffeencode.docs.comment</code>) in the commenter's own account, not yours, holding the comment, the text it's attached to and a link to the shared document. Like any public record, anyone can read it. You can remove anyone's comment from your document, which hides it in AT Drive: Docs; only its author can delete the record itself. When you comment on someone else's document, you can delete your comment at any time.</p>

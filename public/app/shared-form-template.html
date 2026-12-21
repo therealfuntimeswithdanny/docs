@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="A form template made with AT Forms.">
+  <title>Template – AT Forms</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;1,400&family=Merriweather+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/pages/shared-form-template.js"></script>
+</head>
+<body class="app-shell is-respond is-form-template">
+  <div id="app">
+    <div class="app-loading" data-part="loading"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Loading…</div>
+    <section class="signin" aria-labelledby="template-missing-title" data-part="missing" data-title="Template not available - AT Forms" hidden>
+      <div class="signin__card">
+        <i class="fa-solid fa-link-slash signin__logo" aria-hidden="true"></i>
+        <h1 id="template-missing-title">This template isn't public</h1>
+        <p class="signin__lede">The link may be wrong, or its author unpublished the template.</p>
+        <p><a class="button" href="/">Go to AT Drive</a></p>
+      </div>
+    </section>
+    <section class="signin" aria-labelledby="template-unpublished-title" data-part="unpublished" hidden>
+      <div class="signin__card">
+        <i class="fa-solid fa-lock signin__logo" aria-hidden="true"></i>
+        <h1 id="template-unpublished-title">Template unpublished</h1>
+        <p class="signin__lede">The public record was deleted, and this link no longer works.</p>
+        <p><a class="button" href="/app/forms">Back to your forms</a></p>
+      </div>
+    </section>
+    <div class="shared-og" data-part="og" hidden>
+      <div class="shared-og__form form-page" data-shared-og-body></div>
+      <div class="shared-og__footer">
+        <span class="shared-og__author"><span data-avatar><i class="fa-solid fa-circle-user" aria-hidden="true"></i></span><span data-shared-author></span></span>
+        <span class="shared-og__brand"><i class="fa-solid fa-shapes" aria-hidden="true"></i> AT Forms template</span>
+      </div>
+    </div>
+    <div class="shared-view" data-part="viewer" hidden>
+      <header class="shared-bar template-bar">
+        <a class="shared-bar__brand" href="/" title="AT Drive" aria-label="AT Drive home"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i></a>
+        <div class="shared-bar__doc">
+          <h1 class="shared-bar__title" data-template-title></h1>
+          <p class="shared-bar__meta">
+            <span><i class="fa-solid fa-shapes" aria-hidden="true"></i> Template by</span>
+            <span class="shared-bar__author"><span data-avatar><i class="fa-solid fa-circle-user" aria-hidden="true"></i></span><a data-shared-profile data-shared-byline target="_blank" rel="noopener"></a></span>
+          </p>
+        </div>
+        <div class="shared-bar__actions">
+          <button type="button" class="button" data-template-unpublish hidden><i class="fa-solid fa-lock" aria-hidden="true"></i> Unpublish</button>
+          <a class="button" data-template-open href="/app/forms" hidden><i class="fa-solid fa-pen" aria-hidden="true"></i> Open your template</a>
+          <button type="button" class="button" data-template-save hidden><i class="fa-regular fa-bookmark" aria-hidden="true"></i> Save to my templates</button>
+          <a class="button" data-template-turn-on href="/app/settings#feature-templates" title="Turn on Templates in Settings to save this one" hidden><i class="fa-regular fa-bookmark" aria-hidden="true"></i> Turn on Templates to save it</a>
+          <button type="button" class="button button--primary" data-template-use hidden><i class="fa-solid fa-plus" aria-hidden="true"></i> Create a form using template</button>
+          <a class="button button--primary" data-template-needs-app href="/app/settings#feature-forms" title="AT Forms is off. Turn it on in Settings, then come back to this page." hidden><i class="fa-solid fa-gear" aria-hidden="true"></i> Turn on AT Forms to use this template</a>
+          <a class="button button--primary" data-shared-signin href="/app/login"><i class="fa-solid fa-plus" aria-hidden="true"></i> Sign in to use this template</a>
+        </div>
+      </header>
+      <p class="shared-status" data-template-status role="status" aria-live="polite" hidden></p>
+      <main class="template-form">
+        <p class="template-about" data-template-description hidden></p>
+        <p class="template-note"><i class="fa-regular fa-eye" aria-hidden="true"></i> Try it out: nothing you enter here is sent or saved.</p>
+        <div class="form-page" data-template-article></div>
+      </main>
+      <footer class="shared-footer">
+        A template made with <a href="/forms">AT Forms</a>, forms for the AT Protocol.
+        It's a public record on its author's PDS.
+      </footer>
+    </div>
+  </div>
+  <template id="page-text">
+    <span data-text="not-sent">This is a template, so nothing was sent.</span>
+    <span data-text="creating">Copying the template into your private space…</span>
+    <span data-text="create-failed">Couldn't create the form: {error}</span>
+    <span data-text="saving">Saving to your templates…</span>
+    <span data-text="save-failed">Couldn't save the template: {error}</span>
+    <span data-text="unpublishing">Unpublishing…</span>
+    <span data-text="unpublish-failed">Couldn't unpublish the template: {error}</span>
+  </template>
+</body>
+</html>

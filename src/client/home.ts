@@ -819,8 +819,9 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     }
   };
   render();
-  // The Templates row is only in the Documents page's HTML. It loads by itself,
-  // so the documents never wait for it.
+  // The Templates row is in the HTML of the Documents, Sheets and Forms pages,
+  // which says what kind it shows. It loads by itself, so the files never wait
+  // for it.
   const templates = root.querySelector<HTMLElement>('[data-templates]');
   if (templates && featureOn('templates')) void mountTemplateRow(templates, store);
   await load();

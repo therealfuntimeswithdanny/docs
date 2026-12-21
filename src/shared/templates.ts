@@ -1,26 +1,78 @@
+import { itemsFrom, settingsFrom, storedItems } from '../client/forms/model.ts';
+import { workbookFrom } from '../client/sheets/model.ts';
 import { resolvePds, shareDescription } from './share.ts';
+import { sheetShareDescription } from './sheetShare.ts';
 
-// Document templates. A person's own are cc.coffeencode.docs.template records
-// in their private space. Publishing one makes a public copy, a
-// cc.coffeencode.docs.templateShare record in their ordinary repo with the
-// same rkey, read at /app/templates/{did}/{rkey}. The public copy changes only
-// when they update it. Every record made here is built field by field, never
-// by copying a record whole: a private template also holds its undo history
-// (which has deleted text in it) and where it came from.
+// Templates for documents, spreadsheets and forms. A person's own are records
+// in their private space. Publishing one makes a public copy in their ordinary
+// repo with the same rkey, which changes only when they update it. All three
+// kinds work alike; what differs is in TEMPLATE_KINDS and bodyOf below.
+//
+// Every record made here is built field by field, never by copying a record
+// whole: a private template also holds its undo history (which has deleted
+// text in it) and where it came from.
 
-export const TEMPLATE_COLLECTION = 'cc.coffeencode.docs.template';
-export const TEMPLATE_SHARE_COLLECTION = 'cc.coffeencode.docs.templateShare';
+export type TemplateKind = 'document' | 'sheet' | 'form';
 
-// /app/templates/{rkey} is one of your own (or a starter, by its id),
-// /app/templates/{rkey}/edit edits it, /app/templates/{did}/{rkey} is public.
-export const TEMPLATE_ROUTE = /^\/app\/templates\/([^/]+)\/?$/;
-export const TEMPLATE_EDIT_ROUTE = /^\/app\/templates\/([^/]+)\/edit\/?$/;
-export const SHARED_TEMPLATE_ROUTE = /^\/app\/templates\/(did:[a-z0-9]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~:-]{1,512})\/?$/;
-export const templatePath = (rkey: string) => `/app/templates/${encodeURIComponent(rkey)}`;
-export const templateEditPath = (rkey: string) => `${templatePath(rkey)}/edit`;
-export const sharedTemplatePath = (did: string, rkey: string) => `/app/templates/${did}/${encodeURIComponent(rkey)}`;
-export const templatePreviewImagePath = (did: string, rkey: string) => `/og/template/${did}/${encodeURIComponent(rkey)}.png`;
-export const templateShareUri = (did: string, rkey: string) => `at://${did}/${TEMPLATE_SHARE_COLLECTION}/${rkey}`;
+// What a template's public copy is called among the other public records
+// (ShareKind in client/store.ts and worker/share.ts).
+export type TemplateShareKind = 'template' | 'sheetTemplate' | 'formTemplate';
+
+type KindInfo = {
+  share: TemplateShareKind;
+  // The private and the public record.
+  collection: string;
+  shareCollection: string;
+  // The record field that holds the template's contents.
+  field: string;
+  // {path}/{rkey} is one of your own (or a starter, by its id),
+  // {path}/{rkey}/edit edits it, {path}/{did}/{rkey} is public.
+  path: string;
+  // Link preview images are at /og/{image}/{did}/{rkey}.png.
+  image: string;
+  // What it's a template of, in a sentence.
+  noun: string;
+};
+
+export const TEMPLATE_KINDS: Record<TemplateKind, KindInfo> = {
+  document: {
+    share: 'template', collection: 'cc.coffeencode.docs.template', shareCollection: 'cc.coffeencode.docs.templateShare',
+    field: 'document', path: '/app/templates', image: 'template', noun: 'document',
+  },
+  sheet: {
+    share: 'sheetTemplate', collection: 'cc.coffeencode.docs.sheetTemplate', shareCollection: 'cc.coffeencode.docs.sheetTemplateShare',
+    field: 'workbook', path: '/app/sheet-templates', image: 'sheet-template', noun: 'spreadsheet',
+  },
+  form: {
+    share: 'formTemplate', collection: 'cc.coffeencode.drive.formTemplate', shareCollection: 'cc.coffeencode.drive.formTemplateShare',
+    field: 'form', path: '/app/form-templates', image: 'form-template', noun: 'form',
+  },
+};
+export const TEMPLATE_KIND_IDS = Object.keys(TEMPLATE_KINDS) as TemplateKind[];
+
+const DID = 'did:[a-z0-9]+:[a-zA-Z0-9._:%-]+';
+const RKEY = '[a-zA-Z0-9._~:-]{1,512}';
+export const templatePath = (kind: TemplateKind, rkey: string) => `${TEMPLATE_KINDS[kind].path}/${encodeURIComponent(rkey)}`;
+export const templateEditPath = (kind: TemplateKind, rkey: string) => `${templatePath(kind, rkey)}/edit`;
+export const sharedTemplatePath = (kind: TemplateKind, did: string, rkey: string) => `${TEMPLATE_KINDS[kind].path}/${did}/${encodeURIComponent(rkey)}`;
+export const templatePreviewImagePath = (kind: TemplateKind, did: string, rkey: string) => `/og/${TEMPLATE_KINDS[kind].image}/${did}/${encodeURIComponent(rkey)}.png`;
+export const templateShareUri = (kind: TemplateKind, did: string, rkey: string) => `at://${did}/${TEMPLATE_KINDS[kind].shareCollection}/${rkey}`;
+
+// Which template page a path is, if it is one. The keys come back decoded.
+export type TemplateRoute = { kind: TemplateKind; rkey: string } & ({ view: 'own' | 'edit' } | { view: 'shared'; did: string });
+export function templateRoute(pathname: string): TemplateRoute | undefined {
+  for (const kind of TEMPLATE_KIND_IDS) {
+    const { path } = TEMPLATE_KINDS[kind];
+    if (!pathname.startsWith(`${path}/`)) continue;
+    const rest = pathname.slice(path.length + 1);
+    const shared = rest.match(new RegExp(`^(${DID})/(${RKEY})/?$`));
+    if (shared) return { kind, view: 'shared', did: shared[1], rkey: decode(shared[2]) };
+    const own = rest.match(/^([^/]+)(\/edit)?\/?$/);
+    if (own) return { kind, view: own[2] ? 'edit' : 'own', rkey: decode(own[1]) };
+  }
+  return undefined;
+}
+const decode = (value: string) => { try { return decodeURIComponent(value); } catch { return value; } };
 
 export const UNTITLED_TEMPLATE = 'Untitled template';
 export const TITLE_MAX = 500;
@@ -33,7 +85,9 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
 export type Template = {
   title: string;
   description: string;
-  document: Rec;
+  // The contents, in the kind's own shape: a pub.leaflet.document, a
+  // workbook, or a form's { description, items, settings }.
+  body: Rec;
   createdAt: string;
   updatedAt: string;
   // The public template this was saved from (an at:// URI).
@@ -45,38 +99,54 @@ export type Template = {
 export const cleanTitle = (value: unknown) => [...str(value).replace(/\s+/g, ' ').trim()].slice(0, TITLE_MAX).join('').trim();
 export const cleanDescription = (value: unknown) => [...str(value).trim()].slice(0, DESCRIPTION_MAX).join('').trim();
 
-// The account and record a public template's URI names, if it is one.
-export function parseTemplateUri(uri: unknown): { did: string; rkey: string } | undefined {
-  const match = str(uri).match(/^at:\/\/(did:[a-z0-9]+:[a-zA-Z0-9._:%-]+)\/cc\.coffeencode\.docs\.templateShare\/([a-zA-Z0-9._~:-]{1,512})$/);
-  return match ? { did: match[1], rkey: match[2] } : undefined;
+// The account and record a public template's URI names, if it is one of this kind.
+export function parseTemplateUri(kind: TemplateKind, uri: unknown): { did: string; rkey: string } | undefined {
+  const match = str(uri).match(new RegExp(`^at://(${DID})/([a-zA-Z0-9.]+)/(${RKEY})$`));
+  return match && match[2] === TEMPLATE_KINDS[kind].shareCollection ? { did: match[1], rkey: match[3] } : undefined;
+}
+
+// A template's contents and nothing else, whoever wrote them. A form always
+// starts open: whether the one it was made from still takes answers isn't
+// part of the template.
+function bodyOf(kind: TemplateKind, body: Rec, title: string, author?: string): Rec {
+  if (kind === 'sheet') return workbookFrom(body) as unknown as Rec;
+  if (kind === 'form') {
+    return {
+      description: str(body.description),
+      items: storedItems(itemsFrom(body.items)),
+      settings: { ...settingsFrom(body.settings), accepting: true },
+    };
+  }
+  return {
+    $type: 'pub.leaflet.document',
+    ...(author ? { author } : {}),
+    title,
+    pages: Array.isArray(body.pages) ? body.pages : [],
+  };
 }
 
 // A template record, private or public, read leniently.
-export function templateFrom(record: Rec): Template {
-  const document = isObject(record.document) ? record.document : {};
-  const named = [record.title, document.title].map(cleanTitle).find((title) => title && title !== 'Untitled');
+export function templateFrom(kind: TemplateKind, record: Rec): Template {
+  const { field } = TEMPLATE_KINDS[kind];
+  const stored = record[field];
+  const raw = isObject(stored) ? stored : {};
+  const named = [record.title, raw.title].map(cleanTitle).find((title) => title && title !== 'Untitled');
   const createdAt = str(record.createdAt);
   return {
     title: named || UNTITLED_TEMPLATE,
     description: cleanDescription(record.description),
-    document,
+    // A document's body is shown and edited as it is; the others are always
+    // read through their own model.
+    body: kind === 'document' ? raw : bodyOf(kind, raw, ''),
     createdAt,
     updatedAt: str(record.updatedAt) || createdAt,
-    ...(parseTemplateUri(record.source) ? { source: str(record.source) } : {}),
+    ...(parseTemplateUri(kind, record.source) ? { source: str(record.source) } : {}),
   };
 }
 
-// The body of a document under a new title and author, and nothing else.
-const bodyOf = (document: Rec, title: string, author?: string): Rec => ({
-  $type: 'pub.leaflet.document',
-  ...(author ? { author } : {}),
-  title,
-  pages: Array.isArray(document.pages) ? document.pages : [],
-});
-
-// A new private template: from a document, or from someone's public template
+// A new private template: from a file, or from someone's public template
 // (then `source` says which).
-export function newTemplateRecord(from: { title: string; description?: string; document: Rec; source?: string }, did: string, now: string): Rec {
+export function newTemplateRecord(kind: TemplateKind, from: { title: string; description?: string; body: Rec; source?: string }, did: string, now: string): Rec {
   const title = cleanTitle(from.title) || UNTITLED_TEMPLATE;
   const description = cleanDescription(from.description);
   return {
@@ -84,14 +154,21 @@ export function newTemplateRecord(from: { title: string; description?: string; d
     updatedAt: now,
     title,
     ...(description ? { description } : {}),
-    document: bodyOf(from.document, title, did),
-    ...(parseTemplateUri(from.source) ? { source: from.source } : {}),
+    [TEMPLATE_KINDS[kind].field]: bodyOf(kind, from.body, title, did),
+    ...(parseTemplateUri(kind, from.source) ? { source: from.source } : {}),
   };
 }
 
-// The same template under another name and description. Its undo history is
-// dropped, since that has the old title in it.
-export function renamedTemplateRecord(record: Rec, details: { title: string; description: string }, now: string): Rec {
+// A template with new contents, as the spreadsheet and form editors save it:
+// everything they don't show (its description, where it came from) is kept.
+export function editedTemplateRecord(kind: TemplateKind, template: Template, edits: { title: string; body: Rec }, did: string, now: string): Rec {
+  const { description, source, createdAt } = template;
+  return { ...newTemplateRecord(kind, { ...edits, description, source }, did, now), createdAt: createdAt || now };
+}
+
+// The same template under another name and description. A document's undo
+// history is dropped, since that has the old title in it.
+export function renamedTemplateRecord(kind: TemplateKind, record: Rec, details: { title: string; description: string }, now: string): Rec {
   const title = cleanTitle(details.title) || UNTITLED_TEMPLATE;
   const description = cleanDescription(details.description);
   const { editorHistory: _history, description: _description, ...rest } = record;
@@ -99,35 +176,37 @@ export function renamedTemplateRecord(record: Rec, details: { title: string; des
     ...rest,
     title,
     ...(description ? { description } : {}),
-    document: { ...(isObject(record.document) ? record.document : {}), title },
+    // A document's body carries its title too.
+    ...(kind === 'document' ? { document: { ...(isObject(record.document) ? record.document : {}), title } } : {}),
     updatedAt: now,
   };
 }
 
 // The public copy of a private template. `existing` is the one it replaces.
-export function publicTemplateRecord(record: Rec, did: string, now: string, existing?: Rec): Rec {
-  const template = templateFrom(record);
+export function publicTemplateRecord(kind: TemplateKind, record: Rec, did: string, now: string, existing?: Rec): Rec {
+  const template = templateFrom(kind, record);
   return {
     createdAt: str(existing?.createdAt) || now,
     updatedAt: template.updatedAt || now,
     title: template.title,
     ...(template.description ? { description: template.description } : {}),
-    document: bodyOf(template.document, template.title, did),
+    [TEMPLATE_KINDS[kind].field]: bodyOf(kind, template.body, template.title, did),
   };
 }
 
 // Whether a private template has changed since its public copy was made.
 export const changedSincePublished = (record: Rec, published: Rec) =>
-  templateFrom(record).updatedAt !== str(published.updatedAt);
+  (str(record.updatedAt) || str(record.createdAt)) !== str(published.updatedAt);
 
-// A new document made from a template, private or public: its name and body,
-// with no folder, tags or history.
-export function documentFromTemplate(template: Pick<Template, 'title' | 'document'>, did: string, now: string): Rec {
+// A new file made from a template, private or public: its name and contents,
+// with no folder, tags or history. A form is a draft nobody can see yet.
+export function fileFromTemplate(kind: TemplateKind, template: Pick<Template, 'title' | 'body'>, did: string, now: string): Rec {
+  const body = bodyOf(kind, template.body, template.title, did);
   return {
     createdAt: now,
     updatedAt: now,
     title: template.title,
-    document: bodyOf(template.document, template.title, did),
+    ...(kind === 'form' ? body : { [TEMPLATE_KINDS[kind].field]: body }),
   };
 }
 
@@ -139,22 +218,28 @@ export type SharedTemplate = {
   title: string;
   description: string;
   updatedAt?: string;
-  document: Rec;
+  body: Rec;
 };
 
-export const templateShareDescription = (template: Pick<SharedTemplate, 'description' | 'document'>) =>
-  template.description || shareDescription(template.document);
-
-// Reads a public template straight from its author's PDS.
-export async function fetchSharedTemplate(did: string, rkey: string, fetcher: typeof fetch = fetch): Promise<SharedTemplate | undefined> {
-  const pds = await resolvePds(did, fetcher);
-  if (!pds) return undefined;
-  const query = new URLSearchParams({ repo: did, collection: TEMPLATE_SHARE_COLLECTION, rkey });
-  const response = await fetcher(`${pds}/xrpc/com.atproto.repo.getRecord?${query}`);
-  if (!response.ok) return undefined;
-  const body = await response.json() as { cid?: string; value?: Rec };
-  if (!body.value || !isObject(body.value.document)) return undefined;
-  const { title, description, document, updatedAt } = templateFrom(body.value);
-  return { did, rkey, pds, cid: body.cid, title, description, updatedAt: updatedAt || undefined, document };
+// For link previews: what its author wrote, or else what's in it.
+export function templateShareDescription(kind: TemplateKind, { description, body }: Pick<SharedTemplate, 'description' | 'body'>): string {
+  if (description) return description;
+  if (kind === 'document') return shareDescription(body);
+  if (kind === 'sheet') return sheetShareDescription(body);
+  const text = str(body.description).trim() || itemsFrom(body.items).map((item) => item.title.trim()).filter(Boolean).slice(0, 4).join(' · ');
+  return text.length > 200 ? `${text.slice(0, 199).trimEnd()}…` : text;
 }
 
+// Reads a public template straight from its author's PDS.
+export async function fetchSharedTemplate(kind: TemplateKind, did: string, rkey: string, fetcher: typeof fetch = fetch): Promise<SharedTemplate | undefined> {
+  const pds = await resolvePds(did, fetcher);
+  if (!pds) return undefined;
+  const { shareCollection, field } = TEMPLATE_KINDS[kind];
+  const query = new URLSearchParams({ repo: did, collection: shareCollection, rkey });
+  const response = await fetcher(`${pds}/xrpc/com.atproto.repo.getRecord?${query}`);
+  if (!response.ok) return undefined;
+  const record = await response.json() as { cid?: string; value?: Rec };
+  if (!record.value || !isObject(record.value[field])) return undefined;
+  const { title, description, body, updatedAt } = templateFrom(kind, record.value);
+  return { did, rkey, pds, cid: record.cid, title, description, updatedAt: updatedAt || undefined, body };
+}

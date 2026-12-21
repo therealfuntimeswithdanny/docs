@@ -7,7 +7,7 @@ import { FormSpaces } from './forms/spaces.ts';
 import { cdnBlobUrl, isPublicBlob } from '../shared/cdn.ts';
 import { previewImagePath, SHARE_COLLECTION } from '../shared/share.ts';
 import { SHEET_SHARE_COLLECTION, sheetPreviewImagePath } from '../shared/sheetShare.ts';
-import { TEMPLATE_COLLECTION, TEMPLATE_SHARE_COLLECTION, templatePreviewImagePath } from '../shared/templates.ts';
+import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, type TemplateKind, templatePreviewImagePath, type TemplateShareKind } from '../shared/templates.ts';
 
 // All of a person's documents live in one private space on their own PDS:
 // at:space/{their did}/cc.coffeencode.docs.space/self, governed by a
@@ -195,12 +195,12 @@ export class DocsStore {
   // --- Templates ---
   // The public copy of a published one is kept like a shared document's (see
   // Sharing, below), but only written when its owner publishes or updates it.
-  listTemplates() { return this.listAll(TEMPLATE_COLLECTION); }
-  getTemplate(rkey: string) { return this.get(TEMPLATE_COLLECTION, rkey); }
-  putTemplate(rkey: string, record: Record<string, unknown>) {
-    return this.put({ ...record, $type: TEMPLATE_COLLECTION }, rkey);
+  listTemplates(kind: TemplateKind) { return this.listAll(TEMPLATE_KINDS[kind].collection); }
+  getTemplate(kind: TemplateKind, rkey: string) { return this.get(TEMPLATE_KINDS[kind].collection, rkey); }
+  putTemplate(kind: TemplateKind, rkey: string, record: Record<string, unknown>) {
+    return this.put({ ...record, $type: TEMPLATE_KINDS[kind].collection }, rkey);
   }
-  deleteTemplate(rkey: string) { return this.remove(TEMPLATE_COLLECTION, rkey); }
+  deleteTemplate(kind: TemplateKind, rkey: string) { return this.remove(TEMPLATE_KINDS[kind].collection, rkey); }
 
   // --- Spreadsheets ---
   listSheets() { return this.listAll(SHEET_COLLECTION); }
@@ -365,7 +365,7 @@ export class DocsStore {
 
   // A document's public copy is a cc.coffeencode.docs.share record; a
   // spreadsheet's is a cc.coffeencode.docs.sheetShare record, and a template's
-  // a cc.coffeencode.docs.templateShare record.
+  // is kept in TEMPLATE_KINDS (shared/templates.ts).
   async getShare(rkey: string, kind: ShareKind = 'document'): Promise<Record<string, unknown> | undefined> {
     const result = await this.repoCall('GET', 'com.atproto.repo.getRecord', { repo: this.did, collection: shareCollection(kind), rkey });
     const value = result?.value;
@@ -446,11 +446,15 @@ export class DocsStore {
   }
 }
 
-export type ShareKind = 'document' | 'sheet' | 'template';
-const SHARES: Record<ShareKind, { collection: string; image: (did: string, rkey: string) => string }> = {
+export type ShareKind = 'document' | 'sheet' | TemplateShareKind;
+type ShareInfo = { collection: string; image: (did: string, rkey: string) => string };
+const SHARES: Record<ShareKind, ShareInfo> = {
   document: { collection: SHARE_COLLECTION, image: previewImagePath },
   sheet: { collection: SHEET_SHARE_COLLECTION, image: sheetPreviewImagePath },
-  template: { collection: TEMPLATE_SHARE_COLLECTION, image: templatePreviewImagePath },
+  ...Object.fromEntries(TEMPLATE_KIND_IDS.map((kind) => [TEMPLATE_KINDS[kind].share, {
+    collection: TEMPLATE_KINDS[kind].shareCollection,
+    image: (did: string, rkey: string) => templatePreviewImagePath(kind, did, rkey),
+  }])) as Record<TemplateShareKind, ShareInfo>,
 };
 const shareCollection = (kind: ShareKind) => SHARES[kind].collection;
 

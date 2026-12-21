@@ -10,7 +10,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** A person's AT Drive settings, in their private AT Drive space: their theme, whether the Templates row is closed, and the alpha and beta features they have turned on. */
+/** A person's AT Drive settings, in their private AT Drive space: their theme, which Templates rows are closed, and the alpha and beta features they have turned on. */
 type Main = { $type: "cc.coffeencode.docs.settings";
 
   /**
@@ -26,12 +26,22 @@ type Main = { $type: "cc.coffeencode.docs.settings";
   /**
    * Whether the Templates row above the document list is closed. Missing means it is open.
    */
-  "hideTemplates"?:boolean;"updatedAt":l.DatetimeString };
+  "hideTemplates"?:boolean;
+
+  /**
+   * The same for the Templates row above the spreadsheet list.
+   */
+  "hideSheetTemplates"?:boolean;
+
+  /**
+   * The same for the Templates row above the form list.
+   */
+  "hideFormTemplates"?:boolean;"updatedAt":l.DatetimeString };
 
 export type { Main };
 
-/** A person's AT Drive settings, in their private AT Drive space: their theme, whether the Templates row is closed, and the alpha and beta features they have turned on. */
-const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"theme":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["system","light","dark"]}>()),"features":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string<{"maxLength":100,"knownValues":["docSharing","sheets","forms","cellMerging","socialEmbeds","templates"]}>({"maxLength":100}), {"maxLength":100})),"hideTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"})}));
+/** A person's AT Drive settings, in their private AT Drive space: their theme, which Templates rows are closed, and the alpha and beta features they have turned on. */
+const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"theme":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["system","light","dark"]}>()),"features":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string<{"maxLength":100,"knownValues":["docSharing","sheets","forms","cellMerging","socialEmbeds","templates"]}>({"maxLength":100}), {"maxLength":100})),"hideTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideSheetTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideFormTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"})}));
 
 export { main };
 

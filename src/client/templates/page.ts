@@ -1,20 +1,19 @@
-import { documentToHtml, hydratePreviewImages } from '../editor/preview.ts';
-import { hydrateEmbeds } from '../editor/socialEmbed.ts';
 import { loadProfile } from '../auth.ts';
 import { pageText, showPart } from '../pageText.ts';
-import { DOCS_PATH } from '../routes.ts';
 import { errorMessage, type DocsStore } from '../store.ts';
 import {
-  changedSincePublished, parseTemplateUri, sharedTemplatePath, templateEditPath, templateFrom, type Template,
+  changedSincePublished, parseTemplateUri, sharedTemplatePath, TEMPLATE_KINDS, type TemplateKind, templateEditPath, templateFrom, type Template,
 } from '../../shared/templates.ts';
 import {
   askTemplateDetails, confirmPublish, confirmUnpublish, deleteTemplate, publishTemplate, renameTemplate, showPublicLink, useTemplate,
 } from './actions.ts';
-import { starterFor } from './starters.ts';
+import { TEMPLATE_FILES } from './view.ts';
 
-// One of your own templates, read-only, at /app/templates/{rkey}: make a
-// document from it, edit it, publish it, or delete it. A starter (its id in
-// place of the key) can only be used. The text is in public/app/template.html.
+// One of your own templates, read-only, at /app/templates/{rkey} (and
+// sheet-templates and form-templates): make a file from it, edit it, publish
+// it, or delete it. A starter (its id in place of the key) can only be used.
+// Each kind has its own page, which holds the text: public/app/template.html,
+// sheet-template.html and form-template.html.
 
 type Rec = Record<string, unknown>;
 
@@ -44,12 +43,14 @@ export function wireMenu(button: HTMLButtonElement, menu: HTMLElement) {
   });
 }
 
-export async function mountTemplate({ root, store, rkey }: { root: HTMLElement; store: DocsStore; rkey: string }) {
-  const starter = starterFor(rkey);
+export async function mountTemplate({ root, store, kind, rkey }: { root: HTMLElement; store: DocsStore; kind: TemplateKind; rkey: string }) {
+  const view = await TEMPLATE_FILES[kind].view();
+  const { share } = TEMPLATE_KINDS[kind];
+  const starter = view.starters.find(({ id }) => id === rkey);
   let record: Rec | undefined;
   if (!starter) {
     try {
-      record = await store.getTemplate(rkey);
+      record = await store.getTemplate(kind, rkey);
     } catch (error) {
       showPart(root, 'error');
       root.querySelector('[data-template-error]')!.textContent = errorMessage(error);
@@ -68,7 +69,7 @@ export async function mountTemplate({ root, store, rkey }: { root: HTMLElement; 
   let published: Rec | null | undefined;
 
   const showDetails = () => {
-    template = starter ? { ...starter, createdAt: '', updatedAt: '' } : templateFrom(record!);
+    template = starter ? { ...starter, createdAt: '', updatedAt: '' } : templateFrom(kind, record!);
     document.title = `${template.title} – ${pageText('page-title')}`;
     $('[data-template-title]').textContent = template.title;
     const description = $('[data-template-description]');
@@ -78,11 +79,14 @@ export async function mountTemplate({ root, store, rkey }: { root: HTMLElement; 
     $('[data-template-updated]').textContent = updated;
     $('[data-template-updated-wrap]').hidden = !updated;
   };
+  let shown = '';
   const showBody = () => {
+    // Left alone when nothing in it changed, so a form keeps what was typed.
+    const next = JSON.stringify([template.title, template.body]);
+    if (next === shown) return;
+    shown = next;
     article.setAttribute('aria-label', template.title);
-    article.innerHTML = documentToHtml({ ...template.document, title: template.title });
-    hydrateEmbeds(article);
-    hydratePreviewImages(article, (cid, element) => (element.tagName === 'IMG' ? store.imageUrl(cid) : store.blobUrl(cid)));
+    void view.show(article, template, (cid, type) => (type === 'image' ? store.imageUrl(cid) : store.blobUrl(cid)));
   };
   const showState = () => {
     const state = starter ? 'starter' : published ? 'public' : published === null ? 'private' : 'unknown';
@@ -115,25 +119,25 @@ export async function mountTemplate({ root, store, rkey }: { root: HTMLElement; 
   };
 
   const publish = async () => {
-    ({ record, published } = await publishTemplate(store, rkey));
+    ({ record, published } = await publishTemplate(store, kind, rkey));
     showDetails();
     showBody();
     showState();
   };
   const actions: Record<string, () => Promise<void> | void> = {
-    use: () => attempt('creating', 'create-failed', async () => { window.location.assign(await useTemplate(store, template)); await leaving(); }),
+    use: () => attempt('creating', 'create-failed', async () => { window.location.assign(await useTemplate(store, kind, template)); await leaving(); }),
     publish: async () => {
-      if (!await confirmPublish(template.title)) return;
+      if (!await confirmPublish(kind, template.title)) return;
       await attempt('publishing', 'publish-failed', publish);
-      if (published) await showPublicLink(store.did, rkey);
+      if (published) await showPublicLink(kind, store.did, rkey);
     },
     update: () => attempt('updating', 'publish-failed', async () => { await publish(); return 'updated'; }),
-    link: () => showPublicLink(store.did, rkey),
+    link: () => showPublicLink(kind, store.did, rkey),
     details: async () => {
       const details = await askTemplateDetails(template, { title: pageText('details-title'), message: pageText('details-message'), confirmLabel: pageText('details-save') });
       if (!details) return;
       await attempt('saving', 'save-failed', async () => {
-        record = await renameTemplate(store, rkey, details);
+        record = await renameTemplate(store, kind, rkey, details);
         showDetails();
         showBody();
         showState();
@@ -141,42 +145,43 @@ export async function mountTemplate({ root, store, rkey }: { root: HTMLElement; 
       });
     },
     unpublish: async () => {
-      if (!await confirmUnpublish(template.title)) return;
+      if (!await confirmUnpublish(kind, template.title)) return;
       await attempt('unpublishing', 'unpublish-failed', async () => {
-        await store.deleteShare(rkey, 'template');
+        await store.deleteShare(rkey, share);
         published = null;
         showState();
         return 'unpublished';
       });
     },
     delete: () => attempt('', 'delete-failed', async () => {
-      if (await deleteTemplate(store, rkey, template.title, async () => setStatus(pageText('deleting')))) { window.location.assign(DOCS_PATH); await leaving(); }
+      if (await deleteTemplate(store, kind, rkey, template.title, async () => setStatus(pageText('deleting')))) { window.location.assign(TEMPLATE_FILES[kind].home); await leaving(); }
     }),
   };
   buttons.forEach((button) => {
     button.addEventListener('click', () => void actions[button.dataset.templateAction!]());
   });
   wireMenu($<HTMLButtonElement>('[data-template-more]'), $('[data-template-menu]'));
-  $<HTMLAnchorElement>('[data-template-edit]').href = templateEditPath(rkey);
+  $<HTMLAnchorElement>('[data-template-edit]').href = templateEditPath(kind, rkey);
 
   if (starter) published = null;
   showDetails();
-  showBody();
   showState();
+  // Shown first: a spreadsheet's grid measures the room it has.
   showPart(root, 'viewer');
+  showBody();
 
   // Who made it, if it was saved from someone's public template.
-  const source = parseTemplateUri(record?.source);
+  const source = parseTemplateUri(kind, record?.source);
   if (source) {
     const link = $<HTMLAnchorElement>('[data-template-source]');
-    link.href = sharedTemplatePath(source.did, source.rkey);
+    link.href = sharedTemplatePath(kind, source.did, source.rkey);
     link.textContent = source.did;
     $('[data-template-source-wrap]').hidden = false;
     void loadProfile(source.did).then((profile) => { if (profile.handle) link.textContent = `@${profile.handle}`; });
   }
   if (!starter) {
     try {
-      published = await store.getShare(rkey, 'template') ?? null;
+      published = await store.getShare(rkey, share) ?? null;
     } catch (error) {
       setStatus(pageText('check-failed', { error: errorMessage(error) }));
     }

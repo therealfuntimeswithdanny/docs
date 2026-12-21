@@ -1,6 +1,6 @@
 import config from '../../app.config.json' with { type: 'json' };
 import {
-  DEFAULT_SETTINGS, type FeatureId, isEnabled, type Settings, settingsFrom, stagesFrom, type Theme,
+  DEFAULT_SETTINGS, type FeatureId, HIDE_TEMPLATES, isEnabled, type Settings, settingsFrom, stagesFrom, type Theme,
 } from '../shared/features.ts';
 import type { DocsStore } from './store.ts';
 
@@ -67,7 +67,7 @@ export function saveSettings(store: DocsStore, next: Settings): Promise<void> {
       await store.putSettings({
         theme: next.theme,
         features: next.features,
-        ...(next.hideTemplates ? { hideTemplates: true } : {}),
+        ...Object.fromEntries(HIDE_TEMPLATES.filter((key) => next[key]).map((key) => [key, true])),
         updatedAt: new Date().toISOString(),
       });
       writeCache(store.did, next);

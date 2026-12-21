@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "literal:self",
-      "description": "A person's AT Drive settings, in their private AT Drive space: their theme, whether the Templates row is closed, and the alpha and beta features they have turned on.",
+      "description": "A person's AT Drive settings, in their private AT Drive space: their theme, which Templates rows are closed, and the alpha and beta features they have turned on.",
       "record": {
         "type": "object",
         "required": ["updatedAt"],
@@ -24,6 +24,14 @@
           "hideTemplates": {
             "type": "boolean",
             "description": "Whether the Templates row above the document list is closed. Missing means it is open."
+          },
+          "hideSheetTemplates": {
+            "type": "boolean",
+            "description": "The same for the Templates row above the spreadsheet list."
+          },
+          "hideFormTemplates": {
+            "type": "boolean",
+            "description": "The same for the Templates row above the form list."
           },
           "updatedAt": { "type": "string", "format": "datetime" }
         }

@@ -1,7 +1,8 @@
 import { confirmSignOut } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
 import { APP_NAME } from '../config.ts';
-import { buildMenubar, type Menu } from '../editor/chrome.ts';
+import { buildMenubar, type Menu, templateMenus, withoutMenuItem } from '../editor/chrome.ts';
+import { featureOn } from '../features.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
 import {
   createFolder, createTag, docFolder, docTags, folderAncestors, folderFrom, nextTagColor, showFolderPicker, showTagPicker, tagChip, tagFrom,
@@ -9,6 +10,8 @@ import {
 } from '../organize.ts';
 import { FORMS_PATH, respondPath, takeNewDocumentFolder } from '../routes.ts';
 import { errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
+import { deleteTemplate, saveAsTemplate, templateBackupKey } from '../templates/actions.ts';
+import { editedTemplateRecord, type Template, templateFrom, templatePath } from '../../shared/templates.ts';
 import { mountFill } from './fill.ts';
 import {
   DEFAULT_SETTINGS, FILE_KINDS, hasOptions, isQuestion, itemsFrom, MAX_FILES, MAX_ITEMS, MAX_OPTIONS, newItem, newItemId, QUESTION_TYPES,
@@ -21,6 +24,9 @@ import { blobCid, FormPermissionError } from './spaces.ts';
 // tabs, like Google Forms. The form lives in a cc.coffeencode.drive.form record
 // in the owner's private space and saves a moment after each change. Once
 // published (Send), every save also updates the questions people see.
+//
+// It also edits templates, at /app/form-templates/{rkey}/edit. Those can't be
+// sent, and have no responses, folder or tags.
 
 export type FormEditorOptions = {
   root: HTMLElement;
@@ -29,12 +35,15 @@ export type FormEditorOptions = {
   avatarUrl?: string;
   accountLabel?: string;
   onSignOut: () => void;
+  // The record is a template (cc.coffeencode.drive.formTemplate).
+  template?: boolean;
 };
 
 const SAVE_DELAY_MS = 800;
 type Tab = 'questions' | 'responses' | 'settings';
 
-export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut }: FormEditorOptions) {
+export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, template: isTemplate = false }: FormEditorOptions) {
+  const templatesOn = !isTemplate && featureOn('templates');
   document.title = `AT Forms — ${APP_NAME}`;
   root.innerHTML = `
     <div class="form-editor">
@@ -53,6 +62,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         </div>
         <div class="doc-bar__actions">
           <button type="button" class="doc-bar__icon" data-form-preview title="Preview" aria-label="Preview"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
+          <button type="button" class="doc-bar__share" data-form-template-done title="Save and go back to the template" hidden><i class="fa-solid fa-check" aria-hidden="true"></i> Done</button>
           <button type="button" class="doc-bar__share" data-form-send title="Send" aria-label="Send" aria-haspopup="dialog"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send</button>
           <button type="button" class="doc-bar__avatar" data-form-account aria-label="Account">${avatarUrl ? `<img src="${esc(avatarUrl)}" alt="">` : '<i class="fa-solid fa-circle-user" aria-hidden="true"></i>'}</button>
         </div>
@@ -156,6 +166,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     folder: undefined as string | undefined,
     tags: [] as string[],
     deleted: false,
+    // The template as it was opened: every save keeps what isn't shown here.
+    template: undefined as Template | undefined,
   };
   let loaded = false;
   // Images picked in this visit, shown from the file until saved.
@@ -163,14 +175,14 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   let focusIndex = -1;
 
   // --- Saving ---
+  const contents = () => ({ description: state.description, items: storedItems(state.items), settings: { ...state.settings } });
   const record = (now: string) => {
+    if (state.template) return editedTemplateRecord('form', state.template, { title: state.title, body: contents() }, store.did, now);
     const r: Record<string, unknown> = {
       createdAt: state.createdAt || now,
       updatedAt: now,
       title: state.title,
-      description: state.description,
-      items: storedItems(state.items),
-      settings: { ...state.settings },
+      ...contents(),
     };
     if (state.published) r.published = true;
     if (state.hiddenResponses.length) r.hiddenResponses = state.hiddenResponses;
@@ -180,14 +192,14 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     return r;
   };
   const questionsRecord = (now: string) => ({
-    updatedAt: now, title: state.title, description: state.description, items: storedItems(state.items), settings: { ...state.settings },
+    updatedAt: now, title: state.title, ...contents(),
   });
 
   let version = 0;
   let savedVersion = 0;
   let saving: Promise<void> = Promise.resolve();
   let timer: number | undefined;
-  const backupKey = `docs:form-backup:${store.did}:${rkey}`;
+  const backupKey = isTemplate ? templateBackupKey(store.did, rkey) : `docs:form-backup:${store.did}:${rkey}`;
   const markDirty = () => {
     if (!loaded) return;
     version += 1;
@@ -209,7 +221,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       }
       setStatus('Saving…');
       try {
-        await store.putForm(rkey, next);
+        await (isTemplate ? store.putTemplate('form', rkey, next) : store.putForm(rkey, next));
         state.exists = true;
         state.createdAt ||= now;
         if (state.published) await store.formSpaces().putQuestions(rkey, questionsRecord(now));
@@ -227,12 +239,22 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     if (version !== savedVersion && !state.deleted) { void save(); event.preventDefault(); }
   });
 
+  // Saves everything, or throws saying why not. (save() itself only shows it
+  // when a form is too large.) A picture still uploading is waited for.
+  const saveAll = async () => {
+    await uploading;
+    await save();
+    if (version !== savedVersion) await save();
+    if (version !== savedVersion) throw new Error(statusEl.textContent || 'The form could not be saved.');
+  };
+
   // --- Title, description ---
+  const showPageTitle = () => { document.title = `${state.title.trim() || (isTemplate ? 'Untitled template' : 'Untitled form')} — AT Forms`; };
   const setTitle = (value: string, from: HTMLInputElement) => {
     state.title = value;
     if (from !== titleInput) titleInput.value = value;
     if (from !== headingInput) headingInput.value = value;
-    document.title = `${value.trim() || 'Untitled form'} — AT Forms`;
+    showPageTitle();
     markDirty();
   };
   titleInput.addEventListener('input', () => setTitle(titleInput.value, titleInput));
@@ -446,6 +468,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   };
 
   let pickImageFor: FormItem | undefined;
+  let uploading: Promise<void> = Promise.resolve();
   imageFile.addEventListener('change', () => {
     const file = imageFile.files?.[0];
     imageFile.value = '';
@@ -454,7 +477,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     if (!file || !item) return;
     if (!file.type.startsWith('image/')) { setStatus('Choose an image file.'); return; }
     setStatus('Uploading image…');
-    store.uploadBlob(file).then((blob) => {
+    uploading = store.uploadBlob(file).then((blob) => {
       item.image = blob;
       localImages.set(item.id, URL.createObjectURL(file));
       renderItems();
@@ -575,6 +598,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   // questions (never the answers).
   const visibility = $('[data-form-visibility]');
   const renderVisibility = () => {
+    if (isTemplate) return;
     visibility.innerHTML = state.published
       ? '<i class="fa-solid fa-earth-americas" aria-hidden="true"></i> Shared via link'
       : '<i class="fa-solid fa-lock" aria-hidden="true"></i> Private';
@@ -584,6 +608,51 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     visibility.classList.toggle('is-shared', state.published);
   };
   renderVisibility();
+
+  // --- Templates ---
+  // Saves this form, then a private template with its questions and settings.
+  // The form and its responses stay as they are.
+  const saveFormAsTemplate = () => saveAsTemplate(store, 'form', {
+    title: state.title.trim(),
+    note: 'Responses aren\'t part of it, and new forms made from it start open and unsent.',
+    body: async () => { await saveAll(); return contents(); },
+    setStatus,
+    saved: () => (state.published ? 'Saved · Live' : 'Saved'),
+  });
+
+  // Done, when editing a template: saves it and goes back to its page.
+  const leaveTemplate = async () => {
+    try {
+      await saveAll();
+      window.location.assign(templatePath('form', rkey));
+    } catch { /* the status line says why it couldn't be saved */ }
+  };
+
+  const removeTemplate = async () => {
+    try {
+      const deleted = await deleteTemplate(store, 'form', rkey, state.title.trim() || 'Untitled template', async () => {
+        // Nothing may save it back.
+        state.deleted = true;
+        window.clearTimeout(timer);
+        setStatus('Deleting…');
+        await saving.catch(() => {});
+      });
+      if (deleted) window.location.assign(FORMS_PATH);
+    } catch (error) {
+      state.deleted = false;
+      setStatus(errorMessage(error));
+    }
+  };
+  if (isTemplate) {
+    for (const element of [folderButton, tagButton, $('[data-form-tags]'), $('[data-form-send]'), $('[data-form-tab="responses"]'), $('[data-setting="accepting"]').closest('label')!]) element.hidden = true;
+    const done = $('[data-form-template-done]');
+    done.hidden = false;
+    done.addEventListener('click', () => void leaveTemplate());
+    titleInput.placeholder = 'Untitled template';
+    titleInput.setAttribute('aria-label', 'Template name');
+    visibility.innerHTML = '<i class="fa-solid fa-shapes" aria-hidden="true"></i> Template';
+    visibility.title = 'You are editing a template. If it is public, the public copy changes only when you update it from the template\'s page.';
+  }
 
   // --- Menus ---
   const MENUS: Menu[] = [
@@ -595,6 +664,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       { id: 'tags', label: 'Tags…', icon: 'fa-solid fa-tag' },
       'separator',
       { id: 'save', label: 'Save now', shortcut: 'Mod+S', icon: 'fa-solid fa-floppy-disk' },
+      { id: 'saveAsTemplate', label: 'Save as template…', icon: 'fa-solid fa-shapes' },
+      ...(isTemplate ? ['separator' as const, { id: 'delete', label: 'Delete', icon: 'fa-solid fa-trash' }] : []),
     ] },
     { id: 'view', label: 'View', items: [
       { id: 'tab:questions', label: 'Questions' },
@@ -612,8 +683,10 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       else if (id === 'moveToFolder') folderButton.click();
       else if (id === 'tags') tagButton.click();
       else if (id === 'save') void save().catch(() => {});
+      else if (id === 'saveAsTemplate') void saveFormAsTemplate();
+      else if (id === 'delete') void removeTemplate();
     },
-  }, MENUS);
+  }, isTemplate ? ['send', 'tab:responses'].reduce(withoutMenuItem, templateMenus(MENUS)) : templatesOn ? MENUS : withoutMenuItem(MENUS, 'saveAsTemplate'));
   document.addEventListener('keydown', (event) => {
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
       event.preventDefault();
@@ -718,6 +791,14 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
 
   // --- Load ---
   const hydrate = (value: Record<string, unknown>) => {
+    if (isTemplate) {
+      state.template = templateFrom('form', value);
+      state.title = typeof value.title === 'string' ? value.title : '';
+      state.description = String(state.template.body.description);
+      state.items = itemsFrom(state.template.body.items);
+      state.settings = settingsFrom(state.template.body.settings);
+      return;
+    }
     state.title = typeof value.title === 'string' ? value.title : '';
     state.description = typeof value.description === 'string' ? value.description : '';
     state.items = itemsFrom(value.items);
@@ -732,9 +813,9 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   try {
     setStatus('Opening your private space…');
     const [remote, folderRecords, tagRecords] = await Promise.all([
-      store.getForm(rkey),
-      store.listFolders().catch(() => []),
-      store.listTags().catch(() => []),
+      isTemplate ? store.getTemplate('form', rkey) : store.getForm(rkey),
+      isTemplate ? [] : store.listFolders().catch(() => []),
+      isTemplate ? [] : store.listTags().catch(() => []),
     ]);
     for (const folder of folderRecords.map(folderFrom)) folders.set(folder.rkey, folder);
     for (const tag of tagRecords.map(tagFrom)) tags.set(tag.rkey, tag);
@@ -749,6 +830,9 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       else hydrate(remote);
     } else if (backup) {
       hydrate(backup.record);
+    } else if (isTemplate) {
+      // Templates are only made by saving a form as one.
+      throw new Error('it may have been deleted, or it belongs to another account.');
     } else {
       // A new form starts with one multiple choice question, like Google Forms.
       state.items = [newItem('choice')];
@@ -757,7 +841,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   } catch (error) {
     setStatus('');
     $('[data-form-gate]').hidden = false;
-    $('[data-form-gate-message]').textContent = error instanceof PermissionError ? error.message : `Could not open this form: ${errorMessage(error)}`;
+    $('[data-form-gate-message]').textContent = error instanceof PermissionError ? error.message : `Could not open this ${isTemplate ? 'template' : 'form'}: ${errorMessage(error)}`;
     root.querySelectorAll<HTMLElement>('[data-form-panel], .form-tabs').forEach((el) => { el.hidden = true; });
     return;
   }
@@ -766,7 +850,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   headingInput.value = state.title;
   descriptionInput.value = state.description;
   requestAnimationFrame(() => autosize(descriptionInput));
-  document.title = `${state.title.trim() || 'Untitled form'} — AT Forms`;
+  showPageTitle();
   renderItems();
   renderSettings();
   renderOrganize();
@@ -781,5 +865,5 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       showCount(responses.filter((r) => !hidden.has(r.key)).length);
     }, () => {});
   }
-  if (new URLSearchParams(window.location.search).get('tab') === 'responses') showTab('responses');
+  if (new URLSearchParams(window.location.search).get('tab') === 'responses' && !isTemplate) showTab('responses');
 }

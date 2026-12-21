@@ -6,10 +6,8 @@ import { createTid, DocsStore, errorMessage } from '../store.ts';
 import { fetchSharedSheet, sharedSheetPath, type SharedSheet } from '../../shared/sheetShare.ts';
 import { toCsv } from './csv.ts';
 import { downloadBlob, safeFileName, tabDisplayRows } from './files.ts';
-import { isFormula } from './engine.ts';
-import type { Grid } from './grid.ts';
-import { addr, colName, workbookFrom } from './model.ts';
-import { mountReadOnlyWorkbook } from './viewer.ts';
+import { workbookFrom } from './model.ts';
+import { mountReadOnlyWorkbook, showSelection } from './viewer.ts';
 import { ensureFonts } from './webFonts.ts';
 
 // The page anyone with a share link sees, at /app/sheets/{did}/{rkey}: the
@@ -76,16 +74,8 @@ export async function mountSharedSheet({ root, did, rkey, session, og = false }:
 
   const nameEl = root.querySelector<HTMLElement>('[data-shared-cell-name]')!;
   const valueEl = root.querySelector<HTMLElement>('[data-shared-cell-value]')!;
-  // The selected cell's address and what's in it (a formula, not its result).
-  const showCell = (grid: Grid, tab: number) => {
-    const r = grid.range();
-    const one = r.r1 === r.r2 && r.c1 === r.c2;
-    nameEl.textContent = one ? `${colName(r.c1)}${r.r1 + 1}` : `${colName(r.c1)}${r.r1 + 1}:${colName(r.c2)}${r.r2 + 1}`;
-    const cell = workbook.tabs[tab]?.cells[addr(grid.active.row, grid.active.col)];
-    valueEl.textContent = cell ? (isFormula(cell.v) ? cell.v : cell.v.replace(/^'/, '')) : '';
-  };
-  const view = mountReadOnlyWorkbook(root.querySelector<HTMLElement>('[data-shared-view]')!, workbook, (grid) => showCell(grid, view.activeTab()));
-  showCell(view.grid, 0);
+  const view = mountReadOnlyWorkbook(root.querySelector<HTMLElement>('[data-shared-view]')!, workbook, (grid) => showSelection(grid, workbook.tabs[view.activeTab()], nameEl, valueEl));
+  showSelection(view.grid, workbook.tabs[0], nameEl, valueEl);
 
   if (og) {
     // fonts.ready alone can settle before a web font's stylesheet arrives.

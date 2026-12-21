@@ -1,0 +1,51 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.drive.formTemplate",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A form template in a person's private AT Drive: Docs space. New forms start as a copy of it.",
+      "record": {
+        "type": "object",
+        "required": [
+          "createdAt",
+          "updatedAt",
+          "title",
+          "form"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 5000,
+            "maxGraphemes": 500,
+            "description": "The template's name. Forms made from it start with this title."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 3000,
+            "maxGraphemes": 300,
+            "description": "What the template is for, shown with its name."
+          },
+          "form": {
+            "type": "unknown",
+            "description": "The form's contents: { description, items, settings }, each in the same shape as in cc.coffeencode.drive.form. Its description is the text shown to the people who answer, apart from the template's own."
+          },
+          "source": {
+            "type": "string",
+            "format": "at-uri",
+            "description": "The cc.coffeencode.drive.formTemplateShare record this was saved from, when it began as someone else's public template. Used to credit its author."
+          }
+        }
+      }
+    }
+  }
+}

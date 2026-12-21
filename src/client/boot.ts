@@ -9,10 +9,10 @@ import {
 import { createTid, DocsStore, errorMessage, isRecordKey } from './store.ts';
 import { featureOn, loadSettings } from './features.ts';
 import type { FeatureId } from '../shared/features.ts';
-import type { PageId } from '../shared/pages.ts';
+import { type PageId, TEMPLATE_PAGES } from '../shared/pages.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
 import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
-import { SHARED_TEMPLATE_ROUTE, TEMPLATE_EDIT_ROUTE, TEMPLATE_ROUTE } from '../shared/templates.ts';
+import { TEMPLATE_KIND_IDS, templateRoute } from '../shared/templates.ts';
 
 // Start-up for every page of the app. Each page is its own HTML file with its
 // own entry script (src/client/pages/{id}.ts), which calls boot() with the
@@ -34,11 +34,15 @@ const here = () => window.location.pathname;
 // The "Importing…" screen is a <template> in the file-list pages' HTML.
 const showImporting = () => root.replaceChildren(document.querySelector<HTMLTemplateElement>('#importing')!.content.cloneNode(true));
 
-// The alpha or beta feature a page belongs to. While it's off, the page says
+// The alpha or beta features a page needs. While one is off, the page says
 // where to turn it on.
-const PAGE_FEATURE: Partial<Record<PageId, FeatureId>> = {
-  sheets: 'sheets', sheet: 'sheets', forms: 'forms', form: 'forms', template: 'templates', 'template-edit': 'templates',
+const PAGE_FEATURES: Partial<Record<PageId, FeatureId[]>> = {
+  sheets: ['sheets'], sheet: ['sheets'], forms: ['forms'], form: ['forms'],
+  template: ['templates'], 'template-edit': ['templates'],
+  'sheet-template': ['templates', 'sheets'], 'sheet-template-edit': ['templates', 'sheets'],
+  'form-template': ['templates', 'forms'], 'form-template-edit': ['templates', 'forms'],
 };
+const SHARED_TEMPLATE_PAGES = TEMPLATE_KIND_IDS.map((kind) => TEMPLATE_PAGES[kind].shared);
 
 // What the sign-in page is asked to say beyond its usual text, kept across the
 // jump to it from another page: an id of a message in login.html, or an error.
@@ -82,11 +86,11 @@ async function showShared(page: PageId, session?: OAuthSession) {
     await mountSharedSheet({ root, did: match[1], rkey: decodeURIComponent(match[2]), session, og });
     return;
   }
-  if (page === 'shared-template') {
-    const match = here().match(SHARED_TEMPLATE_ROUTE);
-    if (!match) { window.location.replace(APP_PATH); return; }
+  if (SHARED_TEMPLATE_PAGES.includes(page)) {
+    const route = templateRoute(here());
+    if (route?.view !== 'shared') { window.location.replace(APP_PATH); return; }
     const { mountSharedTemplate } = await import('./templates/shared.ts');
-    await mountSharedTemplate({ root, did: match[1], rkey: decodeURIComponent(match[2]), session, og });
+    await mountSharedTemplate({ root, kind: route.kind, did: route.did, rkey: route.rkey, session, og });
     return;
   }
   const match = here().match(SHARED_ROUTE);
@@ -95,7 +99,7 @@ async function showShared(page: PageId, session?: OAuthSession) {
   await mountShared({ root, did: match[1], rkey: decodeURIComponent(match[2]), session, og });
 }
 
-const isShared = (page: PageId) => page === 'shared-document' || page === 'shared-sheet' || page === 'shared-template';
+const isShared = (page: PageId) => page === 'shared-document' || page === 'shared-sheet' || SHARED_TEMPLATE_PAGES.includes(page);
 
 // The page for answering a form. It has its own sign-in, which asks for less
 // than AT Drive does.
@@ -109,7 +113,9 @@ async function showRespond(session?: OAuthSession, message = '') {
 // The key in a one-record page's address (/app/document/{rkey}, …), or back
 // to the file list when it isn't a valid record key.
 function recordKey(route: RegExp): string | undefined {
-  const rkey = decodeURIComponent(here().match(route)?.[1] ?? '');
+  return checkedKey(decodeURIComponent(here().match(route)?.[1] ?? ''));
+}
+function checkedKey(rkey: string): string | undefined {
   if (!isRecordKey(rkey)) { window.location.replace(APP_PATH); return undefined; }
   return rkey;
 }
@@ -134,8 +140,8 @@ async function showApp(page: PageId, session: OAuthSession) {
     return;
   }
   // A feature that's switched off is hidden: its pages say where to turn it on.
-  const feature = PAGE_FEATURE[page];
-  if (feature && !featureOn(feature)) {
+  const feature = PAGE_FEATURES[page]?.find((id) => !featureOn(id));
+  if (feature) {
     const { mountFeatureOff } = await import('./settings.ts');
     mountFeatureOff(root, feature);
     return;
@@ -148,18 +154,23 @@ async function showApp(page: PageId, session: OAuthSession) {
     await mountEditor({ ...common, rkey });
     return;
   }
-  if (page === 'template') {
-    const rkey = recordKey(TEMPLATE_ROUTE);
+  const template = templateRoute(here());
+  if (template) {
+    const rkey = checkedKey(template.rkey);
     if (!rkey) return;
-    const { mountTemplate } = await import('./templates/page.ts');
-    await mountTemplate({ root, store, rkey });
-    return;
-  }
-  if (page === 'template-edit') {
-    const rkey = recordKey(TEMPLATE_EDIT_ROUTE);
-    if (!rkey) return;
-    const { mountEditor } = await import('./editor/index.ts');
-    await mountEditor({ ...common, rkey, template: true });
+    if (template.view === 'own') {
+      const { mountTemplate } = await import('./templates/page.ts');
+      await mountTemplate({ root, store, kind: template.kind, rkey });
+    } else if (template.kind === 'document') {
+      const { mountEditor } = await import('./editor/index.ts');
+      await mountEditor({ ...common, rkey, template: true });
+    } else if (template.kind === 'sheet') {
+      const { mountSheetEditor } = await import('./sheets/editor.ts');
+      await mountSheetEditor({ ...common, rkey, template: true });
+    } else {
+      const { mountFormEditor } = await import('./forms/editor.ts');
+      await mountFormEditor({ ...common, rkey, template: true });
+    }
     return;
   }
   if (page === 'sheet') {

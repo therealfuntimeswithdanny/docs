@@ -1219,7 +1219,7 @@ body.app-shell:not(.is-editor):not(.is-form):not(.is-respond):not(.is-shared) .s
   .beta-tag--alpha { background: rgba(253, 214, 99, .16); border-color: #fdd663; color: #fdd663; }
 }
 
-/* Templates: the row above the document list, the template pages, and the
+/* Templates: the row above the list of files, the template pages, and the
    message after saving one. A card's picture is the page itself, drawn at its
    real width and scaled down. */
 .templates { border-bottom: 1px solid var(--line); margin-top: 20px; padding-bottom: 16px; }
@@ -1264,3 +1264,34 @@ body.app-shell:not(.is-editor):not(.is-form):not(.is-respond):not(.is-shared) .s
 .app-toast a { color: inherit; font-weight: 700; }
 .app-toast__close { background: transparent; border: 0; border-radius: 50%; color: inherit; cursor: pointer; height: 32px; width: 32px; }
 @media (prefers-reduced-motion: reduce) { .templates__toggle i { transition: none; } }
+
+/* Templates of spreadsheets and forms: a card shows the first cells, or the
+   first questions, drawn like the real thing and scaled down. */
+.template-thumb--sheet { background: var(--paper); }
+.template-thumb__grid { border-collapse: collapse; color: var(--ink); font: 13px/23px var(--reader-font); left: 0; position: absolute; table-layout: fixed; top: 0; transform: scale(.4); transform-origin: 0 0; }
+.template-thumb__grid td { border: 1px solid var(--grid-line); height: 24px; overflow: hidden; padding: 0 4px; vertical-align: bottom; white-space: nowrap; }
+.template-thumb--form { --accent: #7248b9; background: #f0ebf8; }
+.template-thumb__form { display: block; left: 0; padding: 22px; position: absolute; top: 0; transform: scale(.29); transform-origin: 0 0; width: 600px; }
+.template-thumb__form .form-card, .template-thumb__form .form-fill__title, .template-thumb__form .form-fill__text { display: block; }
+.template-thumb__form .form-card { font-size: 18px; margin-bottom: 14px; }
+.template-thumb__form .form-fill__question { font-size: 20px; margin-bottom: 8px; }
+.template-thumb__option { display: block; padding: 6px 0; }
+.template-thumb__option i { color: var(--muted); margin-right: 8px; }
+.template-thumb__field { border-bottom: 1px solid var(--line-strong); color: var(--muted); display: block; padding: 6px 0 8px; width: 60%; }
+.template-thumb__form .template-thumb__box { margin: 0; overflow: hidden; }
+.template-thumb__form .template-thumb__box img { display: block; height: 100%; object-fit: cover; width: 100%; }
+@media (prefers-color-scheme: dark) { .template-thumb--form { --accent: #c58af9; background: #17131f; } }
+.shared-sheet__body { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.shared-sheet .template-about { flex: none; margin: 0; max-width: none; padding: 0 20px 12px; }
+.template-form { flex: 1; padding: 24px 0 8px; }
+.template-form .template-about, .template-note { margin: 0 auto 12px; max-width: 690px; padding: 0 16px; }
+.template-note { color: var(--muted); font-size: 14px; }
+.template-form .form-page { padding-top: 0; }
+.shared-og__sheet { bottom: 84px; left: 0; position: absolute; right: 0; top: 0; }
+.shared-og__sheet .shared-sheet__cell { display: none; }
+.shared-og__form { box-sizing: border-box; height: 540px; overflow: hidden; padding-bottom: 0; padding-top: 28px; }
+.app-dialog__options { border: 0; margin: 16px 0 0; padding: 0; }
+.app-dialog__options legend { font-weight: 600; margin-bottom: 4px; padding: 0; }
+.app-dialog__option { align-items: flex-start; cursor: pointer; display: flex; gap: 10px; padding: 6px 0; }
+.app-dialog__option input { accent-color: var(--accent); flex: none; height: 18px; margin: 2px 0 0; width: 18px; }
+.app-dialog__option small { color: var(--muted); display: block; font-size: 13px; }

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="AT Drive: Docs: write documents that stay private, stored in a private space on your own AT Protocol account.">
+  <title>Template – AT Forms</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;1,400&family=Merriweather+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/pages/form-template.js"></script>
+</head>
+<body class="app-shell is-respond is-form-template">
+  <div id="app">
+    <div class="app-loading" data-part="loading"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Loading…</div>
+    <section class="signin" aria-labelledby="template-missing-title" data-part="missing" hidden>
+      <div class="signin__card">
+        <i class="fa-solid fa-shapes signin__logo" aria-hidden="true"></i>
+        <h1 id="template-missing-title">Template not found</h1>
+        <p class="signin__lede">It may have been deleted, or it belongs to another account.</p>
+        <p><a class="button" href="/app/forms">Back to your forms</a></p>
+      </div>
+    </section>
+    <section class="signin" aria-labelledby="template-error-title" data-part="error" hidden>
+      <div class="signin__card">
+        <i class="fa-solid fa-triangle-exclamation signin__logo" aria-hidden="true"></i>
+        <h1 id="template-error-title">Couldn't open this template</h1>
+        <p class="signin__lede" data-template-error></p>
+        <p><a class="button" href="/app/forms">Back to your forms</a></p>
+      </div>
+    </section>
+    <div class="shared-view" data-part="viewer" hidden>
+      <header class="shared-bar template-bar">
+        <a class="shared-bar__brand" href="/app/forms" title="Your forms" aria-label="Your forms"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i></a>
+        <div class="shared-bar__doc">
+          <h1 class="shared-bar__title" data-template-title></h1>
+          <p class="shared-bar__meta">
+            <span data-template-state="private" title="Only you can see this template. It is stored in a private space on your own PDS." hidden><i class="fa-solid fa-lock" aria-hidden="true"></i> Private template</span>
+            <span data-template-state="public" title="Anyone with the link can see the public copy of this template and use it." hidden><i class="fa-solid fa-earth-americas" aria-hidden="true"></i> Public template</span>
+            <span data-template-state="starter" title="This template comes with AT Forms." hidden><i class="fa-solid fa-shapes" aria-hidden="true"></i> Starter template</span>
+            <span data-template-state="unknown" hidden><i class="fa-solid fa-shapes" aria-hidden="true"></i> Template</span>
+            <span data-template-source-wrap hidden>From <a data-template-source></a></span>
+            <span data-template-updated-wrap hidden>Updated <span data-template-updated></span></span>
+          </p>
+        </div>
+        <div class="shared-bar__actions">
+          <span class="menu-wrap" data-template-own>
+            <button type="button" class="button" data-template-more aria-haspopup="menu" aria-expanded="false" title="More" aria-label="More"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>
+            <ul class="menu-wrap__menu" role="menu" data-template-menu hidden>
+              <li role="none"><button type="button" role="menuitem" data-template-action="details"><i class="fa-solid fa-i-cursor" aria-hidden="true"></i> Name and description…</button></li>
+              <li role="none" data-template-show="menu-link" hidden><button type="button" role="menuitem" data-template-action="link"><i class="fa-solid fa-link" aria-hidden="true"></i> Public link…</button></li>
+              <li role="none" data-template-show="unpublish" hidden><button type="button" role="menuitem" data-template-action="unpublish"><i class="fa-solid fa-lock" aria-hidden="true"></i> Unpublish…</button></li>
+              <li role="none"><button type="button" role="menuitem" data-template-action="delete"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete…</button></li>
+            </ul>
+          </span>
+          <a class="button" data-template-own data-template-edit href="/app/forms"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</a>
+          <button type="button" class="button" data-template-show="publish" data-template-action="publish" hidden><i class="fa-solid fa-earth-americas" aria-hidden="true"></i> Publish as template</button>
+          <button type="button" class="button" data-template-show="update" data-template-action="update" hidden><i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i> Update public template</button>
+          <button type="button" class="button" data-template-show="link" data-template-action="link" hidden><i class="fa-solid fa-link" aria-hidden="true"></i> Public link</button>
+          <button type="button" class="button button--primary" data-template-action="use"><i class="fa-solid fa-plus" aria-hidden="true"></i> Create a form using template</button>
+        </div>
+      </header>
+      <p class="shared-status" data-template-status role="status" aria-live="polite" hidden></p>
+      <p class="shared-status" data-template-outdated hidden>You've changed this template since you published it. The public one stays as it was until you choose Update public template.</p>
+      <main class="template-form">
+        <p class="template-about" data-template-description hidden></p>
+        <p class="template-note"><i class="fa-regular fa-eye" aria-hidden="true"></i> Try it out: nothing you enter here is sent or saved.</p>
+        <div class="form-page" data-template-article></div>
+      </main>
+    </div>
+  </div>
+  <template id="feature-off" data-title="Templates – AT Forms">
+    <main class="feature-off">
+      <i class="fa-solid fa-shapes feature-off__icon" aria-hidden="true"></i>
+      <h1>Templates are off <span data-stage="templates"></span></h1>
+      <p data-off-variant="alpha">Templates are an alpha feature. Turn them on in Settings to use them. Any templates you've made are still saved.</p>
+      <p data-off-variant="beta" hidden>Templates are a beta feature. Turn them on in Settings to use them. Any templates you've made are still saved.</p>
+      <p data-off-variant="off" hidden>Templates aren't available right now. Any templates you've made are still saved.</p>
+      <p class="feature-off__actions">
+        <a class="button button--primary" data-off-settings href="/app/settings#feature-templates"><i class="fa-solid fa-gear" aria-hidden="true"></i> Open Settings</a>
+        <a class="button" href="/app">Back to your files</a>
+      </p>
+    </main>
+  </template>
+  <template id="feature-off-forms" data-title="Templates – AT Forms">
+    <main class="feature-off">
+      <i class="fa-solid fa-clipboard-list feature-off__icon" aria-hidden="true"></i>
+      <h1>AT Forms is off <span data-stage="forms"></span></h1>
+      <p data-off-variant="alpha">This template is for a form, and AT Forms is an alpha feature. Turn it on in Settings to use it. Any templates you've made are still saved.</p>
+      <p data-off-variant="beta" hidden>This template is for a form, and AT Forms is a beta feature. Turn it on in Settings to use it. Any templates you've made are still saved.</p>
+      <p data-off-variant="off" hidden>AT Forms isn't available right now. Any templates you've made are still saved.</p>
+      <p class="feature-off__actions">
+        <a class="button button--primary" data-off-settings href="/app/settings#feature-forms"><i class="fa-solid fa-gear" aria-hidden="true"></i> Open Settings</a>
+        <a class="button" href="/app">Back to your files</a>
+      </p>
+    </main>
+  </template>
+  <template id="page-text">
+    <span data-text="not-sent">This is a template, so nothing was sent.</span>
+    <span data-text="page-title">AT Forms</span>
+    <span data-text="creating">Creating your form…</span>
+    <span data-text="create-failed">Couldn't create the form: {error}</span>
+    <span data-text="publishing">Publishing…</span>
+    <span data-text="publish-failed">Couldn't publish the template: {error}</span>
+    <span data-text="updating">Updating the public template…</span>
+    <span data-text="updated">The public template is up to date.</span>
+    <span data-text="unpublishing">Unpublishing…</span>
+    <span data-text="unpublished">Unpublished. The public record was deleted.</span>
+    <span data-text="unpublish-failed">Couldn't unpublish the template: {error}</span>
+    <span data-text="details-title">Name and description</span>
+    <span data-text="details-message">New forms made from this template start with its name.</span>
+    <span data-text="details-save">Save</span>
+    <span data-text="saving">Saving…</span>
+    <span data-text="saved">Saved.</span>
+    <span data-text="save-failed">Couldn't save the template: {error}</span>
+    <span data-text="deleting">Deleting…</span>
+    <span data-text="delete-failed">Couldn't delete the template: {error}</span>
+    <span data-text="check-failed">Couldn't check whether this template is public: {error}</span>
+  </template>
+</body>
+</html>

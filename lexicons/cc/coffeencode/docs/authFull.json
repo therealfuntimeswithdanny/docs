@@ -21,6 +21,8 @@
             "cc.coffeencode.docs.version",
             "cc.coffeencode.docs.template",
             "cc.coffeencode.docs.templateShare",
+            "cc.coffeencode.docs.sheetTemplate",
+            "cc.coffeencode.docs.sheetTemplateShare",
             "cc.coffeencode.docs.sheetVersion",
             "cc.coffeencode.docs.dictionary",
             "cc.coffeencode.docs.share",

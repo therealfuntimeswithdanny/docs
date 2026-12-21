@@ -1,7 +1,7 @@
 import { confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
 import { APP_NAME } from '../config.ts';
-import { buildMenubar, isMac, keyLabel, showContextMenu, type Menu, type MenuHandlers } from '../editor/chrome.ts';
+import { buildMenubar, isMac, keyLabel, showContextMenu, templateMenus, withoutMenuItem, type Menu, type MenuHandlers } from '../editor/chrome.ts';
 import { createShare } from '../editor/share.ts';
 import { createVersionHistory, VERSION_INTERVAL_MS } from '../editor/versions.ts';
 import { featureOn } from '../features.ts';
@@ -11,6 +11,9 @@ import {
 } from '../organize.ts';
 import { sheetPath, SHEETS_PATH, takeNewDocumentFolder } from '../routes.ts';
 import { createTid, errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
+import { deleteTemplate, saveAsTemplate, templateBackupKey } from '../templates/actions.ts';
+import { editedTemplateRecord, type Template, templateFrom, templatePath } from '../../shared/templates.ts';
+import { sheetLinkFrom } from '../forms/sheetLink.ts';
 import { parseCsv, toCsv } from './csv.ts';
 import { Engine, FUNCTION_NAMES, isFormula, numberText } from './engine.ts';
 import { downloadBlob, safeFileName, tabDisplayRows, tabsFromFile } from './files.ts';
@@ -27,6 +30,7 @@ import {
   copyClip, deleteCols, deleteRows, deleteTab, duplicateTab, fill, insertCols, insertRows, mergeBlocker, mergeCells, mergeLosesContent, moveTab,
   normalize, pasteClip, renameTab, setCell, setStyle, sortBlocker, sortRange, uniqueTabName, unmergeCells, type Clip, type Range,
 } from './ops.ts';
+import { hasResponses, withoutNumbers, withoutResponses } from './template.ts';
 import { mountReadOnlyWorkbook } from './viewer.ts';
 import { ensureFonts, workbookFonts } from './webFonts.ts';
 
@@ -34,6 +38,9 @@ import { ensureFonts, workbookFonts } from './webFonts.ts';
 // cc.coffeencode.docs.sheet record in the person's private space; it saves
 // every 15 seconds while there are changes, keeps a local backup, saves a
 // version every minute and, while shared, updates the public copy.
+//
+// It also edits templates, at /app/sheet-templates/{rkey}/edit. Those have no
+// sharing, versions, folder, tags or form.
 
 const SYNC_INTERVAL_MS = 15000;
 const UNDO_LIMIT = 100;
@@ -46,6 +53,8 @@ export type SheetEditorOptions = {
   accountLabel?: string;
   onSignOut: () => void;
   importFile?: File;
+  // The record is a template (cc.coffeencode.docs.sheetTemplate).
+  template?: boolean;
 };
 
 export { isSheetImportable, SHEET_IMPORT_ACCEPT } from './files.ts';
@@ -63,6 +72,7 @@ const MENUS: Menu[] = [
     'separator',
     { id: 'newSheet', label: 'New spreadsheet', icon: 'fa-solid fa-file-circle-plus' },
     { id: 'makeCopy', label: 'Make a copy', icon: 'fa-solid fa-copy' },
+    { id: 'saveAsTemplate', label: 'Save as template…', icon: 'fa-solid fa-shapes' },
     { id: 'openSheets', label: 'Open all spreadsheets', icon: 'fa-solid fa-folder-open' },
     'separator',
     { id: 'import', label: 'Import CSV or Excel as new sheets…', icon: 'fa-solid fa-file-import' },
@@ -190,7 +200,7 @@ const SHORTCUTS: Array<[string, string]> = [
 
 const sheetTitleOf = (record: Record<string, unknown> | undefined) => (typeof record?.title === 'string' ? record.title.trim() : '');
 
-export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile }: SheetEditorOptions) {
+export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile, template: isTemplate = false }: SheetEditorOptions) {
   const did = store.did;
   root.innerHTML = sheetMarkup;
   const page = root.querySelector<HTMLElement>('[data-doc-editor]')!;
@@ -199,7 +209,15 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const setStatus = (text: string) => { statusEl.textContent = text; statusEl.title = text; };
   const titleInput = $<HTMLInputElement>('[data-sheet-title]');
   const toolbar = $('[data-doc-toolbar]');
+  if (isTemplate) {
+    page.querySelectorAll<HTMLElement>('.doc-bar__folder, .doc-bar__tags, .doc-bar__tag-add, .doc-bar [data-action="versionHistory"], .doc-bar [data-action="share"]')
+      .forEach((element) => { element.hidden = true; });
+    $('[data-sheet-template-done]').hidden = false;
+    titleInput.placeholder = 'Untitled template';
+    titleInput.setAttribute('aria-label', 'Template name');
+  }
   const mergingOn = featureOn('cellMerging');
+  const templatesOn = !isTemplate && featureOn('templates');
   const workspace = $('[data-doc-workspace]');
   const footer = $('[data-sheet-footer]');
   const nameBox = $<HTMLInputElement>('[data-sheet-name-box]');
@@ -232,6 +250,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     tags: [] as string[],
     // The form whose responses this spreadsheet collects (AT Forms), if any.
     form: undefined as string | undefined,
+    // The template as it was opened: every save keeps what isn't shown here.
+    template: undefined as Template | undefined,
     showFormulas: false,
   };
   let workbook: Workbook = workbookFrom(undefined);
@@ -1062,7 +1082,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   // --- Title ---
   const showTitle = () => {
     if (document.activeElement !== titleInput) titleInput.value = state.title;
-    document.title = `${state.title || 'Untitled spreadsheet'} — ${APP_NAME}`;
+    document.title = `${state.title || (isTemplate ? 'Untitled template' : 'Untitled spreadsheet')} — ${APP_NAME}`;
   };
   const commitTitle = () => {
     const title = titleInput.value.trim().slice(0, 500);
@@ -1080,6 +1100,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
 
   // --- Saving ---
   const sheetRecord = (now: string) => {
+    if (state.template) return editedTemplateRecord('sheet', state.template, { title: state.title, body: workbook as unknown as Record<string, unknown> }, did, now);
     const record: Record<string, unknown> = {
       createdAt: state.createdAt || now,
       updatedAt: now,
@@ -1091,7 +1112,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (state.form) record.form = state.form;
     return record;
   };
-  const backupKey = `docs:sheet-backup:${did}:${rkey}`;
+  const backupKey = isTemplate ? templateBackupKey(did, rkey) : `docs:sheet-backup:${did}:${rkey}`;
   const writeBackup = () => {
     if (state.deleted) return;
     try { localStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), record: sheetRecord(new Date().toISOString()) })); } catch { /* full or unavailable */ }
@@ -1133,11 +1154,13 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       if (size > RECORD_BYTE_BUDGET) {
         throw new Error(`This spreadsheet is too large to save (${Math.round(size / 1024)} KB; your PDS takes about ${Math.round(RECORD_BYTE_BUDGET / 1024)} KB). Remove some cells or formatting, or split it into two spreadsheets. Your changes are kept in this browser for now.`);
       }
-      await store.putSheet(rkey, record);
+      await (isTemplate ? store.putTemplate('sheet', rkey, record) : store.putSheet(rkey, record));
       state.exists = true;
       state.savedVersion = versionAtStart;
       if (state.version === state.savedVersion) clearBackup();
       const time = new Date().toLocaleTimeString(undefined, { timeStyle: 'short' });
+      // A template's public copy only changes when its owner updates it.
+      if (isTemplate) { setStatus(`Saved at ${time}`); return; }
       if (!share.known) await share.load();
       if (share.shared) {
         try {
@@ -1171,7 +1194,67 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     }
   };
 
+  // Saves this spreadsheet, then a private template with its cells, without
+  // the answers of a form it collects. The spreadsheet stays as it is.
+  const saveSheetAsTemplate = () => {
+    commitTitle();
+    return saveAsTemplate(store, 'sheet', {
+      title: state.title,
+      note: state.form || hasResponses(workbook) ? 'The answers from your form are left out: only their column headings are kept.' : '',
+      choices: {
+        legend: 'What to keep',
+        options: [
+          { value: 'all', label: 'Keep everything' },
+          { value: 'labels', label: 'Clear the numbers', hint: 'Numbers and dates you typed are removed. Labels, formulas and formatting stay.' },
+        ],
+      },
+      body: async (choice) => {
+        if (!state.exists || state.version !== state.savedVersion) await sync(true);
+        // If the form can't be read this stops, so answers are never copied
+        // by mistake.
+        const form = state.form ? await store.getForm(state.form) : undefined;
+        const link = sheetLinkFrom(form?.sheet);
+        const linkedTab = link?.rkey === rkey ? link.tab : undefined;
+        if (state.form && !linkedTab && !hasResponses(workbook)) {
+          throw new Error('This spreadsheet collects answers from a form, but the form is gone, so AT Sheets can\'t tell which cells are answers. Make a copy, delete the answers from it, and save the copy as a template.');
+        }
+        const contents = withoutResponses(workbook, linkedTab);
+        return (choice === 'labels' ? withoutNumbers(contents) : contents) as unknown as Record<string, unknown>;
+      },
+      setStatus,
+      saved: () => 'All changes saved',
+    }).then(() => grid.container.focus({ preventScroll: true }));
+  };
+
+  // Done, when editing a template: saves it and goes back to its page.
+  const leaveTemplate = async () => {
+    commitTitle();
+    try {
+      if (state.version !== state.savedVersion) await sync(true);
+      window.location.assign(templatePath('sheet', rkey));
+    } catch { /* the status line says why it couldn't be saved */ }
+  };
+
+  const removeTemplate = async () => {
+    try {
+      const deleted = await deleteTemplate(store, 'sheet', rkey, state.title || 'Untitled template', async () => {
+        // Nothing may save it back.
+        state.deleted = true;
+        if (backupTimer) window.clearTimeout(backupTimer);
+        setStatus('Deleting…');
+        await inFlight?.catch(() => {});
+      });
+      if (!deleted) return;
+      state.savedVersion = state.version;
+      window.location.assign(SHEETS_PATH);
+    } catch (error) {
+      state.deleted = false;
+      setStatus(errorMessage(error));
+    }
+  };
+
   const deleteSheet = async () => {
+    if (isTemplate) { await removeTemplate(); return; }
     if (!await confirmDialog('This deletes the spreadsheet and its version history. This cannot be undone.', { title: 'Delete this spreadsheet?', confirmLabel: 'Delete', danger: true })) return;
     state.deleted = true;
     if (backupTimer) window.clearTimeout(backupTimer);
@@ -1561,6 +1644,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       }
       case 'newSheet': window.location.assign(sheetPath(createTid())); break;
       case 'makeCopy': void makeCopy(); break;
+      case 'saveAsTemplate': void saveSheetAsTemplate(); break;
+      case 'templateDone': void leaveTemplate(); break;
       case 'openSheets': window.location.assign(SHEETS_PATH); break;
       case 'import': importInput.click(); break;
       case 'downloadXlsx': void downloadXlsx(); break;
@@ -1570,7 +1655,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'shortcuts': $<HTMLDialogElement>('[data-shortcuts-dialog]').showModal(); break;
       default: break;
     }
-    if (!editing && !['find', 'functions', 'rename', 'shortcuts', 'share', 'moveToFolder', 'tags', 'textColor', 'fillColor', 'googleFonts'].includes(id)) {
+    if (!editing && !['find', 'functions', 'rename', 'shortcuts', 'share', 'moveToFolder', 'tags', 'textColor', 'fillColor', 'googleFonts', 'saveAsTemplate', 'templateDone'].includes(id)) {
       grid.container.focus({ preventScroll: true });
     }
   }
@@ -1580,7 +1665,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   // toolbar and the right-click menu.
   const menus = mergingOn ? MENUS : MENUS.map((menu) => ({ ...menu, items: menu.items.filter((item) => item === 'separator' || (item.id !== 'mergeCells' && item.id !== 'unmergeCells')) }))
     .map((menu) => ({ ...menu, items: menu.items.filter((item, i, all) => !(item === 'separator' && all[i - 1] === 'separator')) }));
-  buildMenubar($('[data-doc-menubar]'), handlers, menus);
+  buildMenubar($('[data-doc-menubar]'), handlers, isTemplate ? templateMenus(menus) : templatesOn ? menus : withoutMenuItem(menus, 'saveAsTemplate'));
   toolbar.addEventListener('mousedown', (event) => { if ((event.target as HTMLElement).closest('button')) event.preventDefault(); });
   toolbar.addEventListener('click', (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-action]');
@@ -1601,7 +1686,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         : key === 'h' && event.altKey && event.shiftKey ? 'versionHistory'
           : key === 'f' && !event.shiftKey ? 'find'
             : undefined;
-    if (!id) return;
+    if (!id || (isTemplate && id === 'versionHistory')) return;
     event.preventDefault();
     if (id === 'find' && findBar.contains(event.target as Node)) { findInput.select(); return; }
     run(id);
@@ -1612,6 +1697,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (typeof value.createdAt === 'string' && !state.createdAt) state.createdAt = value.createdAt;
     state.title = sheetTitleOf(value);
     workbook = workbookFrom(value.workbook);
+    if (isTemplate) { state.template = templateFrom('sheet', value); return; }
     state.folder = docFolder(value);
     state.tags = docTags(value);
     state.form = typeof value.form === 'string' && value.form ? value.form : undefined;
@@ -1619,9 +1705,9 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   let restoredFromBackup = false;
   try {
     setStatus('Opening your private space…');
-    let remote = await store.getSheet(rkey);
+    let remote = await (isTemplate ? store.getTemplate('sheet', rkey) : store.getSheet(rkey));
     // A spreadsheet linked to a form gets its new responses first.
-    if (remote && typeof remote.form === 'string') {
+    if (remote && !isTemplate && typeof remote.form === 'string') {
       setStatus('Adding new form responses…');
       try {
         const { syncSheetForForm } = await import('../forms/linked.ts');
@@ -1639,6 +1725,9 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     } else if (backup) {
       restoredFromBackup = true;
       hydrate(backup.record);
+    } else if (isTemplate) {
+      // Templates are only made by saving a spreadsheet as one.
+      throw new Error('it may have been deleted, or it belongs to another account.');
     } else {
       state.folder = takeNewDocumentFolder(rkey);
     }
@@ -1646,7 +1735,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     setStatus(errorMessage(error));
     const gate = $('[data-doc-gate]');
     gate.hidden = false;
-    $('[data-doc-gate-message]').textContent = error instanceof PermissionError ? error.message : `Could not open this spreadsheet: ${errorMessage(error)}`;
+    if (isTemplate) gate.querySelector('h2')!.textContent = 'This template couldn\'t be opened';
+    $('[data-doc-gate-message]').textContent = error instanceof PermissionError ? error.message : `Could not open this ${isTemplate ? 'template' : 'spreadsheet'}: ${errorMessage(error)}`;
     return;
   }
   engine.reset(workbook);
@@ -1713,15 +1803,20 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       visibility.classList.toggle('is-shared', shared === true);
     },
   });
-  void share.load();
-  void loadOrganize().catch(() => { /* the pickers retry and report it */ });
+  if (isTemplate) {
+    visibility.innerHTML = '<i class="fa-solid fa-shapes" aria-hidden="true"></i> Template';
+    visibility.title = 'You are editing a template. If it is public, the public copy changes only when you update it from the template\'s page.';
+  } else {
+    void share.load();
+    void loadOrganize().catch(() => { /* the pickers retry and report it */ });
+  }
 
   window.addEventListener('beforeunload', (event) => {
     if ((state.version !== state.savedVersion || editing) && !state.syncing) { event.preventDefault(); event.returnValue = ''; }
   });
   window.setInterval(() => { if (state.version !== state.savedVersion) void sync(); }, SYNC_INTERVAL_MS);
   window.setInterval(() => {
-    if (state.exists && !state.deleted && !versions.saving) void versions.save('auto');
+    if (!isTemplate && state.exists && !state.deleted && !versions.saving) void versions.save('auto');
   }, VERSION_INTERVAL_MS);
   window.addEventListener('pagehide', () => { if (state.version !== state.savedVersion && !state.deleted) writeBackup(); });
   try { versions.markSaved(JSON.parse(JSON.stringify(workbook)) as Record<string, unknown>); } catch { /* the first auto version captures it */ }

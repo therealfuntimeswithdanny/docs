@@ -1,6 +1,6 @@
 import { SHARED_ROUTE } from './share.ts';
 import { SHARED_SHEET_ROUTE } from './sheetShare.ts';
-import { SHARED_TEMPLATE_ROUTE, TEMPLATE_EDIT_ROUTE, TEMPLATE_ROUTE } from './templates.ts';
+import { type TemplateKind, templateRoute } from './templates.ts';
 
 // The app's pages. Each one is its own hand-edited HTML file (public/app.html,
 // or public/app/{id}.html) that loads its own script (src/client/pages/{id}.ts,
@@ -12,7 +12,9 @@ import { SHARED_TEMPLATE_ROUTE, TEMPLATE_EDIT_ROUTE, TEMPLATE_ROUTE } from './te
 export type PageId =
   | 'all' | 'docs' | 'folders' | 'sheets' | 'forms' | 'settings' | 'login'
   | 'document' | 'sheet' | 'form' | 'respond' | 'shared-document' | 'shared-sheet'
-  | 'template' | 'template-edit' | 'shared-template';
+  | 'template' | 'template-edit' | 'shared-template'
+  | 'sheet-template' | 'sheet-template-edit' | 'shared-sheet-template'
+  | 'form-template' | 'form-template-edit' | 'shared-form-template';
 
 export type Page = {
   id: PageId;
@@ -37,6 +39,12 @@ export const PAGES: Page[] = [
   { id: 'template', title: 'Template – AT Drive: Docs', bodyClass: 'app-shell is-shared' },
   { id: 'template-edit', title: 'Edit template – AT Drive: Docs', bodyClass: 'app-shell is-editor' },
   { id: 'shared-template', title: 'Template – AT Drive: Docs', bodyClass: 'app-shell is-shared' },
+  { id: 'sheet-template', title: 'Template – AT Drive: Sheets', bodyClass: 'app-shell is-shared is-shared-sheet' },
+  { id: 'sheet-template-edit', title: 'Edit template – AT Drive: Sheets', bodyClass: 'app-shell is-editor is-sheet' },
+  { id: 'shared-sheet-template', title: 'Template – AT Drive: Sheets', bodyClass: 'app-shell is-shared is-shared-sheet' },
+  { id: 'form-template', title: 'Template – AT Forms', bodyClass: 'app-shell is-respond is-form-template' },
+  { id: 'form-template-edit', title: 'Edit template – AT Forms', bodyClass: 'app-shell is-form' },
+  { id: 'shared-form-template', title: 'Template – AT Forms', bodyClass: 'app-shell is-respond is-form-template' },
 ];
 
 // Where a page's HTML is served: /app for the first page, /app/{id} for the rest.
@@ -44,15 +52,21 @@ export const pageAsset = (id: PageId) => (id === 'all' ? '/app' : `/app/${id}`);
 export const pageFile = (id: PageId) => (id === 'all' ? 'app.html' : `app/${id}.html`);
 export const pageScript = (id: PageId) => `/assets/pages/${id}.js`;
 
+// The pages for each kind of template: your own, editing it, and a public one.
+export const TEMPLATE_PAGES: Record<TemplateKind, { own: PageId; edit: PageId; shared: PageId }> = {
+  document: { own: 'template', edit: 'template-edit', shared: 'shared-template' },
+  sheet: { own: 'sheet-template', edit: 'sheet-template-edit', shared: 'shared-sheet-template' },
+  form: { own: 'form-template', edit: 'form-template-edit', shared: 'shared-form-template' },
+};
+
 const RESPOND = /^\/app\/forms\/did:[a-z]+:[a-zA-Z0-9._:%-]+\/[^/]+\/?$/;
 
 // Which page answers a path, if it is a path of the app. The shared
-// document, spreadsheet, template and form-answer paths (which have a DID and a record
+// document, spreadsheet and form-answer paths (which have a DID and a record
 // key) are checked before the one-key editor paths.
 export function pageFor(pathname: string): PageId | undefined {
   if (SHARED_ROUTE.test(pathname)) return 'shared-document';
   if (SHARED_SHEET_ROUTE.test(pathname)) return 'shared-sheet';
-  if (SHARED_TEMPLATE_ROUTE.test(pathname)) return 'shared-template';
   if (RESPOND.test(pathname)) return 'respond';
   if (/^\/app\/?$/.test(pathname)) return 'all';
   if (/^\/app\/docs\/?$/.test(pathname)) return 'docs';
@@ -64,7 +78,6 @@ export function pageFor(pathname: string): PageId | undefined {
   if (/^\/app\/document\/[^/]+\/?$/.test(pathname)) return 'document';
   if (/^\/app\/sheets\/[^/]+\/?$/.test(pathname)) return 'sheet';
   if (/^\/app\/forms\/[^/]+\/?$/.test(pathname)) return 'form';
-  if (TEMPLATE_EDIT_ROUTE.test(pathname)) return 'template-edit';
-  if (TEMPLATE_ROUTE.test(pathname)) return 'template';
-  return undefined;
+  const template = templateRoute(pathname);
+  return template && TEMPLATE_PAGES[template.kind][template.view];
 }

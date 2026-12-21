@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="AT Drive: Docs: write documents that stay private, stored in a private space on your own AT Protocol account.">
+  <title>Edit template – AT Forms</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;1,400&family=Merriweather+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/pages/form-template-edit.js"></script>
+</head>
+<body class="app-shell is-form">
+  <div id="app"><div class="app-loading"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Loading…</div></div>
+  <template id="feature-off" data-title="Templates – AT Forms">
+    <main class="feature-off">
+      <i class="fa-solid fa-shapes feature-off__icon" aria-hidden="true"></i>
+      <h1>Templates are off <span data-stage="templates"></span></h1>
+      <p data-off-variant="alpha">Templates are an alpha feature. Turn them on in Settings to use them. Any templates you've made are still saved.</p>
+      <p data-off-variant="beta" hidden>Templates are a beta feature. Turn them on in Settings to use them. Any templates you've made are still saved.</p>
+      <p data-off-variant="off" hidden>Templates aren't available right now. Any templates you've made are still saved.</p>
+      <p class="feature-off__actions">
+        <a class="button button--primary" data-off-settings href="/app/settings#feature-templates"><i class="fa-solid fa-gear" aria-hidden="true"></i> Open Settings</a>
+        <a class="button" href="/app">Back to your files</a>
+      </p>
+    </main>
+  </template>
+  <template id="feature-off-forms" data-title="Templates – AT Forms">
+    <main class="feature-off">
+      <i class="fa-solid fa-clipboard-list feature-off__icon" aria-hidden="true"></i>
+      <h1>AT Forms is off <span data-stage="forms"></span></h1>
+      <p data-off-variant="alpha">This template is for a form, and AT Forms is an alpha feature. Turn it on in Settings to use it. Any templates you've made are still saved.</p>
+      <p data-off-variant="beta" hidden>This template is for a form, and AT Forms is a beta feature. Turn it on in Settings to use it. Any templates you've made are still saved.</p>
+      <p data-off-variant="off" hidden>AT Forms isn't available right now. Any templates you've made are still saved.</p>
+      <p class="feature-off__actions">
+        <a class="button button--primary" data-off-settings href="/app/settings#feature-forms"><i class="fa-solid fa-gear" aria-hidden="true"></i> Open Settings</a>
+        <a class="button" href="/app">Back to your files</a>
+      </p>
+    </main>
+  </template>
+</body>
+</html>

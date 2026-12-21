@@ -1,4 +1,4 @@
-import { alertDialog, confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog, toast } from '../dialog.ts';
+import { confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
 import { dropCursor } from 'prosemirror-dropcursor';
 import { gapCursor } from 'prosemirror-gapcursor';
@@ -14,8 +14,8 @@ import { EditorView } from 'prosemirror-view';
 import { APP_NAME } from '../config.ts';
 import { copyOfRecord } from '../copy.ts';
 import { APP_PATH, DOCS_PATH, documentPath, takeNewDocumentFolder } from '../routes.ts';
-import { askTemplateDetails, deleteTemplate, templateBackupKey } from '../templates/actions.ts';
-import { cleanDescription, newTemplateRecord, parseTemplateUri, templatePath } from '../../shared/templates.ts';
+import { deleteTemplate, saveAsTemplate, templateBackupKey } from '../templates/actions.ts';
+import { cleanDescription, parseTemplateUri, templatePath } from '../../shared/templates.ts';
 import { createFolder, createTag, docFolder, docTags, folderAncestors, folderFrom, nextTagColor, showFolderPicker, showTagPicker, tagChip, tagFrom, type Folder, type Tag } from '../organize.ts';
 import { draftEscapeHtml } from '../html.ts';
 import { createTid, errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
@@ -84,8 +84,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const shareButton = page.querySelector<HTMLElement>('.doc-bar__share[data-action="share"]');
   if (shareButton) shareButton.hidden = !sharingOn;
   const templatesOn = !isTemplate && featureOn('templates');
-  const readRecord = () => (isTemplate ? store.getTemplate(rkey) : store.getDocument(rkey));
-  const writeRecord = (record: Record<string, unknown>) => (isTemplate ? store.putTemplate(rkey, record) : store.putDocument(rkey, record));
+  const readRecord = () => (isTemplate ? store.getTemplate('document', rkey) : store.getDocument(rkey));
+  const writeRecord = (record: Record<string, unknown>) => (isTemplate ? store.putTemplate('document', rkey, record) : store.putDocument(rkey, record));
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => page.querySelector<T>(selector);
 
   const statusEl = $('[data-doc-status]')!;
@@ -528,7 +528,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     },
     newDocument: () => window.open(documentPath(createTid()), '_blank', 'noopener'),
     makeCopy: () => void makeCopy(),
-    saveAsTemplate: () => void saveAsTemplate(),
+    saveAsTemplate: () => void saveDocumentAsTemplate(),
     templateDone: () => void leaveTemplate(),
     openDocuments: () => { window.location.assign(APP_PATH); },
     import: () => importInput?.click(),
@@ -980,26 +980,16 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
 
   // Saves this document, then a private template with the same text and
   // images. The document itself stays as it is.
-  const saveAsTemplate = async () => {
-    const details = await askTemplateDetails({ title: docTitle(view.state.doc), description: '' }, {
-      title: 'Save as template',
-      message: 'This makes a private template you can start new documents from. This document stays as it is, and later changes to it won\'t change the template.',
-      confirmLabel: 'Save template',
+  const saveDocumentAsTemplate = async () => {
+    await saveAsTemplate(store, 'document', {
+      title: docTitle(view.state.doc),
+      body: async () => {
+        if (!state.exists || state.version !== state.savedVersion) await sync(true);
+        return serializeDocument();
+      },
+      setStatus,
+      saved: () => 'All changes saved',
     });
-    if (!details) { view.focus(); return; }
-    try {
-      if (!state.exists || state.version !== state.savedVersion) await sync(true);
-      setStatus('Saving template…');
-      const templateRkey = createTid();
-      await store.putTemplate(templateRkey, newTemplateRecord({ ...details, document: serializeDocument() }, did, new Date().toISOString()));
-      setStatus('All changes saved');
-      toast('Saved as template', { label: 'View template', href: templatePath(templateRkey) });
-    } catch (error) {
-      setStatus('Template not saved');
-      // Said in a dialog, not only the status line: the Templates row can't show
-      // that one is missing (a sign-in without the permission still reads it).
-      await alertDialog(errorMessage(error), { title: 'Your template wasn\'t saved' });
-    }
     view.focus();
   };
 
@@ -1007,13 +997,13 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const leaveTemplate = async () => {
     try {
       if (state.version !== state.savedVersion) await sync(true);
-      window.location.assign(templatePath(rkey));
+      window.location.assign(templatePath('document', rkey));
     } catch { /* the status line says why it couldn't be saved */ }
   };
 
   const removeTemplate = async () => {
     try {
-      const deleted = await deleteTemplate(store, rkey, docTitle(view.state.doc) || 'Untitled template', async () => {
+      const deleted = await deleteTemplate(store, 'document', rkey, docTitle(view.state.doc) || 'Untitled template', async () => {
         // As for a document, below: nothing may save it back.
         state.deleted = true;
         if (backupTimer) window.clearTimeout(backupTimer);
@@ -1110,7 +1100,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       const description = cleanDescription(value.description);
       state.templateFields = {
         ...(description ? { description } : {}),
-        ...(parseTemplateUri(value.source) ? { source: value.source } : {}),
+        ...(parseTemplateUri('document', value.source) ? { source: value.source } : {}),
       };
       return;
     }

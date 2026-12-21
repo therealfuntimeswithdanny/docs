@@ -7,3 +7,5 @@ export * as formQuestions from "./drive/formQuestions.ts";
 export * as formResponse from "./drive/formResponse.ts";
 export * as formResponseSpace from "./drive/formResponseSpace.ts";
 export * as formSpace from "./drive/formSpace.ts";
+export * as formTemplate from "./drive/formTemplate.ts";
+export * as formTemplateShare from "./drive/formTemplateShare.ts";

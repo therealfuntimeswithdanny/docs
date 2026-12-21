@@ -30,9 +30,9 @@ await build({
   define: { 'process.env.NODE_ENV': '"production"' },
 });
 // The app's pages with the demo in place of their own script: demo.html is
-// the All files page, and demo-docs.html the Documents tab (which has the
-// Templates row).
-for (const [file, id, shellName] of [['app.html', 'all', 'demo.html'], ['app/docs.html', 'docs', 'demo-docs.html']]) {
+// the All files page, and demo-docs.html, demo-sheets.html and demo-forms.html
+// the tabs with a Templates row.
+for (const [file, id, shellName] of [['app.html', 'all', 'demo.html'], ['app/docs.html', 'docs', 'demo-docs.html'], ['app/sheets.html', 'sheets', 'demo-sheets.html'], ['app/forms.html', 'forms', 'demo-forms.html']]) {
   const appHtml = await readFile(join(root, 'dist', file), 'utf8');
   const shell = appHtml.replace(`/assets/pages/${id}.js`, '/assets/demo.js');
   if (shell === appHtml) throw new Error(`dist/${file} does not load /assets/pages/${id}.js; the demo shell would run the real app.`);
@@ -83,6 +83,8 @@ const allShots = [
   } },
   { name: 'organize', home: '/app/docs', size: [1100, 720] },
   { name: 'templates', shell: 'demo-docs', home: '/app/docs', size: [1100, 720], query: 'features=docSharing,sheets,forms,templates' },
+  { name: 'sheets-templates', shell: 'demo-sheets', home: '/app/sheets', size: [1100, 720], query: 'features=docSharing,sheets,forms,templates' },
+  { name: 'forms-templates', shell: 'demo-forms', home: '/app/forms', size: [1100, 720], query: 'features=docSharing,sheets,forms,templates' },
   { name: 'sheets-editor', sheet: 'garden-budget', size: [1280, 800] },
   { name: 'sheets-history', sheet: 'garden-budget', size: [1100, 720], act: async (page) => {
     await page.click('.doc-bar__actions [data-action="versionHistory"]');

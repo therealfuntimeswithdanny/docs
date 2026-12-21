@@ -13,9 +13,11 @@ import { DOMParser } from 'prosemirror-model';
 import { schema } from '../../src/client/editor/schema.ts';
 import { leafletBlocksFromDoc } from '../../src/client/editor/leaflet.ts';
 import type { DocsStore, ListPage, StoredRecord } from '../../src/client/store.ts';
+import type { TemplateKind } from '../../src/shared/templates.ts';
 
 const params = new URLSearchParams(window.location.search);
 const DID = 'did:plc:demo';
+const home = params.get('home');
 const esc = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const atomHtml = (name: string, attrs: Record<string, unknown>) => `<div data-pm-node="${name}" data-attrs="${esc(JSON.stringify(attrs))}"></div>`;
 
@@ -168,6 +170,26 @@ const sheetVersions: StoredRecord[] = [
   sheetVersion(1500, 0, 'auto'),
 ];
 
+const sheetTemplates: StoredRecord[] = [
+  { rkey: 'season-budget', value: { createdAt: iso(900), updatedAt: iso(20), title: 'Garden season budget', description: 'What each season needs, and what it costs.', workbook: workbookOf(2) } },
+];
+const signUp = {
+  description: 'Pick the days that suit you. No experience needed.',
+  items: [
+    { id: 'days', type: 'checkboxes', title: 'Which days can you help?', required: true, options: ['Weekday evenings', 'Saturday', 'Sunday'] },
+    { id: 'jobs', type: 'choice', title: 'What would you like to do?', options: ['Build beds', 'Plant', 'Water', 'Anything'] },
+    { id: 'notes', type: 'paragraph', title: 'Anything we should know?' },
+  ],
+  settings: {},
+};
+const formTemplates: StoredRecord[] = [
+  { rkey: 'volunteer-sign-up', value: { createdAt: iso(900), updatedAt: iso(20), title: 'Volunteer sign-up', description: 'Who can help, and on which days.', form: signUp } },
+];
+const forms: StoredRecord[] = [
+  { rkey: 'spring-volunteers', value: { createdAt: iso(800), updatedAt: iso(15), title: 'Spring volunteers', ...signUp, folder: 'garden', tags: ['t-council'] } },
+  { rkey: 'potluck', value: { createdAt: iso(2600), updatedAt: iso(300), title: 'Winter potluck RSVP', ...signUp, tags: ['t-shared'] } },
+];
+
 const shares = new Map<string, Record<string, unknown>>();
 if (params.get('shared')) shares.set(params.get('shared')!, { title: 'Shared', document: {}, access: 'reader', updatedAt: iso(1) });
 let settings: Record<string, unknown> | undefined = {
@@ -202,8 +224,8 @@ const store = {
   async deleteSheet(rkey: string) { sheets.delete(rkey); },
   async listSheetVersions(): Promise<ListPage> { return { records: sheetVersions }; },
   async putSheetVersion() { /* demo: keep the seeded list stable */ },
-  async listForms() { return []; },
-  async listTemplates() { return templates; },
+  async listForms() { return home === '/app/forms' ? forms : []; },
+  async listTemplates(kind: TemplateKind) { return { document: templates, sheet: sheetTemplates, form: formTemplates }[kind]; },
   async listFolders() { return folders; },
   async putFolder() { /* demo */ },
   async deleteFolder() { /* demo */ },
@@ -221,7 +243,6 @@ const store = {
 } as unknown as DocsStore;
 
 const root = document.getElementById('app')!;
-const home = params.get('home');
 const { loadSettings } = await import('../../src/client/features.ts');
 await loadSettings(store);
 if (params.has('settings')) {

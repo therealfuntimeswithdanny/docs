@@ -1,4 +1,5 @@
 import { Client } from '@atproto/lex';
+import { plainRecord } from './plainRecord.ts';
 import { SpaceClient, listSpaces, personalspace } from '@atproto/lex-space';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import * as docsSpace from './lexicons/cc/coffeencode/docs/space.ts';
@@ -111,7 +112,7 @@ export class DocsStore {
         const rkey = typeof record.rkey === 'string' ? record.rkey
           : typeof record.uri === 'string' ? record.uri.split('/').pop() : undefined;
         if (!rkey || !record.value || typeof record.value !== 'object') return [];
-        return [{ rkey, value: record.value as Record<string, unknown> }];
+        return [{ rkey, value: plainRecord(record.value) }];
       });
       return { records, cursor: body.cursor || undefined };
     } catch (error) { throw wrap(error); }
@@ -136,7 +137,7 @@ export class DocsStore {
     try {
       const response = await space.getRecord(collection as `${string}.${string}.${string}`, rkey);
       const value = (response.body as { value?: unknown }).value;
-      return value && typeof value === 'object' ? value as Record<string, unknown> : undefined;
+      return value && typeof value === 'object' ? plainRecord(value) : undefined;
     } catch (error) {
       if (isNotFound(error)) return undefined;
       throw wrap(error);

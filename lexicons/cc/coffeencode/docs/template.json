@@ -1,0 +1,55 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.docs.template",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A document template in a person's private AT Drive: Docs space. New documents start as a copy of it.",
+      "record": {
+        "type": "object",
+        "required": [
+          "createdAt",
+          "updatedAt",
+          "title",
+          "document"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 5000,
+            "maxGraphemes": 500,
+            "description": "The template's name, mirrored from document.title. Documents made from it start with this title."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 3000,
+            "maxGraphemes": 300,
+            "description": "What the template is for, shown with its name."
+          },
+          "document": {
+            "type": "unknown",
+            "description": "The template's body, in the same pub.leaflet.document shape as cc.coffeencode.docs.document#document. Images are blobs referenced from the blocks."
+          },
+          "source": {
+            "type": "string",
+            "format": "at-uri",
+            "description": "The cc.coffeencode.docs.templateShare record this was saved from, when it began as someone else's public template. Used to credit its author."
+          },
+          "editorHistory": {
+            "type": "unknown",
+            "description": "The editor's undo history, as in cc.coffeencode.docs.document#editorHistory. Never copied to a document or to the public record."
+          }
+        }
+      }
+    }
+  }
+}

@@ -20,6 +20,10 @@ const cases: Array<[string, PageId]> = [
   [`/app/forms/${DID}/3lxyz`, 'respond'],
   ['/app/document/3lxyz', 'document'],
   [`/app/document/${DID}/3lxyz`, 'shared-document'],
+  ['/app/templates/3lxyz', 'template'],
+  ['/app/templates/meeting-notes', 'template'],
+  ['/app/templates/3lxyz/edit', 'template-edit'],
+  [`/app/templates/${DID}/3lxyz`, 'shared-template'],
   ['/app/settings', 'settings'],
   ['/app/login', 'login'],
 ];
@@ -32,7 +36,7 @@ test('every path of the app maps to its own page', () => {
 });
 
 test('unknown paths under /app go back to /app; other paths are not the app', () => {
-  for (const path of ['/app/nope', '/app/document', '/app/docs/extra', '/app/docs.html', '/app/document/a/b/c']) {
+  for (const path of ['/app/nope', '/app/document', '/app/docs/extra', '/app/docs.html', '/app/document/a/b/c', '/app/templates', '/app/templates/3lxyz/nope']) {
     assert.deepEqual(routeFor(path), { redirect: '/app' }, path);
   }
   assert.equal(routeFor('/'), undefined);

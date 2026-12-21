@@ -23,6 +23,7 @@ export const editorMarkup = `
       <button type="button" class="doc-bar__icon" data-action="preview" aria-pressed="false" title="Preview" aria-label="Preview"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
       <button type="button" class="doc-bar__icon doc-bar__comments" data-action="comments" data-doc-comments-button hidden aria-pressed="false" title="Comments" aria-label="Comments"><i class="fa-regular fa-comment" aria-hidden="true"></i><span class="doc-bar__badge" data-doc-comments-count hidden></span></button>
       <button type="button" class="doc-bar__share" data-action="share" title="Share" aria-haspopup="dialog"><i class="fa-solid fa-lock" data-doc-share-icon aria-hidden="true"></i> Share</button>
+      <button type="button" class="doc-bar__share" data-action="templateDone" data-doc-template-done title="Save and go back to the template" hidden><i class="fa-solid fa-check" aria-hidden="true"></i> Done</button>
       <button type="button" class="doc-bar__avatar" data-doc-account aria-label="Account"><img data-doc-avatar alt="" hidden><i class="fa-solid fa-circle-user" data-doc-avatar-placeholder aria-hidden="true"></i></button>
     </div>
   </header>

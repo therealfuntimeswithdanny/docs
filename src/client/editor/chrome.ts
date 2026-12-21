@@ -32,6 +32,7 @@ export const MENUS: Menu[] = [
     'separator',
     { id: 'newDocument', label: 'New document', icon: 'fa-solid fa-file-circle-plus' },
     { id: 'makeCopy', label: 'Make a copy', icon: 'fa-solid fa-copy' },
+    { id: 'saveAsTemplate', label: 'Save as template…', icon: 'fa-solid fa-shapes' },
     { id: 'openDocuments', label: 'Open all documents', icon: 'fa-solid fa-folder-open' },
     'separator',
     { id: 'import', label: 'Import Markdown or Word…', icon: 'fa-solid fa-file-import' },
@@ -149,6 +150,16 @@ export function withEmbedMenu(menus: Menu[]): Menu[] {
     { id: 'embed', label: 'Website embed', icon: 'fa-solid fa-window-restore' },
   ] };
   return tidy.flatMap((menu) => (menu.id === 'insert' ? [menu, embed] : [menu]));
+}
+
+// The menus for editing a template, which has no sharing, folder, tags,
+// versions or copies of its own.
+export function templateMenus(menus: Menu[]): Menu[] {
+  const unused = ['share', 'moveToFolder', 'tags', 'saveVersion', 'versionHistory', 'makeCopy', 'saveAsTemplate'];
+  return unused.reduce(withoutMenuItem, menus).map((menu) => ({
+    ...menu,
+    items: menu.items.map((item) => (item !== 'separator' && item.id === 'delete' ? { ...item, label: 'Delete template…' } : item)),
+  }));
 }
 
 // The menus without one item, and without a separator it leaves at the start

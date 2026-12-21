@@ -1,5 +1,6 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { loadProfile } from './auth.ts';
+import { mapBlobs } from './blobs.ts';
 import { documentToHtml, hydratePreviewImages } from './editor/preview.ts';
 import { hydrateEmbeds } from './editor/socialEmbed.ts';
 import { fillAvatars, pageText, showPart } from './pageText.ts';
@@ -39,16 +40,6 @@ function notFound(root: HTMLElement) {
   showPart(root, 'missing');
   document.title = root.querySelector<HTMLElement>('[data-part="missing"]')!.dataset.title ?? document.title;
   root.setAttribute('data-shared-ready', '');
-}
-
-// Walks a record and swaps every blob for whatever `replace` returns.
-async function mapBlobs(value: unknown, replace: (blob: Record<string, unknown>) => Promise<unknown>): Promise<unknown> {
-  if (Array.isArray(value)) return Promise.all(value.map((item) => mapBlobs(item, replace)));
-  if (!value || typeof value !== 'object') return value;
-  const object = value as Record<string, unknown>;
-  if (object.$type === 'blob') return replace(object);
-  const entries = await Promise.all(Object.entries(object).map(async ([key, item]) => [key, await mapBlobs(item, replace)] as const));
-  return Object.fromEntries(entries);
 }
 
 async function makeCopy(session: OAuthSession, shared: SharedDocument): Promise<string> {
@@ -190,7 +181,7 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
 }
 
 // Fonts and images loaded (or a few seconds passed), so the screenshot is complete.
-async function whenReady(root: HTMLElement) {
+export async function whenReady(root: HTMLElement) {
   const images = [...root.querySelectorAll('img')].map((img) => new Promise<void>((resolve) => {
     if (img.complete && img.naturalWidth) { resolve(); return; }
     img.addEventListener('load', () => resolve(), { once: true });

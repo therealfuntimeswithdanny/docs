@@ -109,6 +109,118 @@ export function promptDialog(message: string, value = '', options: PromptOptions
   }, message);
 }
 
+// A question with more than one way to go ahead: resolves with the chosen
+// value, or undefined if cancelled. Cancel is focused first.
+export function choiceDialog<T extends string>(message: string, choices: Array<{ value: T; label: string; danger?: boolean }>, options: DialogOptions = {}): Promise<T | undefined> {
+  return open<T | undefined>(undefined, options, (card, finish) => {
+    const actions = make('div', 'doc-dialog__actions app-dialog__choices');
+    const cancel = button(options.cancelLabel ?? 'Cancel', '');
+    cancel.addEventListener('click', () => finish(undefined));
+    actions.append(cancel);
+    for (const choice of choices) {
+      const pick = button(choice.label, choice.danger ? 'app-dialog__danger' : '');
+      pick.addEventListener('click', () => finish(choice.value));
+      actions.append(pick);
+    }
+    card.append(actions);
+    return cancel;
+  }, message);
+}
+
+// Asks for a name and an optional description. The name can't be empty.
+export function detailsDialog(message: string, value: { title: string; description: string }, options: DialogOptions & { titleMax: number; descriptionMax: number }): Promise<{ title: string; description: string } | null> {
+  return open<{ title: string; description: string } | null>(null, options, (card, finish, ids) => {
+    const form = make('form', 'app-dialog__form');
+    const field = (label: string, input: HTMLInputElement | HTMLTextAreaElement, max: number, initial: string) => {
+      const row = make('label', 'app-dialog__field');
+      input.className = 'app-dialog__input';
+      input.maxLength = max;
+      input.value = initial;
+      input.autocomplete = 'off';
+      row.append(make('span', '', label), input);
+      return row;
+    };
+    const name = make('input', '');
+    name.type = 'text';
+    name.required = true;
+    const description = make('textarea', '');
+    description.rows = 3;
+    const actions = make('div', 'doc-dialog__actions');
+    const cancel = button(options.cancelLabel ?? 'Cancel', '');
+    const confirm = button(options.confirmLabel ?? 'Save', 'button--primary', 'submit');
+    cancel.addEventListener('click', () => finish(null));
+    name.addEventListener('input', () => name.setCustomValidity(''));
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!name.value.trim()) { name.setCustomValidity('Enter a name.'); name.reportValidity(); return; }
+      finish({ title: name.value.trim(), description: description.value.trim() });
+    });
+    actions.append(cancel, confirm);
+    form.append(field('Name', name, options.titleMax, value.title), field('Description (optional)', description, options.descriptionMax, value.description), actions);
+    form.setAttribute('aria-describedby', ids.message);
+    card.append(form);
+    return name;
+  }, message);
+}
+
+// Shows a link with a button that copies it.
+export function linkDialog(message: string, url: string, options: DialogOptions = {}): Promise<void> {
+  return open<void>(undefined, options, (card, finish, ids) => {
+    const input = make('input', 'app-dialog__input');
+    input.type = 'text';
+    input.readOnly = true;
+    input.value = url;
+    input.setAttribute('aria-labelledby', ids.message);
+    input.addEventListener('focus', () => input.select());
+    const status = make('p', 'app-dialog__note');
+    status.setAttribute('role', 'status');
+    const actions = make('div', 'doc-dialog__actions');
+    const done = button('Done', '');
+    const copy = button('Copy link', 'button--primary');
+    done.addEventListener('click', () => finish());
+    copy.addEventListener('click', () => {
+      void navigator.clipboard.writeText(url).then(
+        () => { status.textContent = 'Link copied.'; },
+        () => { status.textContent = 'Couldn\'t copy it. Select the link above and copy it yourself.'; input.focus(); },
+      );
+    });
+    actions.append(done, copy);
+    card.append(input, status, actions);
+    return copy;
+  }, message);
+}
+
+// A message at the bottom of the page that goes away by itself, with an
+// optional link. It waits while the pointer or focus is on it.
+export function toast(message: string, link?: { label: string; href: string }) {
+  document.querySelector('.app-toast')?.remove();
+  const box = make('div', 'app-toast');
+  box.setAttribute('role', 'status');
+  document.body.append(box);
+  box.append(make('span', '', message));
+  if (link) {
+    const anchor = make('a', '', link.label);
+    anchor.href = link.href;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener';
+    box.append(anchor);
+  }
+  const close = make('button', 'app-toast__close');
+  close.type = 'button';
+  close.setAttribute('aria-label', 'Close');
+  close.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
+  close.addEventListener('click', () => box.remove());
+  box.append(close);
+  let timer = 0;
+  const start = () => { window.clearTimeout(timer); timer = window.setTimeout(() => box.remove(), 10_000); };
+  const hold = () => window.clearTimeout(timer);
+  box.addEventListener('pointerenter', hold);
+  box.addEventListener('pointerleave', start);
+  box.addEventListener('focusin', hold);
+  box.addEventListener('focusout', start);
+  start();
+}
+
 // The questions every page asks before signing out.
 export const confirmSignOut = (accountLabel?: string) =>
   confirmDialog(accountLabel ? `You'll be signed out of ${accountLabel}.` : 'You\'ll be signed out of AT Drive.', { title: 'Sign out?', confirmLabel: 'Sign out' });

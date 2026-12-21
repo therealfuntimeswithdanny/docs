@@ -5,7 +5,7 @@
     "main": {
       "type": "permission-set",
       "title": "AT Drive: Docs",
-      "detail": "Keep your documents, spreadsheets, versions and dictionary, share documents and spreadsheets, comment on shared documents, and keep folders and tags.",
+      "detail": "Keep your documents, spreadsheets, versions and dictionary, share documents and spreadsheets, comment on shared documents, keep and publish templates, and keep folders and tags.",
       "permissions": [
         {
           "type": "permission",
@@ -19,6 +19,8 @@
             "cc.coffeencode.docs.sheet",
             "cc.coffeencode.docs.document",
             "cc.coffeencode.docs.version",
+            "cc.coffeencode.docs.template",
+            "cc.coffeencode.docs.templateShare",
             "cc.coffeencode.docs.sheetVersion",
             "cc.coffeencode.docs.dictionary",
             "cc.coffeencode.docs.share",

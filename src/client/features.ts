@@ -64,7 +64,12 @@ export function saveSettings(store: DocsStore, next: Settings): Promise<void> {
   applyTheme(next.theme);
   const run = saving.then(async () => {
     try {
-      await store.putSettings({ theme: next.theme, features: next.features, updatedAt: new Date().toISOString() });
+      await store.putSettings({
+        theme: next.theme,
+        features: next.features,
+        ...(next.hideTemplates ? { hideTemplates: true } : {}),
+        updatedAt: new Date().toISOString(),
+      });
       writeCache(store.did, next);
     } catch (error) {
       if (current === next) { current = previous; applyTheme(previous.theme); }

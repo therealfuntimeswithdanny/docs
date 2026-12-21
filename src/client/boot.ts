@@ -12,13 +12,14 @@ import type { FeatureId } from '../shared/features.ts';
 import type { PageId } from '../shared/pages.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
 import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
+import { SHARED_TEMPLATE_ROUTE, TEMPLATE_EDIT_ROUTE, TEMPLATE_ROUTE } from '../shared/templates.ts';
 
 // Start-up for every page of the app. Each page is its own HTML file with its
 // own entry script (src/client/pages/{id}.ts), which calls boot() with the
 // page's id (see shared/pages.ts). boot() restores the session (or finishes
 // signing in), then mounts that one page. Without a session, every page sends
-// you to the sign-in page at /app/login, except shared documents and
-// spreadsheets (anyone can read them) and the page for answering a form,
+// you to the sign-in page at /app/login, except shared documents,
+// spreadsheets and templates (anyone can read them) and the page for answering a form,
 // which has its own sign-in.
 //
 // The OAuth callback always comes back to /app, so whichever page that is
@@ -35,7 +36,9 @@ const showImporting = () => root.replaceChildren(document.querySelector<HTMLTemp
 
 // The alpha or beta feature a page belongs to. While it's off, the page says
 // where to turn it on.
-const PAGE_FEATURE: Partial<Record<PageId, FeatureId>> = { sheets: 'sheets', sheet: 'sheets', forms: 'forms', form: 'forms' };
+const PAGE_FEATURE: Partial<Record<PageId, FeatureId>> = {
+  sheets: 'sheets', sheet: 'sheets', forms: 'forms', form: 'forms', template: 'templates', 'template-edit': 'templates',
+};
 
 // What the sign-in page is asked to say beyond its usual text, kept across the
 // jump to it from another page: an id of a message in login.html, or an error.
@@ -79,13 +82,20 @@ async function showShared(page: PageId, session?: OAuthSession) {
     await mountSharedSheet({ root, did: match[1], rkey: decodeURIComponent(match[2]), session, og });
     return;
   }
+  if (page === 'shared-template') {
+    const match = here().match(SHARED_TEMPLATE_ROUTE);
+    if (!match) { window.location.replace(APP_PATH); return; }
+    const { mountSharedTemplate } = await import('./templates/shared.ts');
+    await mountSharedTemplate({ root, did: match[1], rkey: decodeURIComponent(match[2]), session, og });
+    return;
+  }
   const match = here().match(SHARED_ROUTE);
   if (!match) { window.location.replace(APP_PATH); return; }
   const { mountShared } = await import('./shared.ts');
   await mountShared({ root, did: match[1], rkey: decodeURIComponent(match[2]), session, og });
 }
 
-const isShared = (page: PageId) => page === 'shared-document' || page === 'shared-sheet';
+const isShared = (page: PageId) => page === 'shared-document' || page === 'shared-sheet' || page === 'shared-template';
 
 // The page for answering a form. It has its own sign-in, which asks for less
 // than AT Drive does.
@@ -136,6 +146,20 @@ async function showApp(page: PageId, session: OAuthSession) {
     document.body.classList.add('is-editor');
     const { mountEditor } = await import('./editor/index.ts');
     await mountEditor({ ...common, rkey });
+    return;
+  }
+  if (page === 'template') {
+    const rkey = recordKey(TEMPLATE_ROUTE);
+    if (!rkey) return;
+    const { mountTemplate } = await import('./templates/page.ts');
+    await mountTemplate({ root, store, rkey });
+    return;
+  }
+  if (page === 'template-edit') {
+    const rkey = recordKey(TEMPLATE_EDIT_ROUTE);
+    if (!rkey) return;
+    const { mountEditor } = await import('./editor/index.ts');
+    await mountEditor({ ...common, rkey, template: true });
     return;
   }
   if (page === 'sheet') {
@@ -202,8 +226,12 @@ export async function boot(page: PageId) {
       if (target !== here()) { window.location.replace(target); return; }
       window.history.replaceState(null, '', target);
     } else if (page === 'login') {
-      // Already signed in on the sign-in page: go where it was headed.
-      window.location.replace(loginTarget(window.location.search, window.location.origin).next);
+      // Already signed in on the sign-in page: go where it was headed. But a
+      // sign-in made only to answer a form can't open AT Drive, so going there
+      // would come straight back here: ask for the full one.
+      const target = loginTarget(window.location.search, window.location.origin);
+      if (target.authType === 'full' && !await hasDriveAccess(session)) { showSignIn({ notice: 'forms-only' }); return; }
+      window.location.replace(target.next);
       return;
     } else {
       // Drop any OAuth callback parameters, keeping the page's own (?tab=…).

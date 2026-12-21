@@ -14,5 +14,7 @@ export * as sheetShare from "./docs/sheetShare.ts";
 export * as sheetVersion from "./docs/sheetVersion.ts";
 export * as space from "./docs/space.ts";
 export * as tag from "./docs/tag.ts";
+export * as template from "./docs/template.ts";
+export * as templateShare from "./docs/templateShare.ts";
 export * as version from "./docs/version.ts";
 export * as video from "./docs/video.ts";

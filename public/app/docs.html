@@ -39,6 +39,17 @@
           <a class="home__tab" href="/app/sheets" data-home-tab="sheets" data-feature="sheets" hidden><i class="fa-solid fa-table" aria-hidden="true"></i> Sheets <span data-stage="sheets"></span></a>
           <a class="home__tab" href="/app/forms" data-home-tab="forms" data-feature="forms" hidden><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Forms <span data-stage="forms"></span></a>
         </nav>
+        <section class="templates" data-templates data-feature="templates" aria-labelledby="templates-title" hidden>
+          <h2 class="templates__head" id="templates-title">
+            <button type="button" class="templates__toggle" data-templates-toggle aria-expanded="true" aria-controls="templates-body"><i class="fa-solid fa-chevron-down" aria-hidden="true"></i> Templates</button>
+            <span data-stage="templates"></span>
+          </h2>
+          <div id="templates-body" data-templates-body>
+            <p class="templates__note" data-templates-status role="status" hidden></p>
+            <ul class="templates__row" data-templates-row></ul>
+            <p class="templates__note" data-templates-hint hidden>To add your own, open a document and choose File, then Save as template.</p>
+          </div>
+        </section>
         <nav class="home__crumbs" data-home-crumbs aria-label="Folder path" hidden></nav>
         <div class="home__head">
           <h1 data-home-heading>Your documents</h1>

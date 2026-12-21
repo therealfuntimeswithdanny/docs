@@ -1,11 +1,14 @@
 import config from '../../app.config.json' with { type: 'json' };
-import { pageAsset } from '../shared/pages.ts';
+import { pageAsset, type PageId } from '../shared/pages.ts';
 import {
   fetchSharedDocument, previewImagePath, sharedPath, shareDescription,
 } from '../shared/share.ts';
 import {
   fetchSharedSheet, sharedSheetPath, sheetPreviewImagePath, sheetShareDescription,
 } from '../shared/sheetShare.ts';
+import {
+  fetchSharedTemplate, sharedTemplatePath, type SharedTemplate, templatePreviewImagePath, templateShareDescription,
+} from '../shared/templates.ts';
 
 // Shared documents, as the Worker serves them:
 // - /app/document/{did}/{rkey} is that page's HTML with link preview tags (title,
@@ -15,7 +18,8 @@ import {
 //   its ?view=og layout, and R2 keeps one image per record version (CID),
 //   under sessions/{the shared page's URL without https://}/{cid}.png.
 // Shared spreadsheets work the same way, at /app/sheets/{did}/{rkey} and
-// /og/sheet/{did}/{rkey}.png.
+// /og/sheet/{did}/{rkey}.png, and published templates at
+// /app/templates/{did}/{rkey} and /og/template/{did}/{rkey}.png.
 
 export type ShareEnv = { ASSETS: Fetcher; BROWSER?: BrowserRun; PREVIEWS?: R2Bucket };
 
@@ -31,13 +35,14 @@ export const inlineJson = (value: unknown) => JSON.stringify(value)
   .replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')
   .replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 
-export type ShareKind = 'document' | 'sheet';
+export type ShareKind = 'document' | 'sheet' | 'template';
 
 // What the Worker needs to know about one shared record, of either kind.
 type Shared = { did: string; rkey: string; cid?: string; title: string } & Record<string, unknown>;
 
 type KindInfo = {
   siteName: string;
+  page: PageId;
   fetch: (did: string, rkey: string) => Promise<Shared | undefined>;
   describe: (shared: Shared) => string;
   path: (did: string, rkey: string) => string;
@@ -49,6 +54,7 @@ const SHEETS_NAME = 'AT Drive: Sheets';
 const KINDS: Record<ShareKind, KindInfo> = {
   document: {
     siteName: config.name,
+    page: 'shared-document',
     fetch: fetchSharedDocument,
     describe: (shared) => shareDescription(shared.document as Record<string, unknown>) || `A document shared with ${config.name}.`,
     path: sharedPath,
@@ -56,10 +62,19 @@ const KINDS: Record<ShareKind, KindInfo> = {
   },
   sheet: {
     siteName: SHEETS_NAME,
+    page: 'shared-sheet',
     fetch: fetchSharedSheet,
     describe: (shared) => sheetShareDescription(shared.workbook as Record<string, unknown>) || `A spreadsheet shared with ${SHEETS_NAME}.`,
     path: sharedSheetPath,
     imagePath: sheetPreviewImagePath,
+  },
+  template: {
+    siteName: config.name,
+    page: 'shared-template',
+    fetch: fetchSharedTemplate,
+    describe: (shared) => templateShareDescription(shared as unknown as SharedTemplate) || `A document template made with ${config.name}.`,
+    path: sharedTemplatePath,
+    imagePath: templatePreviewImagePath,
   },
 };
 
@@ -95,7 +110,7 @@ export async function sharedPage(env: ShareEnv, request: Request, did: string, r
   const info = KINDS[kind];
   const [shared, shell] = await Promise.all([
     info.fetch(did, rkey).catch(() => undefined),
-    env.ASSETS.fetch(new Request(new URL(pageAsset(kind === 'sheet' ? 'shared-sheet' : 'shared-document'), url), request)),
+    env.ASSETS.fetch(new Request(new URL(pageAsset(info.page), url), request)),
   ]);
   const data = shared ? { ...shared } : null;
   let rewriter = new HTMLRewriter().on('head', {

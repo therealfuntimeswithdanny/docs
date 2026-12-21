@@ -17,6 +17,7 @@ import { isSheetImportable, SHEET_IMPORT_ACCEPT } from './sheets/files.ts';
 import { copyOfRecord } from './copy.ts';
 import { featureOn, stageTag } from './features.ts';
 import type { FeatureId } from '../shared/features.ts';
+import { mountTemplateRow } from './templates/row.ts';
 import { pageFor } from '../shared/pages.ts';
 import { documentText, highlightHtml, parseQuery, searchDocument, type SearchQuery } from './search.ts';
 import { createTid, errorMessage, PermissionError, type DocsStore, type StoredRecord } from './store.ts';
@@ -818,6 +819,10 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     }
   };
   render();
+  // The Templates row is only in the Documents page's HTML. It loads by itself,
+  // so the documents never wait for it.
+  const templates = root.querySelector<HTMLElement>('[data-templates]');
+  if (templates && featureOn('templates')) void mountTemplateRow(templates, store);
   await load();
   // Back from a document can show this page just as it was left, from the
   // browser's memory: list again, since titles and dates may have changed.

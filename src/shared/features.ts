@@ -10,7 +10,7 @@
 // and opening a shared link work for everyone, whatever the owner has chosen.
 
 export type Stage = 'off' | 'alpha' | 'beta' | 'on';
-export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds';
+export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates';
 export type Theme = 'system' | 'light' | 'dark';
 
 export type Feature = { id: FeatureId; name: string; icon: string; description: string };
@@ -47,6 +47,12 @@ export const FEATURES: Feature[] = [
     icon: 'fa-solid fa-photo-film',
     description: 'Embed posts and videos from X, Facebook, YouTube and Mastodon in a document, from an Embed menu or by pasting a link. X, Facebook and YouTube load only when a reader clicks.',
   },
+  {
+    id: 'templates',
+    name: 'Templates in AT Docs',
+    icon: 'fa-solid fa-shapes',
+    description: 'Save a document as a template and start new documents from it, or from a few ready-made ones. Templates are private unless you publish one, which gives it a public link.',
+  },
 ];
 
 const STAGES: Stage[] = ['off', 'alpha', 'beta', 'on'];
@@ -60,8 +66,9 @@ export function stagesFrom(config: unknown): Record<FeatureId, Stage> {
   return Object.fromEntries(FEATURES.map(({ id }) => [id, isStage(raw[id]) ? raw[id] : 'off'])) as Record<FeatureId, Stage>;
 }
 
-export type Settings = { theme: Theme; features: FeatureId[] };
-export const DEFAULT_SETTINGS: Settings = { theme: 'system', features: [] };
+// hideTemplates: the Templates row above the document list is closed.
+export type Settings = { theme: Theme; features: FeatureId[]; hideTemplates: boolean };
+export const DEFAULT_SETTINGS: Settings = { theme: 'system', features: [], hideTemplates: false };
 
 export const themeFrom = (value: unknown): Theme => (value === 'light' || value === 'dark' ? value : 'system');
 
@@ -69,7 +76,7 @@ export const themeFrom = (value: unknown): Theme => (value === 'light' || value 
 export function settingsFrom(value: unknown): Settings {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const features = Array.isArray(raw.features) ? [...new Set(raw.features.filter(isFeatureId))] : [];
-  return { theme: themeFrom(raw.theme), features };
+  return { theme: themeFrom(raw.theme), features, hideTemplates: raw.hideTemplates === true };
 }
 
 export function isEnabled(id: FeatureId, stages: Record<FeatureId, Stage>, settings: Settings): boolean {

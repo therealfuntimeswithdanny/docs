@@ -1,4 +1,4 @@
-import { confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog } from '../dialog.ts';
+import { confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog, toast } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
 import { dropCursor } from 'prosemirror-dropcursor';
 import { gapCursor } from 'prosemirror-gapcursor';
@@ -13,12 +13,14 @@ import {
 import { EditorView } from 'prosemirror-view';
 import { APP_NAME } from '../config.ts';
 import { copyOfRecord } from '../copy.ts';
-import { APP_PATH, documentPath, takeNewDocumentFolder } from '../routes.ts';
+import { APP_PATH, DOCS_PATH, documentPath, takeNewDocumentFolder } from '../routes.ts';
+import { askTemplateDetails, deleteTemplate, templateBackupKey } from '../templates/actions.ts';
+import { cleanDescription, newTemplateRecord, parseTemplateUri, templatePath } from '../../shared/templates.ts';
 import { createFolder, createTag, docFolder, docTags, folderAncestors, folderFrom, nextTagColor, showFolderPicker, showTagPicker, tagChip, tagFrom, type Folder, type Tag } from '../organize.ts';
 import { draftEscapeHtml } from '../html.ts';
 import { createTid, errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
 import {
-  buildMenubar, isMac, keyLabel, MENUS, renderShortcutList, showContextMenu, showTablePicker, withEmbedMenu, withoutMenuItem, type MenuState,
+  buildMenubar, isMac, keyLabel, MENUS, renderShortcutList, showContextMenu, showTablePicker, templateMenus, withEmbedMenu, withoutMenuItem, type MenuState,
 } from './chrome.ts';
 import { featureOn } from '../features.ts';
 import {
@@ -62,21 +64,28 @@ export type EditorPageOptions = {
   onSignOut: () => void;
   // A file to import into this (new) document as soon as it opens.
   importFile?: File;
+  // The record is a template (cc.coffeencode.docs.template), not a document.
+  // It has no sharing, comments, folder, tags or version history here;
+  // publishing is on the template's own page.
+  template?: boolean;
 };
 
-export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile: fileToImport }: EditorPageOptions) {
+export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile: fileToImport, template: isTemplate = false }: EditorPageOptions) {
   const did = store.did;
   root.innerHTML = editorMarkup;
   const page = root.querySelector<HTMLElement>('[data-doc-editor]')!;
   // Sharing is a beta feature. Switched off, the Share menu item is gone and
   // the Share button shows only on a document that's already shared, so it
   // can still be unshared; its public copy keeps up with each save.
-  const sharingOn = featureOn('docSharing');
+  const sharingOn = !isTemplate && featureOn('docSharing');
   // Social embeds are a beta feature. The switch only gates adding them (the
   // Embed menu, "/" items and pasted links); ones in a document always show.
   const embedsOn = featureOn('socialEmbeds');
   const shareButton = page.querySelector<HTMLElement>('.doc-bar__share[data-action="share"]');
   if (shareButton) shareButton.hidden = !sharingOn;
+  const templatesOn = !isTemplate && featureOn('templates');
+  const readRecord = () => (isTemplate ? store.getTemplate(rkey) : store.getDocument(rkey));
+  const writeRecord = (record: Record<string, unknown>) => (isTemplate ? store.putTemplate(rkey, record) : store.putDocument(rkey, record));
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => page.querySelector<T>(selector);
 
   const statusEl = $('[data-doc-status]')!;
@@ -131,6 +140,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     // Where the document is filed: a folder and tags, by record key.
     folder: undefined as string | undefined,
     tags: [] as string[],
+    // A template's own fields, which the editor doesn't show but every save
+    // has to keep.
+    templateFields: {} as Record<string, unknown>,
   };
 
   // --- Blob display ---
@@ -516,6 +528,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     },
     newDocument: () => window.open(documentPath(createTid()), '_blank', 'noopener'),
     makeCopy: () => void makeCopy(),
+    saveAsTemplate: () => void saveAsTemplate(),
+    templateDone: () => void leaveTemplate(),
     openDocuments: () => { window.location.assign(APP_PATH); },
     import: () => importInput?.click(),
     downloadPdf: printDocument,
@@ -564,6 +578,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     mastodonPost: () => insertAtom('embed', { service: 'mastodon' }),
     shortcuts: () => shortcutsDialog?.showModal(),
   };
+  if (isTemplate) for (const id of ['share', 'moveToFolder', 'tags', 'comments', 'saveVersion', 'versionHistory', 'makeCopy']) delete actions[id];
+  if (!templatesOn) delete actions.saveAsTemplate;
   const run = (id: string) => {
     const action = actions[id];
     if (action) { action(); return; }
@@ -604,7 +620,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   };
   const handlers = { run, state: menuState };
   const menus = embedsOn ? withEmbedMenu(MENUS) : MENUS;
-  buildMenubar(menubar, handlers, sharingOn ? menus : withoutMenuItem(menus, 'share'));
+  const withTemplates = templatesOn ? menus : withoutMenuItem(menus, 'saveAsTemplate');
+  buildMenubar(menubar, handlers, isTemplate ? templateMenus(menus) : sharingOn ? withTemplates : withoutMenuItem(withTemplates, 'share'));
 
   const slashItems = (): SlashItem[] => {
     const item = (name: string, keywords: string, icon: string, id: string): SlashItem => ({ name, keywords, icon, run: () => run(id) });
@@ -795,7 +812,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const showTitle = (title: string) => {
     // Leave the field alone while it is being typed in.
     if (barTitle && document.activeElement !== barTitle) barTitle.value = title;
-    document.title = `${title || 'Untitled document'} — ${APP_NAME}`;
+    document.title = `${title || (isTemplate ? 'Untitled template' : 'Untitled document')} — ${APP_NAME}`;
   };
   const afterChange = (tr: Transaction, previous: EditorState) => {
     if (tr.docChanged) {
@@ -835,6 +852,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       createdAt: state.createdAt || now,
       updatedAt: now,
       title: content.title,
+      ...state.templateFields,
       document: content,
     };
     if (state.folder) record.folder = state.folder;
@@ -848,7 +866,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
 
   // Local backup: unsynced changes are mirrored to localStorage so losing the
   // session never loses writing. A successful sync clears it.
-  const backupKey = `docs:backup:${did}:${rkey}`;
+  const backupKey = isTemplate ? templateBackupKey(did, rkey) : `docs:backup:${did}:${rkey}`;
   const writeBackup = () => {
     if (state.deleted) return;
     try {
@@ -915,11 +933,13 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       const now = new Date().toISOString();
       state.createdAt = state.createdAt || now;
       const record = documentRecord(now);
-      await store.putDocument(rkey, record);
+      await writeRecord(record);
       state.exists = true;
       state.savedVersion = versionAtStart;
       if (state.version === state.savedVersion) clearBackup();
       const time = new Date().toLocaleTimeString(undefined, { timeStyle: 'short' });
+      // A template's public copy only changes when its owner updates it.
+      if (isTemplate) { setStatus(`Saved at ${time}`); return; }
       // If opening couldn't tell whether the document is shared, check again,
       // so a shared document's public copy keeps up.
       if (!share.known) await share.load();
@@ -958,7 +978,56 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     }
   };
 
+  // Saves this document, then a private template with the same text and
+  // images. The document itself stays as it is.
+  const saveAsTemplate = async () => {
+    const details = await askTemplateDetails({ title: docTitle(view.state.doc), description: '' }, {
+      title: 'Save as template',
+      message: 'This makes a private template you can start new documents from. This document stays as it is, and later changes to it won\'t change the template.',
+      confirmLabel: 'Save template',
+    });
+    if (!details) { view.focus(); return; }
+    try {
+      if (!state.exists || state.version !== state.savedVersion) await sync(true);
+      setStatus('Saving template…');
+      const templateRkey = createTid();
+      await store.putTemplate(templateRkey, newTemplateRecord({ ...details, document: serializeDocument() }, did, new Date().toISOString()));
+      setStatus('All changes saved');
+      toast('Saved as template', { label: 'View template', href: templatePath(templateRkey) });
+    } catch (error) {
+      setStatus(`Could not save the template: ${errorMessage(error)}`);
+    }
+    view.focus();
+  };
+
+  // Done, when editing a template: saves it and goes back to its page.
+  const leaveTemplate = async () => {
+    try {
+      if (state.version !== state.savedVersion) await sync(true);
+      window.location.assign(templatePath(rkey));
+    } catch { /* the status line says why it couldn't be saved */ }
+  };
+
+  const removeTemplate = async () => {
+    try {
+      const deleted = await deleteTemplate(store, rkey, docTitle(view.state.doc) || 'Untitled template', async () => {
+        // As for a document, below: nothing may save it back.
+        state.deleted = true;
+        if (backupTimer) window.clearTimeout(backupTimer);
+        setStatus('Deleting…');
+        await inFlight?.catch(() => {});
+      });
+      if (!deleted) return;
+      state.savedVersion = state.version;
+      window.location.assign(DOCS_PATH);
+    } catch (error) {
+      state.deleted = false;
+      setStatus(errorMessage(error));
+    }
+  };
+
   const deleteDocument = async () => {
+    if (isTemplate) { await removeTemplate(); return; }
     if (!await confirmDialog('This deletes the document and its version history. This cannot be undone.', { title: 'Delete this document?', confirmLabel: 'Delete', danger: true })) return;
     // Stop saving, and let a save that's already under way finish first:
     // otherwise it could write the document, and its shared copy, back after
@@ -1034,12 +1103,20 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     if (typeof value.createdAt === 'string' && !state.createdAt) state.createdAt = value.createdAt;
     initialDoc = docFromLeaflet(value.document);
     initialHistory = value.editorHistory;
+    if (isTemplate) {
+      const description = cleanDescription(value.description);
+      state.templateFields = {
+        ...(description ? { description } : {}),
+        ...(parseTemplateUri(value.source) ? { source: value.source } : {}),
+      };
+      return;
+    }
     state.folder = docFolder(value);
     state.tags = docTags(value);
   };
   try {
     setStatus('Opening your private space…');
-    const remote = await store.getDocument(rkey);
+    const remote = await readRecord();
     const backup = loadBackup();
     if (remote) {
       state.exists = true;
@@ -1054,6 +1131,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     } else if (backup) {
       restoredFromBackup = true;
       hydrate(backup.record);
+    } else if (isTemplate) {
+      // Templates are only made by saving a document as one.
+      throw new Error('it may have been deleted, or it belongs to another account.');
     } else {
       // A new document started from inside a folder on the home page.
       state.folder = takeNewDocumentFolder(rkey);
@@ -1063,8 +1143,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     const gate = $('[data-doc-gate]');
     if (gate) {
       gate.hidden = false;
+      if (isTemplate) gate.querySelector('h2')!.textContent = 'This template couldn\'t be opened';
       const message = gate.querySelector<HTMLElement>('[data-doc-gate-message]');
-      if (message) message.textContent = error instanceof PermissionError ? error.message : `Could not open this document: ${errorMessage(error)}`;
+      if (message) message.textContent = error instanceof PermissionError ? error.message : `Could not open this ${isTemplate ? 'template' : 'document'}: ${errorMessage(error)}`;
     }
     return;
   }
@@ -1177,9 +1258,19 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       visibility.classList.toggle('is-shared', shared === true);
     },
   });
-  // Turning on comments (here or once loaded) loads them; see onCommentsChange.
-  void share.load();
-  void loadOrganize().catch(() => { /* the pickers retry and report it */ });
+  if (isTemplate) {
+    for (const element of [folderButton, tagButton, tagList, commentsButton, $('.doc-bar__actions [data-action="versionHistory"]')]) if (element) element.hidden = true;
+    $('[data-doc-template-done]')!.hidden = false;
+    if (barTitle) { barTitle.placeholder = 'Untitled template'; barTitle.setAttribute('aria-label', 'Template name'); }
+    if (visibility) {
+      visibility.innerHTML = '<i class="fa-solid fa-shapes" aria-hidden="true"></i> Template';
+      visibility.title = 'You are editing a template. If it is public, the public copy changes only when you update it from the template\'s page.';
+    }
+  } else {
+    // Turning on comments (here or once loaded) loads them; see onCommentsChange.
+    void share.load();
+    void loadOrganize().catch(() => { /* the pickers retry and report it */ });
+  }
   versionsPanel?.querySelector('[data-version-close]')?.addEventListener('click', () => {
     page.querySelector('[data-action="versionHistory"]')?.setAttribute('aria-pressed', 'false');
   });
@@ -1276,7 +1367,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   // Back never saved on its own again.
   window.setInterval(() => { if (state.version !== state.savedVersion) void sync(); }, SYNC_INTERVAL_MS);
   window.setInterval(() => {
-    if (state.exists && !state.deleted && !versions.saving) void versions.save('auto');
+    if (!isTemplate && state.exists && !state.deleted && !versions.saving) void versions.save('auto');
   }, VERSION_INTERVAL_MS);
   window.addEventListener('pagehide', () => {
     if (state.version !== state.savedVersion && !state.deleted) writeBackup();

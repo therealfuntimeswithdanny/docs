@@ -23,7 +23,7 @@ Each feature that isn't finished has a stage in [`app.config.json`](app.config.j
 | `beta` | The same, under "Beta features" |
 | `on` | Shipped to everyone; the toggle is gone |
 
-Today AT Sheets and AT Forms are alpha, and sharing documents, merged cells and
+Today AT Sheets, AT Forms and document templates are alpha, and sharing documents, merged cells and
 social embeds are beta; the document editor itself has no flag. A feature that's off is hidden from its
 owner only: answering a form and opening a shared link always work, and
 nothing is deleted. Choices are saved in the `cc.coffeencode.docs.settings`
@@ -49,6 +49,9 @@ in `src/shared/features.ts`.
 - Autosave every 15 seconds, with a local backup in case you go offline.
 - Version history: a version every minute while you write, plus named
   versions you can view and restore.
+- Templates (alpha): save a document as a private template, start documents
+  from it or from a built-in starter, and publish it by link (see
+  [Templates](#templates)).
 - Import Markdown or Word files. Download as PDF (through the print dialog),
   Word, Markdown or a standalone web page.
 
@@ -114,7 +117,8 @@ on your PDS. Its records:
 | `cc.coffeencode.docs.tag` | TID | A tag with a name and color; documents list theirs in `tags` |
 | `cc.coffeencode.docs.sheet` | TID | A spreadsheet: title, `folder`, `tags` and the `workbook` (its sheets, each with cells keyed by address such as `B7`, column widths and frozen panes) |
 | `cc.coffeencode.docs.sheetVersion` | TID | A saved version of one spreadsheet |
-| `cc.coffeencode.docs.settings` | `self` | Settings: `theme` and the alpha and beta `features` turned on |
+| `cc.coffeencode.docs.template` | TID | A document template: title, description, the content, the editor's undo history, and `source` (the public template it was saved from) |
+| `cc.coffeencode.docs.settings` | `self` | Settings: `theme`, the alpha and beta `features` turned on, and `hideTemplates` (the Templates row is closed) |
 | `cc.coffeencode.drive.form` | TID | A form's draft: title, description, items (questions, text, images, sections), settings, `folder`, `tags`, whether it's published, hidden responses and the linked sheet |
 
 Records can't hold floating-point numbers, so each cell keeps what was typed
@@ -211,6 +215,7 @@ record, outside the private space, to your ordinary repo:
 | --- | --- | --- |
 | `cc.coffeencode.docs.share` | the document's rkey | Title and content (no undo history), `allowComments`, `hiddenComments` |
 | `cc.coffeencode.docs.sheetShare` | the spreadsheet's rkey | Title and workbook of a shared spreadsheet |
+| `cc.coffeencode.docs.templateShare` | the template's rkey | Title, description and content of a published template |
 
 Every save updates it while sharing is on. Choosing **Restricted**, or deleting
 the document, deletes it. Version history stays private. Before sharing, the
@@ -247,6 +252,31 @@ Shared spreadsheets work the same way, view only: the link is
 `/app/sheets/{did}/{rkey}`, readers can download it as Excel or CSV and make a
 copy, and the preview image is `/og/sheet/{did}/{rkey}.png`. The description is
 the first few filled cells of the first sheet.
+
+## Templates
+
+**File → Save as template** copies a document into a private
+`cc.coffeencode.docs.template` record; the document itself doesn't change. The
+Documents tab shows templates in a row above the list, followed by the built-in
+starters (`src/client/templates/starters.ts`). Each card's picture is the
+template itself, drawn in the browser, because Browser Run can't read a private
+record. Pictures and embeds are drawn as plain boxes, so the row contacts no
+other service.
+
+| Page | What |
+| --- | --- |
+| `/app/templates/{rkey}` | Your template, or a starter: read it, make a document from it, publish it |
+| `/app/templates/{rkey}/edit` | The template in the editor |
+| `/app/templates/{did}/{rkey}` | A published template. Anyone can read it; using it needs a sign-in |
+
+**Publish as template** writes the public `cc.coffeencode.docs.templateShare`
+record. Unlike a shared document it isn't updated on save, only when the owner
+chooses **Update public template**. Public records are built from a fixed list of
+fields (`src/shared/templates.ts`), so undo history and the like can't leak.
+`title`, `description`, `createdAt` and `updatedAt` are at the top of the record
+so an indexer can list templates without reading their content; there is no
+gallery yet. Images are copied to the account of whoever uses or saves a
+template. The preview image is `/og/template/{did}/{rkey}.png`.
 
 ## Development
 
@@ -289,6 +319,9 @@ AT Drive: Docs deploys as its own Cloudflare Worker with static assets.
    set includes `cc.coffeencode.docs.sheetShare`, so republish after deploying
    this version. People who signed in before need to sign in again to grant
    the new permission; until then sharing a spreadsheet says so.
+   Templates add `cc.coffeencode.docs.template` to the space and
+   `cc.coffeencode.docs.templateShare` to the scopes: publish the lexicons, then
+   deploy, and people sign in again to use them.
    AT Forms adds the `cc.coffeencode.drive.form` collection to the space and
    two new space types (`cc.coffeencode.drive.formSpace` and
    `cc.coffeencode.drive.formResponseSpace`) with their scopes. Its lexicons
@@ -312,6 +345,8 @@ src/client/        browser app (a script per page in pages/, sharing boot.ts)
   editor/          the ProseMirror editor
   store.ts         reads and writes the private space (and share records)
   shared.ts        the public page for a shared document
+  templates/       document templates: row.ts (the Documents tab), page.ts,
+                   shared.ts (the public page), actions.ts, starters.ts
   sheets/          AT Drive: Sheets: engine.ts (formulas), grid.ts, editor.ts,
                    ops.ts (rows, columns, tabs, paste), xlsx.ts and csv.ts,
                    shared.ts (the public page for a shared spreadsheet)

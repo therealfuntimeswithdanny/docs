@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "literal:self",
-      "description": "A person's AT Drive settings, in their private AT Drive space: their theme and the alpha and beta features they have turned on.",
+      "description": "A person's AT Drive settings, in their private AT Drive space: their theme, whether the Templates row is closed, and the alpha and beta features they have turned on.",
       "record": {
         "type": "object",
         "required": ["updatedAt"],
@@ -18,8 +18,12 @@
           "features": {
             "type": "array",
             "maxLength": 100,
-            "items": { "type": "string", "maxLength": 100, "knownValues": ["docSharing", "sheets", "forms", "cellMerging", "socialEmbeds"] },
+            "items": { "type": "string", "maxLength": 100, "knownValues": ["docSharing", "sheets", "forms", "cellMerging", "socialEmbeds", "templates"] },
             "description": "Alpha and beta features this person has turned on. Features that have shipped to everyone, or are switched off, ignore it."
+          },
+          "hideTemplates": {
+            "type": "boolean",
+            "description": "Whether the Templates row above the document list is closed. Missing means it is open."
           },
           "updatedAt": { "type": "string", "format": "datetime" }
         }

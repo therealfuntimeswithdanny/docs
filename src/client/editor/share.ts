@@ -10,7 +10,10 @@ import { SHEET_SHARE_COLLECTION, sharedSheetPath } from '../../shared/sheetShare
 // Restricted deletes it. With Anyone with the link, the role is Viewer or
 // Commenter (allowComments on the record: readers may then comment).
 
-export const shareDialogFor = (kind: ShareKind) => `
+// Templates are published from their own page, not from this dialog.
+type DialogKind = Exclude<ShareKind, 'template'>;
+
+export const shareDialogFor = (kind: DialogKind) => `
   <dialog class="doc-dialog share-dialog" data-share-dialog aria-labelledby="share-dialog-title">
     <div class="doc-dialog__card share-dialog__card">
       <section data-share-main>
@@ -69,7 +72,7 @@ export const shareDialogMarkup = shareDialogFor('document');
 
 export type ShareOptions = {
   // A spreadsheet shares its workbook (currentDocument returns it) and has no comments.
-  kind?: ShareKind;
+  kind?: DialogKind;
   store: DocsStore;
   rkey: string;
   page: HTMLElement;

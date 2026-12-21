@@ -1,5 +1,6 @@
 import { SHARED_ROUTE } from './share.ts';
 import { SHARED_SHEET_ROUTE } from './sheetShare.ts';
+import { SHARED_TEMPLATE_ROUTE, TEMPLATE_EDIT_ROUTE, TEMPLATE_ROUTE } from './templates.ts';
 
 // The app's pages. Each one is its own hand-edited HTML file (public/app.html,
 // or public/app/{id}.html) that loads its own script (src/client/pages/{id}.ts,
@@ -10,7 +11,8 @@ import { SHARED_SHEET_ROUTE } from './sheetShare.ts';
 
 export type PageId =
   | 'all' | 'docs' | 'folders' | 'sheets' | 'forms' | 'settings' | 'login'
-  | 'document' | 'sheet' | 'form' | 'respond' | 'shared-document' | 'shared-sheet';
+  | 'document' | 'sheet' | 'form' | 'respond' | 'shared-document' | 'shared-sheet'
+  | 'template' | 'template-edit' | 'shared-template';
 
 export type Page = {
   id: PageId;
@@ -32,6 +34,9 @@ export const PAGES: Page[] = [
   { id: 'respond', title: 'AT Forms', bodyClass: 'app-shell' },
   { id: 'shared-document', title: 'AT Drive: Docs', bodyClass: 'app-shell' },
   { id: 'shared-sheet', title: 'AT Drive: Sheets', bodyClass: 'app-shell' },
+  { id: 'template', title: 'Template – AT Drive: Docs', bodyClass: 'app-shell is-shared' },
+  { id: 'template-edit', title: 'Edit template – AT Drive: Docs', bodyClass: 'app-shell is-editor' },
+  { id: 'shared-template', title: 'Template – AT Drive: Docs', bodyClass: 'app-shell is-shared' },
 ];
 
 // Where a page's HTML is served: /app for the first page, /app/{id} for the rest.
@@ -42,11 +47,12 @@ export const pageScript = (id: PageId) => `/assets/pages/${id}.js`;
 const RESPOND = /^\/app\/forms\/did:[a-z]+:[a-zA-Z0-9._:%-]+\/[^/]+\/?$/;
 
 // Which page answers a path, if it is a path of the app. The shared
-// document, spreadsheet and form-answer paths (which have a DID and a record
+// document, spreadsheet, template and form-answer paths (which have a DID and a record
 // key) are checked before the one-key editor paths.
 export function pageFor(pathname: string): PageId | undefined {
   if (SHARED_ROUTE.test(pathname)) return 'shared-document';
   if (SHARED_SHEET_ROUTE.test(pathname)) return 'shared-sheet';
+  if (SHARED_TEMPLATE_ROUTE.test(pathname)) return 'shared-template';
   if (RESPOND.test(pathname)) return 'respond';
   if (/^\/app\/?$/.test(pathname)) return 'all';
   if (/^\/app\/docs\/?$/.test(pathname)) return 'docs';
@@ -58,5 +64,7 @@ export function pageFor(pathname: string): PageId | undefined {
   if (/^\/app\/document\/[^/]+\/?$/.test(pathname)) return 'document';
   if (/^\/app\/sheets\/[^/]+\/?$/.test(pathname)) return 'sheet';
   if (/^\/app\/forms\/[^/]+\/?$/.test(pathname)) return 'form';
+  if (TEMPLATE_EDIT_ROUTE.test(pathname)) return 'template-edit';
+  if (TEMPLATE_ROUTE.test(pathname)) return 'template';
   return undefined;
 }

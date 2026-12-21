@@ -7,6 +7,7 @@ import { FormSpaces } from './forms/spaces.ts';
 import { cdnBlobUrl, isPublicBlob } from '../shared/cdn.ts';
 import { previewImagePath, SHARE_COLLECTION } from '../shared/share.ts';
 import { SHEET_SHARE_COLLECTION, sheetPreviewImagePath } from '../shared/sheetShare.ts';
+import { TEMPLATE_COLLECTION, TEMPLATE_SHARE_COLLECTION, templatePreviewImagePath } from '../shared/templates.ts';
 
 // All of a person's documents live in one private space on their own PDS:
 // at:space/{their did}/cc.coffeencode.docs.space/self, governed by a
@@ -191,6 +192,16 @@ export class DocsStore {
     return record;
   }
 
+  // --- Templates ---
+  // The public copy of a published one is kept like a shared document's (see
+  // Sharing, below), but only written when its owner publishes or updates it.
+  listTemplates() { return this.listAll(TEMPLATE_COLLECTION); }
+  getTemplate(rkey: string) { return this.get(TEMPLATE_COLLECTION, rkey); }
+  putTemplate(rkey: string, record: Record<string, unknown>) {
+    return this.put({ ...record, $type: TEMPLATE_COLLECTION }, rkey);
+  }
+  deleteTemplate(rkey: string) { return this.remove(TEMPLATE_COLLECTION, rkey); }
+
   // --- Spreadsheets ---
   listSheets() { return this.listAll(SHEET_COLLECTION); }
   getSheet(rkey: string) { return this.get(SHEET_COLLECTION, rkey); }
@@ -353,7 +364,8 @@ export class DocsStore {
   }
 
   // A document's public copy is a cc.coffeencode.docs.share record; a
-  // spreadsheet's is a cc.coffeencode.docs.sheetShare record.
+  // spreadsheet's is a cc.coffeencode.docs.sheetShare record, and a template's
+  // a cc.coffeencode.docs.templateShare record.
   async getShare(rkey: string, kind: ShareKind = 'document'): Promise<Record<string, unknown> | undefined> {
     const result = await this.repoCall('GET', 'com.atproto.repo.getRecord', { repo: this.did, collection: shareCollection(kind), rkey });
     const value = result?.value;
@@ -368,8 +380,7 @@ export class DocsStore {
   async deleteShare(rkey: string, kind: ShareKind = 'document') {
     await this.repoCall('POST', 'com.atproto.repo.deleteRecord', { repo: this.did, collection: shareCollection(kind), rkey });
     // Ask the AT Drive server to drop its link preview images too (best effort).
-    const image = kind === 'sheet' ? sheetPreviewImagePath(this.did, rkey) : previewImagePath(this.did, rkey);
-    void fetch(image, { method: 'DELETE' }).catch(() => {});
+    void fetch(SHARES[kind].image(this.did, rkey), { method: 'DELETE' }).catch(() => {});
   }
 
   // --- Blobs ---
@@ -435,8 +446,13 @@ export class DocsStore {
   }
 }
 
-export type ShareKind = 'document' | 'sheet';
-const shareCollection = (kind: ShareKind) => (kind === 'sheet' ? SHEET_SHARE_COLLECTION : SHARE_COLLECTION);
+export type ShareKind = 'document' | 'sheet' | 'template';
+const SHARES: Record<ShareKind, { collection: string; image: (did: string, rkey: string) => string }> = {
+  document: { collection: SHARE_COLLECTION, image: previewImagePath },
+  sheet: { collection: SHEET_SHARE_COLLECTION, image: sheetPreviewImagePath },
+  template: { collection: TEMPLATE_SHARE_COLLECTION, image: templatePreviewImagePath },
+};
+const shareCollection = (kind: ShareKind) => SHARES[kind].collection;
 
 function applyPatch(latest: Record<string, unknown>, patch: Record<string, unknown>) {
   const record: Record<string, unknown> = { ...latest };

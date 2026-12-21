@@ -5,11 +5,11 @@ import {
 } from '../src/shared/features.ts';
 import { themeCss } from '../scripts/theme-css.mjs';
 
-const stages = stagesFrom({ docSharing: 'beta', sheets: 'alpha', forms: 'alpha', cellMerging: 'beta', socialEmbeds: 'beta' });
+const stages = stagesFrom({ docSharing: 'beta', sheets: 'alpha', forms: 'alpha', cellMerging: 'beta', socialEmbeds: 'beta', templates: 'alpha' });
 
 test('stages default to off for missing or unknown values', () => {
-  assert.deepEqual(stagesFrom({ docSharing: 'on', sheets: 'nonsense' }), { docSharing: 'on', sheets: 'off', forms: 'off', cellMerging: 'off', socialEmbeds: 'off' });
-  assert.deepEqual(stagesFrom(undefined), { docSharing: 'off', sheets: 'off', forms: 'off', cellMerging: 'off', socialEmbeds: 'off' });
+  assert.deepEqual(stagesFrom({ docSharing: 'on', sheets: 'nonsense' }), { docSharing: 'on', sheets: 'off', forms: 'off', cellMerging: 'off', socialEmbeds: 'off', templates: 'off' });
+  assert.deepEqual(stagesFrom(undefined), { docSharing: 'off', sheets: 'off', forms: 'off', cellMerging: 'off', socialEmbeds: 'off', templates: 'off' });
 });
 
 test('alpha and beta features start off and follow the person\'s choice', () => {
@@ -29,14 +29,21 @@ test('on ignores the choice; off ignores it too', () => {
 });
 
 test('settings records are read leniently', () => {
-  assert.deepEqual(settingsFrom({ theme: 'dark', features: ['forms', 'forms', 'nope', 3] }), { theme: 'dark', features: ['forms'] });
+  assert.deepEqual(settingsFrom({ theme: 'dark', features: ['forms', 'forms', 'nope', 3] }), { theme: 'dark', features: ['forms'], hideTemplates: false });
   assert.deepEqual(settingsFrom({ theme: 'sepia' }), DEFAULT_SETTINGS);
   assert.deepEqual(settingsFrom(null), DEFAULT_SETTINGS);
 });
 
+test('closing the Templates row is remembered through other changes', () => {
+  const closed = settingsFrom({ theme: 'dark', features: ['templates'], hideTemplates: true });
+  assert.equal(closed.hideTemplates, true);
+  assert.equal(withFeature(closed, 'forms', true).hideTemplates, true);
+  assert.equal(settingsFrom({ hideTemplates: 'yes' }).hideTemplates, false);
+});
+
 test('settings lists features by section', () => {
   assert.deepEqual(togglable(stages, 'beta').map((f) => f.id), ['docSharing', 'cellMerging', 'socialEmbeds']);
-  assert.deepEqual(togglable(stages, 'alpha').map((f) => f.id), ['sheets', 'forms']);
+  assert.deepEqual(togglable(stages, 'alpha').map((f) => f.id), ['sheets', 'forms', 'templates']);
 });
 
 test('dark blocks follow the system unless a theme is forced, without changing specificity', () => {

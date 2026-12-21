@@ -10,7 +10,7 @@
 // and opening a shared link work for everyone, whatever the owner has chosen.
 
 export type Stage = 'off' | 'alpha' | 'beta' | 'on';
-export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging';
+export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds';
 export type Theme = 'system' | 'light' | 'dark';
 
 export type Feature = { id: FeatureId; name: string; icon: string; description: string };
@@ -40,6 +40,12 @@ export const FEATURES: Feature[] = [
     name: 'Merged cells in AT Sheets',
     icon: 'fa-solid fa-arrows-left-right-to-line',
     description: 'Merge a block of cells into one, for titles and grouped headings. Needs AT Sheets turned on. Merges carry over to and from Excel files.',
+  },
+  {
+    id: 'socialEmbeds',
+    name: 'Social embeds in AT Docs',
+    icon: 'fa-solid fa-photo-film',
+    description: 'Embed posts and videos from X, Facebook, YouTube and Mastodon in a document, from an Embed menu or by pasting a link. X, Facebook and YouTube load only when a reader clicks.',
   },
 ];
 

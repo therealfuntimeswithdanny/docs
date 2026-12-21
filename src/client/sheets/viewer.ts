@@ -1,6 +1,7 @@
 import { Engine } from './engine.ts';
 import { Grid } from './grid.ts';
 import type { Workbook } from './model.ts';
+import { ensureFonts } from './webFonts.ts';
 
 // A read-only view of a workbook: the grid and a row of sheet tabs. Used for
 // saved versions and shared spreadsheets.
@@ -44,5 +45,6 @@ export function mountReadOnlyWorkbook(container: HTMLElement, workbook: Workbook
   };
   renderTabs();
   grid.render();
+  void ensureFonts(workbook);
   return { grid, engine, activeTab: () => active };
 }

@@ -1,14 +1,19 @@
 import { DOMParser as PMDOMParser, Fragment, Slice, type Node as PMNode } from 'prosemirror-model';
 import { Plugin, TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
+import { endUndoGroup } from './history.ts';
 import { schema } from './schema.ts';
 
 // Clipboard and drag-and-drop: image files upload into blocks at the cursor
 // (or drop point), Markdown source converts to formatting, and pasted HTML is
 // cleaned up. Images from other sites get copied into the person's own PDS.
 
+export type EmbedForLink = (url: string) => PMNode | Promise<PMNode | undefined> | undefined;
 export type PasteDeps = {
   uploadImages: (files: File[], pos: number, replaceSelection: boolean) => void;
+  // Given a pasted link on an empty line, the embed it should become (or a
+  // promise of one, if it has to be looked up). Left out when embeds are off.
+  embedForLink?: EmbedForLink;
 };
 
 const mediaFiles = (data: DataTransfer | null) => [...(data?.files || [])]
@@ -76,6 +81,47 @@ const markdownSlice = async (text: string): Promise<Slice | undefined> => {
   }
 };
 
+// A link to a post or video, pasted on an empty line, goes in as a link and
+// then turns into its embed: one undo gives the link back, and a link that
+// can't be looked up just stays.
+const pasteEmbed = (view: EditorView, url: string, embedForLink: EmbedForLink): boolean => {
+  const { $from, empty } = view.state.selection;
+  if (!empty || $from.depth !== 1 || $from.parent.type !== schema.nodes.paragraph || $from.parent.content.size) return false;
+  if (!/^https?:\/\/\S+$/i.test(url)) return false;
+  const embed = embedForLink(url);
+  if (!embed) return false;
+  const at = $from.before();
+  const link = view.state.tr.insert(at + 1, schema.text(url, [schema.marks.link.create({ href: url })])).scrollIntoView();
+  view.dispatch(link);
+  view.dispatch(endUndoGroup(view.state));
+
+  const convert = (node: PMNode | undefined) => {
+    if (!node || view.isDestroyed) return;
+    // The line may have moved, or been edited, while the post was looked up.
+    let pos = -1;
+    view.state.doc.forEach((block, offset) => {
+      if (block.type !== schema.nodes.paragraph || block.textContent !== url || block.childCount !== 1) return;
+      if (!schema.marks.link.isInSet(block.firstChild!.marks)) return;
+      if (pos < 0 || Math.abs(offset - at) < Math.abs(pos - at)) pos = offset;
+    });
+    if (pos < 0) return;
+    // Anything typed elsewhere while waiting is an undo step of its own.
+    view.dispatch(endUndoGroup(view.state));
+    const end = pos + url.length + 2;
+    const { from } = view.state.selection;
+    const cursorOnLine = from >= pos && from <= end;
+    const tr = view.state.tr.replaceWith(pos, end, node);
+    const after = pos + node.nodeSize;
+    if (tr.doc.resolve(after).nodeAfter?.type !== schema.nodes.paragraph) tr.insert(after, schema.nodes.paragraph.create());
+    if (cursorOnLine) tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView();
+    view.dispatch(tr);
+    view.dispatch(endUndoGroup(view.state));
+  };
+  if (embed instanceof Promise) void embed.then(convert, () => {});
+  else convert(embed);
+  return true;
+};
+
 export const pastePlugin = (deps: PasteDeps) => new Plugin({
   props: {
     transformPastedHTML: (html) => cleanPastedHtml(html),
@@ -90,6 +136,7 @@ export const pastePlugin = (deps: PasteDeps) => new Plugin({
         deps.uploadImages(files, view.state.selection.from, true);
         return true;
       }
+      if (deps.embedForLink && pasteEmbed(view, text.trim(), deps.embedForLink)) return true;
       const parent = view.state.selection.$from.parent.type.name;
       if (!html && text && parent !== 'code_block' && parent !== 'title' && looksLikeMarkdown(text)) {
         void markdownSlice(text).then((slice) => {

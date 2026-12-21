@@ -1,6 +1,7 @@
 // The spreadsheet editor's static markup. It reuses the document editor's
 // bar, toolbar, side panel and dialogs, so the two look and work alike.
 import { shareDialogFor } from '../editor/share.ts';
+import { FONT_SIZES } from './model.ts';
 import { SHEETS_PATH } from '../routes.ts';
 
 const button = (action: string, icon: string, label: string, extra = '') =>
@@ -46,6 +47,17 @@ export const sheetMarkup = `
         <option value="datetime">Date and time</option>
         <option value="text">Plain text</option>
       </select>
+      <span class="doc-toolbar__sep" aria-hidden="true"></span>
+      <button type="button" class="sheet-font-button" data-sheet-font aria-haspopup="listbox" aria-expanded="false" title="Font"><span data-sheet-font-name>Arial</span><i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>
+      ${button('googleFonts', 'fa-brands fa-google', 'Search Google Fonts')}
+      <span class="doc-toolbar__sep" aria-hidden="true"></span>
+      <span class="sheet-size" role="group" aria-label="Font size">
+        ${button('sizeDown', 'fa-solid fa-minus', 'Decrease font size')}
+        <select class="sheet-size__select" data-sheet-size aria-label="Font size" title="Font size">
+          ${FONT_SIZES.map((size) => `<option${size === 10 ? ' selected' : ''}>${size}</option>`).join('')}
+        </select>
+        ${button('sizeUp', 'fa-solid fa-plus', 'Increase font size')}
+      </span>
       <span class="doc-toolbar__sep" aria-hidden="true"></span>
       ${button('bold', 'fa-solid fa-bold', 'Bold', ' aria-pressed="false" data-shortcut="Mod+B"')}
       ${button('italic', 'fa-solid fa-italic', 'Italic', ' aria-pressed="false" data-shortcut="Mod+I"')}
@@ -124,6 +136,16 @@ ${shareDialogFor('sheet')}
     <div class="doc-dialog__card">
       <h1 id="sheet-shortcuts-title">Keyboard shortcuts</h1>
       <dl class="doc-dialog__list" data-shortcut-list></dl>
+      <div class="doc-dialog__actions"><button type="button" class="button" data-dialog-close>Close</button></div>
+    </div>
+  </dialog>
+  <dialog class="doc-dialog sheet-functions sheet-fonts" data-fonts-dialog aria-labelledby="sheet-fonts-title">
+    <div class="doc-dialog__card">
+      <h1 id="sheet-fonts-title">Google Fonts</h1>
+      <input type="search" class="sheet-functions__search" data-fonts-search placeholder="Search fonts" aria-label="Search fonts" autocomplete="off">
+      <p class="doc-side__hint" data-fonts-status role="status"></p>
+      <ul class="sheet-functions__list" data-fonts-list></ul>
+      <p class="doc-side__hint">Previews and the fonts you use load from Google Fonts.</p>
       <div class="doc-dialog__actions"><button type="button" class="button" data-dialog-close>Close</button></div>
     </div>
   </dialog>

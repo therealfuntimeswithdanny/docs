@@ -25,7 +25,35 @@ export type CellStyle = {
   align?: Align;
   fmt?: NumberFormat;
   dp?: number; // decimal places (0–10), for numbers
+  font?: string; // font family name, when it isn't the tab's
+  size?: number; // font size in whole points, when it isn't the tab's
 };
+
+// What a cell looks like when neither it nor its tab says otherwise.
+export const DEFAULT_FONT = 'Arial';
+export const DEFAULT_FONT_SIZE = 10;
+export const MIN_FONT_SIZE = 6;
+export const MAX_FONT_SIZE = 96;
+// The fonts the toolbar offers. A file can bring others; they're kept by name.
+export const FONTS = [
+  'Arial', 'Arial Black', 'Calibri', 'Cambria', 'Comic Sans MS', 'Courier New', 'Georgia', 'Impact', 'Lato',
+  'Tahoma', 'Times New Roman', 'Trebuchet MS', 'Verdana',
+];
+export const FONT_SIZES = [6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72, 96];
+
+// A font name ends up in a style attribute, and can come from someone else's
+// file or shared spreadsheet, so only letters, digits, spaces and _ . - pass.
+export function cleanFont(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const name = value.trim();
+  return /^[\p{L}\p{M}\p{N} _.-]{1,64}$/u.test(name) ? name : undefined;
+}
+
+// A size in points, rounded (records can't hold floats) and kept in range.
+export function cleanFontSize(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return undefined;
+  return Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, Math.round(value)));
+}
 
 export type Cell = { v: string; s?: CellStyle };
 
@@ -40,6 +68,10 @@ export type Tab = {
   // Merged cells, as A1 ranges like "B2:D3". The top-left cell holds the
   // contents; the rest are hidden and empty.
   merges?: string[];
+  // The font and size of cells that don't set their own, such as the default
+  // of an imported file. DEFAULT_FONT and DEFAULT_FONT_SIZE when unset.
+  font?: string;
+  size?: number;
 };
 
 export type Workbook = { tabs: Tab[] };
@@ -139,6 +171,77 @@ export function clearHiddenCells(tab: Tab) {
   }
 }
 
+// A cell's style with its tab's default font and size filled in.
+export function styleIn(tab: Tab, style: CellStyle | undefined): CellStyle {
+  const full: CellStyle = { ...style };
+  const font = style?.font ?? tab.font;
+  const size = style?.size ?? tab.size;
+  if (font) full.font = font;
+  if (size) full.size = size;
+  return full;
+}
+
+// --- Row heights ---
+// Rows aren't resized by hand: each is as tall as its largest text needs.
+
+// The height of a row whose largest text is this size, in pixels.
+export function heightForSize(size: number | undefined): number {
+  return size && size > DEFAULT_FONT_SIZE ? Math.max(ROW_HEIGHT, Math.ceil(size * (4 / 3) * 1.25) + 2) : ROW_HEIGHT;
+}
+
+export type RowLayout = {
+  height: (row: number) => number;
+  // Pixels from the top of the first row to the top of this one.
+  top: (row: number) => number;
+  // The row a distance down from the top falls in.
+  at: (y: number) => number;
+};
+
+export function rowLayout(tab: Tab): RowLayout {
+  const merges = mergeRects(tab);
+  const heights = new Map<number, number>();
+  const height = (row: number) => heights.get(row) ?? ROW_HEIGHT;
+  const spanning: Array<{ rect: Rect; need: number }> = [];
+  for (const [key, cell] of Object.entries(tab.cells)) {
+    const need = heightForSize(cell.s?.size ?? tab.size);
+    if (need === ROW_HEIGHT) continue;
+    const at = parseAddr(key);
+    if (!at) continue;
+    const merge = merges.find((m) => m.r1 === at.row && m.c1 === at.col);
+    if (merge && merge.r2 > merge.r1) spanning.push({ rect: merge, need });
+    else if (need > height(at.row)) heights.set(at.row, need);
+  }
+  // Text merged over several rows only grows the first if together they're too short.
+  for (const { rect, need } of spanning) {
+    let have = 0;
+    for (let r = rect.r1; r <= rect.r2 && have < need; r += 1) have += height(r);
+    if (have < need) heights.set(rect.r1, height(rect.r1) + need - have);
+  }
+  const tall = [...heights.keys()].sort((a, b) => a - b);
+  // extra[i]: how much taller than usual the first i tall rows are together.
+  const extra = [0];
+  for (const row of tall) extra.push(extra[extra.length - 1] + height(row) - ROW_HEIGHT);
+  const top = (row: number) => {
+    let low = 0;
+    let high = tall.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (tall[mid] < row) low = mid + 1; else high = mid;
+    }
+    return row * ROW_HEIGHT + extra[low];
+  };
+  const at = (y: number) => {
+    let low = 0;
+    let high = MAX_ROWS - 1;
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (top(mid) <= y) low = mid; else high = mid - 1;
+    }
+    return low;
+  };
+  return { height, top, at };
+}
+
 // --- Construction and validation ---
 export const newTabId = () => Math.random().toString(36).slice(2, 10);
 
@@ -176,6 +279,10 @@ export function cleanStyle(value: unknown): CellStyle | undefined {
   if (typeof raw.fmt === 'string' && (NUMBER_FORMATS as string[]).includes(raw.fmt) && raw.fmt !== 'auto') style.fmt = raw.fmt as NumberFormat;
   const dp = int(raw.dp, 0, 10);
   if (dp !== undefined) style.dp = dp;
+  const font = cleanFont(raw.font);
+  if (font) style.font = font;
+  const size = cleanFontSize(raw.size);
+  if (size !== undefined) style.size = size;
   return Object.keys(style).length ? style : undefined;
 }
 
@@ -215,6 +322,10 @@ export function workbookFrom(value: unknown): Workbook {
       }
       if (Object.keys(cols).length) tab.cols = cols;
     }
+    const font = cleanFont(t.font);
+    const size = cleanFontSize(t.size);
+    if (font) tab.font = font;
+    if (size) tab.size = size;
     const frozenRows = int(t.frozenRows, 1, 20);
     const frozenCols = int(t.frozenCols, 1, 10);
     if (frozenRows) tab.frozenRows = frozenRows;

@@ -125,6 +125,27 @@ a { color: var(--accent); }
 .prose-bsky-embed { margin: 1.4rem auto; max-width: 440px; width: 100%; }
 .prose-bsky-embed iframe { border-radius: 12px; }
 
+/* Posts from X, Facebook, YouTube and Mastodon: a card until they load */
+.social-embed { margin: 1.4rem auto; max-width: 550px; width: 100%; }
+.draft-preview .social-embed { margin: 1.4rem auto; }
+.social-embed--youtube { max-width: 100%; }
+.social-embed__card { align-items: center; background: var(--paper-deep); border: 1px solid var(--line); border-radius: var(--radius-lg); display: flex; font: 400 14px/1.4 var(--ui-font); gap: 12px; padding: 12px 14px; }
+.social-embed__card > i { color: var(--ink); font-size: 22px; text-align: center; width: 26px; }
+.social-embed__text { flex: 1; min-width: 0; }
+.social-embed__text strong { color: var(--ink); display: block; }
+.social-embed__text a { color: var(--muted); display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.social-embed__load { background: transparent; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--ink); cursor: pointer; flex: none; font: 600 13px var(--ui-font); padding: 7px 14px; }
+.social-embed__load:hover { background: var(--paper); }
+.social-embed__frame { border: 0; border-radius: 12px; display: block; height: 100px; width: 100%; }
+.social-embed--facebook .social-embed__frame { background: #fff; height: 500px; }
+.social-embed__frame[style*="aspect-ratio"] { background: transparent; height: auto; }
+.social-embed__frame.is-tall { margin: 0 auto; max-width: 340px; }
+.social-embed--auto > .social-embed__card, .social-embed.is-loaded > .social-embed__card, .social-embed__print { display: none; }
+.doc-atom .social-embed { margin: 0 auto; }
+.doc-atom .prose-bsky-embed__frame { border-radius: 12px; margin: 0 auto; max-width: 440px; }
+body.is-og .social-embed__load, body.is-og .social-embed__slot { display: none; }
+body.is-og .social-embed > .social-embed__card { display: flex; }
+
 /* Editor */
 body.is-editor { --doc-canvas: var(--canvas); }
 .doc-bar__private { align-items: center; color: var(--muted); display: inline-flex; flex: none; font-size: 12px; font-weight: 600; gap: 4px; }
@@ -588,6 +609,10 @@ body.is-og { overflow: hidden; }
   .doc-print h1, .doc-print h2, .doc-print h3 { break-after: avoid; font-family: var(--heading-font); }
   .doc-print img, .doc-print figure, .doc-print table, .doc-print pre { break-inside: avoid; max-width: 100%; }
   .doc-print iframe { display: none; }
+  .social-embed > .social-embed__card, .social-embed.is-loaded > .social-embed__card { background: none; display: flex; }
+  .social-embed__print { display: block; }
+  .social-embed__load, .social-embed__slot { display: none; }
+  .social-embed__text a { overflow: visible; white-space: normal; }
   .doc-print a { color: #000; }
   body.is-shared { background: #fff; }
   .shared-bar, .shared-status, .shared-footer, .doc-menu, .comments, .comment-add { display: none !important; }
@@ -715,6 +740,21 @@ body.is-sheet { --sheet-formula-h: 34px; --sheet-tabs-h: 38px; --sheet-top: calc
 .sheet-toolbar__text { font: 600 12px var(--ui-font) !important; gap: 1px; }
 .sheet-toolbar__text i { font-size: 8px; }
 .sheet-toolbar__format { width: 118px; }
+.doc-toolbar .sheet-font-button { border: 1px solid var(--line); gap: 8px; justify-content: space-between; width: 148px; }
+.sheet-font-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-font-button i { color: var(--muted); font-size: 11px; }
+.sheet-size { align-items: center; border: 1px solid var(--line); border-radius: var(--radius-sm); display: inline-flex; flex: none; }
+.doc-toolbar .sheet-size button { font-size: 11px; height: 26px; min-width: 26px; }
+.sheet-size__select { appearance: none; background: transparent; border: 0; border-left: 1px solid var(--line); border-right: 1px solid var(--line); color: var(--ink); cursor: pointer; font: 600 13px var(--ui-font); height: 26px; padding: 0; text-align: center; text-align-last: center; width: 36px; }
+.sheet-size__select option { background: var(--paper); color: var(--ink); }
+.sheet-font-menu { align-content: start; min-width: 220px; }
+.sheet-font-menu__heading { color: var(--muted); font: 700 11px var(--ui-font); letter-spacing: .06em; padding: 8px 14px 4px; text-transform: uppercase; }
+.sheet-font-option { align-items: center; background: transparent; border: 0; color: var(--ink); cursor: pointer; display: flex; font-size: 15px; gap: 12px; justify-content: space-between; min-height: 32px; padding: 4px 14px; text-align: left; white-space: nowrap; }
+.sheet-font-option:hover, .sheet-font-option:focus-visible { background: var(--paper-deep); outline: none; }
+.sheet-font-option[aria-selected="true"]::after { color: var(--accent); content: '\f00c'; font: 900 11px 'Font Awesome 6 Free'; }
+.sheet-fonts .sheet-functions__list button { font-size: 19px; }
+.sheet-fonts .sheet-functions__list { min-height: 120px; }
+.sheet-fonts .doc-side__hint:empty { display: none; }
 .sheet-color { align-items: center; border-radius: var(--radius-sm); cursor: pointer; display: inline-flex; flex: none; flex-direction: column; font-size: 13px; gap: 1px; height: 28px; justify-content: center; position: relative; width: 30px; }
 .sheet-color:hover { background: rgba(var(--tint-rgb), .18); }
 .sheet-color__bar { border: 1px solid var(--line); border-radius: 1px; height: 4px; width: 16px; }
@@ -813,7 +853,11 @@ body.is-shared-sheet { overflow: hidden; }
 }
 @media (pointer: coarse) {
   .sheet-color { height: 36px; width: 36px; }
+  .doc-toolbar .sheet-size button { height: 34px; min-width: 34px; }
+  .sheet-size__select { height: 34px; }
+  .sheet-font-option { min-height: 42px; }
   .sheet-formula__input, .sheet-formula__name, .sheet-cell-editor { font-size: 16px; }
+  .sheet-cell-editor { --cell-editor-min: 16px; }
 }
 
 .beta-tag { background: var(--paper-deep); border: 1px solid var(--line-strong); border-radius: 999px; color: var(--accent); font: 700 10px/1 var(--ui-font, inherit); letter-spacing: .06em; margin-left: 6px; padding: 3px 7px; text-transform: uppercase; vertical-align: middle; }

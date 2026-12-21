@@ -6,6 +6,7 @@
     "docSharing": "beta",
     "sheets": "alpha",
     "forms": "alpha",
-    "cellMerging": "beta"
+    "cellMerging": "beta",
+    "socialEmbeds": "beta"
   }
 }

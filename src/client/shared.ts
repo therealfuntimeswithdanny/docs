@@ -1,6 +1,7 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { loadProfile } from './auth.ts';
 import { documentToHtml, hydratePreviewImages } from './editor/preview.ts';
+import { hydrateEmbeds } from './editor/socialEmbed.ts';
 import { fillAvatars, pageText, showPart } from './pageText.ts';
 import { documentPath, loginPath } from './routes.ts';
 import { createTid, DocsStore, errorMessage } from './store.ts';
@@ -124,6 +125,7 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
   const article = root.querySelector<HTMLElement>('[data-shared-article]')!;
   article.setAttribute('aria-label', shared.title);
   article.innerHTML = body;
+  hydrateEmbeds(article);
   const commentsColumn = root.querySelector<HTMLElement>('[data-comments]')!;
   commentsColumn.hidden = !shared.allowComments;
   hydratePreviewImages(root, displayUrl);

@@ -23,8 +23,8 @@ Each feature that isn't finished has a stage in [`app.config.json`](app.config.j
 | `beta` | The same, under "Beta features" |
 | `on` | Shipped to everyone; the toggle is gone |
 
-Today AT Sheets and AT Forms are alpha and sharing documents is beta; the
-document editor itself has no flag. A feature that's off is hidden from its
+Today AT Sheets and AT Forms are alpha, and sharing documents, merged cells and
+social embeds are beta; the document editor itself has no flag. A feature that's off is hidden from its
 owner only: answering a form and opening a shared link always work, and
 nothing is deleted. Choices are saved in the `cc.coffeencode.docs.settings`
 record (below), so they follow the account. Settings, at `/app/settings`, also
@@ -38,6 +38,11 @@ in `src/shared/features.ts`.
   modified, title or date created.
 - A rich editor: headings, lists, quotes, code, tables, images, math,
   website embeds, link cards, buttons, Bluesky posts and @mentions.
+- Social embeds (beta): X, Facebook, YouTube and Mastodon, from the Embed menu,
+  the slash menu, or by pasting a link on an empty line. X, Facebook and
+  YouTube show a card and contact the service only when someone clicks. They
+  are saved as `pub.leaflet.blocks.iframe` blocks; `src/shared/embeds.ts` reads
+  and writes the addresses.
 - Find and replace, outline, word count, keyboard shortcuts, slash menu,
   and a spelling and grammar checker that runs in your browser
   ([Harper](https://writewithharper.com)).

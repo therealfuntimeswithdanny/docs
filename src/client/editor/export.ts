@@ -1,3 +1,4 @@
+import { postUrl, SERVICES, socialEmbedFromBlock } from '../../shared/embeds.ts';
 import type { ILevelsOptions, INumberingOptions } from 'docx';
 import { draftEscapeHtml as esc } from '../html.ts';
 import { LEAFLET_FACET, type Facet } from './leaflet.ts';
@@ -152,7 +153,11 @@ export function blockToMarkdown(block: Block): string {
     case 'image': return `![${escapeMarkdown(str(block.alt))}](image)`;
     // Videos live on the author's PDS; Markdown can only note one was here.
     case 'cc.coffeencode.docs.video': return `*(Video${str(block.alt) ? `: ${escapeMarkdown(str(block.alt))}` : ''})*`;
-    case 'iframe': return str(block.url) ? `<${str(block.url)}>` : '';
+    case 'iframe': {
+      const social = socialEmbedFromBlock(block);
+      const url = social ? postUrl(social) : str(block.url);
+      return url ? `<${url}>` : '';
+    }
     case 'website': return str(block.src) ? `[${escapeMarkdown(str(block.title) || str(block.src))}](${str(block.src)})` : '';
     case 'button': return str(block.url) ? `[${escapeMarkdown(str(block.text) || 'Button')}](${str(block.url)})` : '';
     case 'bskyPost': {
@@ -212,6 +217,13 @@ export async function documentToHtmlPage(document: LeafletDoc, blobUrl: (cid: st
     note.firstElementChild!.textContent = `(Video${video.getAttribute('aria-label') ? `: ${video.getAttribute('aria-label')}` : ''})`;
     (video.closest('figure') || video).replaceWith(note);
   }
+  // Social posts need the app's script to load; the page links to them.
+  for (const figure of container.querySelectorAll<HTMLElement>('[data-social-embed]')) {
+    const line = window.document.createElement('p');
+    line.append(figure.querySelector('strong')!.textContent || '', ': ', figure.querySelector('a')!);
+    figure.replaceWith(line);
+  }
+  for (const link of container.querySelectorAll('.social-embed__print')) link.remove();
   // Images are inlined so the page works offline and stays private.
   for (const img of container.querySelectorAll<HTMLImageElement>('img[data-blob-cid]')) {
     const blob = await imageBytes(img.dataset.blobCid || '', blobUrl);
@@ -395,7 +407,12 @@ export async function documentToDocx(document: LeafletDoc, blobUrl: (cid: string
       case 'cc.coffeencode.docs.video':
         children.push(new Paragraph({ alignment: align, children: [new TextRun({ text: `(Video${str(block.alt) ? `: ${str(block.alt)}` : ''})`, italics: true, color: '666666' })] }));
         break;
-      case 'iframe': if (str(block.url)) children.push(linkParagraph(str(block.title) || str(block.url), str(block.url))); break;
+      case 'iframe': {
+        const social = socialEmbedFromBlock(block);
+        if (social) children.push(linkParagraph(SERVICES[social.service].label, postUrl(social)));
+        else if (str(block.url)) children.push(linkParagraph(str(block.title) || str(block.url), str(block.url)));
+        break;
+      }
       case 'website': if (str(block.src)) children.push(linkParagraph(str(block.title) || str(block.src), str(block.src))); break;
       case 'button': if (str(block.url)) children.push(linkParagraph(str(block.text) || str(block.url), str(block.url))); break;
       case 'bskyPost': {

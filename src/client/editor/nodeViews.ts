@@ -2,6 +2,8 @@ import type { Node as PMNode } from 'prosemirror-model';
 import { NodeSelection } from 'prosemirror-state';
 import type { EditorView, NodeView, NodeViewConstructor } from 'prosemirror-view';
 import type { UploadRegistry } from './media.ts';
+import { bskyFrame, hydrateSocialEmbed, socialCard } from './socialEmbed.ts';
+import { isEmbedService, postUrl, SERVICES, socialEmbedFrom } from '../../shared/embeds.ts';
 
 // Node views for the atom blocks (media and embeds). Their fields edit node
 // attrs through transactions — committed on change, not per keystroke — so
@@ -14,6 +16,7 @@ export type EditorContext = {
   startImageUpload: (file: File, pos?: number) => void;
   startVideoUpload: (file: File, pos?: number) => void;
   resolveBskyPostRef: (input: string) => Promise<{ uri: string; cid: string }>;
+  mastodonPostExists: (url: string) => Promise<boolean>;
 };
 
 type FieldSpec = {
@@ -69,7 +72,7 @@ class AtomView implements NodeView {
     this.dom.contentEditable = 'false';
     this.dom.dataset.type = node.type.name;
     const header = el('div', 'doc-atom__header');
-    const [iconClass, label] = ICONS[node.type.name] || ['fa-solid fa-cube', node.type.name];
+    const [iconClass, label] = this.heading();
     const title = el('span', 'doc-atom__label');
     title.append(icon(iconClass), document.createTextNode(` ${label}`));
     header.append(title);
@@ -91,6 +94,7 @@ class AtomView implements NodeView {
     this.refresh();
   }
 
+  protected heading(): [string, string] { return ICONS[this.node.type.name] || ['fa-solid fa-cube', this.node.type.name]; }
   protected headerActions(_actions: HTMLElement) { /* subclasses add buttons */ }
   protected build() { /* subclasses add fields */ }
   protected refresh() {
@@ -396,6 +400,14 @@ class EmbedView extends AtomView {
     this.addField({ attr: 'title', label: 'Title (optional)', placeholder: 'Embedded website' });
     this.addField({ attr: 'height', label: 'Height in px (optional)', placeholder: 'Default 16:9', kind: 'number' });
   }
+  // A post's link typed here becomes that service's block, since the sites
+  // themselves refuse to load in a frame.
+  protected commit(attr: string, value: unknown) {
+    const social = attr === 'url' ? socialEmbedFrom(String(value || '')) : undefined;
+    if (social) this.setAttrs({ service: social.service, url: postUrl(social), title: '', height: null, width: null, ratioHeight: null });
+    else super.commit(attr, value);
+  }
+  update(node: PMNode) { return !node.attrs.service && super.update(node); }
   protected refresh() {
     super.refresh();
     if (!this.frame) return;
@@ -406,6 +418,48 @@ class EmbedView extends AtomView {
     const height = this.node.attrs.height;
     this.frame.style.height = height ? `${height}px` : '';
     this.frame.style.aspectRatio = height ? '' : '16 / 9';
+  }
+}
+
+// A post from X, Facebook, YouTube or Mastodon.
+class SocialView extends AtomView {
+  declare private shownKey: string;
+  private get info() { return SERVICES[this.node.attrs.service as keyof typeof SERVICES]; }
+  protected heading(): [string, string] { return [this.info.icon, this.info.label]; }
+  protected build() {
+    this.addField({ attr: 'url', label: `${this.info.label} link`, placeholder: this.info.placeholder, wide: true });
+    // Facebook doesn't say how tall a post is, so its height can be set.
+    if (this.node.attrs.service === 'facebook') this.addField({ attr: 'height', label: 'Height in px (optional)', placeholder: 'Default', kind: 'number' });
+  }
+  protected commit(attr: string, value: unknown) {
+    if (attr !== 'url') { super.commit(attr, value); return; }
+    const input = String(value || '');
+    const social = socialEmbedFrom(input, this.node.attrs.service);
+    const url = social ? postUrl(social) : input;
+    if (url === this.node.attrs.url) { this.refresh(); return; }
+    this.setAttrs({ url, ...(social ? { service: social.service } : {}) });
+    if (social?.service !== 'mastodon') return;
+    this.setStatus('Checking the post…');
+    void this.ctx.mastodonPostExists(url).then((found) => {
+      if (this.node.attrs.url === url) this.setStatus(found ? '' : 'No public Mastodon post was found at that link.', found ? 'info' : 'error');
+    });
+  }
+  // The label and fields belong to one service; another gets a new view.
+  update(node: PMNode) { return node.attrs.service === this.node.attrs.service && super.update(node); }
+  protected refresh() {
+    super.refresh();
+    const { url, service, height } = this.node.attrs;
+    const key = `${url} ${height || ''}`;
+    if (key === this.shownKey) return;
+    this.shownKey = key;
+    const social = url ? socialEmbedFrom(String(url), service) : undefined;
+    this.setStatus(url && !social ? this.info.hint : '', 'error');
+    this.body.replaceChildren();
+    if (!social) return;
+    const card = socialCard(social, height);
+    this.body.append(card);
+    // Wait until the block is on the page, so the post can fit its width.
+    queueMicrotask(() => { if (this.shownKey === key) hydrateSocialEmbed(card); });
   }
 }
 
@@ -445,6 +499,7 @@ class ButtonView extends AtomView {
 }
 
 class BskyPostView extends AtomView {
+  declare private shownUri: string | undefined;
   protected build() {
     this.addField({ attr: 'url', label: 'Bluesky post link', placeholder: 'https://bsky.app/profile/…/post/…', wide: true });
   }
@@ -463,7 +518,12 @@ class BskyPostView extends AtomView {
   }
   protected refresh() {
     super.refresh();
-    if (this.node.attrs.uri && this.node.attrs.cid) this.setStatus('Linked');
+    const uri = this.node.attrs.cid ? String(this.node.attrs.uri || '') : '';
+    if (uri) this.setStatus('Linked');
+    if (uri === (this.shownUri ?? '')) return;
+    this.shownUri = uri;
+    const frame = uri ? bskyFrame(uri) : undefined;
+    this.body.replaceChildren(...(frame ? [frame] : []));
   }
 }
 
@@ -492,7 +552,7 @@ export const nodeViews = (ctx: EditorContext): Record<string, NodeViewConstructo
   return {
     image: make(ImageView),
     video: make(VideoView),
-    embed: make(EmbedView),
+    embed: (node, view, getPos) => make(isEmbedService(node.attrs.service) ? SocialView : EmbedView)(node, view, getPos, [], null as never),
     link_card: make(LinkCardView),
     button: make(ButtonView),
     bsky_post: make(BskyPostView),

@@ -1,6 +1,7 @@
 import { draftEscapeHtml as esc } from '../html.ts';
 import { createTid, type DocsStore, type ListPage } from '../store.ts';
 import { documentToHtml, hydratePreviewImages } from './preview.ts';
+import { hydrateEmbeds } from './socialEmbed.ts';
 
 // Version history: snapshots of a document stored as
 // cc.coffeencode.docs.version records in the person's private space. One is
@@ -195,6 +196,7 @@ export function createVersionHistory(deps: VersionDeps) {
     else {
       viewerBody.innerHTML = documentToHtml(version.document);
       hydratePreviewImages(viewerBody, deps.blobUrl);
+      hydrateEmbeds(viewerBody);
     }
     viewer.hidden = false;
     deps.onViewerToggle(true);

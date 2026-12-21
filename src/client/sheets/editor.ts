@@ -14,12 +14,13 @@ import { createTid, errorMessage, PermissionError, RECORD_BYTE_BUDGET, type Docs
 import { parseCsv, toCsv } from './csv.ts';
 import { Engine, FUNCTION_NAMES, isFormula, numberText } from './engine.ts';
 import { downloadBlob, safeFileName, tabDisplayRows, tabsFromFile } from './files.ts';
+import { createFontPicker } from './fontPicker.ts';
 import { displayOf } from './format.ts';
-import { Grid, type Point } from './grid.ts';
+import { fontStack, Grid, type Point } from './grid.ts';
 import { FUNCTION_HELP } from './help.ts';
 import { sheetMarkup } from './markup.ts';
 import {
-  addr, clearHiddenCells, colName, emptyTab, MAX_COLS, MAX_ROWS, nextTabName, parseAddr, rectAddr, rectsOverlap, usedExtent, workbookFrom,
+  addr, clearHiddenCells, cleanFontSize, colName, DEFAULT_FONT, DEFAULT_FONT_SIZE, emptyTab, heightForSize, MAX_COLS, MAX_FONT_SIZE, MAX_ROWS, MIN_FONT_SIZE, nextTabName, parseAddr, rectAddr, rectsOverlap, styleIn, usedExtent, workbookFrom,
   type CellStyle, type NumberFormat, type Tab, type Workbook,
 } from './model.ts';
 import {
@@ -27,6 +28,7 @@ import {
   normalize, pasteClip, renameTab, setCell, setStyle, sortBlocker, sortRange, uniqueTabName, unmergeCells, type Clip, type Range,
 } from './ops.ts';
 import { mountReadOnlyWorkbook } from './viewer.ts';
+import { ensureFonts, workbookFonts } from './webFonts.ts';
 
 // The spreadsheet editor at /app/sheets/{rkey}. The workbook lives in a
 // cc.coffeencode.docs.sheet record in the person's private space; it saves
@@ -206,6 +208,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const summary = $('[data-sheet-summary]');
   const suggestList = $('[data-sheet-suggest]');
   const formatSelect = $<HTMLSelectElement>('[data-sheet-format]');
+  const fontButton = $<HTMLButtonElement>('[data-sheet-font]');
+  const sizeSelect = $<HTMLSelectElement>('[data-sheet-size]');
   const colorInput = $<HTMLInputElement>('[data-sheet-color]');
   const fillInput = $<HTMLInputElement>('[data-sheet-fill]');
 
@@ -300,6 +304,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const afterChange = () => {
     engine.reset(workbook);
     markDirty();
+    void ensureFonts(workbook);
     renderTabs();
     grid.render();
     showActiveCell();
@@ -353,8 +358,12 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     cellEditor.style.top = `${rect.top - box.top + grid.container.scrollTop}px`;
     cellEditor.style.minWidth = `${rect.width}px`;
     cellEditor.style.minHeight = `${rect.height}px`;
-    cellEditor.style.width = `${Math.min(600, Math.max(rect.width, cellEditor.value.split('\n').reduce((w, line) => Math.max(w, line.length), 0) * 8 + 16))}px`;
-    const style = styleAt(editing);
+    cellEditor.style.width = `${Math.min(600, Math.max(rect.width, cellEditor.value.split('\n').reduce((w, line) => Math.max(w, line.length), 0) * 8 * ((styleAt(editing)?.size ?? tab().size ?? DEFAULT_FONT_SIZE) / DEFAULT_FONT_SIZE) + 16))}px`;
+    const style = styleIn(tab(), styleAt(editing));
+    cellEditor.style.fontFamily = style?.font ? fontStack(style.font) : '';
+    // Phones zoom in on text under 16px, so they set a floor (app.css).
+    cellEditor.style.fontSize = style.size ? `max(${style.size}pt, var(--cell-editor-min, 0px))` : '';
+    cellEditor.style.lineHeight = style?.size ? `${heightForSize(style.size) - 4}px` : '';
     cellEditor.style.fontWeight = style?.b ? '700' : '';
     cellEditor.style.fontStyle = style?.i ? 'italic' : '';
     cellEditor.style.textAlign = style?.align && !cellEditor.value.startsWith('=') ? style.align : 'left';
@@ -782,6 +791,20 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     }
   };
 
+  const activeFont = () => styleAt(grid.active)?.font ?? tab().font ?? DEFAULT_FONT;
+  const activeSize = () => styleAt(grid.active)?.size ?? tab().size ?? DEFAULT_FONT_SIZE;
+  // Selects a size, listing it in its place if the list doesn't have it.
+  const showChoice = (select: HTMLSelectElement, value: number) => {
+    select.querySelector('[data-extra]')?.remove();
+    const text = String(value);
+    if (![...select.options].some((o) => o.value === text)) {
+      const extra = new Option(text, text);
+      extra.dataset.extra = '';
+      select.add(extra, [...select.options].find((o) => Number(o.value) > value) ?? null);
+    }
+    select.value = text;
+  };
+
   const updateToolbar = () => {
     const style = styleAt(grid.active);
     const pressed = (action: string, on: boolean) => toolbar.querySelector(`[data-action="${action}"]`)?.setAttribute('aria-pressed', String(on));
@@ -802,6 +825,14 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (mergeButton) mergeButton.hidden = !mergingOn && !merged;
     pressed('toggleMerge', merged);
     formatSelect.value = style?.fmt || 'auto';
+    const fontName = $('[data-sheet-font-name]');
+    fontName.textContent = activeFont();
+    fontName.style.fontFamily = fontStack(activeFont());
+    fontButton.setAttribute('aria-label', `Font: ${activeFont()}`);
+    showChoice(sizeSelect, activeSize());
+    const sizeButton = (action: string) => toolbar.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!;
+    sizeButton('sizeDown').disabled = activeSize() <= MIN_FONT_SIZE;
+    sizeButton('sizeUp').disabled = activeSize() >= MAX_FONT_SIZE;
     $('[data-sheet-color-bar]').style.background = style?.color || 'var(--ink)';
     $('[data-sheet-fill-bar]').style.background = style?.fill || 'transparent';
     const undoButton = toolbar.querySelector<HTMLButtonElement>('[data-action="undo"]');
@@ -1271,6 +1302,30 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   colorInput.addEventListener('input', () => applyStyle((s) => ({ ...s, color: colorInput.value })));
   fillInput.addEventListener('input', () => applyStyle((s) => ({ ...s, fill: fillInput.value })));
   formatSelect.addEventListener('change', () => { setFormat(formatSelect.value as NumberFormat); grid.container.focus(); });
+  // Choosing the tab's default takes the cell's own setting away.
+  const setFont = (name: string) => {
+    if (!loaded) return;
+    if (editing) finishEdit(true);
+    const font = name === (tab().font ?? DEFAULT_FONT) ? undefined : name;
+    applyStyle((s) => ({ ...s, font }));
+    grid.container.focus({ preventScroll: true });
+  };
+  const setSize = (points: number) => {
+    const next = cleanFontSize(points);
+    applyStyle((s) => ({ ...s, size: next === (tab().size ?? DEFAULT_FONT_SIZE) ? undefined : next }));
+  };
+  sizeSelect.addEventListener('change', () => { setSize(Number(sizeSelect.value)); grid.container.focus(); });
+  const fontPicker = createFontPicker({
+    page,
+    button: fontButton,
+    dialog: $<HTMLDialogElement>('[data-fonts-dialog]'),
+    current: activeFont,
+    used: () => workbookFonts(workbook),
+    onPick: setFont,
+    // Commits a cell being edited, which would otherwise take the focus back.
+    onOpen: () => { if (editing) finishEdit(true); },
+    onDismiss: () => { if (!editing) grid.container.focus({ preventScroll: true }); },
+  });
 
   // --- Context menu ---
   const showCellMenu = (x: number, y: number) => {
@@ -1417,6 +1472,9 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'fmtText': setFormat('text'); break;
       case 'decimalsMore': shiftDecimals(1); break;
       case 'decimalsLess': shiftDecimals(-1); break;
+      case 'sizeDown': setSize(activeSize() - 1); break;
+      case 'sizeUp': setSize(activeSize() + 1); break;
+      case 'googleFonts': fontPicker.openSearch(); break;
       case 'textColor': pickColor(colorInput); break;
       case 'fillColor': pickColor(fillInput); break;
       case 'resetColors': applyStyle((s) => ({ ...s, color: undefined, fill: undefined })); break;
@@ -1512,7 +1570,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'shortcuts': $<HTMLDialogElement>('[data-shortcuts-dialog]').showModal(); break;
       default: break;
     }
-    if (!editing && !['find', 'functions', 'rename', 'shortcuts', 'share', 'moveToFolder', 'tags', 'textColor', 'fillColor'].includes(id)) {
+    if (!editing && !['find', 'functions', 'rename', 'shortcuts', 'share', 'moveToFolder', 'tags', 'textColor', 'fillColor', 'googleFonts'].includes(id)) {
       grid.container.focus({ preventScroll: true });
     }
   }
@@ -1592,6 +1650,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     return;
   }
   engine.reset(workbook);
+  void ensureFonts(workbook);
 
   const versions = createVersionHistory({
     store,

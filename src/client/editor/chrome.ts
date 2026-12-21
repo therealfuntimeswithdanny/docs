@@ -2,6 +2,8 @@
 // the table size picker and the table context menu. Everything here is
 // plain DOM; actions are dispatched back to the editor by id.
 
+import { SERVICES } from '../../shared/embeds.ts';
+
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const keyLabel = (shortcut: string) => shortcut
   .split('+')
@@ -132,6 +134,22 @@ export const MENUS: Menu[] = [
 
 export type MenuState = { enabled: boolean; checked?: boolean };
 export type MenuHandlers = { run: (id: string) => void; state: (id: string) => MenuState };
+
+// With social embeds on, everything that embeds a page or post has a menu of
+// its own, after Insert.
+export function withEmbedMenu(menus: Menu[]): Menu[] {
+  const tidy = withoutMenuItem(withoutMenuItem(menus, 'embed'), 'bskyPost');
+  const embed: Menu = { id: 'embed', label: 'Embed', items: [
+    { id: 'xPost', label: SERVICES.x.label, icon: SERVICES.x.icon },
+    { id: 'facebookPost', label: SERVICES.facebook.label, icon: SERVICES.facebook.icon },
+    { id: 'bskyPost', label: 'Bluesky post', icon: 'fa-brands fa-bluesky' },
+    { id: 'youtubeVideo', label: SERVICES.youtube.label, icon: SERVICES.youtube.icon },
+    { id: 'mastodonPost', label: SERVICES.mastodon.label, icon: SERVICES.mastodon.icon },
+    'separator',
+    { id: 'embed', label: 'Website embed', icon: 'fa-solid fa-window-restore' },
+  ] };
+  return tidy.flatMap((menu) => (menu.id === 'insert' ? [menu, embed] : [menu]));
+}
 
 // The menus without one item, and without a separator it leaves at the start
 // or end of its menu, or next to another.

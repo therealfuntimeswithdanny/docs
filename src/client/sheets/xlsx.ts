@@ -2,15 +2,15 @@ import { strToU8, strFromU8, unzipSync, zipSync } from 'fflate';
 import { CellError, Engine, isFormula, numberText, parseLiteral, shiftFormula, tokenize, type Hint, type Scalar } from './engine.ts';
 import { formatDatePattern } from './engine.ts';
 import {
-  addr, cleanMerges, cleanTabName, clearHiddenCells, colIndex, colName, DEFAULT_COL_WIDTH, MAX_COLS, MAX_ROWS, newTabId, parseAddr,
+  addr, cleanFont, cleanFontSize, cleanMerges, cleanTabName, clearHiddenCells, colIndex, colName, DEFAULT_COL_WIDTH, DEFAULT_FONT, DEFAULT_FONT_SIZE, MAX_COLS, MAX_ROWS, newTabId, parseAddr, styleIn,
   type CellStyle, type NumberFormat, type Tab, type Workbook,
 } from './model.ts';
 import { child, children, escapeXml, find, parseXml, type XmlNode } from './xml.ts';
 
 // Excel workbooks (.xlsx) in and out, written by hand on top of a zip
-// library: values, formulas (with their last results), bold, italic,
-// underline, strikethrough, text and fill colors, alignment, number formats,
-// column widths and frozen rows and columns.
+// library: values, formulas (with their last results), fonts and font sizes,
+// bold, italic, underline, strikethrough, text and fill colors, alignment,
+// number formats, column widths and frozen rows and columns.
 
 const PX_PER_CHAR = 7;
 
@@ -72,18 +72,29 @@ type XlsxCell = { ref: string; value: Scalar; formula?: string; style?: CellStyl
 const colorAttr = (hex: string) => `FF${hex.slice(1).toUpperCase()}`;
 
 class StyleTable {
-  fonts = ['<font><sz val="11"/><name val="Calibri"/></font>'];
+  fonts: string[];
   fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'];
   numFmts: string[] = [];
   xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'];
   private index = new Map<string, number>();
+  // The file's default font and size: those of its first tab.
+  private font: string;
+  private size: number;
 
-  id(style: CellStyle | undefined): number {
-    if (!style || !Object.keys(style).length) return 0;
+  constructor(first: Tab | undefined) {
+    this.font = first?.font ?? DEFAULT_FONT;
+    this.size = first?.size ?? DEFAULT_FONT_SIZE;
+    this.fonts = [`<font><sz val="${this.size}"/><name val="${escapeXml(this.font)}"/></font>`];
+  }
+
+  // The style's font and size are the ones it's shown in, set or not.
+  id({ font: name = DEFAULT_FONT, size = DEFAULT_FONT_SIZE, ...rest }: CellStyle): number {
+    const style: CellStyle = { ...rest, ...(name !== this.font ? { font: name } : {}), ...(size !== this.size ? { size } : {}) };
+    if (!Object.keys(style).length) return 0;
     const key = JSON.stringify(style);
     const known = this.index.get(key);
     if (known !== undefined) return known;
-    const font = `<font>${style.b ? '<b/>' : ''}${style.i ? '<i/>' : ''}${style.s ? '<strike/>' : ''}${style.u ? '<u/>' : ''}<sz val="11"/>${style.color ? `<color rgb="${colorAttr(style.color)}"/>` : ''}<name val="Calibri"/></font>`;
+    const font = `<font>${style.b ? '<b/>' : ''}${style.i ? '<i/>' : ''}${style.s ? '<strike/>' : ''}${style.u ? '<u/>' : ''}<sz val="${size}"/>${style.color ? `<color rgb="${colorAttr(style.color)}"/>` : ''}<name val="${escapeXml(name)}"/></font>`;
     let fontId = this.fonts.indexOf(font);
     if (fontId < 0) fontId = this.fonts.push(font) - 1;
     let fillId = 0;
@@ -145,7 +156,7 @@ function sheetXml(tab: Tab, tabIndex: number, engine: Engine, styles: StyleTable
     const formula = isFormula(cell.v) && cell.s?.fmt !== 'text';
     const result = engine.result(tabIndex, at.row, at.col);
     const style = withHint(cell.s, result.hint);
-    const xml = cellXml({ ref: key, value: result.value, formula: formula ? formulaToExcel(cell.v) : undefined }, styles.id(style));
+    const xml = cellXml({ ref: key, value: result.value, formula: formula ? formulaToExcel(cell.v) : undefined }, styles.id(styleIn(tab, style)));
     if (!rows.has(at.row)) rows.set(at.row, []);
     rows.get(at.row)!.push(xml);
   }
@@ -166,7 +177,7 @@ function sheetXml(tab: Tab, tabIndex: number, engine: Engine, styles: StyleTable
 
 export function workbookToXlsx(workbook: Workbook, title = 'Spreadsheet'): Uint8Array {
   const engine = new Engine(workbook);
-  const styles = new StyleTable();
+  const styles = new StyleTable(workbook.tabs[0]);
   const files: Record<string, Uint8Array> = {};
   workbook.tabs.forEach((tab, i) => { files[`xl/worksheets/sheet${i + 1}.xml`] = strToU8(sheetXml(tab, i, engine, styles)); });
   const sheetList = workbook.tabs.map((tab, i) => `<sheet name="${escapeXml(tab.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('');
@@ -193,12 +204,17 @@ const colorFrom = (node: XmlNode | undefined) => {
 };
 const on = (node: XmlNode | undefined) => Boolean(node) && node!.attrs.val !== '0' && node!.attrs.val !== 'false' && node!.attrs.val !== 'none';
 
-function readStyles(xml: string | undefined): Array<CellStyle | undefined> {
-  if (!xml) return [];
+type FileFont = { style: CellStyle; name?: string; size?: number };
+// The cell styles of a file, and its default font and size where they differ
+// from ours. Cells only say how they differ from that default.
+type FileStyles = { cells: Array<CellStyle | undefined>; font?: string; size?: number };
+
+function readStyles(xml: string | undefined): FileStyles {
+  if (!xml) return { cells: [] };
   const root = child(parseXml(xml), 'styleSheet');
   const codes: Record<number, string> = { ...BUILTIN_FORMATS };
   for (const fmt of children(child(root, 'numFmts'), 'numFmt')) codes[Number(fmt.attrs.numFmtId)] = fmt.attrs.formatCode || '';
-  const fonts = children(child(root, 'fonts'), 'font').map((font) => {
+  const fonts = children(child(root, 'fonts'), 'font').map((font): FileFont => {
     const style: CellStyle = {};
     if (on(child(font, 'b'))) style.b = true;
     if (on(child(font, 'i'))) style.i = true;
@@ -206,14 +222,21 @@ function readStyles(xml: string | undefined): Array<CellStyle | undefined> {
     if (on(child(font, 'u'))) style.u = true;
     const color = colorFrom(child(font, 'color'));
     if (color && color !== '#000000') style.color = color;
-    return style;
+    return { style, name: cleanFont(child(font, 'name')?.attrs.val), size: cleanFontSize(Number(child(font, 'sz')?.attrs.val)) };
   });
+  const xfs = children(child(root, 'cellXfs'), 'xf');
+  const base = fonts[Number(xfs[0]?.attrs.fontId) || 0];
+  const baseName = base?.name ?? DEFAULT_FONT;
+  const baseSize = base?.size ?? DEFAULT_FONT_SIZE;
   const fills = children(child(root, 'fills'), 'fill').map((fill) => {
     const pattern = child(fill, 'patternFill');
     return pattern?.attrs.patternType === 'solid' ? colorFrom(child(pattern, 'fgColor')) : undefined;
   });
-  return children(child(root, 'cellXfs'), 'xf').map((xf) => {
-    const style: CellStyle = { ...(fonts[Number(xf.attrs.fontId)] || {}) };
+  const cells = xfs.map((xf) => {
+    const font = fonts[Number(xf.attrs.fontId)];
+    const style: CellStyle = { ...(font?.style || {}) };
+    if (font?.name && font.name !== baseName) style.font = font.name;
+    if (font?.size !== undefined && font.size !== baseSize) style.size = font.size;
     const fill = fills[Number(xf.attrs.fillId)];
     if (fill && fill !== '#ffffff') style.fill = fill;
     const code = codes[Number(xf.attrs.numFmtId)];
@@ -226,6 +249,11 @@ function readStyles(xml: string | undefined): Array<CellStyle | undefined> {
     if (horizontal === 'left' || horizontal === 'center' || horizontal === 'right') style.align = horizontal;
     return Object.keys(style).length ? style : undefined;
   });
+  return {
+    cells,
+    ...(baseName !== DEFAULT_FONT ? { font: baseName } : {}),
+    ...(baseSize !== DEFAULT_FONT_SIZE ? { size: baseSize } : {}),
+  };
 }
 
 const stringItem = (si: XmlNode) => {
@@ -263,6 +291,8 @@ export function xlsxToTabs(bytes: Uint8Array): ImportResult {
     while (names.has(name.toLowerCase())) name = `${name.slice(0, 28)} ${tabs.length + 1}`;
     names.add(name.toLowerCase());
     const tab: Tab = { id: newTabId(), name, cells: {} };
+    if (styles.font) tab.font = styles.font;
+    if (styles.size) tab.size = styles.size;
     const ws = child(parseXml(xml), 'worksheet');
     const sharedFormulas = new Map<string, { formula: string; row: number; col: number }>();
     for (const row of children(child(ws, 'sheetData'), 'row')) {
@@ -270,7 +300,8 @@ export function xlsxToTabs(bytes: Uint8Array): ImportResult {
         const at = parseAddr(c.attrs.r || '');
         if (!at) { truncated = true; continue; }
         if (at.row >= MAX_ROWS || at.col >= MAX_COLS) { truncated = true; continue; }
-        const style = c.attrs.s ? styles[Number(c.attrs.s)] : undefined;
+        // A cell without a style of its own has the file's first one.
+        const style = styles.cells[Number(c.attrs.s || 0)];
         const f = child(c, 'f');
         const v = child(c, 'v')?.text ?? '';
         const type = c.attrs.t || 'n';
@@ -300,7 +331,9 @@ export function xlsxToTabs(bytes: Uint8Array): ImportResult {
             } else raw = numberText(n);
           }
         }
-        if (raw || style) tab.cells[addr(at.row, at.col)] = style ? { v: raw, s: style } : { v: raw };
+        // An empty cell isn't worth keeping for its font alone.
+        const visible = style && Object.keys(style).some((key) => key !== 'font' && key !== 'size');
+        if (raw || visible) tab.cells[addr(at.row, at.col)] = style ? { v: raw, s: style } : { v: raw };
       }
     }
     const cols: Record<string, number> = {};

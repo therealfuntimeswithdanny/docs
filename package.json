@@ -15,7 +15,8 @@
     "publish-lexicons": "node scripts/publish-lexicons.mjs",
     "screenshots": "node scripts/screenshots.mjs",
     "og-images": "node scripts/og-images.mjs",
-    "image-urls": "node scripts/image-urls.mjs"
+    "image-urls": "node scripts/image-urls.mjs",
+    "google-fonts": "node scripts/google-fonts.mjs"
   },
   "dependencies": {
     "@atproto/lex": "^0.8.3",

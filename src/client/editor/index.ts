@@ -18,7 +18,7 @@ import { createFolder, createTag, docFolder, docTags, folderAncestors, folderFro
 import { draftEscapeHtml } from '../html.ts';
 import { createTid, errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
 import {
-  buildMenubar, isMac, keyLabel, MENUS, renderShortcutList, showContextMenu, showTablePicker, withoutMenuItem, type MenuState,
+  buildMenubar, isMac, keyLabel, MENUS, renderShortcutList, showContextMenu, showTablePicker, withEmbedMenu, withoutMenuItem, type MenuState,
 } from './chrome.ts';
 import { featureOn } from '../features.ts';
 import {
@@ -33,11 +33,14 @@ import { editorMarkup } from './markup.ts';
 import { fetchRemoteImage, UploadRegistry } from './media.ts';
 import { bubblePlugin, mentionPlugin, slashMenuPlugin, type SlashItem } from './menus.ts';
 import { focusAtomField, nodeViews, type EditorContext } from './nodeViews.ts';
-import { insertBlocksAt, pastePlugin } from './paste.ts';
+import { insertBlocksAt, pastePlugin, type EmbedForLink } from './paste.ts';
 import {
   findKey, findPlugin, placeholderPlugin, replaceFindMatch, selectFindMatch, setFind, tableAlignPlugin,
 } from './plugins.ts';
-import { documentToHtml, hydratePreviewImages } from './preview.ts';
+import { documentToHtml, hydratePreviewImages, updatePreview } from './preview.ts';
+import {
+  BSKY_POST_LINK, mastodonFrom, postUrl, SERVICES, socialEmbedFrom, type SocialEmbed,
+} from '../../shared/embeds.ts';
 import { schema, type LineHeight } from './schema.ts';
 import { commentsPlugin, createCommentsPanel } from './comments.ts';
 import { fileToHtml, importTitle } from './importer.ts';
@@ -69,6 +72,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   // the Share button shows only on a document that's already shared, so it
   // can still be unshared; its public copy keeps up with each save.
   const sharingOn = featureOn('docSharing');
+  // Social embeds are a beta feature. The switch only gates adding them (the
+  // Embed menu, "/" items and pasted links); ones in a document always show.
+  const embedsOn = featureOn('socialEmbeds');
   const shareButton = page.querySelector<HTMLElement>('.doc-bar__share[data-action="share"]');
   if (shareButton) shareButton.hidden = !sharingOn;
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => page.querySelector<T>(selector);
@@ -238,6 +244,27 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     return { uri, cid };
   };
 
+  // Any site can have an address shaped like a Mastodon post's, so ask the
+  // server itself whether it is one (and a public one).
+  const mastodonPostExists = async (url: string): Promise<boolean> => {
+    try {
+      const response = await fetch(`${new URL(url).origin}/api/oembed?url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(8000), credentials: 'omit' });
+      if (!response.ok) return false;
+      const { html } = await response.json() as { html?: unknown };
+      return typeof html === 'string' && html.includes('mastodon-embed');
+    } catch { return false; }
+  };
+
+  // The embed a pasted link turns into (see paste.ts).
+  const embedForLink: EmbedForLink = (url) => {
+    if (BSKY_POST_LINK.test(url)) return resolveBskyPostRef(url).then((ref) => schema.nodes.bsky_post.create({ url, ...ref }));
+    const node = (social: SocialEmbed) => schema.nodes.embed.create({ service: social.service, url: postUrl(social) });
+    const social = socialEmbedFrom(url);
+    if (social) return node(social);
+    const mastodon = mastodonFrom(url);
+    return mastodon && mastodonPostExists(postUrl(mastodon)).then((found) => (found ? node(mastodon) : undefined));
+  };
+
   const ctx: EditorContext = {
     uploads,
     blobUrl,
@@ -255,6 +282,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, uploadId: uploads.start('video', file), blob: null, url: '' }));
     },
     resolveBskyPostRef,
+    mastodonPostExists,
   };
 
   // --- Spellcheck (the personal dictionary is the shared cc.coffeencode.dictionary record) ---
@@ -264,8 +292,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   });
 
   // --- Actions (menus, toolbar, shortcuts) ---
-  const insertAtom = (type: keyof typeof schema.nodes) => {
-    const node = schema.nodes[type].create();
+  const insertAtom = (type: keyof typeof schema.nodes, attrs?: Record<string, unknown>) => {
+    const node = schema.nodes[type].create(attrs);
     if (!insertBlock(node)(view.state, view.dispatch)) return;
     const pos = view.state.selection instanceof NodeSelection ? view.state.selection.from : -1;
     if (pos >= 0) window.setTimeout(() => focusAtomField(view, pos));
@@ -530,6 +558,10 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     button: () => insertAtom('button'),
     bskyPost: () => insertAtom('bsky_post'),
     math: () => insertAtom('math'),
+    xPost: () => insertAtom('embed', { service: 'x' }),
+    facebookPost: () => insertAtom('embed', { service: 'facebook' }),
+    youtubeVideo: () => insertAtom('embed', { service: 'youtube' }),
+    mastodonPost: () => insertAtom('embed', { service: 'mastodon' }),
     shortcuts: () => shortcutsDialog?.showModal(),
   };
   const run = (id: string) => {
@@ -571,7 +603,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     }
   };
   const handlers = { run, state: menuState };
-  buildMenubar(menubar, handlers, sharingOn ? MENUS : withoutMenuItem(MENUS, 'share'));
+  const menus = embedsOn ? withEmbedMenu(MENUS) : MENUS;
+  buildMenubar(menubar, handlers, sharingOn ? menus : withoutMenuItem(menus, 'share'));
 
   const slashItems = (): SlashItem[] => {
     const item = (name: string, keywords: string, icon: string, id: string): SlashItem => ({ name, keywords, icon, run: () => run(id) });
@@ -592,6 +625,12 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       item('Link card', 'website url card link', 'fa-solid fa-globe', 'linkCard'),
       item('Button', 'cta link button', 'fa-solid fa-square-check', 'button'),
       item('Bluesky post', 'bsky skeet bluesky', 'fa-brands fa-bluesky', 'bskyPost'),
+      ...(embedsOn ? [
+        item(SERVICES.x.label, 'twitter tweet embed social', SERVICES.x.icon, 'xPost'),
+        item(SERVICES.facebook.label, 'fb embed social', SERVICES.facebook.icon, 'facebookPost'),
+        item(SERVICES.youtube.label, 'yt shorts embed social', SERVICES.youtube.icon, 'youtubeVideo'),
+        item(SERVICES.mastodon.label, 'toot fediverse embed social', SERVICES.mastodon.icon, 'mastodonPost'),
+      ] : []),
       item('Math', 'tex equation formula sum', 'fa-solid fa-square-root-variable', 'math'),
     ];
   };
@@ -620,7 +659,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       mentionPlugin(),
       ...editorKeymap(extraKeys),
       markdownInputRules(),
-      pastePlugin({ uploadImages }),
+      pastePlugin({ uploadImages, embedForLink: embedsOn ? embedForLink : undefined }),
       dropCursor({ color: 'var(--accent)', width: 2 }),
       gapCursor(),
       tableEditing(),
@@ -832,8 +871,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
 
   const renderPreview = () => {
     if (!previewOpen) return;
-    previewEl.innerHTML = documentToHtml(serializeDocument());
-    hydratePreviewImages(previewEl, displayUrlForCid);
+    updatePreview(previewEl, documentToHtml(serializeDocument()), displayUrlForCid);
   };
 
   // --- Sync ---

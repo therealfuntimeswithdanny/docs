@@ -34,7 +34,7 @@
     <h1>Privacy policy</h1>
     <p class="legal__updated">Last updated December 19, 2026</p>
 
-    <p class="legal__summary">AT Drive: Docs is a document editor at docs.coffeencode.cc. The short version: your documents are saved to a private space on your own AT Protocol account (your PDS), not on our servers. Our server delivers the app and stores nothing about you or what you write, except a preview image of any document you choose to share publicly. We don't use analytics, ads or tracking.</p>
+    <p class="legal__summary">AT Drive: Docs is a document editor at docs.coffeencode.cc. The short version: your documents are saved to a private space on your own AT Protocol account (your PDS), not on our servers. Our server delivers the app and stores nothing about you or what you write, except a preview image of any document you choose to share publicly. We don't use analytics, ads or tracking. Posts embedded from X, Facebook or YouTube, which may track you, load only if you click them.</p>
 
     <h2>What AT Drive: Docs stores, and where</h2>
     <h3>On your PDS</h3>
@@ -72,7 +72,7 @@
     <p>Using AT Drive: Docs means your browser makes requests to these services. Each one receives your IP address and the usual browser details, and handles them under its own privacy policy.</p>
     <ul>
       <li><strong>Cloudflare</strong> hosts docs.coffeencode.cc and the Font Awesome icons (from cdnjs.cloudflare.com).</li>
-      <li><strong>Google Fonts</strong> serves the Merriweather Sans and Lato typefaces.</li>
+      <li><strong>Google Fonts</strong> serves the Merriweather Sans and Lato typefaces, and any Google font used in a spreadsheet (also to people you share it with) or previewed when you search for one.</li>
       <li><strong>Your PDS</strong>, wherever it's hosted, handles sign-in and stores your documents.</li>
       <li><strong>Constellation</strong> (constellation.microcosm.blue), a public index of links between AT Protocol records, is used to find the comments on a shared document. It receives the address of the shared document, not who you are.</li>
       <li><strong>The handle search on the sign-in page</strong> (typeahead.waow.tech) suggests accounts as you type your handle. It receives what you've typed into that field, but not who you are or anything you write.</li>
@@ -80,12 +80,14 @@
       <li><strong>Bluesky's public API</strong> (public.api.bsky.app) is used to look up handles when you sign in, show your profile picture, suggest people when you type an @mention, and find posts you embed. Those lookups include the handle or post you're looking up, not your documents.</li>
       <li><strong>atCDN</strong> (cdn.coffeencode.cc), Coffee &amp; Code's public image service, serves profile pictures (yours in the editor, and the ones shown in sign-in, @mention suggestions, comments and form results), the images on shared document pages, and the images in your own documents when your PDS already serves them publicly (see above). It fetches each image from the PDS that holds it and keeps a cached copy. Images your PDS doesn't serve publicly never go through it; they load from your PDS with your sign-in.</li>
       <li><strong>IMRS</strong> (imrs.coffeencode.cc), Coffee &amp; Code's image optimizer, serves smaller copies of the screenshots on this site's pages. It never sees your documents.</li>
-      <li><strong>Bluesky's embed service</strong> (embed.bsky.app) shows embedded posts when you preview a document.</li>
+      <li><strong>Bluesky's embed service</strong> (embed.bsky.app) shows embedded posts, in the editor and in shared documents.</li>
+      <li><strong>X, Facebook and YouTube.</strong> A post or video embedded from one of these shows as a card, and nothing is requested from the service until you click to load it. Once you do, that company receives your IP address and browser details, and may set cookies or track you under its own privacy policy. Videos use YouTube's privacy-enhanced address (youtube-nocookie.com).</li>
+      <li><strong>Mastodon servers.</strong> An embedded Mastodon post loads by itself from the server it was posted on. If you add one, that server is also asked whether the post is public.</li>
       <li><strong>Websites you embed or link to.</strong> If you add a website embed, or an image by its web address, your browser loads it from that site.</li>
     </ul>
 
     <h2>Cookies and logs</h2>
-    <p>AT Drive: Docs doesn't set cookies, and it doesn't use analytics, advertising or tracking of any kind. We don't keep logs of your activity. Cloudflare, as our host, processes the requests that reach the site (including IP addresses) to deliver it and protect it from abuse, as described in <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>.</p>
+    <p>AT Drive: Docs doesn't set cookies, and it doesn't use analytics, advertising or tracking of any kind. Embedded posts and websites come from other services, which may (see above). We don't keep logs of your activity. Cloudflare, as our host, processes the requests that reach the site (including IP addresses) to deliver it and protect it from abuse, as described in <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>.</p>
 
     <h2>Removing your data</h2>
     <p>Delete a document from the document list and AT Drive: Docs removes it and its saved versions from your space, and its public copy if you shared it. Because everything lives on your own account, you stay in control of it: moving or deleting your account with your PDS host takes your AT Drive: Docs data with it.</p>

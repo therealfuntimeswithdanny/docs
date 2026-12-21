@@ -10,6 +10,7 @@ import { isFormula } from './engine.ts';
 import type { Grid } from './grid.ts';
 import { addr, colName, workbookFrom } from './model.ts';
 import { mountReadOnlyWorkbook } from './viewer.ts';
+import { ensureFonts } from './webFonts.ts';
 
 // The page anyone with a share link sees, at /app/sheets/{did}/{rkey}: the
 // spreadsheet, read-only, with Download and Make a copy. No sign-in is
@@ -87,7 +88,8 @@ export async function mountSharedSheet({ root, did, rkey, session, og = false }:
   showCell(view.grid, 0);
 
   if (og) {
-    await Promise.race([document.fonts.ready, new Promise((resolve) => window.setTimeout(resolve, 6000))]);
+    // fonts.ready alone can settle before a web font's stylesheet arrives.
+    await Promise.race([ensureFonts(workbook).then(() => document.fonts.ready), new Promise((resolve) => window.setTimeout(resolve, 6000))]);
     root.setAttribute('data-shared-ready', '');
     return;
   }

@@ -187,6 +187,9 @@ const nodes: Record<string, NodeSpec> = {
     uploadId: { default: null },
   }, atomDOM('video')),
   embed: atom('embed', {
+    // A website, or a social post when `service` is set (an EmbedService);
+    // `url` is then the post's own address, not its embed page.
+    service: { default: '' },
     url: { default: '' },
     title: { default: '' },
     height: { default: null },

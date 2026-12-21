@@ -1,7 +1,8 @@
 import type { Engine } from './engine.ts';
 import { displayOf } from './format.ts';
 import {
-  addr, colName, colWidth, MAX_COLS, MAX_ROWS, mergeRects, MIN_COL_WIDTH, MAX_COL_WIDTH, ROW_HEIGHT, usedExtent, type CellStyle, type Rect, type Tab,
+  addr, colName, colWidth, emptyTab, heightForSize, MAX_COLS, MAX_ROWS, mergeRects, MIN_COL_WIDTH, MAX_COL_WIDTH, ROW_HEIGHT, rowLayout, styleIn, usedExtent,
+  type CellStyle, type Rect, type RowLayout, type Tab,
 } from './model.ts';
 import { normalize, type Range } from './ops.ts';
 
@@ -37,8 +38,22 @@ export type GridOptions = {
 
 const esc = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export function styleCss(style: CellStyle | undefined, align: string): string {
+// What to show when the font isn't installed: a metric-compatible twin for
+// the Office fonts, then a generic family of the same kind.
+export function fontStack(name: string): string {
+  const lower = name.toLowerCase();
+  const twin = lower === 'calibri' ? 'Carlito, ' : lower === 'cambria' ? 'Caladea, ' : '';
+  const generic = /mono|courier|consol|menlo/.test(lower) ? 'monospace'
+    : /comic/.test(lower) ? 'cursive'
+      : !/sans/.test(lower) && /times|georgia|cambria|garamond|palatino|roman|serif|book antiqua/.test(lower) ? 'serif' : 'sans-serif';
+  return `'${name}', ${twin}${generic}`;
+}
+
+// height is how tall the cell is drawn, which its line of text mustn't exceed.
+export function styleCss(style: CellStyle | undefined, align: string, height = Infinity): string {
   const parts: string[] = [];
+  if (style?.font) parts.push(`font-family:${fontStack(style.font)}`);
+  if (style?.size) parts.push(`font-size:${style.size}pt`, `line-height:${Math.min(heightForSize(style.size), height) - 1}px`);
   if (style?.b) parts.push('font-weight:700');
   if (style?.i) parts.push('font-style:italic');
   const lines = [style?.u ? 'underline' : '', style?.s ? 'line-through' : ''].filter(Boolean);
@@ -60,6 +75,8 @@ export class Grid {
   colCount = 26;
   private window = { start: 0, end: -1 };
   private frame = 0;
+  // Row heights of the tab, as of the last render.
+  private rows: RowLayout = rowLayout(emptyTab());
   private dragging = false;
   private lastPointer = 'mouse';
 
@@ -161,9 +178,14 @@ export class Grid {
       go(mod ? this.edge(from, dr, dc) : this.step(from, dr, dc));
       return true;
     }
-    const page = Math.max(1, Math.floor(this.container.clientHeight / ROW_HEIGHT) - 2);
-    if (event.key === 'PageDown') { go({ row: from.row + page, col: from.col }); return true; }
-    if (event.key === 'PageUp') { go({ row: from.row - page, col: from.col }); return true; }
+    if (event.key === 'PageDown' || event.key === 'PageUp') {
+      // A screenful, less a couple of rows of overlap; always at least one row.
+      const down = event.key === 'PageDown' ? 1 : -1;
+      const page = Math.max(ROW_HEIGHT, this.container.clientHeight - 2 * ROW_HEIGHT);
+      const row = this.rows.at(this.rows.top(from.row) + down * page);
+      go({ row: row === from.row ? from.row + down : row, col: from.col });
+      return true;
+    }
     if (event.key === 'Home') { go(mod ? { row: 0, col: 0 } : { row: from.row, col: 0 }); return true; }
     if (event.key === 'End') {
       const used = usedExtent(this.model.tab());
@@ -220,10 +242,11 @@ export class Grid {
     const fc = tab.frozenCols || 0;
     const box = this.container;
     if (p.row >= fr) {
-      const top = HEADER_HEIGHT + p.row * ROW_HEIGHT;
-      const visibleTop = box.scrollTop + HEADER_HEIGHT + fr * ROW_HEIGHT;
-      if (top < visibleTop) box.scrollTop = top - HEADER_HEIGHT - fr * ROW_HEIGHT;
-      else if (top + ROW_HEIGHT > box.scrollTop + box.clientHeight) box.scrollTop = top + ROW_HEIGHT - box.clientHeight;
+      const top = HEADER_HEIGHT + this.rows.top(p.row);
+      const bottom = top + this.rows.height(p.row);
+      const frozen = this.rows.top(fr);
+      if (top < box.scrollTop + HEADER_HEIGHT + frozen) box.scrollTop = top - HEADER_HEIGHT - frozen;
+      else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
     }
     if (p.col >= fc) {
       const left = this.colLeft(p.col);
@@ -246,9 +269,10 @@ export class Grid {
 
   private visibleRows() {
     const fr = this.model.tab().frozenRows || 0;
-    const first = fr + Math.floor(this.container.scrollTop / ROW_HEIGHT);
-    const count = Math.ceil((this.container.clientHeight || 600) / ROW_HEIGHT) + 1;
-    return { start: Math.max(fr, first), end: Math.min(this.rowCount - 1, first + count) };
+    const top = this.container.scrollTop;
+    const first = this.rows.at(top + this.rows.top(fr));
+    const last = this.rows.at(top + (this.container.clientHeight || 600)) + 1;
+    return { start: Math.max(fr, first), end: Math.min(this.rowCount - 1, last) };
   }
 
   // The cell element for a point, if it's drawn.
@@ -262,6 +286,7 @@ export class Grid {
     const tabIndex = this.model.tabIndex();
     const engine = this.model.engine();
     const showFormulas = this.model.showFormulas?.() ?? false;
+    const rows = this.rows = rowLayout(tab);
     const fr = Math.min(tab.frozenRows || 0, this.rowCount);
     const fc = Math.min(tab.frozenCols || 0, this.colCount);
     const { start, end } = this.visibleRows();
@@ -306,6 +331,7 @@ export class Grid {
       const lastRow = row + (span?.rows ?? 1) - 1;
       const lastCol = col + (span?.cols ?? 1) - 1;
       const key = addr(r, c);
+      const height = rows.top(lastRow + 1) - rows.top(row);
       const stored = tab.cells[key];
       const inRange = r >= sel.r1 && r <= sel.r2 && c >= sel.c1 && c <= sel.c2;
       const classes = [];
@@ -323,11 +349,11 @@ export class Grid {
       if (stored) {
         if (showFormulas && stored.v.startsWith('=')) {
           text = stored.v;
-          css = styleCss(stored.s, 'left');
+          css = styleCss(styleIn(tab, stored.s), 'left', height);
         } else {
           const shown = displayOf(engine.result(tabIndex, r, c), stored.s);
           text = shown.text;
-          css = styleCss(stored.s, shown.align);
+          css = styleCss(styleIn(tab, stored.s), shown.align, height);
           if (shown.error) { classes.push('is-error'); title = shown.error; }
         }
       }
@@ -338,7 +364,7 @@ export class Grid {
     };
     const rowHtml = (r: number, top?: number) => {
       const headClass = r >= sel.r1 && r <= sel.r2 ? ' class="is-sel"' : '';
-      let html = `<tr><th scope="row" data-row-head="${r}"${headClass}${top !== undefined ? ` style="top:${top}px"` : ''}>${r + 1}</th>`;
+      let html = `<tr style="height:${rows.height(r)}px"><th scope="row" data-row-head="${r}"${headClass}${top !== undefined ? ` style="top:${top}px"` : ''}>${r + 1}</th>`;
       for (let c = 0; c < this.colCount; c += 1) if (!covered.has(`${r}:${c}`)) html += cell(r, c, top);
       return `${html}</tr>`;
     };
@@ -350,11 +376,11 @@ export class Grid {
       html += `<th scope="col" data-col-head="${c}"${classes ? ` class="${classes}"` : ''}${c < fc ? ` style="left:${lefts[c]}px"` : ''}>${colName(c)}${this.options.readOnly ? '' : `<span class="sheet-grid__resize" data-resize="${c}" aria-hidden="true"></span>`}</th>`;
     }
     html += '</tr>';
-    for (let r = 0; r < fr; r += 1) html += rowHtml(r, HEADER_HEIGHT + r * ROW_HEIGHT);
+    for (let r = 0; r < fr; r += 1) html += rowHtml(r, HEADER_HEIGHT + rows.top(r));
     html += '</thead><tbody>';
-    if (from > fr) html += `<tr class="sheet-grid__spacer" style="height:${(from - fr) * ROW_HEIGHT}px"><td colspan="${this.colCount + 1}"></td></tr>`;
+    if (from > fr) html += `<tr class="sheet-grid__spacer" style="height:${rows.top(from) - rows.top(fr)}px"><td colspan="${this.colCount + 1}"></td></tr>`;
     for (let r = from; r <= to; r += 1) html += rowHtml(r);
-    if (to < this.rowCount - 1) html += `<tr class="sheet-grid__spacer" style="height:${(this.rowCount - 1 - to) * ROW_HEIGHT}px"><td colspan="${this.colCount + 1}"></td></tr>`;
+    if (to < this.rowCount - 1) html += `<tr class="sheet-grid__spacer" style="height:${rows.top(this.rowCount) - rows.top(to + 1)}px"><td colspan="${this.colCount + 1}"></td></tr>`;
     html += '</tbody>';
     this.table.style.width = `${totalWidth}px`;
     this.table.innerHTML = html;

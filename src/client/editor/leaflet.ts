@@ -1,3 +1,6 @@
+import {
+  embedUrl, postUrl, SERVICES, socialEmbedFrom, socialEmbedFromBlock, videoRatio,
+} from '../../shared/embeds.ts';
 import { Fragment, Mark, type Node as PMNode } from 'prosemirror-model';
 import { APP_ORIGIN } from '../config.ts';
 import { lineHeightFrom, schema, type Alignment } from './schema.ts';
@@ -290,7 +293,9 @@ export function nodeFromLeafletBlock(raw: unknown, alignmentValue?: unknown): PM
         });
       }
       if (!url) return undefined;
+      const social = socialEmbedFromBlock(block);
       const height = Number.isInteger(block.height) && (block.height as number) >= 16 && (block.height as number) <= 1600 ? block.height as number : null;
+      if (social) return schema.nodes.embed.create({ service: social.service, url: postUrl(social), height, align });
       return schema.nodes.embed.create({
         url,
         title: block.title === 'Embedded website' ? '' : str(block.title),
@@ -459,12 +464,25 @@ export function leafletBlockFromNode(node: PMNode): LeafletBlock | undefined {
     case 'embed': {
       const url = String(attrs.url || '').trim();
       if (!url) return undefined;
+      const hasHeight = Number.isInteger(attrs.height) && attrs.height >= 16 && attrs.height <= 1600;
+      if (attrs.service) {
+        const social = socialEmbedFrom(url, attrs.service);
+        // A link that isn't a post can't be embedded; keep it as a link card.
+        if (!social) return /^https?:\/\//i.test(url) ? { $type: 'pub.leaflet.blocks.website', src: url } : undefined;
+        const ratio = videoRatio(social);
+        return {
+          $type: 'pub.leaflet.blocks.iframe',
+          url: embedUrl(social),
+          title: SERVICES[social.service].label,
+          ...(hasHeight ? { height: attrs.height } : ratio ? { aspectRatio: ratio } : {}),
+        };
+      }
       const out: Record<string, unknown> = {
         $type: 'pub.leaflet.blocks.iframe',
         url,
         title: String(attrs.title || '').trim() || 'Embedded website',
       };
-      if (Number.isInteger(attrs.height) && attrs.height >= 16 && attrs.height <= 1600) out.height = attrs.height;
+      if (hasHeight) out.height = attrs.height;
       else if (attrs.width && attrs.ratioHeight) out.aspectRatio = { width: attrs.width, height: attrs.ratioHeight };
       return out as LeafletBlock;
     }

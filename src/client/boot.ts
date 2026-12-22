@@ -15,7 +15,7 @@ import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
 import { TEMPLATE_KIND_IDS, templateRoute } from '../shared/templates.ts';
 
 // Start-up for every page of the app. Each page is its own HTML file with its
-// own entry script (src/client/pages/{id}.ts), which calls boot() with the
+// own entry script (written by scripts/build.mjs), which calls boot() with the
 // page's id (see shared/pages.ts). boot() restores the session (or finishes
 // signing in), then mounts that one page. Without a session, every page sends
 // you to the sign-in page at /app/login, except shared documents,

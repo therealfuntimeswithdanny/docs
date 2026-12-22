@@ -3,8 +3,8 @@ import { SHARED_SHEET_ROUTE } from './sheetShare.ts';
 import { type TemplateKind, templateRoute } from './templates.ts';
 
 // The app's pages. Each one is its own hand-edited HTML file (public/app.html,
-// or public/app/{id}.html) that loads its own script (src/client/pages/{id}.ts,
-// built to /assets/pages/{id}.js). The URLs are unchanged: the Worker
+// or public/app/{id}.html) that loads its own script (/assets/pages/{id}.js,
+// which scripts/build.mjs writes from the page's id). The URLs are unchanged: the Worker
 // maps a request path to the page's file (see worker/routes.ts), and a page
 // that stands for many paths (an editor, a folder) reads its record key from
 // the URL.

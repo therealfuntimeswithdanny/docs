@@ -366,7 +366,7 @@ served by the Worker from the same config.
 ## Project layout
 
 ```
-src/client/        browser app (a script per page in pages/, sharing boot.ts)
+src/client/        browser app (every page starts in boot.ts)
   editor/          the ProseMirror editor
   store.ts         reads and writes the private space (and share records)
   shared.ts        the public page for a shared document

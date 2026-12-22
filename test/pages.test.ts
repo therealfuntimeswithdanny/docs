@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import { PAGES, pageAsset, pageFile, pageFor, pageScript, type PageId } from '../src/shared/pages.ts';
 import { routeFor } from '../src/worker/routes.ts';
@@ -54,13 +53,10 @@ test('old /d/ links move to /app/document', () => {
   assert.deepEqual(routeFor('/d/3lxyz'), { redirect: '/app/document/3lxyz' });
 });
 
-test('each page has its own HTML file, script and entry', () => {
+test('each page has its own HTML file and script', () => {
   assert.equal(new Set(PAGES.map((page) => page.id)).size, PAGES.length);
   assert.equal(new Set(PAGES.map((page) => pageFile(page.id))).size, PAGES.length);
-  for (const { id } of PAGES) {
-    assert.ok(existsSync(new URL(`../src/client/pages/${id}.ts`, import.meta.url)), `src/client/pages/${id}.ts`);
-    assert.equal(pageScript(id), `/assets/pages/${id}.js`);
-  }
+  for (const { id } of PAGES) assert.equal(pageScript(id), `/assets/pages/${id}.js`);
   // Every page can be reached by some path.
   assert.deepEqual(new Set(cases.map(([, page]) => page)), new Set(PAGES.map((page) => page.id)));
 });

@@ -11,6 +11,20 @@ import { themeCssPlugin } from './theme-css.mjs';
 const root = new URL('../', import.meta.url);
 const path = (relative) => fileURLToPath(new URL(relative, root));
 
+// Each page's script only starts the app as that page, so it is written here
+// from the page's id rather than kept as a file per page.
+const pageScripts = {
+  name: 'page-scripts',
+  setup({ onResolve, onLoad }) {
+    onResolve({ filter: /^page:/ }, ({ path: entry }) => ({ path: entry.slice('page:'.length), namespace: 'page' }));
+    onLoad({ filter: /.*/, namespace: 'page' }, ({ path: id }) => ({
+      contents: `import { boot } from './boot.ts';\nvoid boot(${JSON.stringify(id)});`,
+      resolveDir: path('src/client'),
+      loader: 'ts',
+    }));
+  },
+};
+
 await rm(path('dist'), { recursive: true, force: true });
 await mkdir(path('dist/assets'), { recursive: true });
 await cp(path('public'), path('dist'), { recursive: true });
@@ -18,7 +32,7 @@ await copyFile(path('node_modules/harper.js/dist/harper_wasm_slim_bg.wasm'), pat
 
 await build({
   entryPoints: {
-    ...Object.fromEntries(PAGES.map(({ id }) => [`pages/${id}`, path(`src/client/pages/${id}.ts`)])),
+    ...Object.fromEntries(PAGES.map(({ id }) => [`pages/${id}`, `page:${id}`])),
     app: path('src/client/app.css'),
   },
   outdir: path('dist/assets'),
@@ -35,5 +49,5 @@ await build({
   // harper.js has a Node-only import('fs') fallback that never runs here.
   external: ['fs'],
   // Lets Settings force the light or dark theme (see theme-css.mjs).
-  plugins: [themeCssPlugin(path('src/client/app.css'))],
+  plugins: [pageScripts, themeCssPlugin(path('src/client/app.css'))],
 });

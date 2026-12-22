@@ -7,7 +7,8 @@ import type { Template, TemplateKind } from '../../shared/templates.ts';
 // browser. How each kind looks is in its own module, loaded when it's needed,
 // so the Documents tab never loads the spreadsheet code, say.
 
-export type Starter = Pick<Template, 'title' | 'description' | 'body'> & { id: string };
+// `feature` is one it needs, besides its kind's own.
+export type Starter = Pick<Template, 'title' | 'description' | 'body'> & { id: string; feature?: FeatureId };
 
 // Where a picture or video in a template can be loaded from.
 export type BlobUrl = (cid: string, type: 'image' | 'file') => Promise<string | undefined>;

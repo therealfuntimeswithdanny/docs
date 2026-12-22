@@ -13,7 +13,8 @@
           "createdAt": { "type": "string", "format": "datetime" },
           "updatedAt": { "type": "string", "format": "datetime" },
           "answers": { "type": "array", "maxLength": 500, "items": { "type": "ref", "ref": "#answer" } },
-          "outcome": { "type": "unknown", "description": "For forms with logic, what happened when this was sent: { ending, path, seen }. ending is the id of the ending reached (@default for the usual one), path the ids of the pages gone through (@start for the first) and seen the ids of the questions shown, so one that was never shown can be told from one left blank." }
+          "outcome": { "type": "unknown", "description": "For forms with logic, what happened when this was sent: { ending, path, seen, scores }. ending is the id of the ending reached (@default for the usual one), path the ids of the pages gone through (@start for the first) and seen the ids of the questions shown, so one that was never shown can be told from one left blank. scores lists { id, value, max } for each of the form's scores that counts a question they were shown, with the numbers as text; max is the most there was to get, when that can be said." },
+          "linkValues": { "type": "array", "maxLength": 20, "items": { "type": "ref", "ref": "#linkValue" }, "description": "What the link the respondent used carried, such as source=newsletter. Only names the form asks for." }
         }
       }
     },
@@ -26,6 +27,14 @@
         "values": { "type": "array", "maxLength": 500, "items": { "type": "string", "maxLength": 10000 }, "description": "The options checked in a checkboxes question." },
         "other": { "type": "string", "maxLength": 10000, "description": "Text typed in the 'Other' option." },
         "files": { "type": "array", "maxLength": 10, "items": { "type": "ref", "ref": "#file" } }
+      }
+    },
+    "linkValue": {
+      "type": "object",
+      "required": ["name", "value"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 40 },
+        "value": { "type": "string", "maxLength": 2000 }
       }
     },
     "file": {

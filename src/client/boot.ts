@@ -57,7 +57,7 @@ function showSignIn(extra: LoginExtra = {}, next = `${here()}${window.location.s
   if (here() !== LOGIN_PATH) {
     try { sessionStorage.setItem(LOGIN_EXTRA_KEY, JSON.stringify(extra)); } catch { /* best effort */ }
     // On the way to answering a form, ask only for what that needs.
-    window.location.replace(loginPath(safeNext(next), RESPOND_ROUTE.test(next) ? 'forms' : 'full'));
+    window.location.replace(loginPath(safeNext(next), RESPOND_ROUTE.test(next.split('?')[0]) ? 'forms' : 'full'));
     return;
   }
   let saved: LoginExtra = {};

@@ -6,11 +6,13 @@
 // section items lay the form out, and each section starts a new page (AT Forms
 // calls a section a page).
 
-import { type Ending, endingsFrom, type Logic, logicFrom, numberFrom, type Outcome, outcomeFrom } from './logic.ts';
+import {
+  type Ending, endingsFrom, type LinkValue, linkNamesFrom, linkValuesFrom, type Logic, logicFrom, numberFrom, type Outcome, outcomeFrom, type Score, scoresFrom,
+} from './logic.ts';
 import { type FormLook, lookFrom } from './look.ts';
 
 export type QuestionType = 'short' | 'paragraph' | 'choice' | 'checkboxes' | 'dropdown' | 'date' | 'time' | 'file';
-export type LayoutType = 'text' | 'image' | 'section';
+export type LayoutType = 'text' | 'image' | 'section' | 'score';
 export type ItemType = QuestionType | LayoutType;
 export type FileKind = 'image' | 'video' | 'document';
 export type TextFormat = 'email' | 'url' | 'number';
@@ -34,6 +36,8 @@ export type FormItem = {
   // image (a blob ref in the owner's repo)
   image?: unknown;
   alt?: string;
+  // score: the id of the one it shows, as people answer
+  score?: string;
 };
 
 export type FormSettings = {
@@ -54,6 +58,9 @@ export type FormSettings = {
   // Endings besides the default one, and what the default one has besides the
   // heading, message and confetti above.
   endings?: Ending[];
+  scores?: Score[];
+  // The names of the values the form's link can carry.
+  linkValues?: string[];
 };
 
 export type AnswerFile = { file: unknown; name?: string };
@@ -67,8 +74,11 @@ export type FormResponse = {
   createdAt: string;
   updatedAt: string;
   answers: Map<string, Answer>;
-  // For forms with logic: the ending they reached and what they were shown.
+  // For forms with logic: the ending they reached, what they were shown and
+  // what they scored.
   outcome?: Outcome;
+  // What the link they used carried.
+  linkValues?: LinkValue[];
 };
 
 export const QUESTION_TYPES: Array<{ type: QuestionType; label: string; icon: string }> = [
@@ -82,7 +92,7 @@ export const QUESTION_TYPES: Array<{ type: QuestionType; label: string; icon: st
   { type: 'file', label: 'File upload', icon: 'fa-solid fa-cloud-arrow-up' },
 ];
 const QUESTION_TYPE_SET = new Set<string>(QUESTION_TYPES.map((q) => q.type));
-const LAYOUT_TYPES = new Set<string>(['text', 'image', 'section']);
+const LAYOUT_TYPES = new Set<string>(['text', 'image', 'section', 'score']);
 
 export const FILE_KINDS: Array<{ kind: FileKind; label: string }> = [
   { kind: 'image', label: 'Images' },
@@ -100,7 +110,7 @@ export const MAX_ANSWER_LENGTH = 20000;
 export const isQuestion = (item: FormItem) => QUESTION_TYPE_SET.has(item.type);
 export const hasOptions = (type: ItemType) => type === 'choice' || type === 'checkboxes' || type === 'dropdown';
 export const typeLabel = (type: ItemType) => QUESTION_TYPES.find((q) => q.type === type)?.label
-  ?? (type === 'text' ? 'Title and description' : type === 'image' ? 'Image' : 'Page');
+  ?? (type === 'text' ? 'Title and description' : type === 'image' ? 'Image' : type === 'score' ? 'Score' : 'Page');
 
 export const DEFAULT_SETTINGS: FormSettings = {
   accepting: true,
@@ -178,6 +188,7 @@ export function itemsFrom(value: unknown): FormItem[] {
       const alt = str(raw.alt, 2000);
       if (alt) item.alt = alt;
     }
+    if (type === 'score' && typeof raw.score === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(raw.score)) item.score = raw.score;
     items.push(item);
   }
   return items;
@@ -198,6 +209,10 @@ export function settingsFrom(value: unknown): FormSettings {
   if (logic) optional.logic = logic;
   const endings = endingsFrom(raw.endings);
   if (endings) optional.endings = endings;
+  const scores = scoresFrom(raw.scores);
+  if (scores) optional.scores = scores;
+  const linkValues = linkNamesFrom(raw.linkValues);
+  if (linkValues) optional.linkValues = linkValues;
   return {
     accepting: bool('accepting'),
     limitOne: bool('limitOne'),
@@ -223,6 +238,7 @@ export function storedItems(items: FormItem[]): Record<string, unknown>[] {
       if (item.image) out.image = item.image;
       if (item.alt) out.alt = item.alt;
     }
+    if (item.type === 'score' && item.score) out.score = item.score;
     return out;
   });
 }
@@ -351,7 +367,8 @@ export function responseFrom(did: string, rkey: string, value: Record<string, un
   const createdAt = typeof value.createdAt === 'string' && Number.isFinite(Date.parse(value.createdAt)) ? value.createdAt : '';
   const updatedAt = typeof value.updatedAt === 'string' && Number.isFinite(Date.parse(value.updatedAt)) ? value.updatedAt : createdAt;
   const outcome = outcomeFrom(value.outcome);
-  return { did, rkey, key: responseKey(did, rkey), createdAt, updatedAt, answers: answersFrom(value.answers), ...(outcome ? { outcome } : {}) };
+  const linkValues = linkValuesFrom(value.linkValues);
+  return { did, rkey, key: responseKey(did, rkey), createdAt, updatedAt, answers: answersFrom(value.answers), ...(outcome ? { outcome } : {}), ...(linkValues.length ? { linkValues } : {}) };
 }
 
 // An answer as one line of text, for the results and the linked sheet.

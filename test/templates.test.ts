@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { docFromLeaflet, docTitle, leafletBlocksFromDoc } from '../src/client/editor/leaflet.ts';
-import { DEFAULT_SETTINGS, itemsFrom, storedItems } from '../src/client/forms/model.ts';
+import { itemsFrom, settingsFrom, storedItems } from '../src/client/forms/model.ts';
+import { planOf } from '../src/client/forms/walk.ts';
 import { syncResponses } from '../src/client/forms/sheetLink.ts';
 import { CellError, Engine } from '../src/client/sheets/engine.ts';
 import { parseAddr, workbookFrom, type Workbook } from '../src/client/sheets/model.ts';
@@ -145,9 +146,10 @@ test('clearing the numbers keeps labels, formulas, text and how cells are format
 
 test('a template never has a form\'s answers in it, however the spreadsheet came by them', () => {
   const items = itemsFrom([{ id: 'q', type: 'short', title: 'Your name' }]);
-  const response = { did: THEM, rkey: 'r', key: `${THEM} r`, createdAt: NOW, updatedAt: NOW, answers: new Map([['q', { question: 'q', value: 'Priya' }]]), outcome: { ending: 'priya', path: ['priya'], seen: ['q'] } };
+  const settings = settingsFrom({ logic: { rules: [], after: [{ from: '@start', ending: 'e' }] }, scores: [{ id: 's', name: 'Points', parts: [] }], linkValues: ['source'] });
+  const response = { did: THEM, rkey: 'r', key: `${THEM} r`, createdAt: NOW, updatedAt: NOW, answers: new Map([['q', { question: 'q', value: 'Priya' }]]), outcome: { ending: 'priya', path: ['priya'], seen: ['q'], scores: [{ id: 's', value: '77.125' }] }, linkValues: [{ name: 'source', value: 'priya' }] };
   const { workbook, link } = syncResponses({ tabs: [{ id: 'mine', name: 'Totals', cells: { A1: { v: '=COUNTA(A2:A9)' } } }] },
-    { rkey: 's', tab: '', columns: [], rows: [] }, items, [response], () => '@priya.example', new Set());
+    { rkey: 's', tab: '', columns: [], rows: [] }, items, [response], () => '@priya.example', new Set(), NOW, settings);
   assert.match(JSON.stringify(workbook), /Priya.*|@priya/);
   const responses = workbook.tabs.find((tab) => tab.id === link.tab)!;
   // The same tab under another name (duplicated, or in a copy with no link).
@@ -156,8 +158,8 @@ test('a template never has a form\'s answers in it, however the spreadsheet came
   const renamed: Workbook = { tabs: [{ ...responses, cells: { ...responses.cells, A1: { v: 'When' } } }] };
   for (const [book, tab] of [[workbook, link.tab], [copied, undefined], [renamed, link.tab]] as Array<[Workbook, string | undefined]>) {
     const clean = withoutResponses(book, tab);
-    assert.ok(!/priya/i.test(JSON.stringify(clean)));
-    assert.match(JSON.stringify(clean), /Your name.*Ending.*Path/);
+    assert.ok(!/priya|77\.125/i.test(JSON.stringify(clean)));
+    assert.match(JSON.stringify(clean), /Your name.*Ending.*Path.*Points.*source/);
     assert.ok(!/Deleted ending|deleted page/.test(JSON.stringify(clean)));
   }
   assert.deepEqual(withoutResponses(copied).tabs.at(-1)!.merges, ['A1:B1']);
@@ -236,10 +238,12 @@ test('spreadsheet starters are stored as they are written, and their formulas wo
 });
 
 test('form starters are stored as they are written, and are open', () => {
-  assert.deepEqual(FORM_STARTERS.map(({ id }) => id), ['feedback-survey', 'event-rsvp', 'contact-form']);
+  assert.deepEqual(FORM_STARTERS.map(({ id }) => id), ['feedback-survey', 'event-rsvp', 'contact-form', 'event-paths', 'quiz', 'price-quote']);
+  assert.deepEqual(FORM_STARTERS.filter(({ feature }) => feature).map(({ id }) => id), ['event-paths', 'quiz', 'price-quote']);
   for (const { id, body: contents } of FORM_STARTERS) {
     assert.deepEqual(storedItems(itemsFrom(contents.items)), contents.items, id);
-    assert.deepEqual(Object.keys(contents.settings as object).sort(), Object.keys(DEFAULT_SETTINGS).sort());
+    assert.deepEqual(settingsFrom(contents.settings), contents.settings, id);
+    assert.deepEqual(planOf({ items: itemsFrom(contents.items), settings: settingsFrom(contents.settings) }).problems, [], id);
     assert.equal((contents.settings as { accepting: boolean }).accepting, true);
   }
 });

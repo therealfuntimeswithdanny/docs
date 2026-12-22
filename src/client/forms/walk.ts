@@ -16,15 +16,21 @@
 //   about, or the next page someone gets to if they never see that one.
 // - A question with a "show" rule is hidden until one of those applies. "Hide"
 //   wins over "show". A page that has everything on it hidden is skipped.
+// - A score counts the questions people were shown, up to where they are.
+//   Someone shown none of them has no score, which isn't the same as 0: a
+//   condition about it is false, and nothing shows or keeps it. A
+//   rule about one goes by the questions that count toward it, and a rule about
+//   the link's values, known from the start, by the first page.
 
 import {
-  type Condition, DEFAULT_ENDING, type Ending, endingsOf, type Op, OTHER, numberFrom, type Outcome, type Rule, START, type Target,
+  type Condition, DEFAULT_ENDING, type Ending, endingsOf, type Op, OTHER, numberFrom, type Outcome, type Rule, type Score, type ScorePart, START, type Target,
 } from './logic.ts';
 import { type Answer, type FormItem, type FormSettings, hasOptions, isAnswered, isQuestion, type Page, pagesOf } from './model.ts';
 
 export type LogicPage = Page & { id: string; number: number; name: string };
-export type Problem = { message: string; rule?: string; item?: string; page?: string; ending?: string };
+export type Problem = { message: string; rule?: string; page?: string; ending?: string; score?: string; item?: string };
 export type Plan = {
+  items: FormItem[];
   pages: LogicPage[];
   endings: Ending[];
   // The rules that work, in order.
@@ -35,11 +41,15 @@ export type Plan = {
   after: Map<string, Target>;
   goRules: Map<number, Rule[]>;
   itemRules: Map<string, Rule[]>;
+  // Every score, with only the parts that work.
+  scores: Score[];
+  links: string[];
 };
 
 // --- Names, for the editor, the preview and the results ---
 const cut = (value: string, max = 60) => (value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value);
-export const itemName = (item: FormItem) => cut(item.title.trim() || (isQuestion(item) ? 'Untitled question' : item.type === 'image' ? 'Untitled image' : 'Untitled text'));
+export const itemName = (item: FormItem) => cut(item.title.trim() || (isQuestion(item) ? 'Untitled question' : item.type === 'image' ? 'Untitled image' : item.type === 'score' ? 'Score' : 'Untitled text'));
+export const scoreName = (score: Score) => cut(score.name.trim() || 'Untitled score', 40);
 export const pageName = (page: LogicPage) => (page.name ? `Page ${page.number}: ${cut(page.name, 40)}` : `Page ${page.number}`);
 export const endingName = (endings: Ending[], id: string) => {
   const index = endings.findIndex((ending) => ending.id === id);
@@ -72,11 +82,16 @@ export const opsFor = (item: FormItem): Op[] => [
   ...(item.type === 'checkboxes' ? ['any', 'all', 'none'] as Op[] : OPS_OF[kindOf(item)]), 'answered', 'blank',
 ];
 
+export const SCORE_OPS: Op[] = [...ORDERED, 'top'];
+export const LINK_OPS: Op[] = ['is', 'has', 'lacks', 'answered', 'blank'];
+
 const OP_TEXT: Partial<Record<Op, string>> = {
   any: 'is', none: 'is not', all: 'includes all of', has: 'contains', lacks: 'doesn\'t contain', is: 'is exactly',
   eq: 'is', gt: 'is more than', lt: 'is less than', gte: 'is at least', lte: 'is at most', between: 'is between',
-  answered: 'is answered', blank: 'is left blank',
+  answered: 'is answered', blank: 'is left blank', top: 'is the highest',
 };
+const LINK_TEXT: Partial<Record<Op, string>> = { is: 'is', answered: 'is there', blank: 'isn\'t there' };
+export const linkOpText = (op: Op) => LINK_TEXT[op] ?? OP_TEXT[op]!;
 const DATE_TEXT: Partial<Record<Op, string>> = { gt: 'is after', lt: 'is before', gte: 'is on or after', lte: 'is on or before' };
 export function opText(op: Op, item?: FormItem): string {
   if (item?.type === 'checkboxes' && op === 'any') return 'includes any of';
@@ -129,11 +144,40 @@ export const localDate = (date = new Date()) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
 // --- Checking the rules ---
-const needsValue = (op: Op) => op !== 'answered' && op !== 'blank';
+export const needsValue = (op: Op) => op !== 'answered' && op !== 'blank' && op !== 'top';
+
+// Whether a part of a score works, for a question and what it's multiplied by.
+export const canScore = (item: FormItem | undefined) => Boolean(item) && (hasOptions(item!.type) || kindOf(item!) === 'number' && isQuestion(item!));
+function partProblem(part: ScorePart, byId: Map<string, FormItem>): string | undefined {
+  const item = byId.get(part.question);
+  if (!item) return 'It counts a question that was deleted.';
+  if (!canScore(item)) return `“${itemName(item)}” changed type, so it can't be counted.`;
+  if (part.times === undefined) return undefined;
+  const times = byId.get(part.times);
+  return times && isQuestion(times) && kindOf(times) === 'number' ? undefined : `“${itemName(item)}” is multiplied by a question that was deleted or isn't a number.`;
+}
+// The questions a condition waits for.
+const scoreQuestions = (scores: Score[]) => scores.flatMap((score) => score.parts.flatMap((part) => [part.question, ...(part.times ? [part.times] : [])]));
+export function questionsAsked(rule: Rule, scores: Score[]): string[] {
+  return [...new Set(rule.when.flatMap(({ question, score, op }) => (score ? scoreQuestions(op === 'top' ? scores : scores.filter(({ id }) => id === score)) : question ?? [])))];
+}
 
 // What's wrong with a condition, or undefined.
-function conditionProblem(condition: Condition, item: FormItem | undefined): string | undefined {
+function conditionProblem(condition: Condition, byId: Map<string, FormItem>, scores: Score[], links: string[]): string | undefined {
+  if (condition.score) {
+    const score = scores.find(({ id }) => id === condition.score);
+    if (!score) return 'It asks about a score that was deleted.';
+    if (!SCORE_OPS.includes(condition.op)) return `Choose what to ask about “${scoreName(score)}”.`;
+    if (condition.op === 'top') return scores.length > 1 ? undefined : 'There\'s only one score, so it\'s always the highest.';
+    return score.parts.length ? valueProblem(condition, 'number', `“${scoreName(score)}”`) : `Nothing counts toward “${scoreName(score)}” yet.`;
+  }
+  if (condition.link) {
+    if (!links.includes(condition.link)) return `It asks about “${condition.link}”, which the link no longer carries.`;
+    if (!LINK_OPS.includes(condition.op)) return `Choose what to ask about “${condition.link}”.`;
+    return needsValue(condition.op) ? valueProblem(condition, 'text', `“${condition.link}”`) : undefined;
+  }
   if (!condition.question) return 'Choose a question.';
+  const item = byId.get(condition.question);
   if (!item || !isQuestion(item)) return 'It asks about a question that was deleted.';
   const { op } = condition;
   const name = `“${itemName(item)}”`;
@@ -145,6 +189,9 @@ function conditionProblem(condition: Condition, item: FormItem | undefined): str
     const known = new Set([...(item.optionIds || []), ...(item.other ? [OTHER] : [])]);
     return condition.options.every((option) => known.has(option)) ? undefined : `It asks about an option of ${name} that was deleted.`;
   }
+  return valueProblem(condition, kind, name);
+}
+function valueProblem(condition: Condition, kind: Kind, name: string): string | undefined {
   if (kind === 'text') {
     if (!condition.text?.length) return `Add a word or phrase to look for in ${name}.`;
     const empty = condition.text.find((phrase) => !plainText(phrase));
@@ -153,7 +200,7 @@ function conditionProblem(condition: Condition, item: FormItem | undefined): str
   const value = sortable(kind, condition.value, '2000-01-01');
   const what = kind === 'number' ? 'number' : kind;
   if (value === undefined) return `Choose a ${what} to compare ${name} with.`;
-  if (op !== 'between') return undefined;
+  if (condition.op !== 'between') return undefined;
   const to = sortable(kind, condition.to, '2000-01-01');
   if (to === undefined) return `Choose a second ${what} to compare ${name} with.`;
   // A fixed day and one counted from today can't be put in order here.
@@ -164,12 +211,24 @@ function conditionProblem(condition: Condition, item: FormItem | undefined): str
 export function planOf(form: { items: FormItem[]; settings?: FormSettings }): Plan {
   const pages = logicPages(form.items);
   const endings = form.settings ? endingsOf(form.settings) : [{ id: DEFAULT_ENDING }];
-  const plan: Plan = { pages, endings, rules: [], problems: [], branches: false, after: new Map(), goRules: new Map(), itemRules: new Map() };
+  const plan: Plan = {
+    items: form.items, pages, endings, rules: [], problems: [], branches: false, after: new Map(), goRules: new Map(), itemRules: new Map(), scores: [], links: form.settings?.linkValues || [],
+  };
   const logic = form.settings?.logic;
   const pageAt = new Map(pages.map((page, index) => [page.id, index]));
   const byId = new Map(form.items.map((item) => [item.id, item]));
   const order = new Map(form.items.map((item, index) => [item.id, index]));
   const pageOf = new Map(pages.flatMap((page, index) => page.items.map((item) => [item.id, index] as const)));
+  const scoreProblems: Problem[] = [];
+  for (const score of form.settings?.scores || []) {
+    const problems = score.parts.flatMap((part) => partProblem(part, byId) ?? []);
+    if (!score.parts.length) problems.push('Nothing counts toward it yet.');
+    scoreProblems.push(...problems.map((message) => ({ message, score: score.id })));
+    plan.scores.push({ ...score, parts: score.parts.filter((part) => !partProblem(part, byId)) });
+  }
+  for (const item of form.items) {
+    if (item.type === 'score' && !plan.scores.some(({ id }) => id === item.score)) scoreProblems.push({ message: 'The score it shows was deleted, or never chosen, so nobody will see it.', item: item.id });
+  }
   const hasEnding = (id: string) => endings.some((ending) => ending.id === id);
 
   const targetProblem = (target: Target, from: number): string | undefined => {
@@ -180,21 +239,24 @@ export function planOf(form: { items: FormItem[]; settings?: FormSettings }): Pl
     return to > from ? undefined : `It leads back to page ${to + 1}. Rules can only go forward.`;
   };
 
+  // The page a rule waits for: the first, when it only asks about the link.
+  const lastAsked = (asked: string[]) => Math.max(0, ...asked.map((id) => pageOf.get(id)!));
+
   const ruleProblem = (rule: Rule): string | undefined => {
     if (!rule.when.length) return 'Add a condition.';
     for (const condition of rule.when) {
-      const problem = conditionProblem(condition, condition.question ? byId.get(condition.question) : undefined);
+      const problem = conditionProblem(condition, byId, plan.scores, plan.links);
       if (problem) return problem;
     }
-    const asked = rule.when.map((condition) => condition.question!);
-    const lastPage = Math.max(...asked.map((id) => pageOf.get(id)!));
+    const asked = questionsAsked(rule, plan.scores);
+    const lastPage = lastAsked(asked);
     if (rule.then === 'go') return targetProblem(rule, lastPage);
     if (rule.then === 'ending') return rule.ending === undefined ? 'Choose an ending.' : hasEnding(rule.ending) ? undefined : 'It shows an ending that was deleted.';
     if (!rule.items?.length) return rule.then === 'require' ? 'Choose a question to require.' : `Choose what to ${rule.then}.`;
     for (const id of rule.items) {
       const item = byId.get(id);
       if (!item || !pageOf.has(id) || (rule.then === 'require' && !isQuestion(item))) return 'It changes a question that was deleted.';
-      if (asked.includes(id)) return `It asks about “${itemName(item)}” and changes it too.`;
+      if (asked.includes(id)) return `It changes “${itemName(item)}”, which it also asks about${rule.when.some(({ question }) => question === id) ? '' : ', through a score'}.`;
       // Whether it's required only matters on leaving the page, so the answer
       // can be anywhere on it. Showing it can't wait for a question below it.
       const early = rule.then === 'require' ? lastPage > pageOf.get(id)! : asked.some((question) => order.get(question)! > order.get(id)!);
@@ -208,7 +270,7 @@ export function planOf(form: { items: FormItem[]; settings?: FormSettings }): Pl
     if (message) { plan.problems.push({ message, rule: rule.id }); continue; }
     plan.rules.push(rule);
     if (rule.then === 'go') {
-      const page = Math.max(...rule.when.map((condition) => pageOf.get(condition.question!)!));
+      const page = lastAsked(questionsAsked(rule, plan.scores));
       plan.goRules.set(page, [...(plan.goRules.get(page) || []), rule]);
     } else if (rule.then !== 'ending') {
       for (const id of rule.items!) plan.itemRules.set(id, [...(plan.itemRules.get(id) || []), rule]);
@@ -221,6 +283,7 @@ export function planOf(form: { items: FormItem[]; settings?: FormSettings }): Pl
     const message = targetProblem(target, at);
     if (message) plan.problems.push({ message, page: from }); else plan.after.set(from, target);
   }
+  plan.problems.push(...scoreProblems);
   plan.branches = plan.rules.length > 0 || plan.after.size > 0;
 
   // Pages and endings nothing leads to.
@@ -268,8 +331,52 @@ export type Walk = {
   seen: string[];
   required: Set<string>;
   ending: Ending;
+  scores: ScoreResult[];
 };
+// `max` is the most there was to get, when nothing multiplies it.
+export type ScoreResult = { id: string; value: number; max?: number };
 export type Answers = (item: FormItem) => Answer | undefined;
+
+// The options someone chose, by id.
+function pickedIn(item: FormItem, answer: Answer): Set<string> {
+  const chosen = item.type === 'checkboxes' ? answer.values || [] : answer.value ? [answer.value] : [];
+  const picked = new Set((item.options || []).flatMap((option, index) => (chosen.includes(option) ? item.optionIds?.[index] ?? [] : [])));
+  if (answer.other?.trim() && (item.type === 'checkboxes' || !answer.value)) picked.add(OTHER);
+  return picked;
+}
+
+// What a score comes to, from the questions someone was shown. Nothing, if
+// that was none of them.
+function scored(score: Score, shown: Map<string, FormItem>, answers: Answers): ScoreResult | undefined {
+  if (!score.parts.some(({ question }) => shown.has(question))) return undefined;
+  let value = 0;
+  let max: number | undefined = 0;
+  for (const { question, points = {}, each, times } of score.parts) {
+    const item = shown.get(question);
+    if (!item) continue;
+    const answer = answers(item);
+    let worth = 0;
+    if (hasOptions(item.type)) {
+      const amounts = [...(item.optionIds || []), ...(item.other ? [OTHER] : [])].map((id) => numberFrom(points[id]) ?? 0);
+      const best = item.type === 'checkboxes' ? amounts.reduce((sum, amount) => sum + Math.max(0, amount), 0) : Math.max(0, ...amounts);
+      max = max === undefined || times ? undefined : max + best;
+      if (answer) for (const id of pickedIn(item, answer)) worth += numberFrom(points[id]) ?? 0;
+    } else {
+      max = undefined;
+      worth = (numberFrom(answer?.value) ?? 0) * (numberFrom(each) ?? 1);
+    }
+    // Shown and left blank is none of them. Never asked is one.
+    const multiplier = times ? shown.get(times) : undefined;
+    if (multiplier) worth *= numberFrom(answers(multiplier)?.value) ?? 0;
+    value += worth;
+  }
+  // Decimals like 0.1 don't add up exactly.
+  const round = (amount: number) => Math.round(amount * 1e4) / 1e4 || 0;
+  return { id: score.id, value: round(value), ...(max === undefined ? {} : { max: round(max) }) };
+}
+
+const compare = (op: Op, at: number, than: number, to?: number) =>
+  (op === 'eq' ? at === than : op === 'gt' ? at > than : op === 'lt' ? at < than : op === 'gte' ? at >= than : op === 'lte' ? at <= than : op === 'between' && to !== undefined && at >= than && at <= to);
 
 function conditionHolds(condition: Condition, item: FormItem, answer: Answer | undefined, today: string): boolean {
   const { op } = condition;
@@ -280,41 +387,42 @@ function conditionHolds(condition: Condition, item: FormItem, answer: Answer | u
   const a = answer!;
   const kind = kindOf(item);
   if (kind === 'options') {
-    const chosen = item.type === 'checkboxes' ? a.values || [] : a.value ? [a.value] : [];
-    const picked = new Set((item.options || []).flatMap((option, index) => (chosen.includes(option) ? item.optionIds?.[index] ?? [] : [])));
-    if (a.other?.trim() && (item.type === 'checkboxes' || !a.value)) picked.add(OTHER);
+    const picked = pickedIn(item, a);
     const wanted = condition.options!;
     return op === 'any' ? wanted.some((id) => picked.has(id)) : op === 'all' ? wanted.every((id) => picked.has(id)) : !wanted.some((id) => picked.has(id));
   }
   const value = a.value ?? '';
-  if (kind === 'text') {
-    if (op === 'is') return condition.text!.some((phrase) => plainText(phrase) === plainText(value));
-    const found = condition.text!.some((phrase) => hasPhrase(value, phrase));
-    return op === 'has' ? found : !found;
-  }
-  const at = sortable(kind, value, today);
+  return kind === 'text' ? textHolds(condition, value) : valueHolds(condition, kind, sortable(kind, value, today), today);
+}
+function textHolds({ op, text }: Condition, value: string): boolean {
+  if (op === 'is') return text!.some((phrase) => plainText(phrase) === plainText(value));
+  const found = text!.some((phrase) => hasPhrase(value, phrase));
+  return op === 'has' ? found : !found;
+}
+function valueHolds(condition: Condition, kind: Kind, at: number | undefined, today: string): boolean {
   const than = sortable(kind, condition.value, today);
-  if (at === undefined || than === undefined) return false;
-  switch (op) {
-    case 'eq': return at === than;
-    case 'gt': return at > than;
-    case 'lt': return at < than;
-    case 'gte': return at >= than;
-    case 'lte': return at <= than;
-    case 'between': {
-      const to = sortable(kind, condition.to, today);
-      return to !== undefined && at >= than && at <= to;
-    }
-    default: return false;
-  }
+  return at !== undefined && than !== undefined && compare(condition.op, at, than, sortable(kind, condition.to, today));
 }
 
-export function walk(plan: Plan, answers: Answers, today = localDate()): Walk {
+export function walk(plan: Plan, answers: Answers, today = localDate(), links: ReadonlyMap<string, string> = new Map()): Walk {
   const { pages } = plan;
   const shown = new Map<string, FormItem>();
-  const result: Walk = { path: [], steps: new Map(), visible: new Set(), seen: [], required: new Set(), ending: plan.endings[0] };
+  const result: Walk = { path: [], steps: new Map(), visible: new Set(), seen: [], required: new Set(), ending: plan.endings[0], scores: [] };
+  const scoreNow = () => plan.scores.flatMap((score) => scored(score, shown, answers) ?? []);
   const applies = (rule: Rule) => {
     const holds = (condition: Condition) => {
+      if (condition.score) {
+        const scores = scoreNow();
+        const value = scores.find(({ id }) => id === condition.score)?.value;
+        if (value === undefined) return false;
+        // With nothing scored at all, none is the highest.
+        return condition.op === 'top' ? scores.some((score) => score.value !== 0) && scores.every((score) => value >= score.value) : valueHolds(condition, 'number', value, today);
+      }
+      if (condition.link) {
+        const value = links.get(condition.link)?.trim();
+        if (condition.op === 'answered' || condition.op === 'blank') return Boolean(value) === (condition.op === 'answered');
+        return value ? textHolds(condition, value) : condition.op === 'lacks';
+      }
       const item = shown.get(condition.question!);
       return Boolean(item) && conditionHolds(condition, item!, answers(item!), today);
     };
@@ -338,7 +446,9 @@ export function walk(plan: Plan, answers: Answers, today = localDate()): Walk {
       if (!shown.has(item.id)) continue;
       if (item.required || plan.itemRules.get(item.id)?.some((rule) => rule.then === 'require' && applies(rule))) result.required.add(item.id);
     }
-    if (!page.items.length || page.items.some((item) => result.visible.has(item.id))) result.path.push(index);
+    // A score they don't have shows nothing.
+    const shows = (item: FormItem) => result.visible.has(item.id) && (item.type !== 'score' || scoreNow().some(({ id }) => id === item.score));
+    if (!page.items.length || page.items.some(shows)) result.path.push(index);
     // Rules that waited for a page jumped over on the way here go by what's
     // known now, if they still lead on.
     const due = new Set(pages.slice(left, index + 1).flatMap((_, passed) => plan.goRules.get(left + passed) || []));
@@ -365,6 +475,7 @@ export function walk(plan: Plan, answers: Answers, today = localDate()): Walk {
   result.ending = plan.endings.find((entry) => entry.id === ending) ?? plan.endings[0];
   const last = [...result.steps.values()].at(-1);
   if (last) { last.ending = result.ending.id; if (picks) { last.rule = picks; delete last.after; } }
+  result.scores = scoreNow();
   // Every page hidden: there's still a form to send.
   if (!result.path.length) result.path.push(0);
   return result;
@@ -387,7 +498,17 @@ export function nextFrom(result: Walk, page: number): Step {
 
 export const outcomeOf = (plan: Plan, result: Walk): Outcome => ({
   ending: result.ending.id, path: result.path.map((index) => plan.pages[index].id), seen: [...result.seen],
+  ...(result.scores.length ? { scores: result.scores.map(({ id, value, max }) => ({ id, value: String(value), ...(max === undefined ? {} : { max: String(max) }) })) } : {}),
 });
+
+// A score as people read it: "$12.50", or "8 out of 10".
+export function scoreText({ before = '', after = '', outOf }: Pick<Score, 'before' | 'after' | 'outOf'>, value: number, max?: number): string {
+  const money = /\p{Sc}/u.test(before + after);
+  // "12 points", however it was typed, and "12%".
+  const [ahead, behind] = [/\p{L}$/u.test(before) ? `${before} ` : before, /^\p{L}/u.test(after) ? ` ${after}` : after];
+  const number = (amount: number) => Math.abs(amount).toLocaleString(undefined, { minimumFractionDigits: money && !Number.isInteger(amount) ? 2 : 0, maximumFractionDigits: 2 });
+  return `${value < 0 ? '−' : ''}${ahead}${number(value)}${outOf && max !== undefined ? ` out of ${number(max)}` : ''}${behind}`;
+}
 
 // --- Rules in words ---
 const listText = (parts: string[], word: string) => (parts.length > 1 ? `${parts.slice(0, -1).join(', ')} ${word} ${parts.at(-1)}` : parts.join(''));
@@ -403,7 +524,12 @@ export function valueText(kind: Kind, value: string | undefined): string {
   return day === undefined ? value : new Date(day * DAY).toLocaleDateString(undefined, { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-export function conditionText(condition: Condition, items: FormItem[]): string {
+export function conditionText(condition: Condition, { items, scores }: Pick<Plan, 'items' | 'scores'>): string {
+  if (condition.score) {
+    const score = scores.find(({ id }) => id === condition.score);
+    return score ? `score “${scoreName(score)}” ${opText(condition.op)}${needsValue(condition.op) ? valuesText(condition, 'number') : ''}` : 'a deleted score…';
+  }
+  if (condition.link) return `“${condition.link}” in the link ${linkOpText(condition.op)}${needsValue(condition.op) ? valuesText(condition, 'text') : ''}`;
   const item = items.find((entry) => entry.id === condition.question);
   if (!item) return condition.question ? 'a deleted question…' : 'a question…';
   const { op } = condition;
@@ -414,8 +540,11 @@ export function conditionText(condition: Condition, items: FormItem[]): string {
     const names = (condition.options || []).map((id) => (id === OTHER ? 'Other' : (item.options || [])[item.optionIds?.indexOf(id) ?? -1] ?? 'a deleted option'));
     return `${start} ${names.length ? listText(names.map((name) => cut(name, 40)), op === 'all' ? 'and' : 'or') : '…'}`;
   }
-  if (kind === 'text') return `${start} ${condition.text?.length ? listText(condition.text.map((phrase) => `“${cut(phrase, 40)}”`), 'or') : '…'}`;
-  return `${start} ${valueText(kind, condition.value)}${op === 'between' ? ` and ${valueText(kind, condition.to)}` : ''}`;
+  return start + valuesText(condition, kind);
+}
+function valuesText({ op, text, value, to }: Condition, kind: Kind): string {
+  if (kind === 'text') return ` ${text?.length ? listText(text.map((phrase) => `“${cut(phrase, 40)}”`), 'or') : '…'}`;
+  return ` ${valueText(kind, value)}${op === 'between' ? ` and ${valueText(kind, to)}` : ''}`;
 }
 
 export const targetText = (plan: Plan, target: Target): string => {
@@ -425,12 +554,12 @@ export const targetText = (plan: Plan, target: Target): string => {
   return page ? `go to ${pageName(page)}` : target.page ? 'go to a deleted page' : 'go to…';
 };
 
-export function actionText(rule: Rule, plan: Plan, items: FormItem[]): string {
+export function actionText(rule: Rule, plan: Plan): string {
   if (rule.then === 'go') return targetText(plan, rule);
   if (rule.then === 'ending') return rule.ending ? `end with “${endingName(plan.endings, rule.ending)}”` : 'end with…';
-  const names = (rule.items || []).map((id) => { const item = items.find((entry) => entry.id === id); return item ? `“${itemName(item)}”` : 'a deleted question'; });
+  const names = (rule.items || []).map((id) => { const item = plan.items.find((entry) => entry.id === id); return item ? `“${itemName(item)}”` : 'a deleted question'; });
   return `${rule.then} ${names.length ? listText(names, 'and') : '…'}`;
 }
 
-export const whenText = (rule: Rule, items: FormItem[]) => listText(rule.when.map((condition) => conditionText(condition, items)), rule.match === 'any' ? 'or' : 'and') || '…';
-export const ruleText = (rule: Rule, plan: Plan, items: FormItem[]) => `If ${whenText(rule, items)}, ${actionText(rule, plan, items)}`;
+export const whenText = (rule: Rule, plan: Pick<Plan, 'items' | 'scores'>) => listText(rule.when.map((condition) => conditionText(condition, plan)), rule.match === 'any' ? 'or' : 'and') || '…';
+export const ruleText = (rule: Rule, plan: Plan) => `If ${whenText(rule, plan)}, ${actionText(rule, plan)}`;

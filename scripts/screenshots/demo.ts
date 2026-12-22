@@ -226,6 +226,7 @@ const store = {
   async putSheetVersion() { /* demo: keep the seeded list stable */ },
   async listForms() { return home === '/app/forms' ? forms : []; },
   async listTemplates(kind: TemplateKind) { return { document: templates, sheet: sheetTemplates, form: formTemplates }[kind]; },
+  async listShares() { return new Map(); },
   async listFolders() { return folders; },
   async putFolder() { /* demo */ },
   async deleteFolder() { /* demo */ },

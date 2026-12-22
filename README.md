@@ -119,9 +119,15 @@ Not yet: real-time collaboration, charts, and comments on spreadsheets.
   changes you pick which forms to update. Every form still ends with "Built
   using AT Forms by AT Drive".
 - Send makes a link (with a QR code). Respondents sign in with any atproto
-  account, granting only the permissions answering needs, and see their handle
+  account, granting only the permissions answering needs (reading the form,
+  saving their answer, and adding words to their dictionary), and see their handle
   and avatar before they answer. Preview shows the form as respondents see it,
   and for a form with logic says what comes next and why.
+- Spelling and grammar: what you write in a form is checked like a document,
+  with the same dictionary, and so are the answers people type, each with
+  their own. The checker (about 7 MB) loads when someone goes to write an
+  answer. It only knows English, so forms and answers in other languages are
+  left to the browser's own. Turn it off under **View**.
 - Responses: a summary (bar charts for choice questions, lists of text
   answers and files), each response one at a time with the respondent's handle,
   a CSV download, removing one response or everything from an account, a
@@ -169,7 +175,8 @@ Image blobs are uploaded the normal way and may be fetchable by anyone who
 knows their CID. The spelling dictionary is the public, shared
 `cc.coffeencode.dictionary/self` record (owned by Coffee & Code), not a space
 record: AT Drive: Docs reads it, merges, and writes it back with `swapRecord`, and only
-ever adds words. Treat AT Drive: Docs as private from the public, not from your host.
+ever adds words. AT Forms uses the same record, for the owner of a form and for each
+person answering one. Treat AT Drive: Docs as private from the public, not from your host.
 
 The Worker only serves the app and the OAuth client metadata. Every page of the
 app is its own static HTML file with its own script: all files (`/app`),
@@ -548,6 +555,10 @@ AT Drive: Docs deploys as its own Cloudflare Worker with static assets.
    `cc.coffeencode.drive.formResponse`. Publish the lexicons before deploying it;
    it needs no new permission, so nobody signs in again. The same goes for
    `linkValues`, what the form's link carried.
+   Spell check in forms needs no lexicon publish. Signing in to answer a form
+   now also asks to add words to the dictionary, so someone who signed in that
+   way before has their added words kept in the browser until they sign out
+   and in again. Nobody else signs in again.
 
 The OAuth `client_id` is `https://<origin>/oauth-client-metadata.json`,
 served by the Worker from the same config.
@@ -556,6 +567,9 @@ served by the Worker from the same config.
 
 ```
 src/client/        browser app (every page starts in boot.ts)
+  spelling.ts      the spell checker and its suggestion card, with
+                   fieldSpelling.ts (text boxes) and dictionary.ts (the
+                   shared dictionary record)
   editor/          the ProseMirror editor
   store.ts         reads and writes the private space (and share records)
   shared.ts        the public page for a shared document

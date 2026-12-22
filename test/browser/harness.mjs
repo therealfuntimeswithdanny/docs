@@ -197,8 +197,8 @@ const server = createServer(async (req, res) => {
     return;
   }
   const page = pageFor(decodeURIComponent(url.pathname));
-  const file = page ? pageAsset(page) + '.html' : url.pathname;
-  for (const base of [OUT, ROOT + '/public', ROOT + '/dist']) {
+  const file = page ? pageAsset(page) + '.html' : url.pathname.replace('/assets/harper_', '/harper_');
+  for (const base of [OUT, ROOT + '/public', ROOT + '/dist', ROOT + '/node_modules/harper.js/dist']) {
     try {
       const b = await readFile(join(base, file));
       res.writeHead(200, { 'content-type': types[extname(file)] || 'application/octet-stream' });
@@ -236,12 +236,17 @@ export const asset = async (href) => {
     return undefined;
   }
 };
-export async function open(as, opts = {}) {
+// Spell check is off unless `spelling` is set: it's slow to load, and its card
+// can cover what a test clicks.
+export async function open(as, { spelling = false, ...opts } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'], ...opts });
-  await ctx.addInitScript((v) => {
-    if (localStorage.getItem('as') === null) localStorage.setItem('as', v);
-    localStorage.setItem('docs:spellcheck', 'off');
-  }, as);
+  await ctx.addInitScript(
+    ([v, checked]) => {
+      if (localStorage.getItem('as') === null) localStorage.setItem('as', v);
+      if (!checked) localStorage.setItem('docs:spellcheck', 'off');
+    },
+    [as, spelling],
+  );
   await ctx.route(
     (u) => !u.href.startsWith(origin) && !u.href.startsWith('blob:') && !u.href.startsWith('data:'),
     async (route) => {

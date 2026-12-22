@@ -52,6 +52,7 @@ import { commentsPlugin, createCommentsPanel } from './comments.ts';
 import { fileToHtml, importTitle } from './importer.ts';
 import { createShare } from './share.ts';
 import { createSpellcheck } from './spellcheck.ts';
+import { adoptOldDictionary } from '../spelling.ts';
 import { createVersionHistory, VERSION_INTERVAL_MS } from './versions.ts';
 
 const SYNC_INTERVAL_MS = 15000;
@@ -302,7 +303,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   };
 
   // --- Spellcheck (the personal dictionary is the shared cc.coffeencode.dictionary record) ---
+  adoptOldDictionary(store.did);
   const spell = createSpellcheck({
+    did: store.did,
     loadRemoteDictionary: () => store.getDictionary(),
     saveRemoteDictionary: (merge) => store.updateDictionary(merge),
   });

@@ -7,6 +7,7 @@ import { DEFAULT_ACCENT, type FormLook } from './look.ts';
 import { applyLook, showFooter, showHeader } from './lookView.ts';
 import { DEFAULT_SETTINGS, itemsFrom } from './model.ts';
 import { picturesOf } from './pictures.ts';
+import { ownerSpelling } from './spelling.ts';
 
 // Makes or edits a brand kit, over the whole window: the Design panel beside a
 // sample form. Nothing is saved until Save. Opened from Settings and, to save a
@@ -138,6 +139,7 @@ export function openKitEditor({ store, kit, look: start, name = '' }: KitEditorO
     document.body.append(dialog);
     design.sync();
     show();
+    ownerSpelling(store).watch($('[data-kit-design]'));
     dialog.showModal();
     nameInput.focus();
   });

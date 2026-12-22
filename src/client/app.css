@@ -216,6 +216,7 @@ body.is-editor { --doc-canvas: var(--canvas); }
 .draft-spell-pop__actions { border-top: 1px solid var(--line); display: flex; gap: 4px; margin-top: 4px; padding-top: 6px; }
 .draft-spell-pop__minor { background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--muted); cursor: pointer; font: inherit; font-size: 12px; padding: 4px 6px; }
 .draft-spell-pop__minor:hover { color: var(--ink); }
+.draft-spell-pop__note { color: var(--muted); font-size: 11.5px; line-height: 1.4; margin: 2px 6px 0; }
 .doc-dialog { background: transparent; border: 0; max-width: min(520px, calc(100vw - 32px)); padding: 0; }
 .doc-dialog::backdrop { background: rgba(10, 6, 4, .72); }
 .doc-dialog__card { background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius-xl); box-shadow: 0 24px 60px rgba(0, 0, 0, .55); padding: 26px; }

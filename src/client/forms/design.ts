@@ -114,7 +114,7 @@ const panelHtml = (uid: string) => `
     </div>
   </section>
   <section><h3>Logo</h3>
-    <div class="form-emoji" data-emoji>${EMOJI.map((emoji) => `<button type="button" data-emoji-pick="${emoji}" aria-label="${emoji}" aria-pressed="false">${emoji}</button>`).join('')}<input type="text" data-emoji-input placeholder="Any" aria-label="Any emoji" autocomplete="off"></div>
+    <div class="form-emoji" data-emoji>${EMOJI.map((emoji) => `<button type="button" data-emoji-pick="${emoji}" aria-label="${emoji}" aria-pressed="false">${emoji}</button>`).join('')}<input type="text" data-emoji-input placeholder="Any" aria-label="Any emoji" autocomplete="off" spellcheck="false"></div>
     <div class="form-design__row">
       <button type="button" class="button" data-logo-pick><i class="fa-solid fa-upload" aria-hidden="true"></i> <span>Upload logo</span></button>
       <button type="button" class="form-link-button" data-logo-remove>Remove logo</button>

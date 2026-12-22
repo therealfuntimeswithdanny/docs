@@ -11,11 +11,13 @@ import { DEFAULT_ENDING, type Ending, endingsOf, linkValuesIn } from './logic.ts
 import { applyLook, celebrate, showFooter, showHeader, showTabIcon } from './lookView.ts';
 import { itemsFrom, settingsFrom, storedAnswers, type Answer, type AnswerFile, type FormResponse } from './model.ts';
 import { FormNotFoundError, FormSpaces, ResponseExistsError, uploadBlob } from './spaces.ts';
+import { answerSpelling } from './spelling.ts';
 
 // The page people answer a form on: /app/forms/{did}/{rkey}. Answering needs
-// an atproto account, but only these permissions: read the form's questions
-// and write your own response to your own PDS, in the form's response space,
-// where only the form's owner can read it.
+// an atproto account, but only these permissions: read the form's questions,
+// write your own response to your own PDS, in the form's response space,
+// where only the form's owner can read it, and add words to your own spelling
+// dictionary, which answers are checked with.
 
 export type RespondOptions = { root: HTMLElement; did: string; rkey: string; session?: OAuthSession; message?: string };
 
@@ -82,6 +84,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   const items = itemsFrom(questions.items);
   const settings = settingsFrom(questions.settings);
   const imageUrl = (blob: unknown) => spaces.imageUrl(did, rkey, blob);
+  const spelling = answerSpelling(session, { title, description, items });
   // This page is only the form, so all of it takes the form's look.
   applyLook(document.body, settings.look, imageUrl);
   void showTabIcon(settings.look, imageUrl);
@@ -157,6 +160,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
       // An ending that turns people away: there's nothing left to lose.
       onUnsent: () => { unsent = false; },
       onSubmit: async (result, setStatus) => {
+        void spelling.flush();
         const responseRkey = existing?.rkey ?? (settings.limitOne ? 'self' : createTid());
         const now = new Date().toISOString();
         const answers = await withUploads(result, setStatus);
@@ -185,6 +189,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
       },
     });
     box.querySelector('.form-fill')!.append(pageTemplate('respond-foot'));
+    spelling.watch(box);
     window.scrollTo(0, 0);
   };
 

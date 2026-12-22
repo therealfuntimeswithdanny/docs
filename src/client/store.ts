@@ -3,6 +3,7 @@ import { Client } from '@atproto/lex';
 import { plainRecord } from './plainRecord.ts';
 import { SpaceClient, listSpaces, personalspace } from '@atproto/lex-space';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
+import { type Dictionary, dictionaryFrom, type LoadedDictionary, type RepoCall, RepoDictionary } from './dictionary.ts';
 import * as docsSpace from './lexicons/cc/coffeencode/docs/space.ts';
 import { FormSpaces } from './forms/spaces.ts';
 import { cdnBlobUrl, isPublicBlob } from '../shared/cdn.ts';
@@ -19,15 +20,6 @@ export const DOCUMENT_COLLECTION = 'cc.coffeencode.docs.document';
 export const VERSION_COLLECTION = 'cc.coffeencode.docs.version';
 // Legacy: the app's own private dictionary. Read once for older accounts, never written.
 export const DICTIONARY_COLLECTION = 'cc.coffeencode.docs.dictionary';
-// The shared personal dictionary (public, in the ordinary repo), owned by
-// Coffee & Code: https://github.com/therealfuntimeswithdanny/coffee-and-code/blob/main/lexicons/cc/coffeencode/dictionary.json
-export const SHARED_DICTIONARY_COLLECTION = 'cc.coffeencode.dictionary';
-const LEGACY_SHARED_DICTIONARY_COLLECTION = 'cc.coffeencode.author.dictionary';
-const DICTIONARY_WORDS_MAX = 10_000;
-const DICTIONARY_WORD_MAX = 200;
-const DICTIONARY_IGNORED_MAX = 200_000;
-const dictionaryWords = (words: unknown): string[] =>
-  Array.isArray(words) ? words.filter((word): word is string => typeof word === 'string') : [];
 export const FOLDER_COLLECTION = 'cc.coffeencode.docs.folder';
 export const TAG_COLLECTION = 'cc.coffeencode.docs.tag';
 // Spreadsheets (AT Drive: Sheets) and their saved versions.
@@ -69,9 +61,29 @@ const wrap = (error: unknown): Error => {
   return error instanceof Error ? error : new Error(text);
 };
 
+// Calls the signed-in person's own repo, outside the space.
+export const repoCaller = (session: OAuthSession): RepoCall => async (method, nsid, params) => {
+  const query = method === 'GET' ? `?${new URLSearchParams(params as Record<string, string>)}` : '';
+  const response = await session.fetchHandler(`/xrpc/${nsid}${query}`, method === 'GET' ? { method } : {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
+  if (response.ok) return payload || {};
+  const text = [payload?.error, payload?.message].filter((part) => typeof part === 'string').join(': ') || `${response.status}`;
+  if (isNotFound(text) || payload?.error === 'RecordNotFound') return undefined;
+  if (response.status === 401 || response.status === 403 || /scope|Forbidden|AuthMissing/i.test(text)) {
+    throw new PermissionError('AT Drive: Docs doesn\'t have permission to share yet. Sign out, then sign in again and approve the new permission.');
+  }
+  throw new Error(text);
+};
+
 export class DocsStore {
   readonly did: string;
   private readonly client: Client;
+  private readonly repoCall: RepoCall;
+  private readonly dictionary: RepoDictionary;
   private spacePromise: Promise<SpaceClient<typeof docsSpace.main>> | undefined;
   private blobUrls = new Map<string, Promise<string | undefined>>();
   private publicBlobs = new Map<string, Promise<boolean>>();
@@ -82,6 +94,8 @@ export class DocsStore {
   constructor(private readonly session: OAuthSession) {
     this.did = session.did;
     this.client = new Client(session);
+    this.repoCall = repoCaller(session);
+    this.dictionary = new RepoDictionary(session.did, this.repoCall);
   }
 
   // Open the person's AT Drive: Docs space, creating it the first time they sign in.
@@ -301,88 +315,16 @@ export class DocsStore {
   }
 
   // --- Spelling dictionary ---
-  // The dictionary is the public cc.coffeencode.dictionary/self record in the
-  // person's repo, shared with Coffee & Code and any other app. Several apps
-  // write it, so writes always read, merge and swap (see updateDictionary).
-  // Older AT Drive: Docs accounts kept it in the private space, and older Coffee & Code
-  // accounts in cc.coffeencode.author.dictionary: both are read, never written.
-  private async getRepoDictionary(collection: string): Promise<{ value?: Record<string, unknown>; cid?: string }> {
-    const result = await this.repoCall('GET', 'com.atproto.repo.getRecord', { repo: this.did, collection, rkey: 'self' });
-    const value = result?.value;
-    return {
-      value: value && typeof value === 'object' ? value as Record<string, unknown> : undefined,
-      cid: typeof result?.cid === 'string' ? result.cid : undefined,
-    };
+  // The public record every app shares (dictionary.ts). Older AT Drive: Docs
+  // accounts kept theirs in the private space: that is read, never written.
+  async getDictionary(): Promise<LoadedDictionary> {
+    return dictionaryFrom(await Promise.all([this.dictionary.record(), this.get(DICTIONARY_COLLECTION, 'self').catch(() => undefined)]));
   }
-
-  async getDictionary(): Promise<{ words: string[]; ignored: string[] }> {
-    const [shared, legacyShared, legacyPrivate] = await Promise.all([
-      this.getRepoDictionary(SHARED_DICTIONARY_COLLECTION).then((r) => r.value).catch(() => undefined),
-      this.getRepoDictionary(LEGACY_SHARED_DICTIONARY_COLLECTION).then((r) => r.value).catch(() => undefined),
-      this.get(DICTIONARY_COLLECTION, 'self').catch(() => undefined),
-    ]);
-    const sources = [shared ?? legacyShared, legacyPrivate];
-    return {
-      words: [...new Set(sources.flatMap((value) => dictionaryWords(value?.words)))],
-      ignored: sources.map((value) => value?.ignored).filter((text): text is string => typeof text === 'string' && text.length > 0),
-    };
-  }
-
-  // Read the shared record, let `build` merge it with what AT Drive: Docs knows, then
-  // write the result back with swapRecord so a concurrent write by another app
-  // isn't lost (on a conflict, read again and retry).
-  async updateDictionary(build: (current: { words: string[]; ignored: string }) => Promise<{ words: string[]; ignored: string }>) {
-    for (let attempt = 0; ; attempt++) {
-      const { value, cid } = await this.getRepoDictionary(SHARED_DICTIONARY_COLLECTION);
-      const currentWords = dictionaryWords(value?.words);
-      const currentIgnored = typeof value?.ignored === 'string' ? value.ignored : undefined;
-      const next = await build({ words: currentWords, ignored: currentIgnored ?? '' });
-      const words = [...new Set([...currentWords, ...next.words])]
-        .filter((word) => word.length > 0 && word.length <= DICTIONARY_WORD_MAX)
-        .slice(0, DICTIONARY_WORDS_MAX);
-      // AT Drive: Docs uses Harper too, so its export already includes what it read.
-      // If it would break the limit, keep the stored value as it was.
-      const ignored = next.ignored && next.ignored.length <= DICTIONARY_IGNORED_MAX ? next.ignored : currentIgnored;
-      try {
-        await this.repoCall('POST', 'com.atproto.repo.putRecord', {
-          repo: this.did,
-          collection: SHARED_DICTIONARY_COLLECTION,
-          rkey: 'self',
-          swapRecord: cid ?? null,
-          record: {
-            $type: SHARED_DICTIONARY_COLLECTION,
-            words,
-            ...(ignored !== undefined ? { ignored } : {}),
-            updatedAt: new Date().toISOString(),
-          },
-        });
-        return;
-      } catch (error) {
-        if (attempt >= 2 || !/InvalidSwap|swap/i.test(errorText(error))) throw error;
-      }
-    }
-  }
+  updateDictionary(build: (current: Dictionary) => Promise<Dictionary>) { return this.dictionary.update(build); }
 
   // --- Sharing ---
   // A shared document is a public record outside the space, in the person's
   // ordinary repo, with the document's rkey. See src/shared/share.ts.
-  private async repoCall(method: 'GET' | 'POST', nsid: string, params: Record<string, unknown>) {
-    const query = method === 'GET' ? `?${new URLSearchParams(params as Record<string, string>)}` : '';
-    const response = await this.session.fetchHandler(`/xrpc/${nsid}${query}`, method === 'GET' ? { method } : {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
-    const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
-    if (response.ok) return payload || {};
-    const text = [payload?.error, payload?.message].filter((part) => typeof part === 'string').join(': ') || `${response.status}`;
-    if (isNotFound(text) || payload?.error === 'RecordNotFound') return undefined;
-    if (response.status === 401 || response.status === 403 || /scope|Forbidden|AuthMissing/i.test(text)) {
-      throw new PermissionError('AT Drive: Docs doesn\'t have permission to share yet. Sign out, then sign in again and approve the new permission.');
-    }
-    throw new Error(text);
-  }
-
   // A document's public copy is a cc.coffeencode.docs.share record; a
   // spreadsheet's is a cc.coffeencode.docs.sheetShare record, and a template's
   // is kept in TEMPLATE_KINDS (shared/templates.ts).

@@ -30,6 +30,7 @@ import {
 import { picturesOf } from './pictures.ts';
 import { mountResults, type ResultsHandle } from './results.ts';
 import { FormPermissionError } from './spaces.ts';
+import { ownerSpelling } from './spelling.ts';
 import { endingName, itemName, logicPages, pageName, type Plan, planOf, questionsAsked, ruleText, scoreName } from './walk.ts';
 
 // The form editor at /app/forms/{rkey}: Questions, Responses and Settings
@@ -210,6 +211,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const localImages = new Map<string, string>();
   const pictures = picturesOf(store);
   const blobUrl = pictures.url;
+  const spelling = ownerSpelling(store);
   let focusIndex = -1;
 
   // --- Saving ---
@@ -985,16 +987,19 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       { id: 'moveToFolder', label: 'Move to folder…', icon: 'fa-solid fa-folder-tree' },
       { id: 'tags', label: 'Tags…', icon: 'fa-solid fa-tag' },
       'separator',
+      { id: 'spellcheck', label: 'Spelling and grammar check', icon: 'fa-solid fa-spell-check' },
+      'separator',
       { id: 'save', label: 'Save now', shortcut: 'Mod+S', icon: 'fa-solid fa-floppy-disk' },
       { id: 'saveAsTemplate', label: 'Save as template…', icon: 'fa-solid fa-shapes' },
       ...(isTemplate ? ['separator' as const, { id: 'delete', label: 'Delete', icon: 'fa-solid fa-trash' }] : []),
     ] },
   ];
   buildMenubar($('[data-form-menubar]'), {
-    state: () => ({ enabled: true }),
+    state: (id) => (id === 'spellcheck' ? { enabled: true, checked: spelling.enabled() } : { enabled: true }),
     run: (id) => {
       if (id === 'send') openSend();
       else if (id === 'preview') $('[data-form-preview]').click();
+      else if (id === 'spellcheck') spelling.setEnabled(!spelling.enabled());
       else if (id === 'moveToFolder') folderButton.click();
       else if (id === 'tags') tagButton.click();
       else if (id === 'save') void save().catch(() => {});
@@ -1217,6 +1222,9 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   endings.render();
   renderOrganize();
   renderVisibility();
+  // What people read, and the preview, as they'd type in it. Rules look for
+  // words the way people type them, so the Logic panel isn't checked.
+  for (const part of [questionsPanel, $('[data-form-panel="settings"]'), designPanel, $('[data-preview-body]')]) spelling.watch(part);
   loaded = true;
   setStatus(state.exists ? (state.published ? 'Saved · Live' : 'Saved') : 'New form');
   if (!state.exists) { version += 1; void save(); headingInput.focus(); }

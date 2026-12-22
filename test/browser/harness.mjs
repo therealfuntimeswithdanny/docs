@@ -87,6 +87,7 @@ const putWithBlobs = (records, k, record) => {
 // Each published form's questions are also kept by the form's key, in db.questions.
 const QUESTIONS = 'cc.coffeencode.drive.formQuestions';
 const formOf = (space) => String(space ?? '').split('/').pop();
+const spaceOwner = (space) => String(space ?? '').split('/')[1];
 export const db = { blobs: undefined, space: new Map(), questions: new Map(), repo: new Map(), fail: new Set(), uploads: 0, log: [], blobGone: false };
 const key = (did, c, r) => `${did}|${c}|${r}`;
 export const priv = (did, c) => [...db.space].filter(([k]) => k.startsWith(`${did}|${c}|`)).map(([k, v]) => ({ rkey: k.split('|')[2], value: v }));
@@ -104,6 +105,22 @@ const xrpc = (as, nsid, q, body, raw, type) => {
     // the space, and a form can only be answered by the account that made it.
     case 'com.atproto.space.createSpace':
       return [200, { space: `at:space/${as}/${body.spaceType}/${body.skey}` }];
+    // Reading a space as others do takes a credential from the account it belongs
+    // to. This one isn't signed: the client leaves checking that to a PDS.
+    case 'com.atproto.space.getDelegationToken':
+      return [200, { token: 'delegated' }];
+    case 'com.atproto.space.authorizeSpaceSync': {
+      const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const iat = Math.floor(Date.now() / 1000);
+      const claims = { iss: spaceOwner(body.space), sub: body.space, cnf: { kid: body.credentialKey }, iat, exp: iat + 600, jti: 'x' };
+      return [200, { credential: `${part({ alg: 'ES256', typ: 'atproto-space-credential+jwt', kid: '#atproto' })}.${part(claims)}.${part('unsigned')}` }];
+    }
+    // Who has answered a form: everyone with a response, whichever form it's to.
+    case 'com.atproto.space.listWriters': {
+      const dids = new Set([...db.space.keys()].map((k) => k.split('|')).filter(([, collection]) => collection === 'cc.coffeencode.drive.formResponse').map(([did]) => did));
+      const rev = '3laaaaaaaaaaa';
+      return [200, { repos: [...dids].map((repo) => ({ $type: 'com.atproto.space.defs#repoWrite', repo, repoRev: rev, data: { $bytes: 'AAAA' }, spaceRev: rev })) }];
+    }
     case 'com.atproto.space.listRecords': {
       const all = priv(as, c).sort((x, y) => (x.rkey < y.rkey ? 1 : -1)),
         n = Math.min(Number(q.get('limit') || 50), 100),
@@ -230,14 +247,15 @@ export async function open(as, opts = {}) {
       if (u.host === 'plc.directory')
         return route.fulfill({
           headers: cors,
-          json: { service: [{ id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: 'https://pds.example' }] },
+          json: { id: decodeURIComponent(u.pathname.slice(1)), service: [{ id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: 'https://pds.example' }] },
         });
       if (u.host === 'pds.example') {
         if (u.pathname.endsWith('getBlob'))
           return db.blobGone
             ? route.fulfill({ status: 404, headers: cors, body: '' })
             : route.fulfill({ headers: { ...cors, 'content-type': 'image/png' }, body: db.blobs?.get(u.searchParams.get('cid')) ?? PNG });
-        const [status, out] = xrpc('', u.pathname.slice(6), u.searchParams);
+        // Someone else's repo in a space, by its owner's name.
+        const [status, out] = xrpc(u.searchParams.get('repo') ?? '', u.pathname.slice(6), u.searchParams, route.request().postDataJSON());
         return route.fulfill({ status, headers: cors, json: out });
       }
       const kept = u.host === 'cdn.coffeencode.cc' && [...(db.blobs ?? [])].find(([cid]) => u.pathname.includes(cid));

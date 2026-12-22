@@ -5,7 +5,9 @@ import { RESPONDENT_SCOPE } from '../config.ts';
 import { wireLogin } from '../login.ts';
 import { pageTemplate, pageText } from '../pageText.ts';
 import { createTid, errorMessage } from '../store.ts';
+import { type Answered, endingBody, endingHeading, hasExtras } from './endingView.ts';
 import { mountFill, paragraphs, type FillResult } from './fill.ts';
+import { DEFAULT_ENDING, type Ending, endingsOf } from './logic.ts';
 import { applyLook, celebrate, showFooter, showHeader, showTabIcon } from './lookView.ts';
 import { itemsFrom, settingsFrom, storedAnswers, type Answer, type AnswerFile, type FormResponse } from './model.ts';
 import { FormNotFoundError, FormSpaces, uploadBlob } from './spaces.ts';
@@ -76,7 +78,24 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   document.title = pageText('title-suffix', { title });
   own.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
 
-  const messageCard = (heading: string, text: string, actions: Array<{ label: string; primary?: boolean; run: () => void | Promise<void> }> = []) => {
+  // The ending someone reached, as the form has it now.
+  const endings = endingsOf(settings);
+  const endingOf = (response: FormResponse) => endings.find((ending) => ending.id === response.outcome?.ending) ?? endings[0];
+  const answered = (response: FormResponse): Answered => ({ items, answers: response.answers, seen: response.outcome?.seen });
+  // For someone coming back: the ending they reached, so a link on it isn't lost.
+  const endingAgain = (response: FormResponse): Node[] => {
+    const ending = endingOf(response);
+    if (ending.id === DEFAULT_ENDING && !hasExtras(ending)) return [];
+    const box = document.createElement('section');
+    box.className = 'form-ending-again';
+    const heading = document.createElement('h3');
+    heading.className = 'form-message__heading';
+    heading.textContent = endingHeading(ending);
+    box.append(heading, endingBody(ending, imageUrl, answered(response)));
+    return [box];
+  };
+
+  const messageCard = (heading: string, body: string | Node[], actions: Array<{ label: string; primary?: boolean; run: () => void | Promise<void> }> = [], more: Node[] = []) => {
     main.replaceChildren(pageTemplate('respond-message'));
     const wrap = main.querySelector<HTMLElement>('.form-fill')!;
     wrap.prepend(banner(profile));
@@ -84,8 +103,10 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     showFooter(main.querySelector<HTMLElement>('[data-message-foot]')!, settings.look);
     main.querySelector('[data-message-title]')!.textContent = title;
     main.querySelector('[data-message-heading]')!.textContent = heading;
-    main.querySelector('[data-message-body]')!.innerHTML = paragraphs(text);
+    const box = main.querySelector('[data-message-body]')!;
+    if (typeof body === 'string') box.innerHTML = paragraphs(body); else box.append(...body);
     const row = main.querySelector('.form-message__actions')!;
+    row.after(...more);
     for (const action of actions) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -111,6 +132,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
       initial: existing?.answers,
       banner: banner(profile),
       submitLabel: existing ? pageText('save-changes') : settings.submitLabel || pageText('submit'),
+      unsavedNote: existing ? pageText('unsaved-earlier') : undefined,
       onSubmit: async (result, setStatus) => {
         const responseRkey = existing?.rkey ?? (settings.limitOne ? 'self' : createTid());
         const now = new Date().toISOString();
@@ -120,11 +142,12 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
           createdAt: existing?.createdAt || now,
           updatedAt: now,
           answers: storedAnswers(items, answers),
+          ...(result.outcome ? { outcome: result.outcome } : {}),
         });
-        const saved: FormResponse = { did: session.did, rkey: responseRkey, key: '', createdAt: existing?.createdAt || now, updatedAt: now, answers };
+        const saved: FormResponse = { did: session.did, rkey: responseRkey, key: '', createdAt: existing?.createdAt || now, updatedAt: now, answers, ...(result.outcome ? { outcome: result.outcome } : {}) };
         own = [saved, ...own.filter((r) => r.rkey !== responseRkey)];
-        showDone(saved);
-        if (settings.celebrate) celebrate(settings.look);
+        showDone(saved, result.ending);
+        if (result.ending.confetti) celebrate(settings.look);
       },
     });
     box.querySelector('.form-fill')!.append(pageTemplate('respond-foot'));
@@ -166,24 +189,24 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     },
   });
 
-  const showDone = (response: FormResponse) => {
+  const showDone = (response: FormResponse, ending: Ending) => {
     const actions: Array<{ label: string; primary?: boolean; run: () => void | Promise<void> }> = [];
     if (settings.allowEdit && settings.accepting) actions.push({ label: pageText('edit-action'), run: () => showForm(response) });
     if (!settings.limitOne && settings.accepting) actions.push({ label: pageText('another-action'), primary: true, run: () => showForm() });
     actions.push(deleteAction(response));
-    messageCard(settings.thanksHeading || pageText('thanks-heading'), settings.confirmation || pageText('thanks-default'), actions);
+    messageCard(endingHeading(ending), [endingBody(ending, imageUrl, answered(response))], actions);
   };
 
   const latest = own[0];
   if (!settings.accepting) {
-    messageCard(pageText('closed-heading'), settings.closedMessage || pageText('closed-default'), latest ? [deleteAction(latest)] : []);
+    messageCard(pageText('closed-heading'), settings.closedMessage || pageText('closed-default'), latest ? [deleteAction(latest)] : [], latest ? endingAgain(latest) : []);
     return;
   }
   if (latest && settings.limitOne) {
     // One response each: offer to edit it, if the owner allows that.
     messageCard(pageText('already-heading'),
       pageText(settings.allowEdit ? 'already-edit' : 'already-once'),
-      settings.allowEdit ? [{ label: pageText('edit-action'), primary: true, run: () => showForm(latest) }, deleteAction(latest)] : [deleteAction(latest)]);
+      settings.allowEdit ? [{ label: pageText('edit-action'), primary: true, run: () => showForm(latest) }, deleteAction(latest)] : [deleteAction(latest)], endingAgain(latest));
     return;
   }
   showForm();

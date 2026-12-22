@@ -69,7 +69,7 @@ export const formView: TemplateView = {
       items: body.items as FormItem[],
       settings,
       imageUrl,
-      onSubmit: async () => { throw new Error(pageText('not-sent')); },
+      tryOut: pageText('not-sent'),
     });
     // Their names have to be known before anything can wait for the fonts.
     await loadLookFonts(settings.look);

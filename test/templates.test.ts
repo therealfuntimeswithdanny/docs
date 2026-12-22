@@ -145,7 +145,7 @@ test('clearing the numbers keeps labels, formulas, text and how cells are format
 
 test('a template never has a form\'s answers in it, however the spreadsheet came by them', () => {
   const items = itemsFrom([{ id: 'q', type: 'short', title: 'Your name' }]);
-  const response = { did: THEM, rkey: 'r', key: `${THEM} r`, createdAt: NOW, updatedAt: NOW, answers: new Map([['q', { question: 'q', value: 'Priya' }]]) };
+  const response = { did: THEM, rkey: 'r', key: `${THEM} r`, createdAt: NOW, updatedAt: NOW, answers: new Map([['q', { question: 'q', value: 'Priya' }]]), outcome: { ending: 'priya', path: ['priya'], seen: ['q'] } };
   const { workbook, link } = syncResponses({ tabs: [{ id: 'mine', name: 'Totals', cells: { A1: { v: '=COUNTA(A2:A9)' } } }] },
     { rkey: 's', tab: '', columns: [], rows: [] }, items, [response], () => '@priya.example', new Set());
   assert.match(JSON.stringify(workbook), /Priya.*|@priya/);
@@ -157,7 +157,8 @@ test('a template never has a form\'s answers in it, however the spreadsheet came
   for (const [book, tab] of [[workbook, link.tab], [copied, undefined], [renamed, link.tab]] as Array<[Workbook, string | undefined]>) {
     const clean = withoutResponses(book, tab);
     assert.ok(!/priya/i.test(JSON.stringify(clean)));
-    assert.match(JSON.stringify(clean), /Your name/);
+    assert.match(JSON.stringify(clean), /Your name.*Ending.*Path/);
+    assert.ok(!/Deleted ending|deleted page/.test(JSON.stringify(clean)));
   }
   assert.deepEqual(withoutResponses(copied).tabs.at(-1)!.merges, ['A1:B1']);
   assert.deepEqual(withoutResponses(copied).tabs[0], copied.tabs[0]);

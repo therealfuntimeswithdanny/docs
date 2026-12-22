@@ -79,7 +79,7 @@ export function openKitEditor({ store, kit, look: start, name = '' }: KitEditorO
     };
     mountFill($('[data-kit-form]'), {
       title: 'Sample form', description: 'This is how forms with this kit will look.', items: SAMPLE, settings: { ...DEFAULT_SETTINGS }, imageUrl: pictures.url,
-      onSubmit: async () => { throw new Error('This is only a sample.'); },
+      tryOut: 'This is only a sample.',
     });
 
     let uploading = 0;

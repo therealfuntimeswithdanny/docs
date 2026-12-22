@@ -155,10 +155,13 @@ await step('settings', async () => {
   await p.click('[data-form-tab="settings"]');
   ok(await p.locator('#form-design').isHidden(), 'the panel closes on other tabs');
   ok((await css(p, '.form-panel:not([hidden]) .form-card', 'background-color')) === 'rgb(255, 255, 255)', 'and they keep the usual look');
-  for (const setting of ['progressBar', 'numbers', 'celebrate']) await p.check(`[data-setting="${setting}"]`);
+  for (const setting of ['progressBar', 'numbers']) await p.check(`[data-setting="${setting}"]`);
   await p.fill('[data-setting-text="submitLabel"]', 'Count me in');
-  await p.fill('[data-setting-text="thanksHeading"]', 'Wonderful!');
   await shot(p, 'd6-settings');
+  await p.click('[data-open-ending]');
+  ok(await p.locator('[data-form-panel="questions"]').isVisible(), 'the message after answering is with the questions');
+  await p.fill('[data-setting-text="thanksHeading"]', 'Wonderful!');
+  await p.check('[data-setting="celebrate"]');
   await saved();
   await edit();
   ok(/Kalam/.test(await css(p, '.form-item__title', 'font-family')) && (await p.locator('.form-cover img').count()) === 1, 'all there after opening it again');

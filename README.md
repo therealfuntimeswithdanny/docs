@@ -23,10 +23,10 @@ Each feature that isn't finished has a stage in [`app.config.json`](app.config.j
 | `beta` | The same, under "Beta features" |
 | `on` | Shipped to everyone; the toggle is gone |
 
-Today AT Sheets, AT Forms and templates are alpha, and sharing documents, merged cells and
-social embeds are beta; the document editor itself has no flag. A feature that's off is hidden from its
+Today AT Sheets, templates and logic in forms are alpha, and AT Forms, sharing documents,
+merged cells and social embeds are beta; the document editor itself has no flag. A feature that's off is hidden from its
 owner only: answering a form and opening a shared link always work, and
-nothing is deleted. Choices are saved in the `cc.coffeencode.docs.settings`
+nothing is deleted. A form that already has logic keeps its logic controls. Choices are saved in the `cc.coffeencode.docs.settings`
 record (below), so they follow the account. Settings, at `/app/settings`, also
 shows the account and picks the theme (System, Light or Dark). The flags live
 in `src/shared/features.ts`.
@@ -87,15 +87,20 @@ Not yet: real-time collaboration, charts, and comments on spreadsheets.
 - Questions: short answer (with optional checks for email, URL, number or
   length), paragraph, multiple choice, checkboxes, dropdown (choice questions
   can add an "Other" option), date, time and file upload. Each can be required
-  and have help text. Add title-and-description blocks, images and sections
-  (each section starts a new page).
+  and have help text. Add title-and-description blocks, images and pages.
 - File uploads take images, videos or documents. The form's owner chooses which
   kinds and how many files (up to 10); the size limit is whatever the
   respondent's PDS allows.
 - Settings: accepting responses (with a message for when the form is closed),
   a limit of one response per account, letting people edit their answers, a
-  progress bar, numbered questions, the submit button's text, and the heading,
-  message and optional confetti people see after answering.
+  progress bar, numbered questions and the submit button's text. The heading,
+  message and optional confetti people see after answering are at the end of
+  the questions.
+- Logic (alpha): rules about any answer, including what people type. A rule can
+  go to a page or finish the form, show, hide or require questions, or choose
+  between endings. Each ending has its own words, image, confetti and a button
+  that links somewhere, and can turn people away without saving a response.
+  See [How logic works](#how-logic-works).
 - Design (the palette button): twelve themes, or your own main color,
   background, pattern, fonts (any Google Font), text size, corners, cards,
   buttons and width; a banner (six drawings in the form's colors, or an
@@ -111,11 +116,14 @@ Not yet: real-time collaboration, charts, and comments on spreadsheets.
   using AT Forms by AT Drive".
 - Send makes a link (with a QR code). Respondents sign in with any atproto
   account, granting only the permissions answering needs, and see their handle
-  and avatar before they answer. Preview shows the form as respondents see it.
+  and avatar before they answer. Preview shows the form as respondents see it,
+  and for a form with logic says what comes next and why.
 - Responses: a summary (bar charts for choice questions, lists of text
   answers and files), each response one at a time with the respondent's handle,
   and an optional live-linked AT Sheet ("Form responses 1" tab) that adds new
   and changed responses whenever the form's responses or the sheet are opened.
+  A form with logic also shows the ending and pages each person reached, and
+  tells a question that was skipped from one that was never shown.
 
 ## How storage works
 
@@ -196,6 +204,39 @@ logo are image blobs, like the images in a form.
 
 The sign-in page someone sees before answering can't show the look: the
 questions, and the look with them, can only be read once they've signed in.
+
+### How logic works
+
+Rules are `logic` and endings are `endings` in the form's `settings`, so they go
+wherever the settings go, copies and templates included. The default ending's
+heading, message and confetti are the settings they always were
+(`thanksHeading`, `confirmation`, `celebrate`). A form without logic is stored
+as it always has been. In the code and the lexicons a page is still a section.
+
+- `src/client/forms/logic.ts` is the model, and reads both warily: a form can be
+  someone else's.
+- `src/client/forms/walk.ts` decides what happens, with no page involved.
+  `planOf` checks the rules and lists what's wrong with them; `walk` follows a
+  set of answers through the form. Filling in, Preview, the editor's warnings
+  and the rules in words all come from it.
+- `src/client/forms/logicPanel.ts` is the Logic panel, `endingsEditor.ts` the
+  ending cards and `endingView.ts` an ending as people see it.
+
+What to know before changing it:
+
+- A rule about where to go is checked on the page of the last question it asks
+  about. Rules run from top to bottom and the first that fits is used; otherwise
+  the page's own "After page" choice decides. Nothing leads backward, so a form
+  can't loop.
+- A question someone wasn't shown has no answer, as far as rules can tell. A
+  rule that's unfinished, or that names something deleted, is skipped whole.
+- Rules name choices by id (`optionIds`), given out when a rule first needs them,
+  so renaming a choice keeps its rules working.
+- Only answers on the path someone ended up taking are sent, and files are only
+  uploaded then. The response's `outcome` keeps the ending, the pages and the
+  questions they saw.
+- The rules are in the form's questions, which anyone with the link can read.
+  They shape the form; they don't keep a secret or enforce anything.
 
 ### Where forms keep questions and answers
 
@@ -451,6 +492,9 @@ AT Drive: Docs deploys as its own Cloudflare Worker with static assets.
    declarations". Publishing first is safe, because the deployed app ignores
    lexicons it doesn't use. Everyone signs in again to grant the form
    permissions.
+   Logic in forms adds an optional `outcome` to
+   `cc.coffeencode.drive.formResponse`. Publish the lexicons before deploying it;
+   it needs no new permission, so nobody signs in again.
 
 The OAuth `client_id` is `https://<origin>/oauth-client-metadata.json`,
 served by the Worker from the same config.
@@ -471,7 +515,7 @@ src/client/        browser app (every page starts in boot.ts)
   forms/           AT Forms: model.ts (questions and answers), spaces.ts
                    (the question and response spaces), editor.ts, fill.ts
                    (renders a form to answer), respond.ts (the respondent
-                   page), results.ts, linked.ts and sheetLink.ts (the linked
+                   page), logic.ts and walk.ts (rules and endings), results.ts, linked.ts and sheetLink.ts (the linked
                    sheet)
   auth.ts          atproto OAuth in the browser
 src/worker/        Cloudflare Worker (Hono); share.ts writes link previews

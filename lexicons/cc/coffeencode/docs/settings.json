@@ -18,7 +18,7 @@
           "features": {
             "type": "array",
             "maxLength": 100,
-            "items": { "type": "string", "maxLength": 100, "knownValues": ["docSharing", "sheets", "forms", "cellMerging", "socialEmbeds", "templates"] },
+            "items": { "type": "string", "maxLength": 100, "knownValues": ["docSharing", "sheets", "forms", "cellMerging", "socialEmbeds", "templates", "formLogic"] },
             "description": "Alpha and beta features this person has turned on. Features that have shipped to everyone, or are switched off, ignore it."
           },
           "hideTemplates": {

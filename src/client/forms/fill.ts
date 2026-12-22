@@ -1,18 +1,25 @@
 import { confirmDialog } from '../dialog.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
-import { showFooter, showHeader } from './lookView.ts';
+import { endingBody, endingHeading } from './endingView.ts';
+import type { Ending, Outcome } from './logic.ts';
+import { celebrate, showFooter, showHeader } from './lookView.ts';
 import {
-  answerError, fileAccept, fileKindOf, fileKindsText, isQuestion, pagesOf, type Answer, type AnswerFile, type FormItem, type FormSettings,
+  answerError, fileAccept, fileKindOf, fileKindsText, isQuestion, type Answer, type AnswerFile, type FormItem, type FormSettings,
 } from './model.ts';
+import { itemName, nextFrom, outcomeOf, pageName, planOf, targetText, walk, whenText } from './walk.ts';
 
 // A form, ready to fill in: its header, one page at a time, and a Submit
 // button on the last page. Used by the page people answer on and by the
 // editor's preview. Files are only uploaded on submit, so a chosen file is
 // kept as a File until then. The colors and fonts of its look are set by whoever
 // shows it, on the element behind it (see lookView.ts).
+//
+// Every change follows the answers through the form's logic again (walk.ts),
+// and updates the page in place, so nobody loses their place while typing.
 
 export type PendingFile = File | AnswerFile;
-export type FillResult = { answers: Map<string, Answer>; files: Map<string, PendingFile[]> };
+// Only what's on the path the person ended up taking.
+export type FillResult = { answers: Map<string, Answer>; files: Map<string, PendingFile[]>; ending: Ending; outcome?: Outcome };
 
 export type FillOptions = {
   title: string;
@@ -24,8 +31,15 @@ export type FillOptions = {
   // Shown above the form (who's answering, or a preview notice).
   banner?: HTMLElement;
   submitLabel?: string;
-  // Sends the answers; throws to show an error and stay on the form.
-  onSubmit: (result: FillResult, setStatus: (text: string) => void) => Promise<void>;
+  // Said on an ending that turns people away, after their answers not being sent.
+  unsavedNote?: string;
+  // Trying the form out: this is said on its endings, and nothing is sent.
+  tryOut?: string;
+  // Says what happens next and why, for the form's owner.
+  explain?: boolean;
+  // Sends the answers; throws to show an error and stay on the form. An ending
+  // that turns people away never gets here.
+  onSubmit?: (result: FillResult, setStatus: (text: string) => void) => Promise<void>;
 };
 
 const fileLabel = (file: PendingFile, index: number) => (file instanceof File ? file.name : file.name || `File ${index + 1}`);
@@ -35,16 +49,15 @@ export const paragraphs = (text: string) => (text ? `<p class="form-fill__text">
 
 export function mountFill(root: HTMLElement, options: FillOptions) {
   const { items, settings } = options;
-  const pages = pagesOf(items);
+  const plan = planOf({ items, settings });
+  const { pages, branches } = plan;
   const answers = new Map<string, Answer>();
   const files = new Map<string, PendingFile[]>();
   for (const [id, answer] of options.initial || []) {
     answers.set(id, { ...answer, values: answer.values ? [...answer.values] : undefined });
     if (answer.files) files.set(id, [...answer.files]);
   }
-  const requiredCount = items.filter((item) => isQuestion(item) && item.required).length;
-  const numbers = new Map(settings?.numbers ? items.filter(isQuestion).map((item, index) => [item.id, index + 1]) : []);
-  let page = 0;
+  const requiredCount = items.filter((item) => isQuestion(item) && item.required).length + plan.rules.filter((rule) => rule.then === 'require').length;
   const errors = new Map<string, string>();
 
   root.innerHTML = `
@@ -52,8 +65,9 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
       <div class="form-fill__banner" data-fill-banner></div>
       <header class="form-card form-card--head">
         <h1 class="form-fill__title">${esc(options.title || 'Untitled form')}</h1>
-        ${paragraphs(options.description)}
-        ${requiredCount ? '<p class="form-fill__required-note"><span class="form-required" aria-hidden="true">*</span> Indicates a required question</p>' : ''}
+        <div data-fill-about>${paragraphs(options.description)}
+        ${requiredCount ? '<p class="form-fill__required-note"><span class="form-required" aria-hidden="true">*</span> Indicates a required question</p>' : ''}</div>
+        <div data-fill-ending hidden></div>
       </header>
       ${settings?.progressBar && pages.length > 1 ? '<div class="form-progress" data-fill-progress role="progressbar" aria-label="Progress" aria-valuemin="1"><span></span></div>' : ''}
       <form class="form-fill__page" data-fill-form novalidate></form>
@@ -72,6 +86,10 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
   };
   // What answerError sees for a file question: the chosen files.
   const checked = (item: FormItem) => (item.type === 'file' ? { question: item.id, files: (files.get(item.id) || []).map((f) => (f instanceof File ? { file: f, name: f.name } : f)) } : answers.get(item.id));
+  let at = walk(plan, checked);
+  let page = at.path[0];
+  // A question as it is for this person: a rule may require it.
+  const asked = (item: FormItem): FormItem => ({ ...item, required: at.required.has(item.id) || undefined });
 
   const showError = (item: FormItem, card: HTMLElement) => {
     const message = errors.get(item.id) || '';
@@ -81,7 +99,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
   };
   const recheck = (item: FormItem, card: HTMLElement) => {
     if (!errors.has(item.id)) return;
-    const message = answerError(item, checked(item));
+    const message = answerError(asked(item), checked(item));
     if (message) errors.set(item.id, message); else errors.delete(item.id);
     showError(item, card);
   };
@@ -91,7 +109,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     wrap.className = 'form-fill__input';
     const id = `q-${item.id}`;
     const a = answers.get(item.id);
-    const changed = () => recheck(item, card);
+    const changed = () => { if (branches) update(); recheck(item, card); };
     switch (item.type) {
       case 'short':
       case 'paragraph': {
@@ -247,6 +265,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
           if (rejected.length) {
             errors.set(item.id, `This question takes ${fileKindsText(kinds)}.`);
             showError(item, card);
+            if (branches) update();
           } else changed();
         });
         render();
@@ -281,7 +300,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     }
     const titleTag = item.type === 'choice' || item.type === 'checkboxes' || item.type === 'file' ? 'span' : 'label';
     card.innerHTML = `
-      <${titleTag} class="form-fill__question" id="q-${esc(item.id)}-title"${titleTag === 'label' ? ` for="q-${esc(item.id)}"` : ''}>${numbers.has(item.id) ? `${numbers.get(item.id)}. ` : ''}${esc(item.title || 'Untitled question')}${item.required ? ' <span class="form-required" aria-label="required">*</span>' : ''}</${titleTag}>
+      <${titleTag} class="form-fill__question" id="q-${esc(item.id)}-title"${titleTag === 'label' ? ` for="q-${esc(item.id)}"` : ''}><span data-fill-number></span>${esc(item.title || 'Untitled question')}<span class="form-required" data-fill-required aria-label="required" hidden> *</span></${titleTag}>
       ${item.description ? `<p class="form-fill__help">${esc(item.description)}</p>` : ''}
       <div data-fill-input></div>
       <p class="form-fill__error" data-fill-error role="alert"></p>`;
@@ -290,66 +309,173 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     return card;
   };
 
-  const render = () => {
+  const cards = new Map<string, HTMLElement>();
+
+  // Follows the answers again, and shows what that changes on this page.
+  const update = () => {
+    at = walk(plan, checked);
+    const next = nextFrom(at, page);
+    for (const item of pages[page].items) {
+      const card = cards.get(item.id)!;
+      const visible = at.visible.has(item.id);
+      card.hidden = !visible;
+      if (!visible) { errors.delete(item.id); if (isQuestion(item)) showError(item, card); }
+      if (!isQuestion(item)) continue;
+      card.querySelector<HTMLElement>('[data-fill-required]')!.hidden = !at.required.has(item.id);
+      card.querySelector('[data-fill-number]')!.textContent = settings?.numbers && visible ? `${at.seen.indexOf(item.id) + 1}. ` : '';
+    }
+    const sends = next.to === undefined && !at.ending.unsaved;
+    form.querySelector('[data-fill-next]')!.textContent = sends ? options.submitLabel || settings?.submitLabel || 'Submit' : 'Next';
+    const why = form.querySelector<HTMLElement>('[data-fill-why]');
+    if (!why) return;
+    const lead = next.to !== undefined ? pageName(pages[next.to]) : targetText(plan, { ending: at.ending.id });
+    const hidden = pages[page].items.filter((item) => !at.visible.has(item.id)).map((item) => `“${itemName(item)}”`);
+    why.innerHTML = `<i class="fa-solid fa-code-branch" aria-hidden="true"></i><span><strong>Next: ${esc(lead)}</strong> ${next.rule ? `because ${esc(whenText(next.rule, items))}` : next.after !== undefined ? `as set after page ${pages[next.after].number}` : '(no rule changes this)'}${hidden.length ? `<br>Hidden on this page: ${esc(hidden.join(', '))}` : ''}</span>`;
+  };
+
+  // How far along they are, on their own path. It can turn out longer as they
+  // answer, but going on never moves the bar back.
+  let reached = 0;
+  const showProgress = (onward: boolean) => {
+    if (!progress) return;
+    const share = (at.path.indexOf(page) + 1) / at.path.length;
+    reached = onward ? Math.max(reached, share) : share;
+    const percent = Math.round(reached * 100);
+    progress.setAttribute('aria-valuemax', String(branches ? 100 : pages.length));
+    progress.setAttribute('aria-valuenow', String(branches ? percent : page + 1));
+    progress.setAttribute('aria-valuetext', branches ? `${percent}%` : `Page ${page + 1} of ${pages.length}`);
+    progress.querySelector('span')!.style.width = `${reached * 100}%`;
+  };
+
+  const render = (onward = false) => {
     const current = pages[page];
     form.replaceChildren();
+    cards.clear();
     if (current.section) {
       const head = document.createElement('header');
       head.className = 'form-card form-card--section';
-      head.innerHTML = `<h2>${esc(current.section.title || 'Untitled section')}</h2>${paragraphs(current.section.description || '')}`;
+      head.innerHTML = `<h2>${esc(current.section.title || 'Untitled page')}</h2>${paragraphs(current.section.description || '')}`;
       form.append(head);
     }
-    for (const item of current.items) form.append(itemCard(item));
+    for (const item of current.items) { const card = itemCard(item); cards.set(item.id, card); form.append(card); }
+    if (options.explain && branches) {
+      const why = document.createElement('p');
+      why.className = 'form-why';
+      why.dataset.fillWhy = '';
+      form.append(why);
+    }
     const nav = document.createElement('div');
     nav.className = 'form-fill__nav';
-    const last = page === pages.length - 1;
-    if (progress) {
-      progress.setAttribute('aria-valuemax', String(pages.length));
-      progress.setAttribute('aria-valuenow', String(page + 1));
-      progress.setAttribute('aria-valuetext', `Page ${page + 1} of ${pages.length}`);
-      progress.querySelector('span')!.style.width = `${((page + 1) / pages.length) * 100}%`;
-    }
+    const position = at.path.indexOf(page);
     nav.innerHTML = `
-      ${page > 0 ? '<button type="button" class="button" data-fill-back>Back</button>' : ''}
-      <button type="submit" class="button button--primary" data-fill-next>${last ? esc(options.submitLabel || settings?.submitLabel || 'Submit') : 'Next'}</button>
-      ${pages.length > 1 ? `<span class="form-fill__progress">Page ${page + 1} of ${pages.length}</span>` : ''}
+      ${position > 0 ? '<button type="button" class="button" data-fill-back>Back</button>' : ''}
+      <button type="submit" class="button button--primary" data-fill-next></button>
+      ${pages.length > 1 && !branches ? `<span class="form-fill__progress">Page ${page + 1} of ${pages.length}</span>` : ''}
       <span class="form-fill__status" data-fill-status role="status" aria-live="polite"></span>
       <button type="button" class="form-link-button form-fill__clear" data-fill-clear>Clear form</button>`;
     form.append(nav);
-    nav.querySelector('[data-fill-back]')?.addEventListener('click', () => { page -= 1; render(); window.scrollTo(0, 0); });
+    update();
+    showProgress(onward);
+    // What led here can't change on this page, so the way back can't either.
+    nav.querySelector('[data-fill-back]')?.addEventListener('click', () => { page = at.path[position - 1]; render(); window.scrollTo(0, 0); });
     nav.querySelector('[data-fill-clear]')!.addEventListener('click', async () => {
       if (!await confirmDialog('This clears everything you have answered. This can\'t be undone.', { title: 'Clear the form?', confirmLabel: 'Clear form', danger: true })) return;
       answers.clear();
       files.clear();
       errors.clear();
-      page = 0;
+      at = walk(plan, checked);
+      page = at.path[0];
       render();
       window.scrollTo(0, 0);
     });
   };
 
+  // Marks what's wrong on a page, and says which question to go to first.
+  const check = (index: number): FormItem | undefined => {
+    let first: FormItem | undefined;
+    // Text and images have nothing to check, and no line for an error.
+    for (const item of pages[index].items) {
+      if (!isQuestion(item) || !at.visible.has(item.id)) continue;
+      const message = answerError(asked(item), checked(item));
+      if (message) { errors.set(item.id, message); first ??= item; } else errors.delete(item.id);
+      const card = index === page ? cards.get(item.id) : undefined;
+      if (card) showError(item, card);
+    }
+    return first;
+  };
+  const goTo = (item: FormItem) => {
+    const card = cards.get(item.id);
+    card?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    card?.querySelector<HTMLElement>('input, textarea, select, button')?.focus({ preventScroll: true });
+  };
+
+  // An ending nothing was sent for. The form stays behind it, as it was.
+  const showEnding = ({ ending, outcome, answers: given }: FillResult) => {
+    const box = root.querySelector<HTMLElement>('[data-fill-ending]')!;
+    const others = [form, progress, ...root.querySelectorAll<HTMLElement>('[data-fill-banner], [data-fill-about]')].filter((part) => part !== null);
+    const heading = document.createElement('h2');
+    heading.className = 'form-message__heading';
+    heading.tabIndex = -1;
+    heading.textContent = endingHeading(ending);
+    const actions = document.createElement('p');
+    actions.className = 'form-message__actions';
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'button';
+    back.textContent = 'Back to the questions';
+    back.dataset.fillReturn = '';
+    back.addEventListener('click', () => {
+      box.hidden = true;
+      for (const part of others) part.hidden = false;
+      form.querySelector<HTMLElement>('[data-fill-next]')?.focus();
+    });
+    actions.append(back);
+    box.replaceChildren(heading, endingBody(ending, options.imageUrl, { items, answers: given, seen: outcome?.seen }));
+    const note = options.tryOut ?? (ending.unsaved ? options.unsavedNote : undefined);
+    if (note) {
+      const line = document.createElement('p');
+      line.className = 'form-ending__note';
+      line.textContent = note;
+      box.append(line);
+    }
+    box.append(actions);
+    for (const part of others) part.hidden = true;
+    box.hidden = false;
+    heading.focus({ preventScroll: true });
+    root.scrollIntoView({ block: 'start' });
+    if (ending.confetti) celebrate(settings?.look);
+  };
+
   // Next and Submit check this page's answers first.
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    let firstBad: HTMLElement | undefined;
-    // Text and images have nothing to check, and no line for an error.
-    for (const item of pages[page].items.filter(isQuestion)) {
-      const message = answerError(item, checked(item));
-      if (message) errors.set(item.id, message); else errors.delete(item.id);
-      const card = form.querySelector<HTMLElement>(`[data-item="${CSS.escape(item.id)}"]`);
-      if (card) { showError(item, card); if (message && !firstBad) firstBad = card; }
-    }
-    if (firstBad) {
-      firstBad.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      firstBad.querySelector<HTMLElement>('input, textarea, select, button')?.focus({ preventScroll: true });
+    if (branches) update();
+    const wrong = check(page);
+    if (wrong) { goTo(wrong); return; }
+    const next = nextFrom(at, page);
+    if (next.to !== undefined) { page = next.to; render(true); window.scrollTo(0, 0); return; }
+    // The last look: every page on the way, in case one changed since.
+    for (const index of at.path) {
+      const missed = check(index);
+      if (!missed) continue;
+      page = index;
+      render();
+      goTo(missed);
       return;
     }
-    if (page < pages.length - 1) { page += 1; render(); window.scrollTo(0, 0); return; }
+    const seen = new Set(at.seen);
+    const only = <T>(all: Map<string, T>) => new Map([...all].filter(([id]) => seen.has(id)));
+    const result: FillResult = { answers: only(answers), files: only(files), ending: at.ending, ...(branches ? { outcome: outcomeOf(plan, at) } : {}) };
+    if (options.tryOut || at.ending.unsaved || !options.onSubmit) {
+      for (const [id, list] of result.files) result.answers.set(id, { question: id, files: list.map((file) => (file instanceof File ? { file, name: file.name } : file)) });
+      showEnding(result);
+      return;
+    }
     const button = form.querySelector<HTMLButtonElement>('[data-fill-next]')!;
     const status = form.querySelector<HTMLElement>('[data-fill-status]')!;
     button.disabled = true;
     status.classList.remove('is-error');
-    void options.onSubmit({ answers, files }, (text) => { status.textContent = text; }).catch((error: unknown) => {
+    void options.onSubmit(result, (text) => { status.textContent = text; }).catch((error: unknown) => {
       button.disabled = false;
       status.classList.add('is-error');
       status.textContent = error instanceof Error ? error.message : String(error);

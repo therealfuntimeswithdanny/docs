@@ -5,8 +5,9 @@ import { featureOn } from '../features.ts';
 import { errorMessage, type DocsStore } from '../store.ts';
 import { createFormSheet, LinkedSheetMissing, loadProfiles, syncFormSheet, type Profile } from './linked.ts';
 import {
-  answerText, isQuestion, summarize, type AnswerFile, type FormItem, type FormResponse, type FormSettings, type QuestionSummary,
+  answerText, isQuestion, summarize, type AnswerFile, type FormItem, type FormResponse, type FormSettings, type OptionCount,
 } from './model.ts';
+import { endingCounts, NOT_SHOWN, outcomesIn, sawQuestion } from './outcomes.ts';
 import { sheetLinkFrom } from './sheetLink.ts';
 import { blobMime, blobSize } from './spaces.ts';
 
@@ -224,12 +225,12 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
 
   // A horizontal bar per option: one series, so one color and no legend;
   // the option is named on the left and its count sits at the bar's tip.
-  const barChart = (item: FormItem, summary: Extract<QuestionSummary, { kind: 'options' }>) => {
+  const barChart = (label: string, summary: { answered: number; counts: OptionCount[] }) => {
     const max = Math.max(1, ...summary.counts.map((c) => c.count));
     const chart = document.createElement('div');
     chart.className = 'form-bars';
     chart.setAttribute('role', 'table');
-    chart.setAttribute('aria-label', `Answers to “${item.title || 'Untitled question'}”`);
+    chart.setAttribute('aria-label', label);
     for (const option of summary.counts) {
       const row = document.createElement('div');
       row.className = 'form-bars__row';
@@ -273,20 +274,33 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
   };
 
   const renderSummary = (shown: FormResponse[]) => {
-    const items = ctx.state().items;
+    const { items, settings } = ctx.state();
+    const reached = endingCounts(settings, shown);
+    if (reached) {
+      const card = document.createElement('section');
+      card.className = 'form-card form-summary';
+      card.dataset.resultsEndings = '';
+      card.innerHTML = `<h3 class="form-summary__title">Endings</h3><p class="form-summary__meta">Where ${plural(reached.answered, 'response')} finished</p>`;
+      card.append(barChart('Endings people reached', reached));
+      body.append(card);
+    }
     for (const item of items) {
       if (!isQuestion(item)) continue;
       const card = document.createElement('section');
       card.className = 'form-card form-summary';
       const summary = summarize(item, shown);
       card.innerHTML = `<h3 class="form-summary__title">${esc(item.title || 'Untitled question')}</h3><p class="form-summary__meta">${plural(summary.answered, 'response')}</p>`;
+      // Logic can keep a question from people, who then couldn't have answered.
+      const saw = shown.filter((response) => sawQuestion(response, item.id)).length;
+      const unseen = shown.length - saw;
+      if (unseen) card.querySelector('.form-summary__meta')!.textContent = `${saw ? `${summary.answered} of ${saw} who saw it answered · n` : 'N'}ot shown to ${unseen === 1 ? '1 person' : `${unseen} people`}`;
       if (!summary.answered) {
         const none = document.createElement('p');
         none.className = 'form-summary__none';
-        none.textContent = 'No responses yet for this question.';
+        none.textContent = saw ? 'No responses yet for this question.' : 'Nobody has seen this question yet.';
         card.append(none);
       } else if (summary.kind === 'options') {
-        card.append(barChart(item, summary));
+        card.append(barChart(`Answers to “${item.title || 'Untitled question'}”`, summary));
         if (summary.others.length) {
           const heading = document.createElement('h4');
           heading.className = 'form-summary__subhead';
@@ -335,16 +349,18 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
     body.append(pager);
 
     const person = who(response.did);
+    const { items, settings } = ctx.state();
+    const outcomes = outcomesIn(items, settings);
     const head = document.createElement('div');
     head.className = 'form-card form-person';
     const edited = (Date.parse(response.updatedAt) || 0) - (Date.parse(response.createdAt) || 0) > 60_000;
     head.innerHTML = `
       ${person.avatar ? `<img src="${esc(person.avatar)}" alt="">` : '<i class="fa-solid fa-circle-user" aria-hidden="true"></i>'}
       <span><strong>${esc(person.name)}</strong>${person.name !== person.handle ? ` <span class="form-person__handle">${esc(person.handle)}</span>` : ''}<br>
-      <small>Submitted ${esc(when(response.createdAt))}${edited ? ` · edited ${esc(when(response.updatedAt))}` : ''}</small></span>`;
+      <small>Submitted ${esc(when(response.createdAt))}${edited ? ` · edited ${esc(when(response.updatedAt))}` : ''}</small>${response.outcome ? `<br><small data-results-path>${esc(outcomes.path(response))} · ${esc(outcomes.ending(response))}</small>` : ''}</span>`;
     body.append(head);
 
-    for (const item of ctx.state().items) {
+    for (const item of items) {
       if (!isQuestion(item)) continue;
       const card = document.createElement('section');
       card.className = 'form-card form-summary';
@@ -359,7 +375,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
         const text = answerText(item, answer);
         const p = document.createElement('p');
         p.className = text ? 'form-answer' : 'form-summary__none';
-        p.textContent = text || 'No answer';
+        p.textContent = text || (sawQuestion(response, item.id) ? 'No answer' : NOT_SHOWN);
         card.append(p);
       }
       body.append(card);

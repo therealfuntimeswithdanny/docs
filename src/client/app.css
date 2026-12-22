@@ -1449,6 +1449,7 @@ body.has-look::before, body.has-look::after, .form-panel.has-watermark::after, .
 
 /* Endings: what people see after a form */
 .form-message__heading:focus { outline: none; }
+.form-message .form-image, [data-fill-ending] .form-image { margin: 12px 0; }
 .form-ending__go { margin: 16px 0; }
 .form-ending__link { align-items: center; display: inline-flex; flex-wrap: wrap; gap: 2px 10px; max-width: 100%; }
 .form-ending__link small { font-weight: 400; opacity: .85; overflow-wrap: anywhere; }

@@ -20,6 +20,8 @@ export type PendingDelete = {
   stamp: string;
   // The public copy that was deleted with it.
   published?: Rec;
+  // Its time was up, and it's being deleted: too late to undo.
+  started?: boolean;
 };
 
 const storageKey = (did: string) => `docs:template-deletes:${did}`;
@@ -57,6 +59,9 @@ export async function finishDelete(store: DocsStore, entry: PendingDelete, forge
   try {
     const record = await store.getTemplate(entry.kind, entry.rkey);
     if (record && stampOf(record) !== entry.stamp) return 'changed';
+    // If this is cut short, the rest is done without offering to undo it: some
+    // of its versions may be gone.
+    addPendingDelete(store.did, { ...entry, started: true });
     // Already done, unless the page closed just as it was being deleted.
     if (entry.published) await store.deleteShare(entry.rkey, TEMPLATE_KINDS[entry.kind].share);
     await store.deleteTemplate(entry.kind, entry.rkey);
@@ -67,12 +72,14 @@ export async function finishDelete(store: DocsStore, entry: PendingDelete, forge
   }
 }
 
-// Brings it back. Returns the error if its public copy couldn't be.
-export async function undoDelete(store: DocsStore, entry: PendingDelete): Promise<unknown> {
+// Brings it back, unless it's too late (another tab has begun to delete it).
+// `problem` is why its public copy couldn't be brought back.
+export async function undoDelete(store: DocsStore, entry: PendingDelete): Promise<{ restored: boolean; problem?: unknown }> {
+  if (!read(store.did).some((one) => isSame(one, entry) && !one.started)) return { restored: false };
   dropPendingDelete(store.did, entry);
-  if (!entry.published) return undefined;
+  if (!entry.published) return { restored: true };
   try {
     await store.putShare(entry.rkey, entry.published, TEMPLATE_KINDS[entry.kind].share);
-    return undefined;
-  } catch (error) { return error; }
+    return { restored: true };
+  } catch (problem) { return { restored: true, problem }; }
 }

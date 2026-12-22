@@ -46,7 +46,7 @@ test('undone, finished in another tab or changed since: not deleted', async () =
   const { store, calls } = fake({ updatedAt: 'tuesday' });
   assert.equal(await finishDelete(store, entry, () => {}), 'settled');
   addPendingDelete(ME, entry);
-  assert.equal(await undoDelete(store, entry), undefined);
+  assert.deepEqual(await undoDelete(store, entry), { restored: true });
   assert.equal(await finishDelete(store, entry, () => {}), 'settled');
   addPendingDelete(ME, entry);
   assert.equal(await finishDelete(store, entry, () => {}), 'changed');
@@ -60,6 +60,25 @@ test('undo publishes the same public record again', async () => {
   addPendingDelete(ME, both);
   await undoDelete(store, both);
   assert.deepEqual(calls, ['share {"title":"As it was"}']);
+});
+
+test('it is too late to undo once deleting has begun, or another tab has done it', async () => {
+  const both = { ...entry, published: { title: 'Public' } };
+  const { store, calls } = fake({ updatedAt: 'monday' });
+  assert.deepEqual(await undoDelete(store, both), { restored: false });
+  let during: PendingDelete[] = [];
+  store.deleteTemplate = async () => { during = pendingDeletes(ME, 'document'); assert.deepEqual(await undoDelete(store, both), { restored: false }); };
+  addPendingDelete(ME, both);
+  assert.equal(await finishDelete(store, both, () => {}), 'deleted');
+  assert.equal(during[0].started, true);
+  assert.deepEqual(calls, ['unshare'], 'the public copy never comes back');
+});
+
+test('a delete that was cut short is finished', async () => {
+  const { store, calls } = fake({ updatedAt: 'monday' });
+  addPendingDelete(ME, { ...entry, started: true });
+  assert.equal(await finishDelete(store, pendingDeletes(ME, 'document')[0], () => {}), 'deleted');
+  assert.deepEqual(calls, ['delete']);
 });
 
 test('a delete that fails is given up, and a full browser says so', async () => {

@@ -636,13 +636,17 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       if (field !== here) return !here || here.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING ? 1 : -1;
       return to <= (field.selectionStart ?? 0) ? -1 : from >= (field.selectionEnd ?? 0) ? 1 : 0;
     });
-    filling = Boolean(spot);
+    filling = true;
     spot?.field.focus();
     spot?.field.setSelectionRange(spot.from, spot.to);
     showFill();
   };
   const fillBar = createFillBar($('.form-editor'), { next: goToBlank, stop: () => { filling = false; forgetFill(); showFill(); } });
-  function showFill() { fillBar.show(filling ? blankSpots().length : undefined); }
+  function showFill() {
+    const left = filling ? blankSpots().length : 0;
+    if (filling && !left) { filling = false; forgetFill(); }
+    fillBar.show(left);
+  }
 
   // Done, when editing a template: saves it and goes back to its page.
   const leaveTemplate = async () => {

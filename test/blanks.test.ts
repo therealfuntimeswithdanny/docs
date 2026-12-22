@@ -60,6 +60,22 @@ test('moving away leaves the blank, and stopping clears it', () => {
   assert.deepEqual(fillKey.getState(state), { on: false, blanks: [] });
 });
 
+test('a new line is not part of the blank, and it stops when none are left', () => {
+  let state = start('- [One]', '[Two]');
+  state = state.apply(goToBlank(state)!);
+  state = state.apply(state.tr.insertText('done'));
+  assert.ok(fillKey.getState(state)?.current);
+  state = state.apply(state.tr.split(state.selection.from));
+  assert.equal(fillKey.getState(state)?.current, undefined);
+  state = state.apply(goToBlank(state)!);
+  state = state.apply(state.tr.insertText('done'));
+  assert.equal(fillKey.getState(state)?.on, true, 'until the cursor leaves the last one');
+  state = state.apply(state.tr.setSelection(TextSelection.atStart(state.doc)));
+  assert.equal(fillKey.getState(state)?.on, false);
+  state = state.apply(state.tr.insertText('[Smith]'));
+  assert.deepEqual(fillKey.getState(state)?.blanks, []);
+});
+
 test('code is left out, and the starters have blanks', () => {
   const doc = docFromLeaflet({ title: 'T', pages: [{ blocks: [{ block: { $type: 'pub.leaflet.blocks.code', plaintext: 'list[index]' } }] }] });
   assert.equal(documentBlanks(doc).length, 0);

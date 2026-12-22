@@ -139,7 +139,8 @@ export async function mountTemplateRow(section: HTMLElement, store: DocsStore) {
     toast(`“${shortTitle(entry.title)}” was deleted.`, {
       label: 'Undo',
       run: () => void (async () => {
-        const problem = await undoDelete(store, entry);
+        const { restored, problem } = await undoDelete(store, entry);
+        if (!restored) { toast(`“${shortTitle(entry.title)}” has already been deleted.`); return; }
         await bringBack(entry);
         (row.querySelector<HTMLElement>(`[data-template-key="${CSS.escape(entry.rkey)}"] .template-card__more`) ?? toggle).focus();
         if (problem) toast(`Your template is back, but its public link isn't. Publish it again to bring that back. (${errorMessage(problem)})`);
@@ -332,8 +333,9 @@ export async function mountTemplateRow(section: HTMLElement, store: DocsStore) {
   // Deleted on its own page or in its editor, or here just before the page was
   // closed. Only the last can still be undone.
   const waiting = pendingDeletes(store.did, kind);
-  waiting.slice(0, -1).forEach((entry) => void finish(entry));
-  waiting.slice(-1).forEach(offerUndo);
+  const undoable = waiting.filter(({ started }) => !started).at(-1);
+  for (const entry of waiting) if (entry !== undoable) void finish(entry);
+  if (undoable) offerUndo(undoable);
   // Coming back with the Back button: a template may have changed since, and
   // a card's button may still be off from being pressed.
   window.addEventListener('pageshow', (event) => {

@@ -284,7 +284,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const grid = new Grid($('[data-sheet-grid]'), {
     tab, tabIndex: () => active, engine: () => engine, showFormulas: () => state.showFormulas,
   }, {
-    onSelectionChange: () => { if (!editing) showActiveCell(); updateToolbar(); updateSummary(); },
+    onSelectionChange: () => { if (loaded) leaveBlank(); if (!editing) showActiveCell(); updateToolbar(); updateSummary(); },
     onActivate: () => startEdit(),
     onResizeColumn: (col, width) => change(() => {
       tab().cols = { ...(tab().cols || {}), [colName(col)]: width };
@@ -604,6 +604,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   }).sort(order));
   const activeAt = (): CellAt => ({ tab: active, row: grid.active.row, col: grid.active.col });
   const atBlank = () => filling.on && ((filling.at && !order(filling.at, activeAt())) || (!isFormula(rawAt(grid.active)) && findBlanks(rawAt(grid.active)).length > 0));
+  const leaveBlank = () => { if (filling.at && order(filling.at, activeAt())) filling.at = undefined; };
   const stopFill = () => { filling.on = false; filling.at = undefined; forgetFill(); showFill(); };
   const goToBlank = (back = false, from?: CellAt) => {
     if (editing) finishEdit(true);
@@ -611,9 +612,9 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const cell = nextBlank(blankCells(), (one) => order(one, here), back);
     if (!cell) { stopFill(); return; }
     filling.on = true;
-    filling.at = { tab: cell.tab, row: cell.row, col: cell.col };
     switchTab(cell.tab);
     grid.select({ row: cell.row, col: cell.col });
+    filling.at = activeAt();
     grid.container.focus({ preventScroll: true });
     // Typing replaces a whole cell, so when the blank is only part of it, that
     // part is selected instead.
@@ -624,7 +625,11 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     showFill();
   };
   const fillBar = createFillBar(page, { hint: 'Tab for the next, Esc to stop', next: () => goToBlank(), stop: () => { stopFill(); grid.container.focus({ preventScroll: true }); } });
-  function showFill() { fillBar.show(filling.on ? blankCells().length : undefined); }
+  function showFill() {
+    const left = filling.on ? blankCells().length : 0;
+    if (filling.on && !left) { filling.on = false; forgetFill(); }
+    fillBar.show(left);
+  }
 
   // --- Keyboard on the grid ---
   grid.container.addEventListener('keydown', (event) => {

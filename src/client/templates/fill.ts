@@ -4,8 +4,8 @@
 
 const KEY = 'docs:fill-blanks';
 
-// The file made last in this tab. It's forgotten once the person stops, so a
-// reload carries on. Nothing about it is saved with the file.
+// The file made last in this tab. It's forgotten once the person stops or none
+// are left, so a reload carries on, but never takes brackets typed later for one. Nothing about it is saved with the file.
 export const rememberFill = (rkey: string) => { try { sessionStorage.setItem(KEY, rkey); } catch { /* the Edit menu still has Next blank */ } };
 export const shouldFill = (rkey: string) => { try { return sessionStorage.getItem(KEY) === rkey; } catch { return false; } };
 export const forgetFill = () => { try { sessionStorage.removeItem(KEY); } catch { /* best effort */ } };
@@ -29,7 +29,7 @@ export function createFillBar(host: HTMLElement, { hint = '', next, stop }: { hi
   bar.querySelector('[data-fill-stop]')!.addEventListener('click', stop);
   host.append(bar);
   return {
-    // How many blanks are left, or undefined when not filling them in.
+    // How many blanks are left, or nothing when not filling them in.
     show(left: number | undefined) {
       bar.hidden = !left;
       const text = left ? `${left} ${left === 1 ? 'blank' : 'blanks'} left` : '';

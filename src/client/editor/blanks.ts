@@ -7,7 +7,8 @@ import { schema } from './schema.ts';
 
 // Filling in a document's blanks: while it's on, they're highlighted, and Tab
 // in one goes to the next. Anywhere else Tab does what it always does.
-// `current` is the blank being filled in, and grows with what's typed there.
+// `current` is the blank being filled in, and grows with what's typed there, but
+// not onto a new line. It turns itself off once there are none left.
 
 type FillState = { on: boolean; blanks: Blank[]; current?: Blank };
 export const fillKey = new PluginKey<FillState>('ccFill');
@@ -59,12 +60,10 @@ export const fillPlugin = () => new Plugin<FillState>({
       if (meta && !meta.on) return { on: false, blanks: [] };
       if (!meta && !value.on) return value;
       const mapped = value.current && { from: tr.mapping.map(value.current.from, -1), to: tr.mapping.map(value.current.to, 1) };
-      const current = meta?.current ?? mapped;
-      return {
-        on: true,
-        blanks: meta || tr.docChanged ? documentBlanks(tr.doc) : value.blanks,
-        current: within(state, current) ? current : undefined,
-      };
+      const place = meta?.current ?? mapped;
+      const current = within(state, place) && tr.doc.resolve(place.from).sameParent(tr.doc.resolve(place.to)) ? place : undefined;
+      const blanks = meta || tr.docChanged ? documentBlanks(tr.doc) : value.blanks;
+      return { on: Boolean(blanks.length || current), blanks, current };
     },
   },
   props: {

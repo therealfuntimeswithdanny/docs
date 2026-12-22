@@ -1422,6 +1422,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const focusPos = docTitle(view.state.doc) ? bodyStart(view.state.doc) + 1 : 1;
   view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(focusPos))).setMeta('addToHistory', false));
   view.focus();
-  if (shouldFill(rkey)) nextBlank();
+  if (shouldFill(rkey)) {
+    nextBlank();
+    if (!fillKey.getState(view.state)?.on) forgetFill();
+  }
   if (fileToImport) await importFile(fileToImport).catch((error) => setStatus(`Could not import ${fileToImport.name}: ${errorMessage(error)}`));
 }

@@ -52,6 +52,7 @@ export const MENUS: Menu[] = [
     'separator',
     { id: 'find', label: 'Find', shortcut: 'Mod+F', icon: 'fa-solid fa-magnifying-glass' },
     { id: 'findReplace', label: 'Find and replace', shortcut: isMac ? 'Mod+Shift+H' : 'Mod+H', icon: 'fa-solid fa-arrow-right-arrow-left' },
+    { id: 'nextBlank', label: 'Next [blank]', icon: 'fa-solid fa-pen' },
     'separator',
     { id: 'moveUp', label: 'Move block up', shortcut: 'Alt+Shift+↑' },
     { id: 'moveDown', label: 'Move block down', shortcut: 'Alt+Shift+↓' },
@@ -153,9 +154,10 @@ export function withEmbedMenu(menus: Menu[]): Menu[] {
 }
 
 // The menus for editing a template, which has no sharing, folder, tags,
-// versions or copies of its own.
-export function templateMenus(menus: Menu[]): Menu[] {
-  const unused = ['share', 'moveToFolder', 'tags', 'saveVersion', 'versionHistory', 'makeCopy', 'saveAsTemplate'];
+// or copies of its own. Only a document's can have versions: the ones copied
+// from the document it was saved from.
+export function templateMenus(menus: Menu[], { versions = false } = {}): Menu[] {
+  const unused = ['share', 'moveToFolder', 'tags', 'saveVersion', ...(versions ? [] : ['versionHistory']), 'makeCopy', 'saveAsTemplate'];
   return unused.reduce(withoutMenuItem, menus).map((menu) => ({
     ...menu,
     items: menu.items.map((item) => (item !== 'separator' && item.id === 'delete' ? { ...item, label: 'Delete template…' } : item)),

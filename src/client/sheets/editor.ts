@@ -11,7 +11,9 @@ import {
 } from '../organize.ts';
 import { sheetPath, SHEETS_PATH, takeNewDocumentFolder } from '../routes.ts';
 import { createTid, errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
-import { deleteTemplate, saveAsTemplate, templateBackupKey } from '../templates/actions.ts';
+import { deleteTemplate, leaveDeleted, saveAsTemplate, templateBackupKey } from '../templates/actions.ts';
+import { createFillBar, forgetFill, shouldFill } from '../templates/fill.ts';
+import { findBlanks, nextBlank } from '../../shared/blanks.ts';
 import { editedTemplateRecord, type Template, templateFrom, templatePath } from '../../shared/templates.ts';
 import { sheetLinkFrom } from '../forms/sheetLink.ts';
 import { parseCsv, toCsv } from './csv.ts';
@@ -97,6 +99,7 @@ const MENUS: Menu[] = [
     'separator',
     { id: 'selectAll', label: 'Select all', shortcut: 'Mod+A' },
     { id: 'find', label: 'Find and replace', shortcut: 'Mod+F', icon: 'fa-solid fa-magnifying-glass' },
+    { id: 'nextBlank', label: 'Next [blank]', icon: 'fa-solid fa-pen' },
   ] },
   { id: 'view', label: 'View', items: [
     { id: 'freezeRows0', label: 'Freeze: no rows' },
@@ -331,6 +334,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     updateToolbar();
     updateSummary();
     if (findState.query) runFind(false);
+    showFill();
   };
   // Every change goes through here, as one undo step.
   const change = (mutate: () => void) => {
@@ -496,6 +500,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       return;
     }
     if (event.key === 'Enter') { event.preventDefault(); finishEdit(true, [event.shiftKey ? -1 : 1, 0]); return; }
+    if (event.key === 'Tab' && atBlank()) { event.preventDefault(); goToBlank(event.shiftKey); return; }
     if (event.key === 'Tab') { event.preventDefault(); finishEdit(true, [0, event.shiftKey ? -1 : 1]); return; }
     if (event.key === 'Escape') { event.preventDefault(); finishEdit(false); return; }
     // Typing straight into a cell: arrows finish and move, unless it's a formula.
@@ -586,12 +591,49 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     input.focus();
   };
 
+  // --- Filling in the blanks of a template ---
+  // While it's on, Tab in a blank goes to the next one, on any sheet. In any
+  // other cell Tab moves right, as always.
+  type CellAt = { tab: number; row: number; col: number };
+  const filling: { on: boolean; at?: CellAt } = { on: false };
+  const order = (a: CellAt, b: CellAt) => a.tab - b.tab || a.row - b.row || a.col - b.col;
+  const blankCells = () => workbook.tabs.flatMap((t, index) => Object.entries(t.cells).flatMap(([key, { v }]) => {
+    const [blank] = isFormula(v) ? [] : findBlanks(v);
+    const at = blank && parseAddr(key);
+    return at ? [{ tab: index, ...at, ...blank, whole: blank.to - blank.from === v.trim().length }] : [];
+  }).sort(order));
+  const activeAt = (): CellAt => ({ tab: active, row: grid.active.row, col: grid.active.col });
+  const atBlank = () => filling.on && ((filling.at && !order(filling.at, activeAt())) || (!isFormula(rawAt(grid.active)) && findBlanks(rawAt(grid.active)).length > 0));
+  const stopFill = () => { filling.on = false; filling.at = undefined; forgetFill(); showFill(); };
+  const goToBlank = (back = false, from?: CellAt) => {
+    if (editing) finishEdit(true);
+    const here = from ?? activeAt();
+    const cell = nextBlank(blankCells(), (one) => order(one, here), back);
+    if (!cell) { stopFill(); return; }
+    filling.on = true;
+    filling.at = { tab: cell.tab, row: cell.row, col: cell.col };
+    switchTab(cell.tab);
+    grid.select({ row: cell.row, col: cell.col });
+    grid.container.focus({ preventScroll: true });
+    // Typing replaces a whole cell, so when the blank is only part of it, that
+    // part is selected instead.
+    if (!cell.whole) {
+      startEdit();
+      cellEditor.setSelectionRange(cell.from, cell.to);
+    }
+    showFill();
+  };
+  const fillBar = createFillBar(page, { hint: 'Tab for the next, Esc to stop', next: () => goToBlank(), stop: () => { stopFill(); grid.container.focus({ preventScroll: true }); } });
+  function showFill() { fillBar.show(filling.on ? blankCells().length : undefined); }
+
   // --- Keyboard on the grid ---
   grid.container.addEventListener('keydown', (event) => {
     if (event.target !== grid.container) return;
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key;
     if (key === 'Escape' && !findBar.hidden) { closeFind(); return; }
+    if (key === 'Escape' && filling.on) { stopFill(); return; }
+    if (key === 'Tab' && atBlank()) { event.preventDefault(); goToBlank(event.shiftKey); return; }
     if (grid.handleNavKey(event)) { event.preventDefault(); return; }
     if (key === 'Enter' || key === 'F2') { event.preventDefault(); startEdit(); return; }
     if (key === 'Tab') { event.preventDefault(); grid.select(grid.step(grid.active, 0, event.shiftKey ? -1 : 1)); return; }
@@ -1238,7 +1280,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const removeTemplate = async () => {
     try {
       const deleted = await deleteTemplate(store, 'sheet', rkey, state.title || 'Untitled template', async () => {
-        // Nothing may save it back.
+        // Nothing may save it back. Undo brings back what wasn't saved yet too.
+        if (state.version !== state.savedVersion) writeBackup();
         state.deleted = true;
         if (backupTimer) window.clearTimeout(backupTimer);
         setStatus('Deleting…');
@@ -1246,7 +1289,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       });
       if (!deleted) return;
       state.savedVersion = state.version;
-      window.location.assign(SHEETS_PATH);
+      leaveDeleted(SHEETS_PATH);
     } catch (error) {
       state.deleted = false;
       setStatus(errorMessage(error));
@@ -1491,6 +1534,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       switch (id) {
         case 'undo': return { enabled: undoStack.length > 0 };
         case 'redo': return { enabled: redoStack.length > 0 };
+        case 'nextBlank': return { enabled: blankCells().length > 0 };
         case 'bold': return checked(Boolean(style?.b));
         case 'italic': return checked(Boolean(style?.i));
         case 'underline': return checked(Boolean(style?.u));
@@ -1539,6 +1583,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       }); break;
       case 'selectAll': grid.select({ row: 0, col: 0 }, { row: Math.max(grid.rowCount - 1, usedExtent(tab()).rows), col: grid.colCount - 1 }, false); break;
       case 'find': openFind(); break;
+      case 'nextBlank': goToBlank(); break;
       case 'bold': toggle('b'); break;
       case 'italic': toggle('i'); break;
       case 'underline': toggle('u'); break;
@@ -1765,8 +1810,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       owner: 'sheet',
       title: () => state.title || 'Untitled spreadsheet',
       render: (body, content) => { mountReadOnlyWorkbook(body, workbookFrom(content)); },
-      empty: 'No versions yet. One is saved every minute while you work.',
     },
+    empty: 'No versions yet. One is saved every minute while you work.',
   });
   versionsPanel.querySelector('[data-version-close]')?.addEventListener('click', () => {
     $('[data-action="versionHistory"]').setAttribute('aria-pressed', 'false');
@@ -1839,5 +1884,6 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     ? 'Restored unsaved changes from this browser — saving…'
     : state.exists ? 'All changes saved' : 'New spreadsheet — it saves automatically');
   if (!state.exists && !state.title && !importFile) { titleInput.focus(); } else grid.container.focus({ preventScroll: true });
+  if (shouldFill(rkey)) goToBlank(false, { tab: 0, row: 0, col: -1 });
   if (importFile) await importInto(importFile).catch((error) => setStatus(`Could not import ${importFile.name}: ${errorMessage(error)}`));
 }

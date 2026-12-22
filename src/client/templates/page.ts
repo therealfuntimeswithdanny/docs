@@ -5,7 +5,7 @@ import {
   changedSincePublished, parseTemplateUri, sharedTemplatePath, TEMPLATE_KINDS, type TemplateKind, templateEditPath, templateFrom, type Template,
 } from '../../shared/templates.ts';
 import {
-  askTemplateDetails, canSaveTemplates, confirmPublish, confirmUnpublish, deleteTemplate, publishTemplate, renameTemplate, showFailure, showPublicLink, useTemplate,
+  askTemplateDetails, canSaveTemplates, confirmPublish, confirmUnpublish, deleteTemplate, leaveDeleted, publishTemplate, renameTemplate, showFailure, showPublicLink, useTemplate,
 } from './actions.ts';
 import { TEMPLATE_FILES } from './view.ts';
 
@@ -157,7 +157,7 @@ export async function mountTemplate({ root, store, kind, rkey }: { root: HTMLEle
       });
     },
     delete: () => attempt('', 'delete-failed', async () => {
-      if (await deleteTemplate(store, kind, rkey, template.title, async () => setStatus(pageText('deleting')))) { window.location.assign(TEMPLATE_FILES[kind].home); await leaving(); }
+      if (await deleteTemplate(store, kind, rkey, template.title, async () => setStatus(pageText('deleting')))) { leaveDeleted(TEMPLATE_FILES[kind].home); await leaving(); }
     }),
   };
   buttons.forEach((button) => {

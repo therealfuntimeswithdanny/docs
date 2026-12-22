@@ -7,6 +7,8 @@ import {
   DESCRIPTION_MAX, fileFromTemplate, newTemplateRecord, publicTemplateRecord, renamedTemplateRecord, sharedTemplatePath,
   TEMPLATE_KINDS, type TemplateKind, templatePath, templateShareUri, TITLE_MAX, type SharedTemplate, type Template,
 } from '../../shared/templates.ts';
+import { rememberFill } from './fill.ts';
+import { addPendingDelete, dropPendingDelete, type PendingDelete, stampOf } from './pendingDelete.ts';
 import { TEMPLATE_FILES } from './view.ts';
 
 // What can be done with a template, for the Templates rows, the template pages
@@ -22,11 +24,11 @@ export const templateLink = (kind: TemplateKind, did: string, rkey: string) => `
 
 // Unsaved edits to a template, kept by the editor in this browser.
 export const templateBackupKey = (did: string, rkey: string) => `docs:template-backup:${did}:${rkey}`;
-const forgetBackup = (did: string, rkey: string) => {
+export const forgetBackup = (did: string, rkey: string) => {
   try { localStorage.removeItem(templateBackupKey(did, rkey)); } catch { /* best effort */ }
 };
 
-export const askTemplateDetails = (value: { title: string; description: string }, options: { title: string; message: string; confirmLabel: string; choices?: DetailsOptions['choices'] }) =>
+export const askTemplateDetails = (value: { title: string; description: string }, options: { title: string; message: string; confirmLabel: string; choices?: DetailsOptions['choices']; check?: DetailsOptions['check'] }) =>
   detailsDialog(options.message, value, { ...options, titleMax: TITLE_MAX, descriptionMax: DESCRIPTION_MAX });
 
 // --- Signing in again ---
@@ -61,12 +63,14 @@ export async function showFailure(store: DocsStore, error: unknown, title: strin
 
 // "Save as template" in an editor: asks for a name and description, then saves
 // a private template. The file stays as it is. `save` saves the file if it
-// needs to, and `body` returns what goes in the template.
-export async function saveAsTemplate(store: DocsStore, kind: TemplateKind, { title, note = '', choices, save, body, setStatus, saved }: {
+// needs to, and `body` returns what goes in the template. `history` is offered
+// as a checkbox, and copies the file's versions once the template is saved.
+export async function saveAsTemplate(store: DocsStore, kind: TemplateKind, { title, note = '', choices, history, save, body, setStatus, saved }: {
   title: string;
   // Added to the dialog's text.
   note?: string;
   choices?: DetailsOptions['choices'];
+  history?: NonNullable<DetailsOptions['check']> & { copy: (template: string, progress: (done: number, total: number) => void) => Promise<{ copied: number; total: number }> };
   save: () => Promise<void>;
   body: (choice?: string) => Promise<Rec>;
   setStatus: (text: string) => void;
@@ -76,9 +80,10 @@ export async function saveAsTemplate(store: DocsStore, kind: TemplateKind, { tit
   if (!await canSaveTemplates(store, kind, save)) return;
   const details = await askTemplateDetails({ title, description: '' }, {
     title: 'Save as template',
-    message: `This makes a private template you can start new ${nouns(kind)} from. This ${noun(kind)} stays as it is, and later changes to it won't change the template.${note ? ` ${note}` : ''}`,
+    message: `This makes a private template you can start new ${nouns(kind)} from. This ${noun(kind)} stays as it is, and later changes to it won't change the template. Text in [square brackets] becomes a blank to fill in.${note ? ` ${note}` : ''}`,
     confirmLabel: 'Save template',
     choices,
+    check: history && { label: history.label, hint: history.hint },
   });
   if (!details) return;
   try {
@@ -87,8 +92,9 @@ export async function saveAsTemplate(store: DocsStore, kind: TemplateKind, { tit
     setStatus('Saving template…');
     const rkey = createTid();
     await store.putTemplate(kind, rkey, newTemplateRecord(kind, { ...details, body: contents }, store.did, new Date().toISOString()));
+    const copied = history && details.checked ? await copyHistory(history.copy, rkey, setStatus) : '';
     setStatus(saved());
-    toast('Saved as template', { label: 'View template', href: templatePath(kind, rkey) });
+    toast(`Saved as template${copied}`, { label: 'View template', href: templatePath(kind, rkey) });
   } catch (error) {
     setStatus('Template not saved');
     // Said in a dialog, not only the status line: the Templates row can't show
@@ -97,11 +103,30 @@ export async function saveAsTemplate(store: DocsStore, kind: TemplateKind, { tit
   }
 }
 
+// Returns how it went, to add to "Saved as template". The template is already
+// saved by now, so a problem here never says otherwise.
+async function copyHistory(copy: (template: string, progress: (done: number, total: number) => void) => Promise<{ copied: number; total: number }>, rkey: string, setStatus: (text: string) => void): Promise<string> {
+  // Closing the page now would leave some behind.
+  const stay = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+  window.addEventListener('beforeunload', stay);
+  setStatus('Copying version history…');
+  try {
+    const { copied, total } = await copy(rkey, (done, all) => setStatus(`Copying version history (${done} of ${all})…`));
+    if (copied < total) return `, but only ${copied} of ${total} versions were copied`;
+    return total ? `, with ${total} ${total === 1 ? 'version' : 'versions'}` : '. There were no versions to copy yet';
+  } catch (error) {
+    return `, but its version history couldn't be copied: ${errorMessage(error)}`;
+  } finally {
+    window.removeEventListener('beforeunload', stay);
+  }
+}
+
 // Makes a new file from one of your own templates, or a starter, and returns
-// its address.
+// its address. Its editor starts at the first blank.
 export async function useTemplate(store: DocsStore, kind: TemplateKind, template: Pick<Template, 'title' | 'body'>): Promise<string> {
   const rkey = createTid();
   await TEMPLATE_FILES[kind].put(store, rkey, fileFromTemplate(kind, template, store.did, new Date().toISOString()));
+  rememberFill(rkey);
   return TEMPLATE_FILES[kind].path(rkey);
 }
 
@@ -164,10 +189,12 @@ export const confirmUnpublish = (kind: TemplateKind, title: string) => confirmDi
 );
 
 // Asks before deleting a template, and what to do about its public copy if it
-// has one. Resolves with true once it's deleted.
-export async function deleteTemplate(store: DocsStore, kind: TemplateKind, rkey: string, title: string, beforeDelete?: () => Promise<void>): Promise<boolean> {
+// has one. Resolves with false if they changed their mind. Otherwise it's on
+// its way out, and the Templates row offers to undo that and finishes it (see
+// pendingDelete.ts): with the entry for that, or true if it's already gone.
+export async function deleteTemplate(store: DocsStore, kind: TemplateKind, rkey: string, title: string, beforeDelete?: () => Promise<void>): Promise<PendingDelete | boolean> {
   const { share } = TEMPLATE_KINDS[kind];
-  const kept = `${Nouns(kind)} already made from it are kept. This cannot be undone.`;
+  const kept = `${Nouns(kind)} already made from it are kept. You can undo this for a few seconds.`;
   // If this can't be checked it throws, so a public copy is never forgotten.
   // Without permission to publish there can't be one.
   const published = await store.getShare(rkey, share).catch((error) => {
@@ -188,10 +215,26 @@ export async function deleteTemplate(store: DocsStore, kind: TemplateKind, rkey:
     return false;
   }
   await beforeDelete?.();
-  // The public copy goes first, so a failure never leaves it behind unnoticed.
-  if (both) await store.deleteShare(rkey, share);
+  const record = await store.getTemplate(kind, rkey);
+  const entry: PendingDelete = { kind, rkey, title, stamp: stampOf(record), ...(both ? { published } : {}) };
+  const undoable = Boolean(record) && addPendingDelete(store.did, entry);
+  try {
+    // The public copy goes first, so a failure never leaves it behind unnoticed.
+    if (both) await store.deleteShare(rkey, share);
+  } catch (error) {
+    dropPendingDelete(store.did, entry);
+    throw error;
+  }
+  if (undoable) return entry;
   await store.deleteTemplate(kind, rkey);
   forgetBackup(store.did, rkey);
   return true;
+}
+
+// To the list, after deleting a template from its own page. If it's undone and
+// they come Back, the page starts again: this one has stopped saving.
+export function leaveDeleted(home: string) {
+  window.addEventListener('pageshow', (event) => { if (event.persisted) window.location.reload(); });
+  window.location.assign(home);
 }
 

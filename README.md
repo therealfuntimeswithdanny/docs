@@ -111,13 +111,13 @@ on your PDS. Its records:
 | Collection | Key | What |
 | --- | --- | --- |
 | `cc.coffeencode.docs.document` | TID | Title, the content as a `pub.leaflet.document`, and the editor's undo history |
-| `cc.coffeencode.docs.version` | TID | A saved version of one document |
+| `cc.coffeencode.docs.version` | TID | A saved version of one document, or one copied to a document template (`document` is the key of either) |
 | `cc.coffeencode.docs.dictionary` | `self` | Legacy: words added to the spellchecker before it moved to the shared dictionary (read, never written) |
 | `cc.coffeencode.docs.folder` | TID | A folder (folders can nest); documents name theirs in `folder` |
 | `cc.coffeencode.docs.tag` | TID | A tag with a name and color; documents list theirs in `tags` |
 | `cc.coffeencode.docs.sheet` | TID | A spreadsheet: title, `folder`, `tags` and the `workbook` (its sheets, each with cells keyed by address such as `B7`, column widths and frozen panes) |
 | `cc.coffeencode.docs.sheetVersion` | TID | A saved version of one spreadsheet |
-| `cc.coffeencode.docs.template` | TID | A document template: title, description, the content, the editor's undo history, and `source` (the public template it was saved from) |
+| `cc.coffeencode.docs.template` | TID | A document template: title, description, the content, and `source` (the public template it was saved from). Older ones may have an `editorHistory`, which goes the next time they're saved |
 | `cc.coffeencode.docs.sheetTemplate` | TID | A spreadsheet template: title, description, `workbook`, and `source` |
 | `cc.coffeencode.drive.formTemplate` | TID | A form template: title, description, `form` (the form's own description, items and settings), and `source` |
 | `cc.coffeencode.docs.settings` | `self` | Settings: `theme`, the alpha and beta `features` turned on, and which Templates rows are closed (`hideTemplates` for documents, `hideSheetTemplates`, `hideFormTemplates`) |
@@ -294,6 +294,29 @@ templates under `/app/form-templates/`. What differs between the three is in
 once and holds a place for each of your own (`localStorage` remembers how many
 there were), so cards don't move as someone presses one. Each of your own has a
 menu (`cardMenu.ts`) to edit, rename, publish, update, unpublish or delete it.
+
+**Version history** isn't part of a template unless **Copy version history too**
+is ticked when a document is saved as one. That copies the versions the person
+named and the latest 50 others (`src/client/editor/copyVersions.ts`), to look at
+or restore while editing the template. Published templates never include them.
+Spreadsheets don't offer it: their old versions can hold the numbers and form
+answers that saving a template leaves out.
+
+**Blanks** are text in square brackets, like `[Customer name]`
+(`src/shared/blanks.ts`). A file just made from a template opens at its first
+one, with a bar that counts how many are left. In documents and spreadsheets,
+Tab in a blank goes to the next and Esc stops; anywhere else Tab works as usual.
+Forms have the bar's button only. The tab's `sessionStorage` remembers which
+file is being filled in; nothing about it is saved. **Edit → Next [blank]**
+finds them in any document or spreadsheet.
+
+**Deleting** a template can be undone for 10 seconds
+(`src/client/templates/pendingDelete.ts`). The private record isn't deleted
+until then, because a PDS may drop its images straight away, so putting it back
+could fail. `localStorage` remembers what's waiting, and the Templates row
+finishes it the next time it's shown if the page is closed first. A template
+that changed in the meantime is kept. A public copy is deleted at once, and Undo
+publishes the same record again.
 
 **From a public link**, one press of **Sign in to use this template** signs
 someone in and makes their file. A spreadsheet or form template turns on AT

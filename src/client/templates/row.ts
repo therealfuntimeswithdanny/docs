@@ -8,9 +8,10 @@ import {
   changedSincePublished, TEMPLATE_KINDS, type TemplateKind, templateEditPath, templateFrom, templatePath, type Template,
 } from '../../shared/templates.ts';
 import {
-  askTemplateDetails, canSaveTemplates, confirmPublish, confirmUnpublish, deleteTemplate, publishTemplate, renameTemplate, showFailure, showPublicLink, useTemplate,
+  askTemplateDetails, canSaveTemplates, confirmPublish, confirmUnpublish, deleteTemplate, forgetBackup, publishTemplate, renameTemplate, showFailure, showPublicLink, useTemplate,
 } from './actions.ts';
 import { wireCardMenu } from './cardMenu.ts';
+import { finishDelete, type PendingDelete, pendingDeletes, undoDelete } from './pendingDelete.ts';
 import { emptyThumb, TEMPLATE_FILES } from './view.ts';
 
 // The Templates row above the list of documents, spreadsheets or forms (its
@@ -30,6 +31,7 @@ type Card = Pick<Template, 'title' | 'description' | 'body'> & { key: string };
 type Own = { rkey: string; record: Rec; published?: Rec | null };
 
 const PLACES_MAX = 12;
+const shortTitle = (title: string) => ([...title].length > 40 ? `${[...title].slice(0, 39).join('').trim()}…` : title);
 
 export async function mountTemplateRow(section: HTMLElement, store: DocsStore) {
   const kind = section.dataset.templates as TemplateKind;
@@ -112,6 +114,37 @@ export async function mountTemplateRow(section: HTMLElement, store: DocsStore) {
     item.setAttribute('aria-hidden', 'true');
     item.append(emptyThumb(kind));
     return item;
+  };
+
+  // --- Deleting ---
+  // Hidden from the row from the moment they're deleted (see pendingDelete.ts).
+  const deleted = new Set(pendingDeletes(store.did, kind).map(({ rkey }) => rkey));
+  const bringBack = async ({ rkey }: PendingDelete) => {
+    deleted.delete(rkey);
+    if (run) await load();
+  };
+  const finish = async (entry: PendingDelete) => {
+    try {
+      const result = await finishDelete(store, entry, () => forgetBackup(store.did, entry.rkey));
+      if (result === 'deleted') return;
+      await bringBack(entry);
+      if (result === 'changed') toast(`“${shortTitle(entry.title)}” was kept, because it was changed after you deleted it.`);
+    } catch (error) {
+      await bringBack(entry);
+      await showFailure(store, error, `“${shortTitle(entry.title)}” wasn't deleted`);
+    }
+  };
+  const offerUndo = (entry: PendingDelete) => {
+    deleted.add(entry.rkey);
+    toast(`“${shortTitle(entry.title)}” was deleted.`, {
+      label: 'Undo',
+      run: () => void (async () => {
+        const problem = await undoDelete(store, entry);
+        await bringBack(entry);
+        (row.querySelector<HTMLElement>(`[data-template-key="${CSS.escape(entry.rkey)}"] .template-card__more`) ?? toggle).focus();
+        if (problem) toast(`Your template is back, but its public link isn't. Publish it again to bring that back. (${errorMessage(problem)})`);
+      })(),
+    }, () => void finish(entry));
   };
 
   // --- The person's own ---
@@ -204,12 +237,13 @@ export async function mountTemplateRow(section: HTMLElement, store: DocsStore) {
         toast('Unpublished. The public record was deleted.');
       }),
       delete: () => attempt('Your template wasn\'t deleted', async () => {
-        if (!await deleteTemplate(store, kind, own.rkey, template.title, async () => working())) return;
+        const entry = await deleteTemplate(store, kind, own.rkey, template.title, async () => working());
+        if (!entry) return;
         const beside = item.nextElementSibling ?? item.previousElementSibling;
         item.remove();
         countOwn();
         (beside?.querySelector<HTMLElement>('.template-card__link') ?? toggle).focus({ preventScroll: true });
-        toast('Template deleted.');
+        if (entry === true) toast('Template deleted.'); else offerUndo(entry);
       }),
     };
     more.addEventListener('click', () => {
@@ -249,7 +283,8 @@ export async function mountTemplateRow(section: HTMLElement, store: DocsStore) {
           return card;
         }));
       }
-      const own: Own[] = (await listing).map(({ rkey, value }) => ({ rkey, record: value }));
+      const own: Own[] = (await listing).map(({ rkey, value }) => ({ rkey, record: value }))
+        .filter(({ rkey }) => !deleted.has(rkey));
       if (current !== run) return;
       const date = ({ record }: Own) => Date.parse(templateFrom(kind, record).updatedAt) || 0;
       const cards = own.sort((a, b) => date(b) - date(a)).map((one) => ownCard(one, view));
@@ -294,6 +329,11 @@ export async function mountTemplateRow(section: HTMLElement, store: DocsStore) {
   $<HTMLButtonElement>('[data-templates-signin]').addEventListener('click', () => {
     signInAgain(store.did).catch((error) => say(`Couldn't sign in again: ${errorMessage(error)}`));
   });
+  // Deleted on its own page or in its editor, or here just before the page was
+  // closed. Only the last can still be undone.
+  const waiting = pendingDeletes(store.did, kind);
+  waiting.slice(0, -1).forEach((entry) => void finish(entry));
+  waiting.slice(-1).forEach(offerUndo);
   // Coming back with the Back button: a template may have changed since, and
   // a card's button may still be off from being pressed.
   window.addEventListener('pageshow', (event) => {

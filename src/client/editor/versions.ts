@@ -36,6 +36,8 @@ export type VersionDeps = {
   panel: HTMLElement;
   viewer: HTMLElement;
   onViewerToggle: (open: boolean) => void;
+  // Said when there are none.
+  empty?: string;
   // Spreadsheets keep their versions in their own collection and show them
   // their own way; documents use the defaults.
   versions?: {
@@ -45,7 +47,6 @@ export type VersionDeps = {
     owner: string;
     title: () => string;
     render: (body: HTMLElement, content: Record<string, unknown>) => void;
-    empty: string;
   };
 };
 
@@ -177,7 +178,7 @@ export function createVersionHistory(deps: VersionDeps) {
       });
       list.append(more);
     }
-    listStatus.textContent = versions.length ? '' : listDone ? (deps.versions?.empty ?? 'No versions yet. One is saved every minute while you write.') : '';
+    listStatus.textContent = versions.length ? '' : listDone ? (deps.empty ?? 'No versions yet. One is saved every minute while you write.') : '';
   };
 
   const viewerBody = viewer.querySelector<HTMLElement>('[data-version-viewer-body]')!;

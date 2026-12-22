@@ -1,6 +1,7 @@
 import { Plugin, PluginKey, TextSelection, type EditorState } from 'prosemirror-state';
 import { cdnAvatar } from '../../shared/cdn.ts';
 import type { EditorView } from 'prosemirror-view';
+import { blankSelected } from './blanks.ts';
 import { schema } from './schema.ts';
 
 // Popup menus that follow the cursor: the "/" block menu, the "@" mention
@@ -248,7 +249,7 @@ export const bubblePlugin = (buttons: BubbleButton[]) => {
     const { selection } = view.state;
     const name = selection.$from.parent.type.name;
     if (selection.empty || !(selection instanceof TextSelection) || !view.hasFocus()
-      || name === 'title' || name === 'code_block') { hide(); return; }
+      || name === 'title' || name === 'code_block' || blankSelected(view.state)) { hide(); return; }
     menu.hidden = false;
     const start = view.coordsAtPos(selection.from);
     const end = view.coordsAtPos(selection.to);

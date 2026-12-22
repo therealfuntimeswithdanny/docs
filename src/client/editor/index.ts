@@ -14,11 +14,13 @@ import { EditorView } from 'prosemirror-view';
 import { APP_NAME } from '../config.ts';
 import { copyOfRecord } from '../copy.ts';
 import { APP_PATH, DOCS_PATH, documentPath, takeNewDocumentFolder } from '../routes.ts';
-import { deleteTemplate, saveAsTemplate, templateBackupKey } from '../templates/actions.ts';
+import { deleteTemplate, leaveDeleted, saveAsTemplate, templateBackupKey } from '../templates/actions.ts';
+import { createFillBar, forgetFill, shouldFill } from '../templates/fill.ts';
 import { cleanDescription, parseTemplateUri, templatePath } from '../../shared/templates.ts';
 import { createFolder, createTag, docFolder, docTags, folderAncestors, folderFrom, nextTagColor, showFolderPicker, showTagPicker, tagChip, tagFrom, type Folder, type Tag } from '../organize.ts';
 import { draftEscapeHtml } from '../html.ts';
 import { createTid, errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
+import { documentBlanks, fillKey, fillPlugin, goToBlank, stopFilling } from './blanks.ts';
 import {
   buildMenubar, isMac, keyLabel, MENUS, renderShortcutList, showContextMenu, showTablePicker, templateMenus, withEmbedMenu, withoutMenuItem, type MenuState,
 } from './chrome.ts';
@@ -28,6 +30,7 @@ import {
   linkAtSelection, markActive, markdownInputRules, moveBlock, selectedParagraphs, setAlignment, setBlock, setLink,
   setParagraphFormat, tableColumnAlign, tableToggle, toggle, type BlockKind,
 } from './commands.ts';
+import { COPIED_AUTOSAVES, copyVersions } from './copyVersions.ts';
 import { documentToDocx, documentToHtmlPage, documentToMarkdown, download, fileName } from './export.ts';
 import { historyPlugins, redoCommand, restoreHistory, serializeHistory, undoCommand } from './history.ts';
 import { docFromLeaflet, docTitle, leafletBlocksFromDoc } from './leaflet.ts';
@@ -550,6 +553,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     delete: () => void deleteDocument(),
     find: () => openFind(false),
     findReplace: () => openFind(true),
+    nextBlank: () => nextBlank(),
     preview: () => {
       previewOpen = !previewOpen;
       workspace.classList.toggle('is-previewing', previewOpen);
@@ -579,7 +583,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     mastodonPost: () => insertAtom('embed', { service: 'mastodon' }),
     shortcuts: () => shortcutsDialog?.showModal(),
   };
-  if (isTemplate) for (const id of ['share', 'moveToFolder', 'tags', 'comments', 'saveVersion', 'versionHistory', 'makeCopy']) delete actions[id];
+  if (isTemplate) for (const id of ['share', 'moveToFolder', 'tags', 'comments', 'saveVersion', 'makeCopy']) delete actions[id];
   if (!templatesOn) delete actions.saveAsTemplate;
   const run = (id: string) => {
     const action = actions[id];
@@ -593,6 +597,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     switch (id) {
       case 'undo': return { enabled: undoDepth(s) > 0 };
       case 'redo': return { enabled: redoDepth(s) > 0 };
+      case 'nextBlank': return { enabled: documentBlanks(s.doc).length > 0 };
       case 'preview': return { enabled: true, checked: previewOpen };
       case 'outline': return { enabled: true, checked: outlineOpen };
       case 'spellcheck': return { enabled: true, checked: spell.isEnabled(s) };
@@ -622,7 +627,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const handlers = { run, state: menuState };
   const menus = embedsOn ? withEmbedMenu(MENUS) : MENUS;
   const withTemplates = templatesOn ? menus : withoutMenuItem(menus, 'saveAsTemplate');
-  buildMenubar(menubar, handlers, isTemplate ? templateMenus(menus) : sharingOn ? withTemplates : withoutMenuItem(withTemplates, 'share'));
+  buildMenubar(menubar, handlers, isTemplate ? templateMenus(menus, { versions: true }) : sharingOn ? withTemplates : withoutMenuItem(withTemplates, 'share'));
 
   const slashItems = (): SlashItem[] => {
     const item = (name: string, keywords: string, icon: string, id: string): SlashItem => ({ name, keywords, icon, run: () => run(id) });
@@ -675,6 +680,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       commentsPlugin(),
       slashMenuPlugin(slashItems),
       mentionPlugin(),
+      fillPlugin(),
       ...editorKeymap(extraKeys),
       markdownInputRules(),
       pastePlugin({ uploadImages, embedForLink: embedsOn ? embedForLink : undefined }),
@@ -815,7 +821,22 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     if (barTitle && document.activeElement !== barTitle) barTitle.value = title;
     document.title = `${title || (isTemplate ? 'Untitled template' : 'Untitled document')} — ${APP_NAME}`;
   };
+  // --- Filling in the blanks of a template ---
+  const fillBar = createFillBar(page, {
+    hint: 'Tab for the next, Esc to stop',
+    next: () => nextBlank(),
+    stop: () => { view.dispatch(stopFilling(view.state)); view.focus(); },
+  });
+  const nextBlank = () => {
+    const tr = goToBlank(view.state);
+    if (tr) view.dispatch(tr);
+    view.focus();
+  };
+
   const afterChange = (tr: Transaction, previous: EditorState) => {
+    const fill = fillKey.getState(view.state);
+    fillBar.show(fill?.on ? fill.blanks.length : undefined);
+    if (fillKey.getState(previous)?.on && !fill?.on) forgetFill();
     if (tr.docChanged) {
       markDirty();
       queuePreview();
@@ -858,6 +879,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     };
     if (state.folder) record.folder = state.folder;
     if (state.tags.length) record.tags = state.tags;
+    // A template is read whole by the Templates row, so it's kept light.
+    if (isTemplate) return record;
     // Undo history rides along in whatever room the PDS request limit leaves.
     const used = new TextEncoder().encode(JSON.stringify(record)).length;
     const history = serializeHistory(view.state, RECORD_BYTE_BUDGET - used);
@@ -986,6 +1009,11 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       title: docTitle(view.state.doc),
       save: async () => { if (!state.exists || state.version !== state.savedVersion) await sync(true); },
       body: async () => serializeDocument(),
+      history: {
+        label: 'Copy version history too',
+        hint: `The versions you named and the latest ${COPIED_AUTOSAVES} others, to look at or restore while editing the template. They stay private, even if you publish it.`,
+        copy: (template, progress) => copyVersions(store, rkey, template, progress),
+      },
       setStatus,
       saved: () => 'All changes saved',
     });
@@ -1003,7 +1031,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const removeTemplate = async () => {
     try {
       const deleted = await deleteTemplate(store, 'document', rkey, docTitle(view.state.doc) || 'Untitled template', async () => {
-        // As for a document, below: nothing may save it back.
+        // As for a document, below: nothing may save it back. Undo brings back
+        // what wasn't saved yet too.
+        if (state.version !== state.savedVersion) writeBackup();
         state.deleted = true;
         if (backupTimer) window.clearTimeout(backupTimer);
         setStatus('Deleting…');
@@ -1011,7 +1041,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       });
       if (!deleted) return;
       state.savedVersion = state.version;
-      window.location.assign(DOCS_PATH);
+      leaveDeleted(DOCS_PATH);
     } catch (error) {
       state.deleted = false;
       setStatus(errorMessage(error));
@@ -1094,7 +1124,6 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const hydrate = (value: Record<string, unknown>) => {
     if (typeof value.createdAt === 'string' && !state.createdAt) state.createdAt = value.createdAt;
     initialDoc = docFromLeaflet(value.document);
-    initialHistory = value.editorHistory;
     if (isTemplate) {
       const description = cleanDescription(value.description);
       state.templateFields = {
@@ -1103,6 +1132,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       };
       return;
     }
+    initialHistory = value.editorHistory;
     state.folder = docFolder(value);
     state.tags = docTags(value);
   };
@@ -1183,7 +1213,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     documentRkey: rkey,
     currentDocument: serializeDocument,
     restore: (document) => {
-      const restored = docFromLeaflet(document);
+      // A template keeps its own name, not the one the document had then.
+      const restored = docFromLeaflet(isTemplate ? { ...document, title: docTitle(view.state.doc) } : document);
       // Its own undo step, never merged with typing just before it.
       const tr = closeHistory(view.state.tr).replaceWith(0, view.state.doc.content.size, restored.content);
       tr.setSelection(TextSelection.near(tr.doc.resolve(1)));
@@ -1191,6 +1222,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     },
     blobUrl: displayUrlForCid,
     setStatus,
+    empty: isTemplate ? 'No versions were copied to this template.' : undefined,
     panel: versionsPanel!,
     viewer: $('[data-version-viewer]')!,
     onViewerToggle: (open) => {
@@ -1251,7 +1283,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     },
   });
   if (isTemplate) {
-    for (const element of [folderButton, tagButton, tagList, commentsButton, $('.doc-bar__actions [data-action="versionHistory"]')]) if (element) element.hidden = true;
+    for (const element of [folderButton, tagButton, tagList, commentsButton]) if (element) element.hidden = true;
     $('[data-doc-template-done]')!.hidden = false;
     if (barTitle) { barTitle.placeholder = 'Untitled template'; barTitle.setAttribute('aria-label', 'Template name'); }
     if (visibility) {
@@ -1390,5 +1422,6 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const focusPos = docTitle(view.state.doc) ? bodyStart(view.state.doc) + 1 : 1;
   view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(focusPos))).setMeta('addToHistory', false));
   view.focus();
+  if (shouldFill(rkey)) nextBlank();
   if (fileToImport) await importFile(fileToImport).catch((error) => setStatus(`Could not import ${fileToImport.name}: ${errorMessage(error)}`));
 }

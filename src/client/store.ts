@@ -1,3 +1,4 @@
+export { createTid } from './tid.ts';
 import { Client } from '@atproto/lex';
 import { plainRecord } from './plainRecord.ts';
 import { SpaceClient, listSpaces, personalspace } from '@atproto/lex-space';
@@ -174,10 +175,13 @@ export class DocsStore {
     await this.deleteShare(rkey).catch((error) => { if (!(error instanceof PermissionError)) throw error; });
     await this.remove(DOCUMENT_COLLECTION, rkey);
     // Versions belong to the document: remove them too, best effort.
+    await this.deleteVersions(rkey);
+  }
+
+  private async deleteVersions(document: string) {
     try {
-      const versions = await this.listAll(VERSION_COLLECTION);
-      for (const version of versions) {
-        if (version.value.document === rkey) await this.remove(VERSION_COLLECTION, version.rkey);
+      for (const version of await this.listAllVersions()) {
+        if (version.value.document === document) await this.remove(VERSION_COLLECTION, version.rkey);
       }
     } catch { /* orphaned versions are harmless */ }
   }
@@ -200,7 +204,12 @@ export class DocsStore {
   putTemplate(kind: TemplateKind, rkey: string, record: Record<string, unknown>) {
     return this.put({ ...record, $type: TEMPLATE_KINDS[kind].collection }, rkey);
   }
-  deleteTemplate(kind: TemplateKind, rkey: string) { return this.remove(TEMPLATE_KINDS[kind].collection, rkey); }
+  async deleteTemplate(kind: TemplateKind, rkey: string) {
+    // A document template can have versions copied from the document. They go
+    // first, so if this is cut short the template is still there to try again.
+    if (kind === 'document') await this.deleteVersions(rkey);
+    await this.remove(TEMPLATE_KINDS[kind].collection, rkey);
+  }
 
   // --- Spreadsheets ---
   listSheets() { return this.listAll(SHEET_COLLECTION); }
@@ -275,7 +284,9 @@ export class DocsStore {
   }
 
   // --- Versions ---
+  // A version's `document` is the key of a document, or of a template.
   listVersions(cursor?: string) { return this.list(VERSION_COLLECTION, cursor); }
+  listAllVersions() { return this.listAll(VERSION_COLLECTION); }
   putVersion(rkey: string, record: Record<string, unknown>) {
     return this.put({ ...record, $type: VERSION_COLLECTION }, rkey);
   }
@@ -483,19 +494,6 @@ function applyPatch(latest: Record<string, unknown>, patch: Record<string, unkno
     else record[key] = value;
   }
   return record;
-}
-
-export function createTid() {
-  const alphabet = '234567abcdefghijklmnopqrstuvwxyz';
-  const timestampMicros = BigInt(Date.now()) * 1000n;
-  const clockId = BigInt(crypto.getRandomValues(new Uint16Array(1))[0] & 0x03ff);
-  let value = (timestampMicros << 10n) | clockId;
-  let tid = '';
-  for (let index = 0; index < 13; index += 1) {
-    tid = alphabet[Number(value & 31n)] + tid;
-    value >>= 5n;
-  }
-  return tid;
 }
 
 export const isRecordKey = (value: string) => /^[a-zA-Z0-9._~:-]{1,512}$/.test(value) && value !== '.' && value !== '..';

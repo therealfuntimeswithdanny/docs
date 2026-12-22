@@ -128,12 +128,14 @@ export function choiceDialog<T extends string>(message: string, choices: Array<{
 }
 
 // Asks for a name and an optional description, and for one of `choices` if
-// there are any (the first is picked to start with). The name can't be empty.
-export type Details = { title: string; description: string; choice?: string };
+// there are any (the first is picked to start with), and offers a checkbox if
+// `check` is given (off to start with). The name can't be empty.
+export type Details = { title: string; description: string; choice?: string; checked: boolean };
 export type DetailsOptions = DialogOptions & {
   titleMax: number;
   descriptionMax: number;
   choices?: { legend: string; options: Array<{ value: string; label: string; hint?: string }> };
+  check?: { label: string; hint?: string };
 };
 export function detailsDialog(message: string, value: { title: string; description: string }, options: DetailsOptions): Promise<Details | null> {
   return open<Details | null>(null, options, (card, finish, ids) => {
@@ -161,11 +163,17 @@ export function detailsDialog(message: string, value: { title: string; descripti
       event.preventDefault();
       if (!name.value.trim()) { name.setCustomValidity('Enter a name.'); name.reportValidity(); return; }
       const choice = form.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.value;
-      finish({ title: name.value.trim(), description: description.value.trim(), ...(choice ? { choice } : {}) });
+      const checked = Boolean(form.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked);
+      finish({ title: name.value.trim(), description: description.value.trim(), checked, ...(choice ? { choice } : {}) });
     });
     actions.append(cancel, confirm);
     form.append(field('Name', name, options.titleMax, value.title), field('Description (optional)', description, options.descriptionMax, value.description));
     if (options.choices) form.append(choiceFields(options.choices));
+    if (options.check) {
+      const box = make('div', 'app-dialog__options');
+      box.append(optionRow('checkbox', options.check).row);
+      form.append(box);
+    }
     form.append(actions);
     form.setAttribute('aria-describedby', ids.message);
     card.append(form);
@@ -173,20 +181,25 @@ export function detailsDialog(message: string, value: { title: string; descripti
   }, message);
 }
 
+function optionRow(type: 'radio' | 'checkbox', { label, hint }: { label: string; hint?: string }) {
+  const row = make('label', 'app-dialog__option');
+  const input = make('input', '');
+  input.type = type;
+  const text = make('span', '');
+  text.append(make('span', '', label));
+  if (hint) text.append(make('small', '', hint));
+  row.append(input, text);
+  return { row, input };
+}
+
 function choiceFields({ legend, options }: NonNullable<DetailsOptions['choices']>) {
   const set = make('fieldset', 'app-dialog__options');
   set.append(make('legend', '', legend));
-  options.forEach(({ value, label, hint }, index) => {
-    const row = make('label', 'app-dialog__option');
-    const input = make('input', '');
-    input.type = 'radio';
+  options.forEach((option, index) => {
+    const { row, input } = optionRow('radio', option);
     input.name = 'details-choice';
-    input.value = value;
+    input.value = option.value;
     input.checked = index === 0;
-    const text = make('span', '');
-    text.append(make('span', '', label));
-    if (hint) text.append(make('small', '', hint));
-    row.append(input, text);
     set.append(row);
   });
   return set;
@@ -220,28 +233,45 @@ export function linkDialog(message: string, url: string, options: DialogOptions 
 }
 
 // A message at the bottom of the page that goes away by itself, with an
-// optional link. It waits while the pointer or focus is on it.
-export function toast(message: string, link?: { label: string; href: string }) {
-  document.querySelector('.app-toast')?.remove();
+// optional link or button. It waits while the pointer or focus is on it.
+// `closed` runs once when it goes, however that happens (its time is up, it's
+// closed, or another takes its place), except when its button was pressed.
+let closeToast: (() => void) | undefined;
+export function toast(message: string, action?: { label: string; href: string } | { label: string; run: () => void }, closed?: () => void) {
+  closeToast?.();
   const box = make('div', 'app-toast');
   box.setAttribute('role', 'status');
   document.body.append(box);
   box.append(make('span', '', message));
-  if (link) {
-    const anchor = make('a', '', link.label);
-    anchor.href = link.href;
+  let timer = 0;
+  const end = (acted = false) => {
+    if (closeToast !== dismiss) return;
+    closeToast = undefined;
+    window.clearTimeout(timer);
+    box.remove();
+    if (!acted) closed?.();
+  };
+  const dismiss = () => end();
+  closeToast = dismiss;
+  if (action && 'href' in action) {
+    const anchor = make('a', '', action.label);
+    anchor.href = action.href;
     anchor.target = '_blank';
     anchor.rel = 'noopener';
     box.append(anchor);
+  } else if (action) {
+    const press = make('button', 'app-toast__action', action.label);
+    press.type = 'button';
+    press.addEventListener('click', () => { end(true); action.run(); });
+    box.append(press);
   }
   const close = make('button', 'app-toast__close');
   close.type = 'button';
   close.setAttribute('aria-label', 'Close');
   close.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
-  close.addEventListener('click', () => box.remove());
+  close.addEventListener('click', dismiss);
   box.append(close);
-  let timer = 0;
-  const start = () => { window.clearTimeout(timer); timer = window.setTimeout(() => box.remove(), 10_000); };
+  const start = () => { window.clearTimeout(timer); timer = window.setTimeout(dismiss, 10_000); };
   const hold = () => window.clearTimeout(timer);
   box.addEventListener('pointerenter', hold);
   box.addEventListener('pointerleave', start);

@@ -10,7 +10,9 @@ import {
 } from '../organize.ts';
 import { FORMS_PATH, respondPath, takeNewDocumentFolder } from '../routes.ts';
 import { errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
-import { deleteTemplate, saveAsTemplate, templateBackupKey } from '../templates/actions.ts';
+import { deleteTemplate, leaveDeleted, saveAsTemplate, templateBackupKey } from '../templates/actions.ts';
+import { createFillBar, forgetFill, shouldFill } from '../templates/fill.ts';
+import { findBlanks, nextBlank } from '../../shared/blanks.ts';
 import { editedTemplateRecord, type Template, templateFrom, templatePath } from '../../shared/templates.ts';
 import { mountFill } from './fill.ts';
 import {
@@ -203,6 +205,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const markDirty = () => {
     if (!loaded) return;
     version += 1;
+    showFill();
     setStatus('Unsaved changes');
     try { localStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), record: record(new Date().toISOString()) })); } catch { /* full */ }
     window.clearTimeout(timer);
@@ -621,6 +624,26 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     saved: () => (state.published ? 'Saved · Live' : 'Saved'),
   });
 
+  // Filling in the blanks of a template: the button goes to the next one, in
+  // any title, description or option. Tab moves between fields, as always.
+  let filling = false;
+  const blankSpots = () => [...$('[data-form-panel="questions"]').querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[type="text"], textarea')]
+    .flatMap((field) => findBlanks(field.value).map((blank) => ({ field, ...blank })));
+  const goToBlank = () => {
+    showTab('questions');
+    const here = document.activeElement as HTMLInputElement | null;
+    const spot = nextBlank(blankSpots(), ({ field, from, to }) => {
+      if (field !== here) return !here || here.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING ? 1 : -1;
+      return to <= (field.selectionStart ?? 0) ? -1 : from >= (field.selectionEnd ?? 0) ? 1 : 0;
+    });
+    filling = Boolean(spot);
+    spot?.field.focus();
+    spot?.field.setSelectionRange(spot.from, spot.to);
+    showFill();
+  };
+  const fillBar = createFillBar($('.form-editor'), { next: goToBlank, stop: () => { filling = false; forgetFill(); showFill(); } });
+  function showFill() { fillBar.show(filling ? blankSpots().length : undefined); }
+
   // Done, when editing a template: saves it and goes back to its page.
   const leaveTemplate = async () => {
     try {
@@ -638,7 +661,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         setStatus('Deleting…');
         await saving.catch(() => {});
       });
-      if (deleted) window.location.assign(FORMS_PATH);
+      if (deleted) leaveDeleted(FORMS_PATH);
     } catch (error) {
       state.deleted = false;
       setStatus(errorMessage(error));
@@ -867,4 +890,5 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     }, () => {});
   }
   if (new URLSearchParams(window.location.search).get('tab') === 'responses' && !isTemplate) showTab('responses');
+  else if (shouldFill(rkey)) goToBlank();
 }

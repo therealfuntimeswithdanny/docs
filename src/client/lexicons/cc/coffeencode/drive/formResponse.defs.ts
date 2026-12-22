@@ -11,12 +11,17 @@ type $nsid = typeof $nsid;
 export { $nsid };
 
 /** One response to a form, in the respondent's own repo inside the form's cc.coffeencode.drive.formResponseSpace. Its rkey is 'self' when the form takes one response per account, otherwise a TID. */
-type Main = { $type: "cc.coffeencode.drive.formResponse";"createdAt":l.DatetimeString;"updatedAt":l.DatetimeString;"answers":(Answer)[] };
+type Main = { $type: "cc.coffeencode.drive.formResponse";"createdAt":l.DatetimeString;"updatedAt":l.DatetimeString;"answers":(Answer)[];
+
+  /**
+   * For forms with logic, what happened when this was sent: { ending, path, seen }. ending is the id of the ending reached (@default for the usual one), path the ids of the pages gone through (@start for the first) and seen the ids of the questions shown, so one that was never shown can be told from one left blank.
+   */
+  "outcome"?:l.LexMap };
 
 export type { Main };
 
 /** One response to a form, in the respondent's own repo inside the form's cc.coffeencode.drive.formResponseSpace. Its rkey is 'self' when the form takes one response per account, otherwise a TID. */
-const main = /*#__PURE__*/ l.record<"any", Main>("any", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"answers":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<Answer>((() => answer) as any), {"maxLength":500})}));
+const main = /*#__PURE__*/ l.record<"any", Main>("any", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"answers":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<Answer>((() => answer) as any), {"maxLength":500}),"outcome":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap())}));
 
 export { main };
 

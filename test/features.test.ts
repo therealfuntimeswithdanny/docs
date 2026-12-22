@@ -5,11 +5,11 @@ import {
 } from '../src/shared/features.ts';
 import { themeCss } from '../scripts/theme-css.mjs';
 
-const stages = stagesFrom({ docSharing: 'beta', sheets: 'alpha', forms: 'beta', cellMerging: 'beta', socialEmbeds: 'beta', templates: 'alpha' });
+const stages = stagesFrom({ docSharing: 'beta', sheets: 'alpha', forms: 'beta', cellMerging: 'beta', socialEmbeds: 'beta', templates: 'alpha', formLogic: 'alpha' });
 
 test('stages default to off for missing or unknown values', () => {
-  assert.deepEqual(stagesFrom({ docSharing: 'on', sheets: 'nonsense' }), { docSharing: 'on', sheets: 'off', forms: 'off', cellMerging: 'off', socialEmbeds: 'off', templates: 'off' });
-  assert.deepEqual(stagesFrom(undefined), { docSharing: 'off', sheets: 'off', forms: 'off', cellMerging: 'off', socialEmbeds: 'off', templates: 'off' });
+  assert.deepEqual(stagesFrom({ docSharing: 'on', sheets: 'nonsense' }), { docSharing: 'on', sheets: 'off', forms: 'off', cellMerging: 'off', socialEmbeds: 'off', templates: 'off', formLogic: 'off' });
+  assert.deepEqual(stagesFrom(undefined), { docSharing: 'off', sheets: 'off', forms: 'off', cellMerging: 'off', socialEmbeds: 'off', templates: 'off', formLogic: 'off' });
 });
 
 test('alpha and beta features start off and follow the person\'s choice', () => {
@@ -46,7 +46,7 @@ test('closing the Templates row is remembered through other changes', () => {
 
 test('settings lists features by section', () => {
   assert.deepEqual(togglable(stages, 'beta').map((f) => f.id), ['docSharing', 'forms', 'cellMerging', 'socialEmbeds']);
-  assert.deepEqual(togglable(stages, 'alpha').map((f) => f.id), ['sheets', 'templates']);
+  assert.deepEqual(togglable(stages, 'alpha').map((f) => f.id), ['sheets', 'templates', 'formLogic']);
 });
 
 test('dark blocks follow the system unless a theme is forced, without changing specificity', () => {

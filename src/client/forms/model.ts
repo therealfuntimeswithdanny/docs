@@ -5,6 +5,7 @@
 // A form is a list of items. Questions collect an answer; text, image and
 // section items lay the form out, and each section starts a new page.
 
+import { type Ending, endingsFrom, type Logic, logicFrom, type Outcome, outcomeFrom } from './logic.ts';
 import { type FormLook, lookFrom } from './look.ts';
 
 export type QuestionType = 'short' | 'paragraph' | 'choice' | 'checkboxes' | 'dropdown' | 'date' | 'time' | 'file';
@@ -21,6 +22,9 @@ export type FormItem = {
   required?: boolean;
   // choice, checkboxes and dropdown
   options?: string[];
+  // One id per option, in the same order, once a rule is about one. Rules hold
+  // these, so options can be renamed and moved.
+  optionIds?: string[];
   other?: boolean;
   // short and paragraph
   validation?: { format?: TextFormat; maxLength?: number };
@@ -44,6 +48,11 @@ export type FormSettings = {
   numbers?: boolean;
   celebrate?: boolean;
   look?: FormLook;
+  // Rules, and where each page leads (see logic.ts and walk.ts).
+  logic?: Logic;
+  // Endings besides the default one, and what the default one has besides the
+  // heading, message and confetti above.
+  endings?: Ending[];
 };
 
 export type AnswerFile = { file: unknown; name?: string };
@@ -57,6 +66,8 @@ export type FormResponse = {
   createdAt: string;
   updatedAt: string;
   answers: Map<string, Answer>;
+  // For forms with logic: the ending they reached and what they were shown.
+  outcome?: Outcome;
 };
 
 export const QUESTION_TYPES: Array<{ type: QuestionType; label: string; icon: string }> = [
@@ -108,6 +119,18 @@ export function newItem(type: ItemType): FormItem {
   return item;
 }
 
+// Options are changed through these, which keep each option's id with it.
+export function addOption(item: FormItem, option: string, at = (item.options ??= []).length) {
+  (item.options ??= []).splice(at, 0, option);
+  item.optionIds?.splice(at, 0, newItemId());
+}
+export function removeOption(item: FormItem, at: number) {
+  item.options?.splice(at, 1);
+  item.optionIds?.splice(at, 1);
+}
+// The ids of an item's options, given out the first time a rule needs them.
+export const optionIdsOf = (item: FormItem) => (item.optionIds ??= (item.options || []).map(newItemId));
+
 // --- Reading stored forms defensively ---
 const str = (value: unknown, max = MAX_ANSWER_LENGTH) => (typeof value === 'string' ? value.slice(0, max) : '');
 const int = (value: unknown, min: number, max: number) =>
@@ -131,6 +154,8 @@ export function itemsFrom(value: unknown): FormItem[] {
     if (hasOptions(type)) {
       const options = Array.isArray(raw.options) ? raw.options.filter((o): o is string => typeof o === 'string').map((o) => o.slice(0, 1000)) : [];
       item.options = options.slice(0, MAX_OPTIONS);
+      const optionIds = Array.isArray(raw.optionIds) ? raw.optionIds.filter((o): o is string => typeof o === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(o)) : [];
+      if (options.length && optionIds.length === options.length && new Set(optionIds).size === options.length) item.optionIds = optionIds.slice(0, MAX_OPTIONS);
       if (!item.options.length) item.options = ['Option 1'];
       if (raw.other === true && type !== 'dropdown') item.other = true;
     }
@@ -168,6 +193,10 @@ export function settingsFrom(value: unknown): FormSettings {
   for (const key of ['progressBar', 'numbers', 'celebrate'] as const) if (raw[key] === true) optional[key] = true;
   const look = lookFrom(raw.look);
   if (look) optional.look = look;
+  const logic = logicFrom(raw.logic);
+  if (logic) optional.logic = logic;
+  const endings = endingsFrom(raw.endings);
+  if (endings) optional.endings = endings;
   return {
     accepting: bool('accepting'),
     limitOne: bool('limitOne'),
@@ -185,6 +214,7 @@ export function storedItems(items: FormItem[]): Record<string, unknown>[] {
     if (item.description) out.description = item.description;
     if (item.required && isQuestion(item)) out.required = true;
     if (hasOptions(item.type)) out.options = item.options || [];
+    if (hasOptions(item.type) && item.optionIds) out.optionIds = item.optionIds;
     if (item.other && (item.type === 'choice' || item.type === 'checkboxes')) out.other = true;
     if (item.validation && (item.validation.format || item.validation.maxLength)) out.validation = { ...item.validation };
     if (item.type === 'file' && item.files) out.files = { types: [...item.files.types], max: item.files.max };
@@ -320,7 +350,8 @@ export const responseKey = (did: string, rkey: string) => `${did} ${rkey}`;
 export function responseFrom(did: string, rkey: string, value: Record<string, unknown>): FormResponse {
   const createdAt = typeof value.createdAt === 'string' && Number.isFinite(Date.parse(value.createdAt)) ? value.createdAt : '';
   const updatedAt = typeof value.updatedAt === 'string' && Number.isFinite(Date.parse(value.updatedAt)) ? value.updatedAt : createdAt;
-  return { did, rkey, key: responseKey(did, rkey), createdAt, updatedAt, answers: answersFrom(value.answers) };
+  const outcome = outcomeFrom(value.outcome);
+  return { did, rkey, key: responseKey(did, rkey), createdAt, updatedAt, answers: answersFrom(value.answers), ...(outcome ? { outcome } : {}) };
 }
 
 // An answer as one line of text, for the results and the linked sheet.

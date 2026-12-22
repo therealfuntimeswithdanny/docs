@@ -12,7 +12,8 @@
         "properties": {
           "createdAt": { "type": "string", "format": "datetime" },
           "updatedAt": { "type": "string", "format": "datetime" },
-          "answers": { "type": "array", "maxLength": 500, "items": { "type": "ref", "ref": "#answer" } }
+          "answers": { "type": "array", "maxLength": 500, "items": { "type": "ref", "ref": "#answer" } },
+          "outcome": { "type": "unknown", "description": "For forms with logic, what happened when this was sent: { ending, path, seen }. ending is the id of the ending reached (@default for the usual one), path the ids of the pages gone through (@start for the first) and seen the ids of the questions shown, so one that was never shown can be told from one left blank." }
         }
       }
     },

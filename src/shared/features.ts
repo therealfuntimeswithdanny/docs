@@ -10,7 +10,7 @@
 // and opening a shared link work for everyone, whatever the owner has chosen.
 
 export type Stage = 'off' | 'alpha' | 'beta' | 'on';
-export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates';
+export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic';
 export type Theme = 'system' | 'light' | 'dark';
 
 export type Feature = { id: FeatureId; name: string; icon: string; description: string };
@@ -52,6 +52,12 @@ export const FEATURES: Feature[] = [
     name: 'Templates',
     icon: 'fa-solid fa-shapes',
     description: 'Save a document, spreadsheet or form as a template and start new ones from it, or from a few ready-made ones. Templates are private unless you publish one, which gives it a public link.',
+  },
+  {
+    id: 'formLogic',
+    name: 'Logic in AT Forms',
+    icon: 'fa-solid fa-code-branch',
+    description: 'Send people to different pages and endings depending on what they answer, and show, hide or require questions. Needs AT Forms turned on. Forms that already use logic keep working if you turn this off.',
   },
 ];
 

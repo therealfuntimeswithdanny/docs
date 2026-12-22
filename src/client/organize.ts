@@ -120,8 +120,6 @@ export function flattenFolders(folders: Map<string, Folder>): Array<{ folder: Fo
   return rows;
 }
 
-export const folderMap = (folders: Folder[]) => new Map(folders.map((folder) => [folder.rkey, folder]));
-
 // --- UI ---
 
 export function tagChip(tag: Tag, options: { onRemove?: () => void } = {}): HTMLElement {

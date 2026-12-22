@@ -1,7 +1,7 @@
 import {
   embedUrl, postUrl, SERVICES, socialEmbedFrom, socialEmbedFromBlock, videoRatio,
 } from '../../shared/embeds.ts';
-import { Fragment, Mark, type Node as PMNode } from 'prosemirror-model';
+import { Mark, type Node as PMNode } from 'prosemirror-model';
 import { APP_ORIGIN } from '../config.ts';
 import { LEAFLET_FACET, lineHeightFrom } from './leafletFormat.ts';
 import { schema, type Alignment } from './schema.ts';
@@ -557,10 +557,3 @@ export function leafletBlocksFromDoc(doc: PMNode): LeafletBlockWrapper[] {
 }
 
 export const docTitle = (doc: PMNode) => doc.firstChild?.type.name === 'title' ? doc.firstChild.textContent.trim() : '';
-
-// Body blocks as a plain fragment (used by version previews and diffs).
-export const bodyFragment = (doc: PMNode) => {
-  const nodes: PMNode[] = [];
-  doc.forEach((node) => { if (node.type.name !== 'title') nodes.push(node); });
-  return Fragment.from(nodes);
-};

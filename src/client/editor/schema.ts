@@ -298,5 +298,3 @@ const marks: Record<string, MarkSpec> = {
 };
 
 export const schema = new Schema({ nodes, marks });
-
-export const MEDIA_NODES = ['image', 'video', 'embed', 'link_card', 'button', 'bsky_post', 'math', 'unsupported'] as const;

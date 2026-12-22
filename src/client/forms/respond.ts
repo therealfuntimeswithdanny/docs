@@ -2,7 +2,6 @@ import { alertDialog, confirmDialog } from '../dialog.ts';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { loadProfile, signOut } from '../auth.ts';
 import { RESPONDENT_SCOPE } from '../config.ts';
-import { draftEscapeHtml as esc } from '../html.ts';
 import { wireLogin } from '../login.ts';
 import { pageTemplate, pageText } from '../pageText.ts';
 import { createTid, errorMessage } from '../store.ts';

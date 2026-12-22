@@ -8,7 +8,6 @@ export const DOCUMENT_ROUTE = /^\/app\/document\/([^/]+)\/?$/;
 
 // Settings: /app/settings (account, theme, alpha and beta features).
 export const SETTINGS_PATH = `${APP_PATH}/settings`;
-export const SETTINGS_ROUTE = /^\/app\/settings\/?$/;
 
 // Only paths inside the app (and not this page) are allowed as a return
 // address, so a crafted ?next= can't send anyone off-site.

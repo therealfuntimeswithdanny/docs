@@ -1,4 +1,4 @@
-import { CellError, formatDatePattern, numberText, type Hint, type Result, type Scalar } from './engine.ts';
+import { CellError, formatDatePattern, numberText, type Hint, type Result } from './engine.ts';
 import type { Align, CellStyle, NumberFormat } from './model.ts';
 
 // How a computed value is shown in a cell: the person's number format wins;
@@ -24,9 +24,6 @@ export function formatNumber(n: number, fmt: NumberFormat, dp?: number): string 
       return numberText(n);
   }
 }
-
-export const scalarText = (value: Scalar) => (value === null ? '' : value instanceof CellError ? value.code
-  : typeof value === 'boolean' ? (value ? 'TRUE' : 'FALSE') : typeof value === 'number' ? numberText(value) : value);
 
 export function displayOf(result: Result, style?: CellStyle): Display {
   const { value } = result;

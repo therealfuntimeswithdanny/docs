@@ -3,19 +3,6 @@
 // are fetched straight from their site, which works when it allows it (CORS);
 // otherwise the image is left out with a notice.
 
-export type VideoStoryboard = {
-  sprite: string;
-  /** milliseconds between frames — integer, since ATProto has no float type */
-  interval: number;
-  width: number;
-  height: number;
-  displayWidth?: number;
-  displayHeight?: number;
-  cols: number;
-  rows: number;
-  frames: number;
-};
-
 export type BlobUploader = (file: File) => Promise<unknown>;
 
 export const IMAGE_MAX_BYTES = 20 * 1024 * 1024;

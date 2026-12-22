@@ -358,5 +358,3 @@ export function usedExtent(tab: Tab): { rows: number; cols: number } {
 export const colWidth = (tab: Tab, col: number) => tab.cols?.[colName(col)] ?? DEFAULT_COL_WIDTH;
 
 export const cloneWorkbook = (workbook: Workbook): Workbook => JSON.parse(JSON.stringify(workbook)) as Workbook;
-
-export const sameStyle = (a?: CellStyle, b?: CellStyle) => JSON.stringify(a || {}) === JSON.stringify(b || {});

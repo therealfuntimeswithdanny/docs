@@ -1034,10 +1034,4 @@ export class Engine {
   }
 }
 
-// The references in a formula, for highlighting them while editing.
-export function formulaRefs(formula: string): RefToken[] {
-  if (!isFormula(formula)) return [];
-  try { return tokenize(formula.slice(1)).filter((t): t is RefToken => t.type === 'ref'); } catch { return []; }
-}
-
 export { parseAddr };

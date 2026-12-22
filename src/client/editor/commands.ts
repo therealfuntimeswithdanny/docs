@@ -1,7 +1,7 @@
 import { baseKeymap, chainCommands, exitCode, setBlockType, toggleMark } from 'prosemirror-commands';
 import { InputRule, inputRules, textblockTypeInputRule, wrappingInputRule } from 'prosemirror-inputrules';
 import { keymap } from 'prosemirror-keymap';
-import { Fragment, Slice, type MarkType, type Node as PMNode, type NodeType, type ResolvedPos } from 'prosemirror-model';
+import type { MarkType, Node as PMNode, NodeType } from 'prosemirror-model';
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from 'prosemirror-schema-list';
 import { NodeSelection, Selection, TextSelection, type Command, type EditorState, type Transaction } from 'prosemirror-state';
 import {
@@ -17,8 +17,6 @@ const { nodes, marks } = schema;
 
 export type BlockKind = 'paragraph' | 'heading1' | 'heading2' | 'heading3' | 'blockquote' | 'code_block' | 'bullet_list' | 'ordered_list';
 
-// The top-level body block (direct child of the doc) around a position.
-export const topBlockDepth = ($pos: ResolvedPos) => ($pos.depth >= 1 ? 1 : 0);
 export const topBlockAt = (state: EditorState, $pos = state.selection.$from) => {
   if ($pos.depth < 1) {
     const node = state.selection instanceof NodeSelection ? state.selection.node : undefined;
@@ -307,16 +305,6 @@ export const insertBlock = (node: PMNode, options: { select?: boolean } = {}): C
   } else {
     tr.setSelection(Selection.near(tr.doc.resolve(insertPos + 1)));
   }
-  dispatch(tr.scrollIntoView());
-  return true;
-};
-
-export const insertNodes = (fragment: Fragment | PMNode[], at?: number): Command => (state, dispatch) => {
-  const content = Array.isArray(fragment) ? Fragment.from(fragment) : fragment;
-  if (!dispatch) return true;
-  const tr = state.tr;
-  const pos = at ?? state.selection.from;
-  tr.replaceRange(pos, at === undefined ? state.selection.to : pos, new Slice(content, 0, 0));
   dispatch(tr.scrollIntoView());
   return true;
 };

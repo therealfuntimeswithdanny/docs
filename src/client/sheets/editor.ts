@@ -24,7 +24,7 @@ import { FUNCTION_HELP } from './help.ts';
 import { sheetMarkup } from './markup.ts';
 import {
   addr, clearHiddenCells, cleanFontSize, colName, DEFAULT_FONT, DEFAULT_FONT_SIZE, emptyTab, heightForSize, MAX_COLS, MAX_FONT_SIZE, MAX_ROWS, MIN_FONT_SIZE, nextTabName, parseAddr, rectAddr, rectsOverlap, styleIn, usedExtent, workbookFrom,
-  type CellStyle, type NumberFormat, type Tab, type Workbook,
+  type CellStyle, type NumberFormat, type Workbook,
 } from './model.ts';
 import {
   copyClip, deleteCols, deleteRows, deleteTab, duplicateTab, fill, insertCols, insertRows, mergeBlocker, mergeCells, mergeLosesContent, moveTab,
@@ -1841,4 +1841,3 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   if (!state.exists && !state.title && !importFile) { titleInput.focus(); } else grid.container.focus({ preventScroll: true });
   if (importFile) await importInto(importFile).catch((error) => setStatus(`Could not import ${importFile.name}: ${errorMessage(error)}`));
 }
-

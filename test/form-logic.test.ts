@@ -187,7 +187,7 @@ test('broken and unfinished rules are ignored whole, and say why', () => {
     [rule({ then: 'go', page: 'last', when: [{ question: 'topic', op: 'lacks', text: ['?!'] }] }), /only punctuation/],
     [rule({ then: 'show', when: [isRole('sp')] }), /Choose what to show/],
     [rule({ then: 'show', items: ['topic'], when: [{ question: 'food', op: 'answered' }] }), /comes after/],
-    [rule({ then: 'hide', items: ['role'], when: [isRole('sp')] }), /changes it too/],
+    [rule({ then: 'hide', items: ['role'], when: [isRole('sp')] }), /also asks about/],
     [rule({ then: 'require', items: ['talk'], when: [isRole('sp')] }), /deleted/],
   ];
   for (const [broken, why] of cases) {
@@ -327,7 +327,7 @@ test('rules in words', () => {
     rule({ then: 'hide', items: ['slides', 'notes'], when: [{ question: 'topic', op: 'blank' }] }),
   ], { endings: [{ id: 'e', heading: 'Yum' }] });
   const plan = planOf(value);
-  assert.deepEqual(value.settings.logic!.rules.map((r) => ruleText(r, plan, value.items)), [
+  assert.deepEqual(value.settings.logic!.rules.map((r) => ruleText(r, plan)), [
     'If “Are you coming to speak or to listen?” is Speak, go to Page 2: Your talk',
     'If “Are you coming to speak or to listen?” is Listen, go to Page 3: Lunch',
     'If “Topic” contains “bread” or “cake” or “What do you eat?” includes all of Meat and Fish, end with “Yum”',

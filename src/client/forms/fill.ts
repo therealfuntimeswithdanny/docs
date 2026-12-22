@@ -1,12 +1,12 @@
 import { confirmDialog } from '../dialog.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
 import { endingBody, endingHeading } from './endingView.ts';
-import type { Ending, Outcome } from './logic.ts';
+import { type Ending, LOGIC_MAX, type LinkValue, type Outcome } from './logic.ts';
 import { celebrate, showFooter, showHeader } from './lookView.ts';
 import {
   answerError, fileAccept, fileKindOf, fileKindsText, isQuestion, type Answer, type AnswerFile, type FormItem, type FormSettings,
 } from './model.ts';
-import { itemName, nextFrom, outcomeOf, pageName, planOf, targetText, walk, whenText } from './walk.ts';
+import { itemName, nextFrom, outcomeOf, pageName, planOf, scoreName, scoreText, targetText, walk, whenText } from './walk.ts';
 
 // A form, ready to fill in: its header, one page at a time, and a Submit
 // button on the last page. Used by the page people answer on and by the
@@ -19,7 +19,7 @@ import { itemName, nextFrom, outcomeOf, pageName, planOf, targetText, walk, when
 
 export type PendingFile = File | AnswerFile;
 // Only what's on the path the person ended up taking.
-export type FillResult = { answers: Map<string, Answer>; files: Map<string, PendingFile[]>; ending: Ending; outcome?: Outcome };
+export type FillResult = { answers: Map<string, Answer>; files: Map<string, PendingFile[]>; ending: Ending; outcome?: Outcome; linkValues: LinkValue[] };
 
 export type FillOptions = {
   title: string;
@@ -28,6 +28,8 @@ export type FillOptions = {
   settings?: FormSettings;
   imageUrl: (blob: unknown) => Promise<string | undefined>;
   initial?: Map<string, Answer>;
+  // What the form's link carried.
+  linkValues?: LinkValue[];
   // Shown above the form (who's answering, or a preview notice).
   banner?: HTMLElement;
   submitLabel?: string;
@@ -51,6 +53,9 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
   const { items, settings } = options;
   const plan = planOf({ items, settings });
   const { pages, branches } = plan;
+  // Whether an answer can change anything else on the page.
+  const reacts = branches || plan.scores.length > 0;
+  const links = new Map((options.linkValues || []).map(({ name, value }) => [name, value]));
   const answers = new Map<string, Answer>();
   const files = new Map<string, PendingFile[]>();
   for (const [id, answer] of options.initial || []) {
@@ -86,7 +91,8 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
   };
   // What answerError sees for a file question: the chosen files.
   const checked = (item: FormItem) => (item.type === 'file' ? { question: item.id, files: (files.get(item.id) || []).map((f) => (f instanceof File ? { file: f, name: f.name } : f)) } : answers.get(item.id));
-  let at = walk(plan, checked);
+  const follow = () => walk(plan, checked, undefined, links);
+  let at = follow();
   let page = at.path[0];
   // A question as it is for this person: a rule may require it.
   const asked = (item: FormItem): FormItem => ({ ...item, required: at.required.has(item.id) || undefined });
@@ -109,7 +115,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     wrap.className = 'form-fill__input';
     const id = `q-${item.id}`;
     const a = answers.get(item.id);
-    const changed = () => { if (branches) update(); recheck(item, card); };
+    const changed = () => { if (reacts) update(); recheck(item, card); };
     switch (item.type) {
       case 'short':
       case 'paragraph': {
@@ -265,7 +271,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
           if (rejected.length) {
             errors.set(item.id, `This question takes ${fileKindsText(kinds)}.`);
             showError(item, card);
-            if (branches) update();
+            if (reacts) update();
           } else changed();
         });
         render();
@@ -284,6 +290,11 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     card.dataset.item = item.id;
     if (item.type === 'text') {
       card.innerHTML = `${item.title ? `<h2 class="form-fill__item-title">${esc(item.title)}</h2>` : ''}${paragraphs(item.description || '')}`;
+      return card;
+    }
+    if (item.type === 'score') {
+      const name = item.title || plan.scores.find(({ id }) => id === item.score)?.name || 'Score';
+      card.innerHTML = `<p class="form-score"><span class="form-score__name">${esc(name)}</span> <output class="form-score__value" data-fill-score></output></p>${paragraphs(item.description || '')}`;
       return card;
     }
     if (item.type === 'image') {
@@ -312,25 +323,38 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
   const cards = new Map<string, HTMLElement>();
 
   // Follows the answers again, and shows what that changes on this page.
+  const scoreOf = (id: string | undefined) => {
+    const score = plan.scores.find((candidate) => candidate.id === id);
+    const got = at.scores.find((result) => result.id === id);
+    return score && got ? scoreText(score, got.value, got.max) : undefined;
+  };
   const update = () => {
-    at = walk(plan, checked);
+    at = follow();
     const next = nextFrom(at, page);
     for (const item of pages[page].items) {
       const card = cards.get(item.id)!;
       const visible = at.visible.has(item.id);
       card.hidden = !visible;
       if (!visible) { errors.delete(item.id); if (isQuestion(item)) showError(item, card); }
+      if (item.type === 'score') {
+        const text = scoreOf(item.score);
+        card.hidden ||= text === undefined;
+        const output = card.querySelector('[data-fill-score]')!;
+        // Only when it changes, or it's read out again for every letter typed.
+        if (output.textContent !== (text ?? '')) output.textContent = text ?? '';
+      }
       if (!isQuestion(item)) continue;
       card.querySelector<HTMLElement>('[data-fill-required]')!.hidden = !at.required.has(item.id);
       card.querySelector('[data-fill-number]')!.textContent = settings?.numbers && visible ? `${at.seen.indexOf(item.id) + 1}. ` : '';
     }
     const sends = next.to === undefined && !at.ending.unsaved;
     form.querySelector('[data-fill-next]')!.textContent = sends ? options.submitLabel || settings?.submitLabel || 'Submit' : 'Next';
+    form.querySelector<HTMLElement>('[data-fill-links]')!.hidden = !links.size || !sends;
     const why = form.querySelector<HTMLElement>('[data-fill-why]');
     if (!why) return;
     const lead = next.to !== undefined ? pageName(pages[next.to]) : targetText(plan, { ending: at.ending.id });
     const hidden = pages[page].items.filter((item) => !at.visible.has(item.id)).map((item) => `“${itemName(item)}”`);
-    why.innerHTML = `<i class="fa-solid fa-code-branch" aria-hidden="true"></i><span><strong>Next: ${esc(lead)}</strong> ${next.rule ? `because ${esc(whenText(next.rule, items))}` : next.after !== undefined ? `as set after page ${pages[next.after].number}` : '(no rule changes this)'}${hidden.length ? `<br>Hidden on this page: ${esc(hidden.join(', '))}` : ''}</span>`;
+    why.innerHTML = `<i class="fa-solid fa-code-branch" aria-hidden="true"></i><span><strong>Next: ${esc(lead)}</strong> ${next.rule ? `because ${esc(whenText(next.rule, plan))}` : next.after !== undefined ? `as set after page ${pages[next.after].number}` : '(no rule changes this)'}${hidden.length ? `<br>Hidden on this page: ${esc(hidden.join(', '))}` : ''}${plan.scores.map((score) => `<br>${esc(scoreName(score))}: ${esc(scoreOf(score.id)!)}`).join('')}</span>`;
   };
 
   // How far along they are, on their own path. It can turn out longer as they
@@ -347,6 +371,9 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     progress.querySelector('span')!.style.width = `${reached * 100}%`;
   };
 
+  // Said by Submit: these came with the link, and they're sent too.
+  const showLinks = () => { form.querySelector('[data-fill-links]')!.textContent = `Also sent: ${[...links].map(([name, value]) => `${name}: ${value}`).join(', ')}`; };
+
   const render = (onward = false) => {
     const current = pages[page];
     form.replaceChildren();
@@ -358,7 +385,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
       form.append(head);
     }
     for (const item of current.items) { const card = itemCard(item); cards.set(item.id, card); form.append(card); }
-    if (options.explain && branches) {
+    if (options.explain && reacts) {
       const why = document.createElement('p');
       why.className = 'form-why';
       why.dataset.fillWhy = '';
@@ -372,8 +399,10 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
       <button type="submit" class="button button--primary" data-fill-next></button>
       ${pages.length > 1 && !branches ? `<span class="form-fill__progress">Page ${page + 1} of ${pages.length}</span>` : ''}
       <span class="form-fill__status" data-fill-status role="status" aria-live="polite"></span>
+      <p class="form-fill__links" data-fill-links hidden></p>
       <button type="button" class="form-link-button form-fill__clear" data-fill-clear>Clear form</button>`;
     form.append(nav);
+    showLinks();
     update();
     showProgress(onward);
     // What led here can't change on this page, so the way back can't either.
@@ -383,7 +412,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
       answers.clear();
       files.clear();
       errors.clear();
-      at = walk(plan, checked);
+      at = follow();
       page = at.path[0];
       render();
       window.scrollTo(0, 0);
@@ -412,7 +441,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
   // An ending nothing was sent for. The form stays behind it, as it was.
   const showEnding = ({ ending, outcome, answers: given }: FillResult) => {
     const box = root.querySelector<HTMLElement>('[data-fill-ending]')!;
-    const others = [form, progress, ...root.querySelectorAll<HTMLElement>('[data-fill-banner], [data-fill-about]')].filter((part) => part !== null);
+    const others = [form, progress, ...root.querySelectorAll<HTMLElement>('[data-fill-banner], [data-fill-about], .form-why--links')].filter((part) => part !== null);
     const heading = document.createElement('h2');
     heading.className = 'form-message__heading';
     heading.tabIndex = -1;
@@ -430,7 +459,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
       form.querySelector<HTMLElement>('[data-fill-next]')?.focus();
     });
     actions.append(back);
-    box.replaceChildren(heading, endingBody(ending, options.imageUrl, { items, answers: given, seen: outcome?.seen }));
+    box.replaceChildren(heading, endingBody(ending, options.imageUrl, { items, answers: given, seen: outcome?.seen, scores: outcome?.scores, settings }));
     const note = options.tryOut ?? (ending.unsaved ? options.unsavedNote : undefined);
     if (note) {
       const line = document.createElement('p');
@@ -449,7 +478,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
   // Next and Submit check this page's answers first.
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    if (branches) update();
+    if (reacts) update();
     const wrong = check(page);
     if (wrong) { goTo(wrong); return; }
     const next = nextFrom(at, page);
@@ -465,7 +494,10 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     }
     const seen = new Set(at.seen);
     const only = <T>(all: Map<string, T>) => new Map([...all].filter(([id]) => seen.has(id)));
-    const result: FillResult = { answers: only(answers), files: only(files), ending: at.ending, ...(branches ? { outcome: outcomeOf(plan, at) } : {}) };
+    const result: FillResult = {
+      answers: only(answers), files: only(files), ending: at.ending,
+      ...(reacts ? { outcome: outcomeOf(plan, at) } : {}), linkValues: [...links].map(([name, value]) => ({ name, value })),
+    };
     if (options.tryOut || at.ending.unsaved || !options.onSubmit) {
       for (const [id, list] of result.files) result.answers.set(id, { question: id, files: list.map((file) => (file instanceof File ? { file, name: file.name } : file)) });
       showEnding(result);
@@ -482,5 +514,23 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     });
   });
 
+  // Trying out what the form does with values from its link.
+  if (options.explain && settings?.linkValues) {
+    const box = document.createElement('fieldset');
+    box.className = 'form-why form-why--links';
+    box.innerHTML = '<legend>Values from the link</legend><p>Type what the form’s link would carry, to see what your rules do with it.</p>';
+    for (const name of settings.linkValues) {
+      const label = document.createElement('label');
+      label.innerHTML = `<span>${esc(name)}</span> <input type="text" class="form-field" maxlength="${LOGIC_MAX.link}" autocomplete="off">`;
+      label.querySelector('input')!.addEventListener('input', (event) => {
+        const value = (event.target as HTMLInputElement).value.trim();
+        if (value) links.set(name, value); else links.delete(name);
+        showLinks();
+        update();
+      });
+      box.append(label);
+    }
+    form.before(box);
+  }
   render();
 }

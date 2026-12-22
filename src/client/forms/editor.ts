@@ -19,7 +19,7 @@ import { defaultEndingCard, type EndingsEditor, mountEndings } from './endingsEd
 import { mountFill } from './fill.ts';
 import { onKitUpdate } from './kitForms.ts';
 import { applyKit, kitFrom } from './kits.ts';
-import { DEFAULT_ENDING, type Target } from './logic.ts';
+import { DEFAULT_ENDING, LOGIC_MAX, type Target } from './logic.ts';
 import type { LogicPanel } from './logicPanel.ts';
 import type { FormLook } from './look.ts';
 import { applyLook, showFooter, showHeader } from './lookView.ts';
@@ -30,7 +30,7 @@ import {
 import { picturesOf } from './pictures.ts';
 import { mountResults, type ResultsHandle } from './results.ts';
 import { FormPermissionError } from './spaces.ts';
-import { endingName, logicPages, pageName, type Plan, planOf, ruleText } from './walk.ts';
+import { endingName, logicPages, pageName, type Plan, planOf, questionsAsked, ruleText, scoreName } from './walk.ts';
 
 // The form editor at /app/forms/{rkey}: Questions, Responses and Settings
 // tabs, like Google Forms. The form lives in a cc.coffeencode.drive.form record
@@ -102,6 +102,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
             <button type="button" class="form-add__button" data-add="text" aria-label="Title and description"><i class="fa-solid fa-heading" aria-hidden="true"></i> <span class="form-add__long">Title and description</span><span class="form-add__short" aria-hidden="true">Text</span></button>
             <button type="button" class="form-add__button" data-add="image"><i class="fa-regular fa-image" aria-hidden="true"></i> Image</button>
             <button type="button" class="form-add__button" data-add="section"><i class="fa-regular fa-file" aria-hidden="true"></i> Page</button>
+            <button type="button" class="form-add__button" data-add="score" title="Show a score as people answer" hidden><i class="fa-solid fa-calculator" aria-hidden="true"></i> Score</button>
           </div>
           <section class="form-endings" data-form-endings aria-label="Endings">
             ${defaultEndingCard(MAX_THANKS_HEADING)}
@@ -155,6 +156,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
           </div>
           <div data-send-published hidden>
             <label class="form-send__label" for="form-send-link">Link</label>
+            <fieldset class="form-send__values" data-send-values hidden></fieldset>
             <div class="form-send__link"><input id="form-send-link" type="text" readonly data-send-link><button type="button" class="button button--primary" data-send-copy><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button></div>
             <p class="form-send__note">Anyone with this link can sign in and answer. Only you can read the answers.</p>
             <div class="share-dialog__qr" data-send-qr hidden><div data-send-qr-code></div><p>Scan to open the form</p></div>
@@ -305,14 +307,14 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     li.className = `form-card form-card--editing form-item form-item--${item.type}`;
     li.dataset.item = item.id;
     const question = isQuestion(item);
-    const placeholder = question ? 'Question' : item.type === 'section' ? 'Page title' : item.type === 'image' ? 'Image title (optional)' : 'Title';
+    const placeholder = question ? 'Question' : item.type === 'section' ? 'Page title' : item.type === 'score' ? 'Label, such as Total so far' : item.type === 'image' ? 'Image title (optional)' : 'Title';
     li.innerHTML = `
       ${item.type === 'section' ? `<div class="form-item__section-label">Page ${logicPages(state.items).find((page) => page.id === item.id)?.number}</div>` : ''}
       <div class="form-item__row">
         <input class="form-item__title" data-field="title" type="text" placeholder="${placeholder}" aria-label="${placeholder}">
         ${question
           ? `<select class="form-item__type" data-field="type" aria-label="Question type">${typeOptions}</select>`
-          : `<span class="form-item__kind"><i class="fa-solid ${item.type === 'image' ? 'fa-image' : item.type === 'section' ? 'fa-file' : 'fa-heading'}" aria-hidden="true"></i> ${esc(typeLabel(item.type))}</span>`}
+          : `<span class="form-item__kind"><i class="fa-solid ${item.type === 'image' ? 'fa-image' : item.type === 'section' ? 'fa-file' : item.type === 'score' ? 'fa-calculator' : 'fa-heading'}" aria-hidden="true"></i> ${esc(typeLabel(item.type))}</span>`}
       </div>
       ${item.type === 'image' ? '' : `<textarea class="form-item__description" data-field="description" rows="1" placeholder="${item.type === 'text' || item.type === 'section' ? 'Description (optional)' : 'Description or help text (optional)'}" aria-label="Description"></textarea>`}
       <div class="form-item__body" data-body></div>
@@ -383,6 +385,19 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     if (type === 'paragraph' && item.validation) delete item.validation.format;
     if (type === 'file') item.files ??= { types: ['image', 'video', 'document'], max: 1 };
     else delete item.files;
+  };
+
+  const fillScorePick = (pick: HTMLSelectElement, item: FormItem) => {
+    const scores = state.settings.scores ?? [];
+    const known = scores.some((score) => score.id === item.score);
+    pick.replaceChildren(...(known ? [] : [new Option('Choose a score', '', true, true)]), ...scores.map((score) => new Option(scoreName(score), score.id, false, score.id === item.score)));
+  };
+  // The scores were renamed, added or deleted in the Logic panel.
+  const renderScoreItems = () => {
+    for (const pick of list.querySelectorAll<HTMLSelectElement>('[data-score-pick]')) {
+      const item = state.items.find((entry) => entry.id === pick.closest<HTMLElement>('[data-item]')!.dataset.item);
+      if (item) fillScorePick(pick, item);
+    }
   };
 
   const itemBody = (item: FormItem): HTMLElement => {
@@ -482,6 +497,11 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       const maxFiles = body.querySelector<HTMLSelectElement>('[data-max-files]')!;
       maxFiles.value = String(files.max);
       maxFiles.addEventListener('change', () => { files.max = Number(maxFiles.value); markDirty(); });
+    } else if (item.type === 'score') {
+      body.innerHTML = '<label class="form-item__score">Shows <select data-score-pick></select></label><p class="form-send__note">It changes as people answer.</p>';
+      const pick = body.querySelector('select')!;
+      fillScorePick(pick, item);
+      pick.addEventListener('change', () => { item.score = pick.value; itemsChanged(); });
     } else if (item.type === 'image') {
       body.innerHTML = `
         <figure class="form-image form-image--edit" data-image></figure>
@@ -544,6 +564,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const addItem = (type: ItemType) => {
     if (state.items.length >= MAX_ITEMS) { setStatus(`A form can have up to ${MAX_ITEMS} items.`); return; }
     const item = newItem(type);
+    if (type === 'score') item.score = state.settings.scores?.[0]?.id;
     const at = focusIndex >= 0 && focusIndex < state.items.length ? focusIndex + 1 : state.items.length;
     state.items.splice(at, 0, item);
     focusIndex = at;
@@ -558,7 +579,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
 
   // --- Logic ---
   // Off, its controls are gone, but not from a form that has logic already.
-  const logicOn = () => featureOn('formLogic') || Boolean(state.settings.logic || state.settings.endings);
+  const logicOn = () => featureOn('formLogic') || Boolean(state.settings.logic || state.settings.endings || state.settings.scores || state.settings.linkValues);
   const plan = (): Plan => planOf({ items: state.items, settings: state.settings });
   const logicPanel = $('[data-form-logic-panel]');
   const logicButton = $<HTMLButtonElement>('[data-form-logic]');
@@ -606,23 +627,31 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const logicChanged = () => {
     const on = logicOn();
     logicButton.hidden = !on;
+    $('[data-add="score"]').hidden = !state.settings.scores;
     const now = plan();
     const rules = state.settings.logic?.rules ?? [];
     const broken = new Map(now.problems.flatMap((problem) => (problem.rule ? [[problem.rule, problem.message]] : [])));
     list.querySelectorAll<HTMLElement>('[data-item]').forEach((li) => {
       const id = li.dataset.item!;
-      const about = rules.filter((rule) => rule.when.some((condition) => condition.question === id) || rule.items?.includes(id));
+      const about = rules.filter((rule) => questionsAsked(rule, now.scores).includes(id) || rule.items?.includes(id));
+      const counted = (state.settings.scores ?? []).filter((score) => score.parts.some((part) => part.question === id || part.times === id));
       const button = li.querySelector<HTMLElement>('[data-item-logic]');
       if (button) button.hidden = !on;
       const box = li.querySelector<HTMLElement>('[data-item-rules]')!;
-      box.hidden = !about.length;
+      box.hidden = !about.length && !counted.length;
       box.replaceChildren(...about.map((rule) => {
         const row = document.createElement('li');
         row.innerHTML = `<button type="button"${broken.has(rule.id) ? ' class="is-broken"' : ''}><i class="fa-solid ${broken.has(rule.id) ? 'fa-triangle-exclamation' : 'fa-code-branch'}" aria-hidden="true"></i> <span></span></button>`;
-        row.querySelector('span')!.textContent = ruleText(rule, now, state.items);
+        row.querySelector('span')!.textContent = ruleText(rule, now);
         const open = row.querySelector('button')!;
         open.title = broken.get(rule.id) ?? 'Change this rule';
         open.addEventListener('click', () => void openLogic((panel) => panel.open(rule.id)));
+        return row;
+      }), ...counted.map((score) => {
+        const row = document.createElement('li');
+        row.innerHTML = '<button type="button" title="Change this score"><i class="fa-solid fa-calculator" aria-hidden="true"></i> <span></span></button>';
+        row.querySelector('span')!.textContent = `Counts toward “${scoreName(score)}”`;
+        row.querySelector('button')!.addEventListener('click', () => void openLogic((panel) => panel.openScore(score.id)));
         return row;
       }));
     });
@@ -660,7 +689,12 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         panel: logicPanel,
         items: () => state.items,
         settings: () => state.settings,
-        changed: () => { logicChanged(); markDirty(); },
+        changed: (scores) => {
+          logicChanged();
+          // Endings and score items offer the scores by name.
+          if (scores) { endings?.render(); renderScoreItems(); }
+          markDirty();
+        },
         newEnding: () => endings?.add(),
         onClose: closeLogic,
       }));
@@ -972,13 +1006,42 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   // --- Send ---
   const dialog = $<HTMLDialogElement>('[data-form-send-dialog]');
   const sendStatus = $('[data-send-status]');
-  const link = () => `${window.location.origin}${respondPath(store.did, rkey)}`;
+  // Typed in Send to make a link that carries them. They're only in the link.
+  const carried = new Map<string, string>();
+  const linkPath = () => {
+    const query = new URLSearchParams((state.settings.linkValues ?? []).flatMap((name) => { const value = carried.get(name)?.trim(); return value ? [[name, value]] : []; })).toString();
+    return `${respondPath(store.did, rkey)}${query ? `?${query}` : ''}`;
+  };
+  const link = () => `${window.location.origin}${linkPath()}`;
+  const showQr = async () => {
+    const { qrSvg } = await import('./qr.ts');
+    $('[data-send-qr-code]').innerHTML = await qrSvg(link(), state.settings.look, blobUrl);
+  };
+  const renderSendLink = () => {
+    $<HTMLInputElement>('[data-send-link]').value = link();
+    $<HTMLAnchorElement>('[data-send-open]').href = linkPath();
+    if (!$('[data-send-qr]').hidden) void showQr();
+  };
+  const renderSendValues = () => {
+    const names = state.settings.linkValues ?? [];
+    const box = $('[data-send-values]');
+    box.hidden = !names.length;
+    box.innerHTML = '<legend>Values in the link <small>optional</small></legend><p class="form-send__note">Saved with each response that comes from this link. People see that they\'re sent.</p>';
+    for (const name of names) {
+      const label = document.createElement('label');
+      label.innerHTML = `<span>${esc(name)}</span><input type="text" class="form-field" maxlength="${LOGIC_MAX.link}" autocomplete="off">`;
+      const input = label.querySelector('input')!;
+      input.value = carried.get(name) ?? '';
+      input.addEventListener('input', () => { carried.set(name, input.value); renderSendLink(); });
+      box.append(label);
+    }
+  };
   const renderSend = () => {
     renderVisibility();
     $('[data-send-unpublished]').hidden = state.published;
     $('[data-send-published]').hidden = !state.published;
-    $<HTMLInputElement>('[data-send-link]').value = link();
-    $<HTMLAnchorElement>('[data-send-open]').href = respondPath(store.did, rkey);
+    renderSendValues();
+    renderSendLink();
   };
   // Logic that doesn't work is left out for people answering, so it's only
   // pointed out here.
@@ -986,7 +1049,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     const box = $('[data-send-problems]');
     const problems = plan().problems.map((problem) => {
       const rule = state.settings.logic?.rules.find((entry) => entry.id === problem.rule);
-      const where = rule ? `${ruleText(rule, plan(), state.items)}.` : problem.page ? pageName(logicPages(state.items).find((page) => page.id === problem.page)!) : `Ending “${endingName(plan().endings, problem.ending!)}”`;
+      const score = state.settings.scores?.find((entry) => entry.id === problem.score);
+      const where = rule ? `${ruleText(rule, plan())}.` : score ? `Score “${scoreName(score)}”` : problem.page ? pageName(logicPages(state.items).find((page) => page.id === problem.page)!) : `Ending “${endingName(plan().endings, problem.ending!)}”`;
       return `<li>${esc(where)}<br><strong>${esc(problem.message)}</strong></li>`;
     });
     box.hidden = !problems.length;
@@ -1041,10 +1105,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     const box = $('[data-send-qr]');
     const show = box.hidden;
     qrToggle.setAttribute('aria-pressed', String(show));
-    if (show) {
-      const { qrSvg } = await import('./qr.ts');
-      $('[data-send-qr-code]').innerHTML = await qrSvg(link(), state.settings.look, blobUrl);
-    }
+    if (show) await showQr();
     box.hidden = !show;
   });
 

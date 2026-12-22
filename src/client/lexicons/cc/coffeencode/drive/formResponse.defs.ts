@@ -14,14 +14,19 @@ export { $nsid };
 type Main = { $type: "cc.coffeencode.drive.formResponse";"createdAt":l.DatetimeString;"updatedAt":l.DatetimeString;"answers":(Answer)[];
 
   /**
-   * For forms with logic, what happened when this was sent: { ending, path, seen }. ending is the id of the ending reached (@default for the usual one), path the ids of the pages gone through (@start for the first) and seen the ids of the questions shown, so one that was never shown can be told from one left blank.
+   * For forms with logic, what happened when this was sent: { ending, path, seen, scores }. ending is the id of the ending reached (@default for the usual one), path the ids of the pages gone through (@start for the first) and seen the ids of the questions shown, so one that was never shown can be told from one left blank. scores lists { id, value, max } for each of the form's scores, with the numbers as text; max is the most there was to get, when that can be said.
    */
-  "outcome"?:l.LexMap };
+  "outcome"?:l.LexMap;
+
+  /**
+   * What the link the respondent used carried, such as source=newsletter. Only names the form asks for.
+   */
+  "linkValues"?:(LinkValue)[] };
 
 export type { Main };
 
 /** One response to a form, in the respondent's own repo inside the form's cc.coffeencode.drive.formResponseSpace. Its rkey is 'self' when the form takes one response per account, otherwise a TID. */
-const main = /*#__PURE__*/ l.record<"any", Main>("any", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"answers":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<Answer>((() => answer) as any), {"maxLength":500}),"outcome":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap())}));
+const main = /*#__PURE__*/ l.record<"any", Main>("any", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"answers":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<Answer>((() => answer) as any), {"maxLength":500}),"outcome":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"linkValues":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<LinkValue>((() => linkValue) as any), {"maxLength":20}))}));
 
 export { main };
 
@@ -70,6 +75,14 @@ export type { Answer };
 const answer = /*#__PURE__*/ l.typedObject<Answer>($nsid, "answer", /*#__PURE__*/ l.object({"question":/*#__PURE__*/ l.string({"maxLength":64}),"value":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":100000})),"values":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"maxLength":10000}), {"maxLength":500})),"other":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":10000})),"files":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<File>((() => file) as any), {"maxLength":10}))}));
 
 export { answer };
+
+type LinkValue = { $type?: "cc.coffeencode.drive.formResponse#linkValue";"name":string;"value":string };
+
+export type { LinkValue };
+
+const linkValue = /*#__PURE__*/ l.typedObject<LinkValue>($nsid, "linkValue", /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":40}),"value":/*#__PURE__*/ l.string({"maxLength":2000})}));
+
+export { linkValue };
 
 type File = { $type?: "cc.coffeencode.drive.formResponse#file";"file":l.BlobRef;"name"?:string };
 

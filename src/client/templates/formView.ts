@@ -25,6 +25,7 @@ function picture(item: FormItem): string {
     body = [...(item.options || []).slice(0, 8), ...(item.other ? ['Other'] : [])]
       .map((option) => `<span class="template-thumb__option"><i class="${mark(item)}"></i> ${esc(option)}</span>`).join('');
   } else if (hasOptions(item.type)) body = '<span class="template-thumb__field">Choose</span>';
+  else if (item.type === 'score') body = '<span class="template-thumb__field">0</span>';
   else if (item.type === 'image') body = '<span class="template-thumb__box" data-thumb-image></span>';
   else if (isQuestion(item)) body = '<span class="template-thumb__field">Your answer</span>';
   return `<span class="form-card">${title}${text(item.description)}${body}</span>`;

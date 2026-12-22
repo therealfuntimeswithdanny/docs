@@ -7,7 +7,7 @@ import { pageTemplate, pageText } from '../pageText.ts';
 import { createTid, errorMessage } from '../store.ts';
 import { type Answered, endingBody, endingHeading, hasExtras } from './endingView.ts';
 import { mountFill, paragraphs, type FillResult } from './fill.ts';
-import { DEFAULT_ENDING, type Ending, endingsOf } from './logic.ts';
+import { DEFAULT_ENDING, type Ending, endingsOf, linkValuesIn } from './logic.ts';
 import { applyLook, celebrate, showFooter, showHeader, showTabIcon } from './lookView.ts';
 import { itemsFrom, settingsFrom, storedAnswers, type Answer, type AnswerFile, type FormResponse } from './model.ts';
 import { FormNotFoundError, FormSpaces, uploadBlob } from './spaces.ts';
@@ -26,7 +26,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   const main = root.querySelector<HTMLElement>('[data-respond-main]')!;
   if (!session) {
     main.hidden = true;
-    wireLogin(root, { next: window.location.pathname, message, scope: RESPONDENT_SCOPE, variant: 'respond' });
+    wireLogin(root, { next: `${window.location.pathname}${window.location.search}`, message, scope: RESPONDENT_SCOPE, variant: 'respond' });
     return;
   }
 
@@ -81,7 +81,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   // The ending someone reached, as the form has it now.
   const endings = endingsOf(settings);
   const endingOf = (response: FormResponse) => endings.find((ending) => ending.id === response.outcome?.ending) ?? endings[0];
-  const answered = (response: FormResponse): Answered => ({ items, answers: response.answers, seen: response.outcome?.seen });
+  const answered = (response: FormResponse): Answered => ({ items, answers: response.answers, seen: response.outcome?.seen, scores: response.outcome?.scores, settings });
   // For someone coming back: the ending they reached, so a link on it isn't lost.
   const endingAgain = (response: FormResponse): Node[] => {
     const ending = endingOf(response);
@@ -118,6 +118,13 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     window.scrollTo(0, 0);
   };
 
+  const carried = linkValuesIn(settings.linkValues, window.location.search);
+  // What a response was first sent with stays, whatever link they come back by.
+  const linkValuesFor = (existing?: FormResponse) => {
+    const kept = (existing?.linkValues || []).filter(({ name }) => settings.linkValues?.includes(name));
+    return [...kept, ...carried.filter(({ name }) => !kept.some((value) => value.name === name))];
+  };
+
   // The form itself, filled in with `existing` when editing a response.
   const showForm = (existing?: FormResponse) => {
     main.replaceChildren();
@@ -130,6 +137,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
       settings,
       imageUrl,
       initial: existing?.answers,
+      linkValues: linkValuesFor(existing),
       banner: banner(profile),
       submitLabel: existing ? pageText('save-changes') : settings.submitLabel || pageText('submit'),
       unsavedNote: existing ? pageText('unsaved-earlier') : undefined,
@@ -138,13 +146,14 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
         const now = new Date().toISOString();
         const answers = await withUploads(result, setStatus);
         setStatus(pageText('sending'));
+        const extra = { ...(result.outcome ? { outcome: result.outcome } : {}), ...(result.linkValues.length ? { linkValues: result.linkValues } : {}) };
         await spaces.putResponse(did, rkey, responseRkey, {
           createdAt: existing?.createdAt || now,
           updatedAt: now,
           answers: storedAnswers(items, answers),
-          ...(result.outcome ? { outcome: result.outcome } : {}),
+          ...extra,
         });
-        const saved: FormResponse = { did: session.did, rkey: responseRkey, key: '', createdAt: existing?.createdAt || now, updatedAt: now, answers, ...(result.outcome ? { outcome: result.outcome } : {}) };
+        const saved: FormResponse = { did: session.did, rkey: responseRkey, key: '', createdAt: existing?.createdAt || now, updatedAt: now, answers, ...extra };
         own = [saved, ...own.filter((r) => r.rkey !== responseRkey)];
         showDone(saved, result.ending);
         if (result.ending.confetti) celebrate(settings.look);

@@ -7,9 +7,10 @@ import { createFormSheet, LinkedSheetMissing, loadProfiles, syncFormSheet, type 
 import {
   answerText, isQuestion, summarize, type AnswerFile, type FormItem, type FormResponse, type FormSettings, type OptionCount,
 } from './model.ts';
-import { endingCounts, NOT_SHOWN, outcomesIn, sawQuestion } from './outcomes.ts';
+import { endingCounts, hasRoutes, linkCounts, NOT_SHOWN, outcomesIn, sawQuestion, scoreIn, scoreSummaries } from './outcomes.ts';
 import { sheetLinkFrom } from './sheetLink.ts';
 import { blobMime, blobSize } from './spaces.ts';
+import { scoreName, scoreText } from './walk.ts';
 
 // The Responses tab: how many people answered, a Summary of every question
 // (a bar chart for choices, the answers for text), each response on its own,
@@ -284,6 +285,25 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
       card.append(barChart('Endings people reached', reached));
       body.append(card);
     }
+    for (const { score, count, average, lowest, highest } of scoreSummaries(settings, shown)) {
+      const card = document.createElement('section');
+      card.className = 'form-card form-summary';
+      card.dataset.resultsScore = score.id;
+      const plain = { ...score, outOf: false };
+      card.innerHTML = `<h3 class="form-summary__title">${esc(scoreName(score))}</h3><p class="form-summary__meta">${plural(count, 'response')}</p>
+        <dl class="form-stats">${[['Average', average], ['Lowest', lowest], ['Highest', highest]].map(([name, value]) => `<div><dt>${name}</dt><dd>${esc(scoreText(plain, value as number))}</dd></div>`).join('')}</dl>`;
+      body.append(card);
+    }
+    for (const name of settings.linkValues || []) {
+      const counts = linkCounts(name, shown);
+      if (!counts) continue;
+      const card = document.createElement('section');
+      card.className = 'form-card form-summary';
+      card.dataset.resultsLink = name;
+      card.innerHTML = `<h3 class="form-summary__title">${esc(name)}</h3><p class="form-summary__meta">From the link, in ${plural(counts.answered, 'response')}</p>`;
+      card.append(barChart(`Values of ${name}`, { ...counts, answered: shown.length }));
+      body.append(card);
+    }
     for (const item of items) {
       if (!isQuestion(item)) continue;
       const card = document.createElement('section');
@@ -351,13 +371,17 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
     const person = who(response.did);
     const { items, settings } = ctx.state();
     const outcomes = outcomesIn(items, settings);
+    const extras = [
+      ...(settings.scores || []).flatMap((score) => { const got = scoreIn(response, score); return got ? [[scoreName(score), scoreText(score, got.value, got.max)]] : []; }),
+      ...(response.linkValues || []).map(({ name, value }) => [name, value]),
+    ];
     const head = document.createElement('div');
     head.className = 'form-card form-person';
     const edited = (Date.parse(response.updatedAt) || 0) - (Date.parse(response.createdAt) || 0) > 60_000;
     head.innerHTML = `
       ${person.avatar ? `<img src="${esc(person.avatar)}" alt="">` : '<i class="fa-solid fa-circle-user" aria-hidden="true"></i>'}
       <span><strong>${esc(person.name)}</strong>${person.name !== person.handle ? ` <span class="form-person__handle">${esc(person.handle)}</span>` : ''}<br>
-      <small>Submitted ${esc(when(response.createdAt))}${edited ? ` · edited ${esc(when(response.updatedAt))}` : ''}</small>${response.outcome ? `<br><small data-results-path>${esc(outcomes.path(response))} · ${esc(outcomes.ending(response))}</small>` : ''}</span>`;
+      <small>Submitted ${esc(when(response.createdAt))}${edited ? ` · edited ${esc(when(response.updatedAt))}` : ''}</small>${hasRoutes(settings, [response]) ? `<br><small data-results-path>${esc(outcomes.path(response))} · ${esc(outcomes.ending(response))}</small>` : ''}${extras.length ? `<br><small data-results-extras>${extras.map(([name, value]) => `${esc(name)}: ${esc(value)}`).join(' · ')}</small>` : ''}</span>`;
     body.append(head);
 
     for (const item of items) {

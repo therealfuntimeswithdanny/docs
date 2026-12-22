@@ -4,7 +4,7 @@ import type { ImageUrl } from './lookView.ts';
 import { typedLink } from './look.ts';
 import { DEFAULT_ENDING, type Ending, LOGIC_MAX } from './logic.ts';
 import { type FormSettings, newItemId } from './model.ts';
-import { endingName, type Plan } from './walk.ts';
+import { endingName, type Plan, scoreName } from './walk.ts';
 
 // The endings, as cards after the last page of the Questions tab. The default
 // one is always there: its heading, message and confetti are settings, wired
@@ -70,6 +70,7 @@ export function mountEndings({ box, settings, on, plan, changed, upload, imageUr
         <label class="form-edit-rules__grow" data-ending-alt-field hidden>Alt text <input type="text" class="form-field" data-ending-alt placeholder="Describe the image for people who can't see it"></label>
         <input type="file" accept="image/*" data-ending-file hidden>
       </div>
+      <div data-ending-scores></div>
       <label class="form-switch"><input type="checkbox" data-ending-copy><span class="form-switch__text"><strong>Show people their answers</strong><small>Lists what they answered, for them to keep.</small></span></label>`;
     const $ = <T extends HTMLElement = HTMLInputElement>(selector: string) => part.querySelector<T>(selector)!;
 
@@ -124,6 +125,24 @@ export function mountEndings({ box, settings, on, plan, changed, upload, imageUr
     alt.value = ending?.alt ?? '';
     alt.addEventListener('input', () => set(id, 'alt', alt.value));
     showImage();
+
+    $<HTMLElement>('[data-ending-scores]').append(...(settings().scores ?? []).map((score) => {
+      const row = document.createElement('label');
+      row.className = 'form-switch';
+      row.innerHTML = '<input type="checkbox"><span class="form-switch__text"><strong></strong></span>';
+      row.querySelector('strong')!.textContent = `Show “${scoreName(score)}”`;
+      const check = row.querySelector('input')!;
+      check.dataset.endingScore = score.id;
+      check.checked = Boolean(ending?.scores?.includes(score.id));
+      check.addEventListener('change', () => {
+        // In the order the form has them.
+        const now = new Set(stored(id)?.scores);
+        if (check.checked) now.add(score.id); else now.delete(score.id);
+        const next = (settings().scores ?? []).flatMap((other) => (now.has(other.id) ? [other.id] : []));
+        set(id, 'scores', next.length ? next : undefined);
+      });
+      return row;
+    }));
 
     const copy = $('[data-ending-copy]');
     copy.checked = Boolean(ending?.copy);

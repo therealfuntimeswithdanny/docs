@@ -1,10 +1,15 @@
 import { draftEscapeHtml as esc } from '../html.ts';
 import { type Action, type Condition, DEFAULT_ENDING, LOGIC_MAX, type Op, OTHER, type Rule } from './logic.ts';
 import { type FormItem, type FormSettings, isQuestion, newItemId, optionIdsOf } from './model.ts';
-import { endingName, itemName, type Kind, kindOf, logicPages, opsFor, opText, pageName, type Plan, planOf, ruleText, TODAY } from './walk.ts';
+import { mountScores } from './scoresEditor.ts';
+import {
+  endingName, itemName, type Kind, kindOf, LINK_OPS, linkOpText, logicPages, needsValue, opsFor, opText, pageName, type Plan, planOf, questionsAsked, ruleText,
+  SCORE_OPS, scoreName, TODAY,
+} from './walk.ts';
 
 // The Logic panel, beside the Questions tab: every rule in the form in words,
-// one open at a time to change it. Rules save as they're changed, like
+// one open at a time to change it, then its scores and the values its link can
+// carry (scoresEditor.ts). Rules save as they're changed, like
 // everything else in the editor, and an unfinished one does nothing until it's
 // finished (see walk.ts).
 
@@ -12,8 +17,9 @@ export type LogicPanelOptions = {
   panel: HTMLElement;
   items: () => FormItem[];
   settings: () => FormSettings;
-  // A rule changed: save it, and show it on the questions.
-  changed: () => void;
+  // A rule changed: save it, and show it on the questions. `scores` when the
+  // form's scores did, which its endings and score items name.
+  changed: (scores?: boolean) => void;
   // Makes an ending, and returns its id.
   newEnding: () => string | undefined;
   onClose: () => void;
@@ -24,6 +30,7 @@ export type LogicPanel = {
   // Starts a rule, about a question if one is given.
   start: (question?: string) => void;
   open: (rule: string) => void;
+  openScore: (score: string) => void;
   // Forgets a rule that was started and never touched.
   tidy: () => void;
 };
@@ -45,7 +52,8 @@ export function mountLogicPanel({ panel, items, settings, changed, newEnding, on
       <button type="button" class="doc-bar__icon" data-logic-close title="Close" aria-label="Close logic"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
     <p class="doc-side__hint">Rules change what people see, depending on what they answer. Anyone with the form's link could look them up, so don't keep secrets in them.</p>
     <p class="form-logic__add"><button type="button" class="button button--primary" data-logic-add><i class="fa-solid fa-plus" aria-hidden="true"></i> Add rule</button></p>
-    <div data-logic-list></div>`;
+    <div data-logic-list></div>
+    <div data-logic-scores></div>`;
   const listBox = panel.querySelector<HTMLElement>('[data-logic-list]')!;
   panel.querySelector('[data-logic-close]')!.addEventListener('click', onClose);
   panel.querySelector('[data-logic-add]')!.addEventListener('click', () => start());
@@ -72,6 +80,13 @@ export function mountLogicPanel({ panel, items, settings, changed, newEnding, on
 
   // --- Changing a rule ---
   const conditionFor = (item: FormItem | undefined): Condition => ({ ...(item ? { question: item.id } : {}), op: item ? opsFor(item)[0] : 'answered' });
+  // What a condition can be about has a letter for its kind before its id.
+  const subjectOf = ({ question, score, link }: Condition) => (score ? `s:${score}` : link ? `l:${link}` : question ? `q:${question}` : '');
+  const conditionAbout = (subject: string): Condition => {
+    const id = subject.slice(2);
+    if (subject.startsWith('s:')) return { score: id, op: 'gte' };
+    return subject.startsWith('l:') ? { link: id, op: 'is' } : conditionFor(items().find((item) => item.id === id));
+  };
 
   // Something typed: the words and the warning follow, and the fields stay.
   const typed = () => {
@@ -83,7 +98,7 @@ export function mountLogicPanel({ panel, items, settings, changed, newEnding, on
     changed();
   };
   const describe = (li: HTMLElement, rule: Rule) => {
-    li.querySelector('[data-rule-text]')!.textContent = ruleText(rule, plan, items());
+    li.querySelector('[data-rule-text]')!.textContent = ruleText(rule, plan);
     const problem = problemOf(rule.id);
     const note = li.querySelector<HTMLElement>('[data-rule-problem]')!;
     note.hidden = !problem;
@@ -121,40 +136,45 @@ export function mountLogicPanel({ panel, items, settings, changed, newEnding, on
     const item = items().find((entry) => entry.id === condition.question && isQuestion(entry));
     const questions = logicPages(items()).map((page) => {
       const asked = page.items.filter(isQuestion);
-      return asked.length ? `<optgroup label="${esc(pageName(page))}">${asked.map((entry) => option(entry.id, itemName(entry))).join('')}</optgroup>` : '';
+      return asked.length ? `<optgroup label="${esc(pageName(page))}">${asked.map((entry) => option(`q:${entry.id}`, itemName(entry))).join('')}</optgroup>` : '';
     }).join('');
-    const ops = item ? opsFor(item) : [];
+    const others = (label: string, options: string[]) => (options.length ? `<optgroup label="${label}">${options.join('')}</optgroup>` : '');
+    const subjects = questions + others('Scores', plan.scores.map((score) => option(`s:${score.id}`, scoreName(score)))) + others('From the link', plan.links.map((name) => option(`l:${name}`, name)));
+    const score = plan.scores.some(({ id }) => id === condition.score);
+    const link = condition.link !== undefined && plan.links.includes(condition.link);
+    const found = Boolean(item) || score || link;
+    const missing = condition.score ? 'Deleted score' : condition.link ? `${condition.link} (removed)` : condition.question ? 'Deleted question' : 'Choose a question';
+    const ops = item ? opsFor(item) : score ? SCORE_OPS.filter((op) => op !== 'top' || plan.scores.length > 1 || condition.op === 'top') : link ? LINK_OPS : [];
     const known = ops.includes(condition.op);
     row.innerHTML = `<legend class="visually-hidden">Condition ${index + 1}</legend>
       <div class="logic-condition__head"><span class="logic-condition__word">${index === 0 ? 'If' : rule.match === 'any' ? 'or' : 'and'}</span>
-        ${select('Question', 'question', `${item ? '' : `<option value="" selected>${condition.question ? 'Deleted question' : 'Choose a question'}</option>`}${questions}`, item?.id ?? '-')}
+        ${select('Question', 'question', `${found ? '' : `<option value="" selected>${esc(missing)}</option>`}${subjects}`, found ? subjectOf(condition) : '-')}
         <button type="button" class="form-icon-button" data-logic-drop title="Remove condition" aria-label="Remove condition ${index + 1}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
-      ${item ? select('Condition', 'op', `${known ? '' : '<option value="" selected>Choose a condition</option>'}${ops.map((op) => option(op, opText(op, item))).join('')}`, known ? condition.op : '-') : ''}
+      ${found ? select('Condition', 'op', `${known ? '' : '<option value="" selected>Choose a condition</option>'}${ops.map((op) => option(op, link ? linkOpText(op) : opText(op, item))).join('')}`, known ? condition.op : '-') : ''}
       <div data-logic-values></div>`;
 
     row.querySelector<HTMLSelectElement>('[data-logic-question]')!.addEventListener('change', (event) => {
-      const next = items().find((entry) => entry.id === (event.target as HTMLSelectElement).value);
-      rule.when[index] = conditionFor(next);
+      rule.when[index] = conditionAbout((event.target as HTMLSelectElement).value);
       reshape(`[data-condition="${index}"] [data-logic-question]`);
     });
     row.querySelector<HTMLSelectElement>('[data-logic-op]')?.addEventListener('change', (event) => {
-      const { question, options, text, value } = condition;
+      const { question, score: about, link: carried, options, text, value } = condition;
       const op = (event.target as HTMLSelectElement).value as Op;
       // What was chosen stays when the new condition can use it.
-      rule.when[index] = { question, op, ...(options ? { options } : {}), ...(text ? { text } : {}), ...(value !== undefined ? { value } : {}) };
+      rule.when[index] = { ...(about ? { score: about } : carried ? { link: carried } : { question }), op, ...(options ? { options } : {}), ...(text ? { text } : {}), ...(value !== undefined ? { value } : {}) };
       reshape(`[data-condition="${index}"] [data-logic-op]`);
     });
     row.querySelector('[data-logic-drop]')!.addEventListener('click', () => {
       rule.when.splice(index, 1);
       reshape(rule.when.length ? `[data-condition="${Math.max(0, index - 1)}"] [data-logic-question]` : '[data-logic-more]');
     });
-    if (item && known && condition.op !== 'answered' && condition.op !== 'blank') wireValues(row.querySelector<HTMLElement>('[data-logic-values]')!, condition, item, index);
+    if (found && known && needsValue(condition.op)) wireValues(row.querySelector<HTMLElement>('[data-logic-values]')!, condition, item, index);
     return row;
   };
 
-  const wireValues = (box: HTMLElement, condition: Condition, item: FormItem, index: number) => {
-    const kind = kindOf(item);
-    if (kind === 'options') {
+  const wireValues = (box: HTMLElement, condition: Condition, item: FormItem | undefined, index: number) => {
+    const kind = item ? kindOf(item) : condition.score ? 'number' : 'text';
+    if (item && kind === 'options') {
       box.className = 'logic-options';
       const entries = [...(item.options || []).map((name, i) => ({ name, id: item.optionIds?.[i], i })), ...(item.other ? [{ name: 'Other', id: OTHER, i: -1 }] : [])];
       for (const { name, id, i } of entries) {
@@ -243,7 +263,7 @@ export function mountLogicPanel({ panel, items, settings, changed, newEnding, on
       const known = plan.endings.some((ending) => ending.id === rule.ending);
       return select('Ending', 'target', `${known ? '' : `<option value="" selected>${rule.ending ? 'Deleted ending' : 'Choose an ending'}</option>`}${plan.endings.map((ending) => option(`e:${ending.id}`, endingName(plan.endings, ending.id))).join('')}${option(NEW_ENDING, 'New ending…')}`, `e:${rule.ending}`);
     }
-    const last = Math.max(-1, ...rule.when.map((condition) => pages.findIndex((page) => page.items.some((item) => item.id === condition.question))));
+    const last = Math.max(0, ...questionsAsked(rule, plan.scores).map((id) => pages.findIndex((page) => page.items.some((item) => item.id === id))));
     const value = rule.ending !== undefined ? `e:${rule.ending}` : `p:${rule.page}`;
     const known = rule.ending !== undefined ? plan.endings.some((ending) => ending.id === rule.ending) : pages.some((page) => page.id === rule.page);
     const chosen = rule.page ?? rule.ending;
@@ -257,7 +277,7 @@ export function mountLogicPanel({ panel, items, settings, changed, newEnding, on
     box.className = 'logic-items';
     const all = items();
     const pages = logicPages(all);
-    const asked = rule.when.map((condition) => condition.question).filter((id): id is string => id !== undefined);
+    const asked = questionsAsked(rule, plan.scores);
     const order = (id: string) => all.findIndex((item) => item.id === id);
     const pageAt = (id: string) => pages.findIndex((page) => page.items.some((item) => item.id === id));
     // Only what comes after the questions it asks about can change.
@@ -439,6 +459,16 @@ export function mountLogicPanel({ panel, items, settings, changed, newEnding, on
     li?.scrollIntoView({ block: 'nearest' });
     li?.querySelector<HTMLElement>('[data-logic-question]')?.focus({ preventScroll: true });
   };
+  const scores = mountScores({
+    box: panel.querySelector<HTMLElement>('[data-logic-scores]')!,
+    items,
+    settings,
+    plan: () => planOf({ items: items(), settings: settings() }),
+    changed: (structure) => {
+      // Rules name scores and link values, and a new one can be asked about.
+      if (structure) { render(); changed(true); } else typed();
+    },
+  });
   const start = (question?: string) => {
     tidy();
     if (rules().length >= LOGIC_MAX.rules) return;
@@ -453,6 +483,7 @@ export function mountLogicPanel({ panel, items, settings, changed, newEnding, on
     open(rule.id);
   };
 
-  render();
-  return { refresh: render, start, open, tidy };
+  const refresh = () => { render(); scores.render(); };
+  refresh();
+  return { refresh, start, open, openScore: scores.open, tidy };
 }

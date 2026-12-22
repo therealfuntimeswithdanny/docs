@@ -1463,7 +1463,22 @@ body.has-look::before, body.has-look::after, .form-panel.has-watermark::after, .
 .form-copy dd.is-blank { color: var(--muted); }
 .form-why { align-items: baseline; background: var(--paper-deep); border: 1px dashed var(--line-strong); border-radius: var(--radius); color: var(--ink); display: flex; font-size: 14px; gap: 10px; margin: 0 0 12px; padding: 10px 14px; }
 
+.form-why--links { display: block; }
+.form-why--links legend { font-weight: 700; padding: 0 4px; }
+.form-why--links p { margin: 0 0 8px; }
+.form-why--links label, .form-send__values label { align-items: baseline; display: grid; gap: 10px; grid-template-columns: minmax(60px, auto) minmax(0, 1fr); }
+.form-fill__links { color: var(--muted); flex-basis: 100%; font-size: 13px; margin: 0; overflow-wrap: anywhere; }
+.form-score { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; margin: 0; }
+.form-score__name { font-weight: 600; }
+.form-score__value { font: 600 calc(22px * var(--form-scale, 1)) var(--heading-font); margin: 0; overflow-wrap: anywhere; }
+.form-scores { display: grid; gap: 6px; margin: 16px 0; }
+.form-stats { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 0; }
+.form-stats dt { color: var(--muted); font-size: 13px; }
+.form-stats dd { font: 600 22px var(--heading-font); margin: 0; }
+
 /* Logic on the Questions tab */
+.form-item__score { align-items: center; display: flex; gap: 8px; }
+.form-item__score select { background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--ink); font: 15px var(--ui-font); min-width: 0; padding: 7px 10px; }
 .form-item__logic { background: none; border: 0; border-radius: 999px; color: var(--muted); cursor: pointer; font: 600 14px var(--ui-font); padding: 7px 10px; }
 .form-item__logic:hover { background: var(--paper-deep); color: var(--ink); }
 .form-item__rules { display: grid; gap: 4px; list-style: none; margin: 14px 0 0; padding: 0; }
@@ -1519,6 +1534,22 @@ body.has-look::before, body.has-look::after, .form-panel.has-watermark::after, .
 .logic-values, .logic-date { align-items: center; display: flex; flex-wrap: wrap; gap: 6px; }
 .logic-date { flex: 1 1 100%; }
 .logic-date > * { flex: 1 1 110px; }
+/* Scores and link values, in the Logic panel */
+.logic-field { color: var(--muted); display: grid; font-size: 13px; gap: 4px; min-width: 0; }
+.logic-around { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
+.logic-part { border: 1px solid var(--line); border-radius: var(--radius); display: grid; gap: 6px; margin: 0 0 10px; min-width: 0; padding: 8px 10px 10px; position: relative; }
+.logic-part legend { font-size: 14px; font-weight: 600; max-width: calc(100% - 40px); overflow-wrap: anywhere; padding: 0 4px; }
+.logic-part > .form-icon-button { background: var(--paper); height: 26px; position: absolute; right: 6px; top: -22px; width: 26px; }
+.logic-worth { align-items: center; display: grid; font-size: 14px; gap: 8px; grid-template-columns: minmax(0, 1fr) 84px; overflow-wrap: anywhere; }
+.logic-worth--times { grid-template-columns: auto minmax(0, 1fr); }
+.logic-edit .logic-worth input[aria-invalid="true"] { border-color: var(--danger); }
+.logic-links { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 10px 0; padding: 0; }
+.logic-links:empty { display: none; }
+.logic-links__add { display: flex; gap: 8px; margin-top: 10px; }
+.logic-links__add input { background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--ink); flex: 1; font: 14px var(--ui-font); min-width: 0; padding: 7px 10px; }
+.form-send__values { border: 1px solid var(--line); border-radius: var(--radius); display: grid; gap: 8px; margin: 0 0 14px; padding: 8px 12px 12px; }
+.form-send__values p { margin: 0; }
+.form-send__values small { font-weight: 400; }
 .form-send__problems { background: var(--paper-deep); border-left: 4px solid var(--danger); border-radius: var(--radius); font-size: 14px; margin: 0 0 16px; padding: 12px 14px; }
 .form-send__problems p { margin: 0; }
 .form-send__problems ul { margin: 8px 0; padding-left: 20px; }

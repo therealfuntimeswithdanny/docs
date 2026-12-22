@@ -1,6 +1,7 @@
 import type { ImageUrl } from './lookView.ts';
-import type { Ending } from './logic.ts';
-import { type Answer, answerText, type FormItem, isQuestion } from './model.ts';
+import { type Ending, numberFrom, type Outcome } from './logic.ts';
+import { type Answer, answerText, type FormItem, type FormSettings, isQuestion } from './model.ts';
+import { scoreName, scoreText } from './walk.ts';
 
 // What people see at the end of a form: after sending it, when a form turns
 // them away, when they come back to a form they answered, and when its owner
@@ -10,9 +11,9 @@ export const endingHeading = (ending: Ending) => ending.heading?.trim() || (endi
 export const endingMessage = (ending: Ending) => ending.message?.trim() ? ending.message : ending.unsaved ? '' : 'Your response has been recorded.';
 
 // An ending with something on it besides its words.
-export const hasExtras = (ending: Ending) => Boolean(ending.image || ending.button || ending.copy);
+export const hasExtras = (ending: Ending) => Boolean(ending.image || ending.button || ending.copy || ending.scores);
 
-export type Answered = { items: FormItem[]; answers: Map<string, Answer>; seen?: string[] };
+export type Answered = { items: FormItem[]; answers: Map<string, Answer>; seen?: string[]; scores?: Outcome['scores']; settings?: FormSettings };
 
 const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string) => {
   const made = document.createElement(tag);
@@ -32,6 +33,22 @@ function linkButton({ label, url }: NonNullable<Ending['button']>): HTMLElement 
   icon.setAttribute('aria-hidden', 'true');
   link.append(element('span', '', label || 'Continue'), element('small', '', new URL(url).host.replace(/^www\./, '')), icon);
   return link;
+}
+
+// What they scored, in the form's own words.
+function scoreList(ending: Ending, { scores = [], settings }: Answered): HTMLElement | undefined {
+  const lines = (settings?.scores || []).flatMap((score) => {
+    const got = ending.scores?.includes(score.id) ? scores.find(({ id }) => id === score.id) : undefined;
+    return got ? [{ name: scoreName(score), text: scoreText(score, numberFrom(got.value) ?? 0, numberFrom(got.max)) }] : [];
+  });
+  if (!lines.length) return undefined;
+  const list = element('dl', 'form-scores');
+  for (const { name, text } of lines) {
+    const line = element('div', 'form-score');
+    line.append(element('dt', 'form-score__name', name), element('dd', 'form-score__value', text));
+    list.append(line);
+  }
+  return list;
 }
 
 function answersCopy({ items, answers, seen }: Answered): HTMLElement {
@@ -63,6 +80,8 @@ export function endingBody(ending: Ending, imageUrl: ImageUrl, answered?: Answer
   }
   const message = endingMessage(ending);
   if (message) body.append(element('p', 'form-fill__text', message));
+  const scores = answered && scoreList(ending, answered);
+  if (scores) body.append(scores);
   if (ending.unsaved) body.append(element('p', 'form-ending__note', 'Your answers weren’t sent or saved.'));
   if (ending.button) { const row = element('p', 'form-ending__go'); row.append(linkButton(ending.button)); body.append(row); }
   if (ending.copy && answered) body.append(answersCopy(answered));

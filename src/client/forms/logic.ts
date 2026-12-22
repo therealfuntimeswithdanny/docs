@@ -1,5 +1,5 @@
-// The logic of a form, as stored: its rules, where each page leads, and its
-// endings. All of it is in the form's `settings`, so it goes wherever they go:
+// The logic of a form, as stored: its rules, where each page leads, its
+// endings, its scores and the values its link can carry. All of it is in the form's `settings`, so it goes wherever they go:
 // the form, the questions people see, templates and copies.
 //
 // This only reads and writes the shapes. What a rule does is in walk.ts.
@@ -17,9 +17,13 @@ export type Op =
   | 'answered' | 'blank'
   | 'any' | 'all' | 'none' // options
   | 'has' | 'lacks' | 'is' // text
-  | 'eq' | 'gt' | 'lt' | 'gte' | 'lte' | 'between'; // numbers, dates and times
+  | 'eq' | 'gt' | 'lt' | 'gte' | 'lte' | 'between' // numbers, dates and times
+  | 'top'; // scores
 export type Condition = {
+  // What it's about: a question, a score or a value from the link.
   question?: string;
+  score?: string;
+  link?: string;
   op: Op;
   // Option ids, for any, all and none.
   options?: string[];
@@ -56,13 +60,37 @@ export type Ending = {
   button?: { label?: string; url: string };
   // Shows people what they answered.
   copy?: boolean;
+  // The scores it shows, by id.
+  scores?: string[];
   // Turns people away: nothing is sent.
   unsaved?: boolean;
 };
 
-export const LOGIC_MAX = { rules: 200, conditions: 20, phrases: 50, phrase: 500, options: 200, items: 300, endings: 30, heading: 200, message: 5000, label: 60 };
+// Points or money that answers add up to. Every number is kept as text, since
+// records on a PDS can't hold one with decimals.
+export type Score = {
+  id: string;
+  name: string;
+  // Written around the number, such as "$" and " points".
+  before?: string;
+  after?: string;
+  // Also says the highest score there was to get.
+  outOf?: boolean;
+  parts: ScorePart[];
+};
+export type ScorePart = {
+  question: string;
+  // For a choice: what each option is worth, by its id.
+  points?: Record<string, string>;
+  // For a number: what each 1 is worth.
+  each?: string;
+  // A number question to multiply it by.
+  times?: string;
+};
 
-const OPS = new Set<string>(['answered', 'blank', 'any', 'all', 'none', 'has', 'lacks', 'is', 'eq', 'gt', 'lt', 'gte', 'lte', 'between']);
+export const LOGIC_MAX = { rules: 200, conditions: 20, phrases: 50, phrase: 500, options: 200, items: 300, endings: 30, heading: 200, message: 5000, label: 60, scores: 20, parts: 100, name: 60, around: 20, links: 20, link: 500 };
+
+const OPS = new Set<string>(['answered', 'blank', 'any', 'all', 'none', 'has', 'lacks', 'is', 'eq', 'gt', 'lt', 'gte', 'lte', 'between', 'top']);
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const list = (value: unknown, max: number) => (Array.isArray(value) ? value.slice(0, max) : []);
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : undefined);
@@ -70,6 +98,63 @@ const id = (value: unknown) => (typeof value === 'string' && /^@?[a-zA-Z0-9_-]{1
 const ids = (value: unknown, max: number) => [...new Set(list(value, max).flatMap((entry) => id(entry) ?? []))];
 // Leaves out what's undefined, so what is stored is only what is set.
 const tidy = <T extends object>(value: T): T => Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
+
+// A number as people type it, or undefined. Half-typed ones are dropped.
+export const numberFrom = (value: unknown): number | undefined => {
+  const typed = typeof value === 'string' ? value.trim().replace(',', '.') : '';
+  return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(typed) && typed.length <= 20 ? Number(typed) : undefined;
+};
+const numberText = (value: unknown) => (numberFrom(value) === undefined ? undefined : (value as string).trim());
+
+// --- Values the form's link can carry (?source=newsletter) ---
+// Signing in and the app itself use these in addresses.
+const TAKEN = new Set(['code', 'state', 'iss', 'error', 'error_description', 'error_uri', 'response', 'view', 'tab', 'next', 'redirecturl', 'authtype', '__proto__', 'constructor']);
+export const linkName = (value: unknown) =>
+  (typeof value === 'string' && /^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,39}$/.test(value) && !TAKEN.has(value.toLowerCase()) ? value : undefined);
+// Undefined for a form whose link carries nothing.
+export function linkNamesFrom(value: unknown): string[] | undefined {
+  const names = [...new Set(list(value, LOGIC_MAX.links).flatMap((name) => linkName(name) ?? []))];
+  return names.length ? names : undefined;
+}
+export type LinkValue = { name: string; value: string };
+export const linkValuesFrom = (value: unknown): LinkValue[] => unique(list(value, LOGIC_MAX.links).map((raw) => {
+  const name = isObject(raw) ? linkName(raw.name) : undefined;
+  const carried = isObject(raw) ? text(raw.value, LOGIC_MAX.link)?.trim() : undefined;
+  return name && carried ? { name, value: carried } : undefined;
+}), ({ name }) => name);
+// What an address carries for a form: only the names it asks for.
+export function linkValuesIn(names: string[] | undefined, search: string): LinkValue[] {
+  const params = new URLSearchParams(search);
+  return linkValuesFrom((names || []).map((name) => ({ name, value: params.get(name) })));
+}
+
+// --- Scores ---
+function partFrom(raw: unknown): ScorePart | undefined {
+  const question = isObject(raw) ? id(raw.question) : undefined;
+  if (!question) return undefined;
+  const { points, each, times } = raw as Record<string, unknown>;
+  const worth = isObject(points) ? Object.entries(points).slice(0, LOGIC_MAX.options + 1).flatMap(([option, value]) => {
+    const amount = numberText(value);
+    return id(option) && amount !== undefined ? [[option, amount] as const] : [];
+  }) : undefined;
+  return tidy<ScorePart>({ question, points: worth && Object.fromEntries(worth), each: numberText(each), times: id(times) });
+}
+export function scoresFrom(value: unknown): Score[] | undefined {
+  const scores = unique(list(value, LOGIC_MAX.scores).map((raw): Score | undefined => {
+    const score = isObject(raw) ? id(raw.id) : undefined;
+    if (!score || score.startsWith('@')) return undefined;
+    const { name, before, after, outOf, parts } = raw as Record<string, unknown>;
+    return tidy<Score>({
+      id: score,
+      name: text(name, LOGIC_MAX.name) ?? '',
+      before: text(before, LOGIC_MAX.around) || undefined,
+      after: text(after, LOGIC_MAX.around) || undefined,
+      outOf: outOf === true ? true : undefined,
+      parts: unique(list(parts, LOGIC_MAX.parts).map(partFrom), (part) => part.question),
+    });
+  }), (score) => score.id);
+  return scores.length ? scores : undefined;
+}
 
 const targetFrom = (raw: Record<string, unknown>): Target => {
   const page = id(raw.page);
@@ -80,6 +165,8 @@ function conditionFrom(raw: unknown): Condition | undefined {
   if (!isObject(raw) || typeof raw.op !== 'string' || !OPS.has(raw.op)) return undefined;
   return tidy<Condition>({
     question: id(raw.question),
+    score: id(raw.score),
+    link: linkName(raw.link),
     op: raw.op as Op,
     options: Array.isArray(raw.options) ? ids(raw.options, LOGIC_MAX.options) : undefined,
     text: Array.isArray(raw.text) ? list(raw.text, LOGIC_MAX.phrases).flatMap((entry) => text(entry, LOGIC_MAX.phrase) ?? []) : undefined,
@@ -144,6 +231,7 @@ function endingFrom(raw: unknown): Ending | undefined {
     alt: text(raw.alt, 2000) || undefined,
     button: url ? tidy({ label: text((raw.button as { label?: unknown }).label, LOGIC_MAX.label)?.trim() || undefined, url }) : undefined,
     copy: raw.copy === true ? true : undefined,
+    scores: ids(raw.scores, LOGIC_MAX.scores).length ? ids(raw.scores, LOGIC_MAX.scores) : undefined,
     unsaved: own && raw.unsaved === true ? true : undefined,
   });
   // The default ending always exists, so an entry with nothing more isn't kept.
@@ -179,9 +267,16 @@ export type Outcome = {
   path: string[];
   // The questions they were shown.
   seen: string[];
+  // What they scored, and the most there was to get when that can be said.
+  scores?: Array<{ id: string; value: string; max?: string }>;
 };
 export function outcomeFrom(value: unknown): Outcome | undefined {
   if (!isObject(value)) return undefined;
   const ending = id(value.ending);
-  return ending ? { ending, path: ids(value.path, LOGIC_MAX.items), seen: ids(value.seen, LOGIC_MAX.items) } : undefined;
+  const scores = unique(list(value.scores, LOGIC_MAX.scores).map((raw) => {
+    const score = isObject(raw) ? id(raw.id) : undefined;
+    const got = isObject(raw) ? numberText(raw.value) : undefined;
+    return score && got !== undefined ? tidy({ id: score, value: got, max: numberText((raw as { max?: unknown }).max) }) : undefined;
+  }), (score) => score.id);
+  return ending ? { ending, path: ids(value.path, LOGIC_MAX.items), seen: ids(value.seen, LOGIC_MAX.items), ...(scores.length ? { scores } : {}) } : undefined;
 }

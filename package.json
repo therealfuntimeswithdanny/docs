@@ -12,6 +12,7 @@
     "lex": "lex build --lexicons ./lexicons --out ./src/client/lexicons --clear --import-ext .ts --index-file",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",
     "test": "node --test \"test/**/*.test.ts\"",
+    "test:browser": "node test/browser/index.mjs",
     "publish-lexicons": "node scripts/publish-lexicons.mjs",
     "screenshots": "node scripts/screenshots.mjs",
     "og-images": "node scripts/og-images.mjs",

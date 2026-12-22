@@ -357,6 +357,7 @@ Other scripts:
 
 - `npm run typecheck`: TypeScript for the client and the Worker
 - `npm test`: unit tests (`node:test`)
+- `npm run test:browser`: opens the template pages in Chromium with a pretend PDS and a stand-in for signing in, so no account is used. Add names to run some (`npm run test:browser -- row blanks`). Needs `npx playwright install chromium` once; CI doesn't run it. Screenshots go in `test/browser/.out/`
 - `npm run build`: bundles the client into `dist/`
 - `npm run lex`: regenerates `src/client/lexicons/` from `lexicons/`
 - `npm run screenshots -- --post <bsky.app post link>`: retakes the landing page screenshots (light and dark) from the real editor with demo documents; needs `npx playwright install chromium` once. It then runs `npm run image-urls`
@@ -425,7 +426,7 @@ src/client/        browser app (every page starts in boot.ts)
 src/worker/        Cloudflare Worker (Hono); share.ts writes link previews
 src/shared/        code used by both
 lexicons/          lexicon definitions
-test/              unit tests
+test/              unit tests, and browser/ (templates in a real browser)
 ```
 
 ## License

@@ -1,22 +1,39 @@
+import { signInOutdated } from '../access.ts';
+import { signInAgain } from '../auth.ts';
+import { toast } from '../dialog.ts';
 import { currentSettings, saveSettings } from '../features.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
 import { errorMessage, type DocsStore } from '../store.ts';
-import { TEMPLATE_KINDS, type TemplateKind, templateFrom, templatePath, type Template } from '../../shared/templates.ts';
-import { useTemplate } from './actions.ts';
-import { TEMPLATE_FILES } from './view.ts';
+import {
+  changedSincePublished, TEMPLATE_KINDS, type TemplateKind, templateEditPath, templateFrom, templatePath, type Template,
+} from '../../shared/templates.ts';
+import {
+  askTemplateDetails, canSaveTemplates, confirmPublish, confirmUnpublish, deleteTemplate, publishTemplate, renameTemplate, showFailure, showPublicLink, useTemplate,
+} from './actions.ts';
+import { wireCardMenu } from './cardMenu.ts';
+import { emptyThumb, TEMPLATE_FILES } from './view.ts';
 
 // The Templates row above the list of documents, spreadsheets or forms (its
 // data-templates in the HTML says which): the person's own templates, newest
 // first, then the starters. Each card draws its picture here in the browser,
 // from the template itself; nothing about a private one is sent anywhere. It
-// loads apart from the files, so a problem here (someone who hasn't approved
-// the new permission yet, say) leaves the list alone.
+// loads apart from the files, so a problem here leaves the list alone.
+//
+// A closed row loads nothing until it's opened. An open one shows the starters
+// at once, since they come with the app, with empty cards in front holding the
+// places of the person's own.
 
-type Card = Pick<Template, 'title' | 'description' | 'body'> & { key: string; starter: boolean };
+type Rec = Record<string, unknown>;
+type Card = Pick<Template, 'title' | 'description' | 'body'> & { key: string };
+// `published` is the public copy: null when there isn't one, undefined until
+// that's known.
+type Own = { rkey: string; record: Rec; published?: Rec | null };
+
+const PLACES_MAX = 12;
 
 export async function mountTemplateRow(section: HTMLElement, store: DocsStore) {
   const kind = section.dataset.templates as TemplateKind;
-  const { noun } = TEMPLATE_KINDS[kind];
+  const { noun, share } = TEMPLATE_KINDS[kind];
   const { hide } = TEMPLATE_FILES[kind];
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => section.querySelector<T>(selector)!;
   const toggle = $<HTMLButtonElement>('[data-templates-toggle]');
@@ -24,24 +41,36 @@ export async function mountTemplateRow(section: HTMLElement, store: DocsStore) {
   const row = $('[data-templates-row]');
   const status = $('[data-templates-status]');
   const hint = $('[data-templates-hint]');
+  const outdated = $('[data-templates-outdated]');
+  const menuEl = $('[data-templates-menu]');
+  const menu = wireCardMenu(menuEl);
   const say = (text: string) => { status.textContent = text; status.hidden = !text; };
 
-  const show = (open: boolean) => {
-    toggle.setAttribute('aria-expanded', String(open));
-    body.hidden = !open;
+  // How many templates they had last time, to hold their places: without
+  // that the starters would jump aside just as someone presses one.
+  const countKey = `docs:template-count:${store.did}:${kind}`;
+  const lastCount = () => {
+    try { return Math.min(Math.max(Number(localStorage.getItem(countKey)) || 0, 0), PLACES_MAX); } catch { return 0; }
   };
-  show(!currentSettings()[hide]);
-  toggle.addEventListener('click', () => {
-    const open = toggle.getAttribute('aria-expanded') !== 'true';
-    show(open);
-    saveSettings(store, { ...currentSettings(), [hide]: !open }).catch((error) => {
-      // The row stays as they left it; it just won't be remembered.
-      if (open) say(`Couldn't save that this row is open: ${errorMessage(error)}`);
-    });
-  });
+  const countOwn = () => {
+    const count = row.querySelectorAll('[data-template-key]').length;
+    hint.hidden = count > 0;
+    try { localStorage.setItem(countKey, String(count)); } catch { /* best effort */ }
+  };
 
-  const view = await TEMPLATE_FILES[kind].view();
-  const cardFor = ({ key, title, description, body: contents, starter }: Card) => {
+  // --- Cards ---
+  const loadView = TEMPLATE_FILES[kind].view;
+  // A picture is drawn once its card is nearly in view.
+  const pictures = new WeakMap<Element, () => void>();
+  const watcher = new IntersectionObserver((entries) => {
+    for (const { isIntersecting, target } of entries) {
+      if (!isIntersecting) continue;
+      watcher.unobserve(target);
+      pictures.get(target)?.();
+    }
+  }, { root: row, rootMargin: '0px 360px' });
+
+  const cardFor = ({ key, title, description, body: contents }: Card, view: Awaited<ReturnType<typeof loadView>>) => {
     const item = document.createElement('li');
     item.className = 'template-card';
     item.innerHTML = `
@@ -53,9 +82,11 @@ export async function mountTemplateRow(section: HTMLElement, store: DocsStore) {
       </a>
       <span class="template-card__foot">
         <button type="button" class="template-card__use"><i class="fa-solid fa-plus" aria-hidden="true"></i> Use template</button>
-        ${starter ? '<span class="template-card__starter">Starter</span>' : ''}
       </span>`;
-    item.querySelector('.template-card__link')!.prepend(view.thumb({ title, body: contents }, (cid) => store.imageUrl(cid)));
+    const place = emptyThumb(kind);
+    item.querySelector('.template-card__link')!.prepend(place);
+    pictures.set(item, () => place.replaceWith(view.thumb({ title, body: contents }, (cid) => store.imageUrl(cid))));
+    watcher.observe(item);
     const name = item.querySelector<HTMLElement>('.template-card__name')!;
     name.textContent = title;
     name.title = title;
@@ -75,23 +106,199 @@ export async function mountTemplateRow(section: HTMLElement, store: DocsStore) {
     return item;
   };
 
-  const starters: Card[] = view.starters.map(({ id, ...rest }) => ({ ...rest, key: id, starter: true }));
+  const placeholder = () => {
+    const item = document.createElement('li');
+    item.className = 'template-card template-card--loading';
+    item.setAttribute('aria-hidden', 'true');
+    item.append(emptyThumb(kind));
+    return item;
+  };
+
+  // --- The person's own ---
+  const isChanged = (own: Own) => Boolean(own.published && changedSincePublished(own.record, own.published));
+
+  const ownCard = (own: Own, view: Awaited<ReturnType<typeof loadView>>): HTMLElement => {
+    const template = templateFrom(kind, own.record);
+    const item = cardFor({ ...template, key: own.rkey }, view);
+    item.dataset.templateKey = own.rkey;
+    const badge = document.createElement('span');
+    badge.className = 'template-card__badge';
+    item.querySelector('.template-card__text')!.before(badge);
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'template-card__more';
+    more.title = 'More';
+    more.setAttribute('aria-label', `More for ${template.title}`);
+    more.setAttribute('aria-haspopup', 'menu');
+    more.setAttribute('aria-expanded', 'false');
+    more.innerHTML = '<i class="fa-solid fa-ellipsis" aria-hidden="true"></i>';
+    item.querySelector('.template-card__foot')!.append(more);
+
+    const showState = () => {
+      badge.hidden = !own.published;
+      badge.classList.toggle('is-changed', isChanged(own));
+      badge.title = isChanged(own) ? 'You\'ve changed this since you published it. The public one stays as it was until you update it.' : 'Anyone with the link can see the public copy of this template and use it.';
+      badge.innerHTML = `<i class="fa-solid fa-earth-americas" aria-hidden="true"></i> ${isChanged(own) ? 'Unpublished changes' : 'Public'}`;
+      if (menu.isFor(more)) showItems();
+    };
+    const showItems = () => {
+      const visible: Record<string, boolean> = {
+        publish: !own.published, update: isChanged(own), link: Boolean(own.published), unpublish: Boolean(own.published),
+      };
+      menuEl.querySelectorAll<HTMLElement>('[data-card-show]').forEach((element) => { element.hidden = !visible[element.dataset.cardShow!]; });
+      menuEl.querySelector<HTMLAnchorElement>('[data-card-action="edit"]')!.href = templateEditPath(kind, own.rkey);
+    };
+
+    // Draws the card again after a change, leaving focus where it was.
+    const redraw = () => {
+      const focused = item.contains(document.activeElement);
+      const next = ownCard(own, view);
+      item.replaceWith(next);
+      if (focused || document.activeElement === document.body) next.querySelector<HTMLElement>('.template-card__more')!.focus({ preventScroll: true });
+    };
+
+    // One thing at a time. The card is dimmed while something is happening.
+    let busy = false;
+    const attempt = async (failed: string, work: () => Promise<void>) => {
+      busy = true;
+      try {
+        await work();
+      } catch (error) {
+        item.classList.remove('is-busy');
+        await showFailure(store, error, failed);
+      } finally {
+        busy = false;
+        item.classList.remove('is-busy');
+      }
+    };
+    const working = () => { item.classList.add('is-busy'); };
+    const publish = async () => {
+      working();
+      Object.assign(own, await publishTemplate(store, kind, own.rkey));
+      redraw();
+    };
+    const actions: Record<string, () => Promise<void> | void> = {
+      details: () => attempt('Your changes weren\'t saved', async () => {
+        const details = await askTemplateDetails(template, { title: 'Name and description', message: `New ${noun}s made from this template start with its name.`, confirmLabel: 'Save' });
+        if (!details) return;
+        working();
+        own.record = await renameTemplate(store, kind, own.rkey, details);
+        redraw();
+      }),
+      publish: () => attempt('Your template wasn\'t published', async () => {
+        if (!await canSaveTemplates(store, kind) || !await confirmPublish(kind, template.title)) return;
+        await publish();
+        await showPublicLink(kind, store.did, own.rkey);
+      }),
+      update: () => attempt('The public template wasn\'t updated', async () => {
+        await publish();
+        toast('The public template is up to date.');
+      }),
+      link: () => showPublicLink(kind, store.did, own.rkey),
+      unpublish: () => attempt('Your template is still public', async () => {
+        if (!await confirmUnpublish(kind, template.title)) return;
+        working();
+        await store.deleteShare(own.rkey, share);
+        own.published = null;
+        showState();
+        toast('Unpublished. The public record was deleted.');
+      }),
+      delete: () => attempt('Your template wasn\'t deleted', async () => {
+        if (!await deleteTemplate(store, kind, own.rkey, template.title, async () => working())) return;
+        const beside = item.nextElementSibling ?? item.previousElementSibling;
+        item.remove();
+        countOwn();
+        (beside?.querySelector<HTMLElement>('.template-card__link') ?? toggle).focus({ preventScroll: true });
+        toast('Template deleted.');
+      }),
+    };
+    more.addEventListener('click', () => {
+      if (menu.isFor(more)) { menu.close(); return; }
+      if (busy) return;
+      showItems();
+      menu.open(more, (action) => void actions[action]?.());
+      // The list of public ones didn't load: ask about just this one.
+      if (own.published === undefined) {
+        store.getShare(own.rkey, share).then((found) => { own.published = found ?? null; showState(); }, () => { /* still not known */ });
+      }
+    });
+    showState();
+    states.set(own, showState);
+    return item;
+  };
+  const states = new WeakMap<Own, () => void>();
+
+  // --- Loading ---
+  let run = 0;
   const load = async () => {
+    run += 1;
+    const current = run;
+    const first = current === 1;
+    say('');
+    // Asked for before the pictures' code arrives, so neither waits for the other.
+    const listing = store.listTemplates(kind);
+    listing.catch(() => { /* dealt with below */ });
+    void signInOutdated(store, kind).then((is) => { outdated.hidden = !is; });
+    if (first) row.replaceChildren(...Array.from({ length: lastCount() }, placeholder));
     try {
-      const records = await store.listTemplates(kind);
-      const own = records.map(({ rkey, value }) => ({ ...templateFrom(kind, value), key: rkey, starter: false }))
-        .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
-      row.replaceChildren(...[...own, ...starters].map(cardFor));
-      hint.hidden = own.length > 0;
-      say('');
+      const view = await loadView();
+      if (first) {
+        row.append(...view.starters.map(({ id, ...rest }) => {
+          const card = cardFor({ ...rest, key: id }, view);
+          card.querySelector('.template-card__foot')!.insertAdjacentHTML('beforeend', '<span class="template-card__starter">Starter</span>');
+          return card;
+        }));
+      }
+      const own: Own[] = (await listing).map(({ rkey, value }) => ({ rkey, record: value }));
+      if (current !== run) return;
+      const date = ({ record }: Own) => Date.parse(templateFrom(kind, record).updatedAt) || 0;
+      const cards = own.sort((a, b) => date(b) - date(a)).map((one) => ownCard(one, view));
+      row.querySelectorAll('[data-template-key], .template-card--loading').forEach((card) => card.remove());
+      row.prepend(...cards);
+      countOwn();
+      if (!own.length) return;
+      // Which are public only adds to the cards, so it comes last, and not
+      // knowing doesn't matter much.
+      const shares = await store.listShares(share).catch(() => undefined);
+      if (!shares || current !== run) return;
+      for (const one of own) {
+        // Published or unpublished meanwhile, from its menu.
+        if (one.published !== undefined) continue;
+        one.published = shares.get(one.rkey) ?? null;
+        states.get(one)?.();
+      }
     } catch (error) {
-      row.replaceChildren(...starters.map(cardFor));
-      hint.hidden = true;
+      if (current !== run) return;
+      row.querySelectorAll('.template-card--loading').forEach((card) => card.remove());
       say(`Your templates couldn't load: ${errorMessage(error)}`);
     }
   };
+
+  // --- Opening and closing ---
+  const isOpen = () => toggle.getAttribute('aria-expanded') === 'true';
+  const show = (open: boolean) => {
+    toggle.setAttribute('aria-expanded', String(open));
+    body.hidden = !open;
+    if (open && !run) void load();
+  };
+  show(!currentSettings()[hide]);
+  toggle.addEventListener('click', () => {
+    const open = !isOpen();
+    menu.close();
+    show(open);
+    saveSettings(store, { ...currentSettings(), [hide]: !open }).catch((error) => {
+      // The row stays as they left it; it just won't be remembered.
+      if (open) say(`Couldn't save that this row is open: ${errorMessage(error)}`);
+    });
+  });
+  $<HTMLButtonElement>('[data-templates-signin]').addEventListener('click', () => {
+    signInAgain(store.did).catch((error) => say(`Couldn't sign in again: ${errorMessage(error)}`));
+  });
   // Coming back with the Back button: a template may have changed since, and
   // a card's button may still be off from being pressed.
-  window.addEventListener('pageshow', (event) => { if (event.persisted) void load(); });
-  return load();
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted || !run) return;
+    row.querySelectorAll<HTMLButtonElement>('.template-card__use').forEach((use) => { use.disabled = false; });
+    void load();
+  });
 }

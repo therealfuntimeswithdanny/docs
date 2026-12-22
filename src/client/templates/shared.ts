@@ -1,18 +1,20 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { hasDriveAccess, loadProfile } from '../auth.ts';
-import { featureOn, loadSettings, STAGES } from '../features.ts';
+import { featureOn, loadSettings, STAGES, turnOn } from '../features.ts';
 import { fillAvatars, pageText, showPart } from '../pageText.ts';
 import { loginPath } from '../routes.ts';
-import { DocsStore, errorMessage } from '../store.ts';
+import { DocsStore, errorMessage, PermissionError } from '../store.ts';
 import { cdnBlobUrl } from '../../shared/cdn.ts';
 import { publicBlobUrl } from '../../shared/share.ts';
 import { fetchSharedTemplate, sharedTemplatePath, TEMPLATE_KINDS, type TemplateKind, templatePath, type SharedTemplate } from '../../shared/templates.ts';
-import { confirmUnpublish, saveSharedTemplate, useSharedTemplate } from './actions.ts';
+import { canSaveTemplates, confirmUnpublish, saveSharedTemplate, showFailure, useSharedTemplate } from './actions.ts';
+import { rememberUse, takeUse } from './resume.ts';
 import { type BlobUrl, TEMPLATE_FILES } from './view.ts';
 
 // A published template, at /app/templates/{did}/{rkey} (and sheet-templates and
 // form-templates). Anyone can see it; making a file from it or saving it to
-// your own templates needs you to be signed in. With ?view=og it lays out as
+// your own templates needs you to be signed in. Someone who signs in from here
+// to use it comes back to it being made. With ?view=og it lays out as
 // the link preview card, which the Worker screenshots. Each kind has its own
 // page, which holds the text: public/app/shared-template.html,
 // shared-sheet-template.html and shared-form-template.html.
@@ -73,65 +75,87 @@ export async function mountSharedTemplate({ root, kind, did, rkey, session, og =
   // Someone signed in only to answer a form can't store documents yet, so
   // they get the same Sign in button as a visitor.
   const store = session && await hasDriveAccess(session) ? new DocsStore(session) : undefined;
-  $<HTMLAnchorElement>('[data-shared-signin]').href = loginPath(sharedTemplatePath(kind, did, rkey));
-  $('[data-shared-signin]').hidden = Boolean(store);
+  const path = sharedTemplatePath(kind, did, rkey);
+  const signIn = $<HTMLAnchorElement>('[data-shared-signin]');
+  signIn.href = loginPath(path);
+  signIn.hidden = Boolean(store);
+  // Before anything else, so it can only ever count once.
+  const carryOn = takeUse(path);
+  signIn.addEventListener('click', (event) => {
+    if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) rememberUse(path);
+  });
+  // Using a spreadsheet or form template turns on AT Sheets or AT Forms for
+  // someone who hasn't, so this says so first, before they sign in too.
+  const { feature } = TEMPLATE_FILES[kind];
+  const showAppNote = (show: boolean) => root.querySelectorAll<HTMLElement>('[data-template-app-note]').forEach((note) => {
+    note.hidden = !(show && feature && note.dataset.templateAppNote === STAGES[feature]);
+  });
+  showAppNote(!store);
   root.setAttribute('data-shared-ready', '');
   if (!store) return;
 
-  // A new spreadsheet or form only opens with AT Sheets or AT Forms turned
-  // on, so without it this says where to do that. Saved templates show up in
-  // the Templates row, so that has to be on too.
   await loadSettings(store);
-  const { feature } = TEMPLATE_FILES[kind];
-  const canOpen = !feature || featureOn(feature);
-  $('[data-template-use]').hidden = !canOpen;
-  if (!canOpen && STAGES[feature] !== 'off') $('[data-template-needs-app]').hidden = false;
+  const isOwner = store.did === did;
+  const showButtons = () => {
+    const appOn = !feature || featureOn(feature);
+    const appOff = !appOn && STAGES[feature] !== 'off';
+    $('[data-template-use]').hidden = !appOn;
+    const needsApp = root.querySelector<HTMLElement>('[data-template-needs-app]');
+    if (needsApp) needsApp.hidden = !appOff;
+    showAppNote(appOff);
+    // Saved ones show up in the Templates row, so that has to be on.
+    $('[data-template-save]').hidden = isOwner || !appOn || !featureOn('templates');
+    $('[data-template-turn-on]').hidden = isOwner || !appOn || featureOn('templates') || STAGES.templates === 'off';
+    return appOn || appOff;
+  };
 
   // Coming back with the Back button finds the buttons still off: start again.
   window.addEventListener('pageshow', (event) => { if (event.persisted) window.location.reload(); });
 
-  const isOwner = store.did === did;
-  const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-template-use], [data-template-save], [data-template-unpublish]')];
+  const buttons = [...root.querySelectorAll<HTMLButtonElement>('.shared-bar__actions button')];
   const attempt = async (working: string, failed: string, work: () => Promise<void>) => {
     buttons.forEach((button) => { button.disabled = true; });
     setStatus(pageText(working));
     try {
       await work();
     } catch (error) {
-      setStatus(pageText(failed, { error: errorMessage(error) }));
+      const refused = error instanceof PermissionError;
+      setStatus(refused ? '' : pageText(failed, { error: errorMessage(error) }));
       buttons.forEach((button) => { button.disabled = false; });
+      // Something may have been turned on before it went wrong.
+      showButtons();
+      if (refused) await showFailure(store, error, pageText('not-allowed'));
     }
   };
-  $('[data-template-use]').addEventListener('click', () => void attempt('creating', 'create-failed', async () => {
+  const use = () => attempt('creating', 'create-failed', async () => {
+    if (feature && !featureOn(feature)) await turnOn(store, feature);
     window.location.assign(await useSharedTemplate(store, kind, shared));
-  }));
-
-  if (isOwner) {
-    // The private one may be gone: its owner can delete that and keep this.
-    // This page can always unpublish.
-    const unpublish = $<HTMLButtonElement>('[data-template-unpublish]');
-    unpublish.hidden = false;
-    unpublish.addEventListener('click', async () => {
-      if (!await confirmUnpublish(kind, shared.title)) return;
-      await attempt('unpublishing', 'unpublish-failed', async () => {
-        await store.deleteShare(rkey, TEMPLATE_KINDS[kind].share);
-        showPart(root, 'unpublished');
-      });
-    });
-    const open = $<HTMLAnchorElement>('[data-template-open]');
-    open.href = templatePath(kind, rkey);
-    if (await store.getTemplate(kind, rkey).catch(() => undefined)) open.hidden = false;
-    return;
-  }
-
-  if (!canOpen) return;
-  if (featureOn('templates')) {
-    const save = $<HTMLButtonElement>('[data-template-save]');
-    save.hidden = false;
-    save.addEventListener('click', () => void attempt('saving', 'save-failed', async () => {
+  });
+  const save = async () => {
+    if (!await canSaveTemplates(store, kind)) return;
+    await attempt('saving', 'save-failed', async () => {
+      if (!featureOn('templates')) await turnOn(store, 'templates');
       window.location.assign(templatePath(kind, await saveSharedTemplate(store, kind, shared)));
-    }));
-  } else if (STAGES.templates !== 'off') {
-    $('[data-template-turn-on]').hidden = false;
-  }
+    });
+  };
+  root.querySelectorAll('[data-template-use], [data-template-needs-app]').forEach((button) => button.addEventListener('click', () => void use()));
+  root.querySelectorAll('[data-template-save], [data-template-turn-on]').forEach((button) => button.addEventListener('click', () => void save()));
+  const usable = showButtons();
+  if (carryOn && usable) void use();
+
+  if (!isOwner) return;
+  // The private one may be gone: its owner can delete that and keep this.
+  // This page can always unpublish.
+  const unpublish = $<HTMLButtonElement>('[data-template-unpublish]');
+  unpublish.hidden = false;
+  unpublish.addEventListener('click', async () => {
+    if (!await confirmUnpublish(kind, shared.title)) return;
+    await attempt('unpublishing', 'unpublish-failed', async () => {
+      await store.deleteShare(rkey, TEMPLATE_KINDS[kind].share);
+      showPart(root, 'unpublished');
+    });
+  });
+  const open = $<HTMLAnchorElement>('[data-template-open]');
+  open.href = templatePath(kind, rkey);
+  if (await store.getTemplate(kind, rkey).catch(() => undefined)) open.hidden = false;
 }

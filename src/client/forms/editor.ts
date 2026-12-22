@@ -615,7 +615,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const saveFormAsTemplate = () => saveAsTemplate(store, 'form', {
     title: state.title.trim(),
     note: 'Responses aren\'t part of it, and new forms made from it start open and unsent.',
-    body: async () => { await saveAll(); return contents(); },
+    save: saveAll,
+    body: async () => contents(),
     setStatus,
     saved: () => (state.published ? 'Saved · Live' : 'Saved'),
   });

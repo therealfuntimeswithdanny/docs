@@ -1,4 +1,6 @@
 import { alertDialog, choiceDialog, confirmDialog, detailsDialog, type DetailsOptions, linkDialog, toast } from '../dialog.ts';
+import { signedInForLatest, signInOutdated } from '../access.ts';
+import { signInAgain } from '../auth.ts';
 import { copyBlobsFrom } from '../blobs.ts';
 import { createTid, errorMessage, PermissionError, type DocsStore } from '../store.ts';
 import {
@@ -27,19 +29,51 @@ const forgetBackup = (did: string, rkey: string) => {
 export const askTemplateDetails = (value: { title: string; description: string }, options: { title: string; message: string; confirmLabel: string; choices?: DetailsOptions['choices'] }) =>
   detailsDialog(options.message, value, { ...options, titleMax: TITLE_MAX, descriptionMax: DESCRIPTION_MAX });
 
+// --- Signing in again ---
+async function offerSignIn(store: DocsStore, message: string, title: string, save?: () => Promise<void>) {
+  if (!await confirmDialog(message, { title, confirmLabel: 'Sign in again', cancelLabel: 'Not now' })) return;
+  try {
+    await save?.();
+    await signInAgain(store.did);
+  } catch (error) {
+    await alertDialog(errorMessage(error), { title: 'Couldn\'t sign in again' });
+  }
+}
+
+// Whether this sign-in can save and publish templates of this kind. If it's
+// from before they existed, this says so and offers to fix it. `save` runs
+// before leaving the page.
+export async function canSaveTemplates(store: DocsStore, kind: TemplateKind, save?: () => Promise<void>): Promise<boolean> {
+  if (!await signInOutdated(store, kind)) return true;
+  await offerSignIn(store, `You signed in before ${noun(kind)} templates were added, so AT Drive isn't allowed to save them yet. Sign in again to approve that. You'll come right back here.`, 'Sign in again to save templates', save);
+  return false;
+}
+
+// Says in a dialog why something didn't work. When that's a missing
+// permission, it offers to sign in again.
+export async function showFailure(store: DocsStore, error: unknown, title: string, save?: () => Promise<void>) {
+  if (!(error instanceof PermissionError)) { await alertDialog(errorMessage(error), { title }); return; }
+  await offerSignIn(store, signedInForLatest(store.did)
+    // They've just done that, so it may not be enough.
+    ? 'Your PDS says AT Drive isn\'t allowed to do this, even though you\'ve approved its latest permissions. Signing in again may fix it. If it doesn\'t, try again later.'
+    : 'AT Drive isn\'t allowed to do this yet. Sign in again to approve its new permissions. You\'ll come right back here.', title, save);
+}
+
 // "Save as template" in an editor: asks for a name and description, then saves
-// a private template. The file stays as it is. `body` saves the file first if
-// it needs to, and returns what goes in the template.
-export async function saveAsTemplate(store: DocsStore, kind: TemplateKind, { title, note = '', choices, body, setStatus, saved }: {
+// a private template. The file stays as it is. `save` saves the file if it
+// needs to, and `body` returns what goes in the template.
+export async function saveAsTemplate(store: DocsStore, kind: TemplateKind, { title, note = '', choices, save, body, setStatus, saved }: {
   title: string;
   // Added to the dialog's text.
   note?: string;
   choices?: DetailsOptions['choices'];
+  save: () => Promise<void>;
   body: (choice?: string) => Promise<Rec>;
   setStatus: (text: string) => void;
   // What the status line goes back to.
   saved: () => string;
 }): Promise<void> {
+  if (!await canSaveTemplates(store, kind, save)) return;
   const details = await askTemplateDetails({ title, description: '' }, {
     title: 'Save as template',
     message: `This makes a private template you can start new ${nouns(kind)} from. This ${noun(kind)} stays as it is, and later changes to it won't change the template.${note ? ` ${note}` : ''}`,
@@ -48,6 +82,7 @@ export async function saveAsTemplate(store: DocsStore, kind: TemplateKind, { tit
   });
   if (!details) return;
   try {
+    await save();
     const contents = await body(details.choice);
     setStatus('Saving template…');
     const rkey = createTid();
@@ -58,7 +93,7 @@ export async function saveAsTemplate(store: DocsStore, kind: TemplateKind, { tit
     setStatus('Template not saved');
     // Said in a dialog, not only the status line: the Templates row can't show
     // that one is missing (a sign-in without the permission still reads it).
-    await alertDialog(errorMessage(error), { title: 'Your template wasn\'t saved' });
+    await showFailure(store, error, 'Your template wasn\'t saved', save);
   }
 }
 

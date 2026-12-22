@@ -984,10 +984,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const saveDocumentAsTemplate = async () => {
     await saveAsTemplate(store, 'document', {
       title: docTitle(view.state.doc),
-      body: async () => {
-        if (!state.exists || state.version !== state.savedVersion) await sync(true);
-        return serializeDocument();
-      },
+      save: async () => { if (!state.exists || state.version !== state.savedVersion) await sync(true); },
+      body: async () => serializeDocument(),
       setStatus,
       saved: () => 'All changes saved',
     });

@@ -290,6 +290,23 @@ templates under `/app/form-templates/`. What differs between the three is in
   without sending anything. A form made from it is an unsent draft that accepts
   responses.
 
+**The row** loads nothing while it's closed. Opened, it shows the starters at
+once and holds a place for each of your own (`localStorage` remembers how many
+there were), so cards don't move as someone presses one. Each of your own has a
+menu (`cardMenu.ts`) to edit, rename, publish, update, unpublish or delete it.
+
+**From a public link**, one press of **Sign in to use this template** signs
+someone in and makes their file. A spreadsheet or form template turns on AT
+Sheets or AT Forms if it's off, and the page says so first. That press is
+remembered in the tab's `sessionStorage` (`resume.ts`), never in the address, so
+a link can't make files in the account of whoever opens it.
+
+**Older sign-ins** can list templates but not save them. `src/shared/access.ts`
+spots one by the public template record missing from what it was granted, and
+the row and **Save as template** offer to sign in again. If a server words its
+grants in a way that can't be read, nothing is said until a save is refused,
+and that message has the same button.
+
 **Publish as template** writes the public record (`templateShare`,
 `sheetTemplateShare` or `formTemplateShare`, above). Unlike a shared document it isn't updated on save, only when the owner
 chooses **Update public template**. Public records are built from a fixed list of

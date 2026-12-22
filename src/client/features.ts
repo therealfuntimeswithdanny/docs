@@ -1,6 +1,6 @@
 import config from '../../app.config.json' with { type: 'json' };
 import {
-  DEFAULT_SETTINGS, type FeatureId, HIDE_TEMPLATES, isEnabled, type Settings, settingsFrom, stagesFrom, type Theme,
+  DEFAULT_SETTINGS, type FeatureId, HIDE_TEMPLATES, isEnabled, type Settings, settingsFrom, stagesFrom, type Theme, withFeature,
 } from '../shared/features.ts';
 import type { DocsStore } from './store.ts';
 
@@ -78,4 +78,11 @@ export function saveSettings(store: DocsStore, next: Settings): Promise<void> {
   });
   saving = run.catch(() => {});
   return run;
+}
+
+// Turns a feature on from outside Settings. The settings are read again first,
+// and this stops if they can't be: saving over settings that never loaded
+// would reset the theme and everything else that was turned on.
+export async function turnOn(store: DocsStore, id: FeatureId): Promise<void> {
+  await saveSettings(store, withFeature(settingsFrom(await store.getSettings()), id, true));
 }

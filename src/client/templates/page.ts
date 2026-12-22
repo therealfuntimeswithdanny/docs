@@ -1,11 +1,11 @@
 import { loadProfile } from '../auth.ts';
 import { pageText, showPart } from '../pageText.ts';
-import { errorMessage, type DocsStore } from '../store.ts';
+import { errorMessage, PermissionError, type DocsStore } from '../store.ts';
 import {
   changedSincePublished, parseTemplateUri, sharedTemplatePath, TEMPLATE_KINDS, type TemplateKind, templateEditPath, templateFrom, type Template,
 } from '../../shared/templates.ts';
 import {
-  askTemplateDetails, confirmPublish, confirmUnpublish, deleteTemplate, publishTemplate, renameTemplate, showPublicLink, useTemplate,
+  askTemplateDetails, canSaveTemplates, confirmPublish, confirmUnpublish, deleteTemplate, publishTemplate, renameTemplate, showFailure, showPublicLink, useTemplate,
 } from './actions.ts';
 import { TEMPLATE_FILES } from './view.ts';
 
@@ -112,7 +112,10 @@ export async function mountTemplate({ root, store, kind, rkey }: { root: HTMLEle
       const done = await work();
       setStatus(done ? pageText(done) : '');
     } catch (error) {
-      setStatus(pageText(failed, { error: errorMessage(error) }));
+      if (error instanceof PermissionError) {
+        setStatus('');
+        void showFailure(store, error, pageText('not-allowed'));
+      } else setStatus(pageText(failed, { error: errorMessage(error) }));
     } finally {
       buttons.forEach((button) => { button.disabled = false; });
     }
@@ -127,7 +130,7 @@ export async function mountTemplate({ root, store, kind, rkey }: { root: HTMLEle
   const actions: Record<string, () => Promise<void> | void> = {
     use: () => attempt('creating', 'create-failed', async () => { window.location.assign(await useTemplate(store, kind, template)); await leaving(); }),
     publish: async () => {
-      if (!await confirmPublish(kind, template.title)) return;
+      if (!await canSaveTemplates(store, kind) || !await confirmPublish(kind, template.title)) return;
       await attempt('publishing', 'publish-failed', publish);
       if (published) await showPublicLink(kind, store.did, rkey);
     },

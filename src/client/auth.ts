@@ -6,6 +6,7 @@ import {
 } from '@atproto/oauth-client-browser';
 import { clientMetadata as clientMetadataFor } from '../shared/metadata.ts';
 import { cdnAvatar } from '../shared/cdn.ts';
+import { rememberSignIn } from './access.ts';
 import { APP_NAME, APP_ORIGIN, APP_SCOPE, DRIVE_SPACE_SCOPE, OAUTH_SCOPE } from './config.ts';
 
 // Sign-in with any AT Protocol account (Bluesky or any PDS) over OAuth. In
@@ -56,6 +57,12 @@ export async function initAuth(): Promise<SignInResult> {
   if (!result) return {};
   try { localStorage.setItem(LAST_ACCOUNT_KEY, result.session.did); } catch { /* best effort */ }
   const returnTo = 'state' in result && typeof result.state === 'string' && result.state.startsWith('/') ? result.state : undefined;
+  // `state` is only there when a sign-in has just finished.
+  if ('state' in result) {
+    let full = true;
+    try { full = localStorage.getItem(RESPONDENT_SIGN_IN_KEY) !== '1'; } catch { /* best effort */ }
+    rememberSignIn(result.session.did, full);
+  }
   return { session: result.session, returnTo };
 }
 
@@ -69,6 +76,13 @@ export async function signIn(handle: string, returnTo = window.location.pathname
     else localStorage.setItem(RESPONDENT_SIGN_IN_KEY, '1');
   } catch { /* best effort */ }
   await getClient().signInRedirect(input, { scope, state: returnTo });
+}
+
+// Signs the same account in again, to approve permissions the app didn't ask
+// for last time, and comes back to this page. The current sign-in stays until
+// the new one is done, so changing your mind loses nothing.
+export async function signInAgain(did: string) {
+  await getClient().signInRedirect(did, { scope: OAUTH_SCOPE, prompt: 'consent', state: `${window.location.pathname}${window.location.search}` });
 }
 
 // Whether this session was granted AT Drive itself, rather than only what

@@ -1208,8 +1208,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
           { value: 'labels', label: 'Clear the numbers', hint: 'Numbers and dates you typed are removed. Labels, formulas and formatting stay.' },
         ],
       },
+      save: async () => { if (!state.exists || state.version !== state.savedVersion) await sync(true); },
       body: async (choice) => {
-        if (!state.exists || state.version !== state.savedVersion) await sync(true);
         // If the form can't be read this stops, so answers are never copied
         // by mistake.
         const form = state.form ? await store.getForm(state.form) : undefined;

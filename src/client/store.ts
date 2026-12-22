@@ -371,6 +371,24 @@ export class DocsStore {
     const value = result?.value;
     return value && typeof value === 'object' ? value as Record<string, unknown> : undefined;
   }
+  // Every public copy of one kind, by key.
+  async listShares(kind: ShareKind): Promise<Map<string, Record<string, unknown>>> {
+    const all = new Map<string, Record<string, unknown>>();
+    let cursor = '';
+    do {
+      const page = await this.repoCall('GET', 'com.atproto.repo.listRecords', {
+        repo: this.did, collection: shareCollection(kind), limit: '100', ...(cursor ? { cursor } : {}),
+      });
+      const records = (page?.records ?? []) as Array<{ uri?: string; value?: unknown }>;
+      for (const { uri, value } of records) {
+        const rkey = uri?.split('/').pop();
+        if (rkey && value && typeof value === 'object') all.set(rkey, value as Record<string, unknown>);
+      }
+      const next = typeof page?.cursor === 'string' ? page.cursor : '';
+      cursor = records.length && next !== cursor ? next : '';
+    } while (cursor);
+    return all;
+  }
   async putShare(rkey: string, record: Record<string, unknown>, kind: ShareKind = 'document') {
     await this.repoCall('POST', 'com.atproto.repo.putRecord', {
       repo: this.did, collection: shareCollection(kind), rkey, validate: false,

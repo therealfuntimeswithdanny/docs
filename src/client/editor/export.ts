@@ -240,6 +240,8 @@ export async function documentToHtmlPage(document: LeafletDoc, blobUrl: (cid: st
 body { color: #1f1f1f; font: 17px/1.65 Georgia, 'Times New Roman', serif; margin: 48px auto; max-width: 760px; padding: 0 24px; }
 h1, h2, h3 { line-height: 1.25; }
 img, video, iframe { max-width: 100%; }
+.draft-preview__embed-frame { aspect-ratio: 16 / 9; width: 100%; }
+.prose-bsky-embed__frame { border: 0; display: block; height: 220px; width: 100%; }
 figure { margin: 1em 0; }
 figcaption { color: #666; font-size: 14px; }
 blockquote { border-left: 3px solid #ccc; color: #555; margin-left: 0; padding-left: 16px; }

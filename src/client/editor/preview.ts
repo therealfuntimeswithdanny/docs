@@ -73,21 +73,27 @@ const listHtml = (block: Block, ordered: boolean): string => {
 // spacing (a percentage; see schema.ts), as the editor shows them.
 export type ParagraphLayout = { indent?: unknown; lineHeight?: unknown };
 
-const alignmentClass = (alignment?: string) => {
+// The layout an author chose is written into the HTML itself, not as classes:
+// this HTML is also printed and downloaded as a web page, where the app's
+// preview styles don't reach.
+const styleAttr = (...styles: string[]) => {
+  const css = styles.filter(Boolean).join(';');
+  return css ? ` style="${css}"` : '';
+};
+const alignmentCss = (alignment?: string) => {
   const match = (alignment || '').match(/#textAlign(Center|Right|Justify)$/);
-  return match ? `is-align-${match[1].toLowerCase()}` : '';
+  return match ? `text-align:${match[1].toLowerCase()}` : '';
 };
 
 export function blockToHtml(block: Block, alignment?: string, layout?: ParagraphLayout): string {
   const type = str(block.$type).replace('pub.leaflet.blocks.', '');
-  const align = alignmentClass(alignment);
-  const alignAttr = align ? ` class="${align}"` : '';
+  const align = alignmentCss(alignment);
+  const alignAttr = styleAttr(align);
   switch (type) {
     case 'text': {
-      const paragraphClasses = [align, layout?.indent === true ? 'is-indented' : ''].filter(Boolean).join(' ');
       const lineHeight = lineHeightFrom(layout?.lineHeight);
-      const style = lineHeight ? ` style="--paragraph-line-height:${lineHeight / 100}"` : '';
-      return `<p${paragraphClasses ? ` class="${paragraphClasses}"` : ''}${style}>${richTextToHtml(str(block.plaintext), block.facets)}</p>`;
+      const style = styleAttr(align, layout?.indent === true ? 'text-indent:2em' : '', lineHeight ? `line-height:${lineHeight / 100}` : '');
+      return `<p${style}>${richTextToHtml(str(block.plaintext), block.facets)}</p>`;
     }
     case 'header': {
       const level = Math.min(3, Math.max(1, Number(block.level) || 2));
@@ -101,14 +107,14 @@ export function blockToHtml(block: Block, alignment?: string, layout?: Paragraph
     case 'image': {
       const cid = str((block.image as { ref?: { $link?: unknown } } | undefined)?.ref?.$link);
       const ratio = block.aspectRatio as { width?: number; height?: number } | undefined;
-      const style = ratio?.width && ratio.height ? ` class="has-aspect-ratio" style="--media-aspect-ratio:${ratio.width}/${ratio.height}"` : '';
+      const style = ratio?.width && ratio.height ? styleAttr(`aspect-ratio:${ratio.width}/${ratio.height}`) : '';
       const alt = str(block.alt);
       return `<figure${alignAttr}><img data-blob-cid="${esc(cid)}" alt="${esc(alt)}"${style}>${alt ? `<figcaption>${esc(alt)}</figcaption>` : ''}</figure>`;
     }
     case 'cc.coffeencode.docs.video': {
       const cid = str((block.video as { ref?: { $link?: unknown } } | undefined)?.ref?.$link);
       const ratio = block.aspectRatio as { width?: number; height?: number } | undefined;
-      const style = ratio?.width && ratio.height ? ` class="has-aspect-ratio" style="--media-aspect-ratio:${ratio.width}/${ratio.height}"` : '';
+      const style = ratio?.width && ratio.height ? styleAttr(`aspect-ratio:${ratio.width}/${ratio.height}`) : '';
       const alt = str(block.alt);
       return `<figure${alignAttr}><video data-blob-cid="${esc(cid)}" controls preload="metadata" playsinline${alt ? ` aria-label="${esc(alt)}"` : ''}${style}></video>${alt ? `<figcaption>${esc(alt)}</figcaption>` : ''}</figure>`;
     }
@@ -121,7 +127,7 @@ export function blockToHtml(block: Block, alignment?: string, layout?: Paragraph
       }
       const social = socialEmbedFromBlock(block);
       if (social) return socialEmbedHtml(social, Number.isInteger(block.height) ? Number(block.height) : null);
-      const height = Number.isInteger(block.height) ? ` class="has-fixed-embed-height" style="--embed-height:${Number(block.height)}px"` : '';
+      const height = Number.isInteger(block.height) ? styleAttr(`height:${Number(block.height)}px`) : '';
       return `<iframe class="draft-preview__embed-frame" title="${esc(str(block.title) || 'Embedded website')}" src="${esc(url)}" sandbox="allow-scripts allow-forms allow-presentation" referrerpolicy="no-referrer" loading="lazy"${height}></iframe>`;
     }
     case 'website': {
@@ -149,7 +155,7 @@ export function blockToHtml(block: Block, alignment?: string, layout?: Paragraph
       const body = rows.map((row, rowIndex) => {
         const tag = rowIndex === 0 && block.headerRow ? 'th' : 'td';
         const cells = (row.cells || []).map((cell, column) => {
-          const cellAlign = alignments[column] === 'center' || alignments[column] === 'right' ? ` class="is-align-${alignments[column]}"` : '';
+          const cellAlign = alignments[column] === 'center' || alignments[column] === 'right' ? styleAttr(`text-align:${alignments[column]}`) : '';
           return `<${tag}${cellAlign}>${richTextToHtml(str(cell.plaintext), cell.facets)}</${tag}>`;
         }).join('');
         return `<tr>${cells}</tr>`;

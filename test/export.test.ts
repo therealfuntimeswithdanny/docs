@@ -30,7 +30,7 @@ test('a document becomes a Markdown file with its title as the heading', () => {
   assert.match(markdown, /```sh\nls -la\n```/);
 });
 
-test('previews, prints and web pages keep first-line indent and line spacing', async () => {
+test('previews, prints and web pages keep the layout an author chose', async () => {
   const { documentToHtml } = await import('../src/client/editor/preview.ts');
   const html = documentToHtml({
     title: 'Story',
@@ -38,11 +38,17 @@ test('previews, prints and web pages keep first-line indent and line spacing', a
       { block: { $type: 'pub.leaflet.blocks.text', plaintext: 'Indented' }, indent: true, lineHeight: 150, alignment: 'pub.leaflet.pages.linearDocument#textAlignJustify' },
       { block: { $type: 'pub.leaflet.blocks.text', plaintext: 'Older double spacing' }, lineHeight: 2 },
       { block: { $type: 'pub.leaflet.blocks.text', plaintext: 'Plain' } },
+      { block: { $type: 'pub.leaflet.blocks.header', level: 2, plaintext: 'Centered' }, alignment: 'pub.leaflet.pages.linearDocument#textAlignCenter' },
+      { block: { $type: 'pub.leaflet.blocks.table', columnAlignments: ['left', 'right'], rows: [{ cells: [{ plaintext: 'Item' }, { plaintext: '12' }] }] } },
+      { block: { $type: 'pub.leaflet.blocks.iframe', url: 'https://example.com/map', height: 700 } },
     ] }],
   });
   assert.match(html, /<p style="text-align:justify;text-indent:2em;line-height:1.5">Indented<\/p>/);
   assert.match(html, /<p style="line-height:2">Older double spacing<\/p>/);
   assert.match(html, /<p>Plain<\/p>/);
+  assert.match(html, /<h2 style="text-align:center">Centered<\/h2>/);
+  assert.match(html, /<td>Item<\/td><td style="text-align:right">12<\/td>/);
+  assert.match(html, /<iframe class="draft-preview__embed-frame"[^>]* style="height:700px"><\/iframe>/);
 });
 
 test('file names are safe and keep the title', () => {

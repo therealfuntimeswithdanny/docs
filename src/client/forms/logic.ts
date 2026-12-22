@@ -71,6 +71,17 @@ const ids = (value: unknown, max: number) => [...new Set(list(value, max).flatMa
 // Leaves out what's undefined, so what is stored is only what is set.
 const tidy = <T extends object>(value: T): T => Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 
+// A number as people type it: "12", "1.5", "1,5" or "1,000". Undefined when it
+// isn't one.
+export const numberFrom = (value: unknown): number | undefined => {
+  let typed = typeof value === 'string' ? value.trim() : '';
+  // Commas between thousands, or one before the decimals.
+  if (/^[-+]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(typed)) typed = typed.replaceAll(',', '');
+  else typed = typed.replace(',', '.');
+  const n = /^[-+]?(\d+\.?\d*|\.\d+)$/.test(typed) ? Number(typed) : NaN;
+  return Number.isFinite(n) ? n : undefined;
+};
+
 const targetFrom = (raw: Record<string, unknown>): Target => {
   const page = id(raw.page);
   return page ? { page } : tidy({ ending: id(raw.ending) });

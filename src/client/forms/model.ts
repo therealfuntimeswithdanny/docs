@@ -6,7 +6,7 @@
 // section items lay the form out, and each section starts a new page (AT Forms
 // calls a section a page).
 
-import { type Ending, endingsFrom, type Logic, logicFrom, type Outcome, outcomeFrom } from './logic.ts';
+import { type Ending, endingsFrom, type Logic, logicFrom, numberFrom, type Outcome, outcomeFrom } from './logic.ts';
 import { type FormLook, lookFrom } from './look.ts';
 
 export type QuestionType = 'short' | 'paragraph' | 'choice' | 'checkboxes' | 'dropdown' | 'date' | 'time' | 'file';
@@ -251,7 +251,6 @@ export function isAnswered(item: FormItem, answer: Answer | undefined): boolean 
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const NUMBER = /^[-+]?(\d+([.,]\d+)?|[.,]\d+)$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^\d{2}:\d{2}$/;
 const isUrl = (text: string) => {
@@ -275,7 +274,7 @@ export function answerError(item: FormItem, answer: Answer | undefined): string 
       const format = item.validation?.format;
       if (format === 'email' && !EMAIL.test(value)) return 'Enter an email address.';
       if (format === 'url' && !isUrl(value)) return 'Enter a link that starts with https://.';
-      if (format === 'number' && !NUMBER.test(value)) return 'Enter a number.';
+      if (format === 'number' && numberFrom(value) === undefined) return 'Enter a number.';
       return undefined;
     }
     case 'choice':

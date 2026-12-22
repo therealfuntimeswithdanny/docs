@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULT_ENDING, endingsOf, logicFrom, START, type Rule } from '../src/client/forms/logic.ts';
+import { DEFAULT_ENDING, endingsOf, logicFrom, numberFrom, START, type Rule } from '../src/client/forms/logic.ts';
 import {
-  addOption, type Answer, DEFAULT_SETTINGS, type FormItem, type FormSettings, itemsFrom, optionIdsOf, questionsRecord, removeOption, responseFrom, settingsFrom, storedItems,
+  addOption, type Answer, answerError, DEFAULT_SETTINGS, type FormItem, type FormSettings, itemsFrom, optionIdsOf, questionsRecord, removeOption, responseFrom, settingsFrom, storedItems,
 } from '../src/client/forms/model.ts';
 import { endingCounts } from '../src/client/forms/outcomes.ts';
 import { syncResponses } from '../src/client/forms/sheetLink.ts';
@@ -119,6 +119,25 @@ test('ending early, picking the ending for later, and where a page leads', () =>
   // Finishing the form normally leaves the ending to the rules.
   assert.equal(run(value, { role: { value: 'Speak' }, topic: { value: 'Bread' } }).ending.id, 'speaker');
   assert.equal(run(value, { role: { value: 'Listen' }, topic: { value: 'Bread' } }).ending.id, DEFAULT_ENDING);
+});
+
+test('a rule that waits for a page someone jumps over still goes by what they said', () => {
+  const either = rule({ id: 'e', then: 'go', ending: 'big', match: 'any', when: [{ question: 'topic', op: 'has', text: ['rust'] }, { question: 'food', op: 'any', options: ['f'] }] });
+  const value = form([...branches, either], { endings: [{ id: 'big' }] }, [{ from: 'talk', page: 'last' }]);
+  assert.deepEqual(planOf(value).problems, []);
+  // The rule waits for Lunch, which a speaker never sees.
+  const speaker = run(value, { role: { value: 'Speak' }, topic: { value: 'Rust' } });
+  assert.deepEqual(speaker.path, [0, 1, 3]);
+  assert.equal(speaker.ending.id, 'big');
+  assert.equal(nextFrom(speaker, 3).rule?.id, 'e');
+  assert.equal(run(value, { role: { value: 'Speak' }, topic: { value: 'Go' } }).ending.id, DEFAULT_ENDING);
+  assert.equal(run(value, { role: { value: 'Listen' }, food: { values: ['Fish'] } }).ending.id, 'big');
+  // The same when their path ends before the next page.
+  const short = form([...branches, either], { endings: [{ id: 'big' }] }, [{ from: 'talk', ending: DEFAULT_ENDING }]);
+  assert.equal(run(short, { role: { value: 'Speak' }, topic: { value: 'Rust' } }).ending.id, 'big');
+  // It can't take anyone back, or to where they already are.
+  const back = form([...branches, { ...either, ending: undefined, page: 'last' }], {}, [{ from: 'talk', page: 'last' }]);
+  assert.deepEqual(run(back, { role: { value: 'Speak' }, topic: { value: 'Rust' } }).path, [0, 1, 3]);
 });
 
 test('showing, hiding and requiring questions', () => {
@@ -261,6 +280,14 @@ test('numbers, dates and times', () => {
   assert.ok(holds('t', 'lt', '12:00', '09:30') && holds('t', 'between', '09:00', '17:00', '17:00'));
   const backwards = planOf(form([rule({ then: 'ending', ending: 'e', when: [{ question: 'n', op: 'between', value: '5', to: '1' }] })], { endings: [{ id: 'e' }] }, [], list));
   assert.match(backwards.problems[0].message, /before the first/);
+});
+
+test('numbers as people type them', () => {
+  for (const [typed, number] of [['12', 12], [' 1.5 ', 1.5], ['1,5', 1.5], ['1,000', 1000], ['-12,500.75', -12500.75], ['1,234,567', 1234567], ['0,125', 0.125], ['.5', 0.5], ['5.', 5]] as const) {
+    assert.equal(numberFrom(typed), number, typed);
+    assert.equal(answerError({ id: 'n', type: 'short', validation: { format: 'number' } }, { question: 'n', value: typed }), undefined, typed);
+  }
+  for (const typed of ['', 'ten', '1 000', '1,00,000', '1.2.3', '1e5', '12,3456,7', 'Infinity']) assert.equal(numberFrom(typed), undefined, typed);
 });
 
 test('options keep their ids through renames, additions and removals', () => {

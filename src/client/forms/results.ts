@@ -292,7 +292,8 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
       card.innerHTML = `<h3 class="form-summary__title">${esc(item.title || 'Untitled question')}</h3><p class="form-summary__meta">${plural(summary.answered, 'response')}</p>`;
       // Logic can keep a question from people, who then couldn't have answered.
       const saw = shown.filter((response) => sawQuestion(response, item.id)).length;
-      if (saw < shown.length) card.querySelector('.form-summary__meta')!.textContent = `${summary.answered} of ${saw} who saw it answered · not shown to ${shown.length - saw}`;
+      const unseen = shown.length - saw;
+      if (unseen) card.querySelector('.form-summary__meta')!.textContent = `${saw ? `${summary.answered} of ${saw} who saw it answered · n` : 'N'}ot shown to ${unseen === 1 ? '1 person' : `${unseen} people`}`;
       if (!summary.answered) {
         const none = document.createElement('p');
         none.className = 'form-summary__none';

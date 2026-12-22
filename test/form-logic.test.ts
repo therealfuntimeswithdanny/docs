@@ -356,3 +356,14 @@ test('the linked sheet says where people went, and what they were not shown', ()
   assert.deepEqual(endingCounts(settings, [old, later]), { answered: 1, counts: [{ label: 'Default ending', count: 0 }, { label: 'Welcome aboard', count: 1 }] });
   assert.equal(endingCounts(settings, [old]), undefined);
 });
+
+test('a rule, or the choice after a page, is given as the reason', () => {
+  const plan = form(branches, {}, [{ from: 'talk', page: 'last' }]);
+  const speaking = run(plan, { role: { value: 'Speak' } });
+  assert.equal(nextFrom(speaking, 0).rule?.id, 'a');
+  assert.deepEqual(nextFrom(speaking, 1), { from: 1, to: 3, after: 1 });
+  assert.deepEqual(nextFrom(speaking, 3), { from: 3, ending: DEFAULT_ENDING });
+  // An ending chosen earlier is why the last page leads there.
+  const chosen = form([...branches, rule({ id: 'e', then: 'ending', ending: 'vip', when: [isRole('li')] })], { endings: [{ id: 'vip' }] }, [{ from: 'last', ending: DEFAULT_ENDING }]);
+  assert.deepEqual([nextFrom(run(chosen, { role: { value: 'Listen' } }), 3)].map(({ ending, rule: why, after }) => [ending, why?.id, after]), [['vip', 'e', undefined]]);
+});

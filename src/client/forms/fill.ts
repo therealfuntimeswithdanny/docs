@@ -330,7 +330,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     if (!why) return;
     const lead = next.to !== undefined ? pageName(pages[next.to]) : targetText(plan, { ending: at.ending.id });
     const hidden = pages[page].items.filter((item) => !at.visible.has(item.id)).map((item) => `“${itemName(item)}”`);
-    why.innerHTML = `<i class="fa-solid fa-code-branch" aria-hidden="true"></i><span><strong>Next: ${esc(lead)}</strong> ${next.rule ? `because ${esc(whenText(next.rule, items))}` : '(no rule changes this)'}${hidden.length ? `<br>Hidden on this page: ${esc(hidden.join(', '))}` : ''}</span>`;
+    why.innerHTML = `<i class="fa-solid fa-code-branch" aria-hidden="true"></i><span><strong>Next: ${esc(lead)}</strong> ${next.rule ? `because ${esc(whenText(next.rule, items))}` : next.after !== undefined ? `as set after page ${pages[next.after].number}` : '(no rule changes this)'}${hidden.length ? `<br>Hidden on this page: ${esc(hidden.join(', '))}` : ''}</span>`;
   };
 
   // How far along they are, on their own path. It can turn out longer as they

@@ -247,8 +247,10 @@ export type Step = {
   // Where it leads: another page, or an ending.
   to?: number;
   ending?: string;
-  // The rule that says so, when one does.
+  // What says so, when it isn't just the next page: a rule, or the choice made
+  // after a page (its index).
   rule?: Rule;
+  after?: number;
 };
 export type Walk = {
   path: number[];
@@ -327,9 +329,10 @@ export function walk(plan: Plan, answers: Answers, today = localDate()): Walk {
     }
     if (!page.items.length || page.items.some((item) => result.visible.has(item.id))) result.path.push(index);
     const rule = plan.goRules.get(index)?.find(applies);
-    const target: Target = rule ?? plan.after.get(page.id) ?? {};
+    const after = rule ? undefined : plan.after.get(page.id);
+    const target: Target = rule ?? after ?? {};
     const to = target.ending !== undefined ? undefined : target.page !== undefined ? pages.findIndex((p) => p.id === target.page) : index + 1;
-    const step: Step = { from: index, ...(rule ? { rule } : {}) };
+    const step: Step = { from: index, ...(rule ? { rule } : {}), ...(after ? { after: index } : {}) };
     if (to === undefined || to >= pages.length) {
       finish = target.ending;
       result.steps.set(index, { ...step, ending: DEFAULT_ENDING });
@@ -344,7 +347,7 @@ export function walk(plan: Plan, answers: Answers, today = localDate()): Walk {
   const ending = picks?.ending ?? finish ?? DEFAULT_ENDING;
   result.ending = plan.endings.find((entry) => entry.id === ending) ?? plan.endings[0];
   const last = [...result.steps.values()].at(-1);
-  if (last) { last.ending = result.ending.id; if (picks) last.rule = picks; }
+  if (last) { last.ending = result.ending.id; if (picks) { last.rule = picks; delete last.after; } }
   // Every page hidden: there's still a form to send.
   if (!result.path.length) result.path.push(0);
   return result;
@@ -354,13 +357,15 @@ export function walk(plan: Plan, answers: Answers, today = localDate()): Walk {
 // people see or to the ending.
 export function nextFrom(result: Walk, page: number): Step {
   let step = result.steps.get(page);
-  // The first rule on the way is the one worth naming.
-  let rule = step?.rule;
+  // The first reason on the way is the one worth naming, unless the last one
+  // picked the ending.
+  const why = (of?: Step) => (of?.rule ? { rule: of.rule } : of?.after !== undefined ? { after: of.after } : undefined);
+  let reason = why(step);
   while (step?.to !== undefined && !result.path.includes(step.to)) {
     step = result.steps.get(step.to);
-    rule ??= step?.rule;
+    reason = step?.to === undefined ? why(step) ?? reason : reason ?? why(step);
   }
-  return { from: page, ...(step?.to !== undefined ? { to: step.to } : { ending: result.ending.id }), ...(rule ? { rule } : {}) };
+  return { from: page, ...(step?.to !== undefined ? { to: step.to } : { ending: result.ending.id }), ...reason };
 }
 
 export const outcomeOf = (plan: Plan, result: Walk): Outcome => ({

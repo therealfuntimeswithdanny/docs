@@ -985,8 +985,9 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const renderSendProblems = () => {
     const box = $('[data-send-problems]');
     const problems = plan().problems.map((problem) => {
-      const where = problem.rule ? 'A rule' : problem.page ? pageName(logicPages(state.items).find((page) => page.id === problem.page)!) : `Ending “${endingName(plan().endings, problem.ending!)}”`;
-      return `<li><strong>${esc(where)}</strong> ${esc(problem.message)}</li>`;
+      const rule = state.settings.logic?.rules.find((entry) => entry.id === problem.rule);
+      const where = rule ? `${ruleText(rule, plan(), state.items)}.` : problem.page ? pageName(logicPages(state.items).find((page) => page.id === problem.page)!) : `Ending “${endingName(plan().endings, problem.ending!)}”`;
+      return `<li>${esc(where)}<br><strong>${esc(problem.message)}</strong></li>`;
     });
     box.hidden = !problems.length;
     const more = problems.length - 5;

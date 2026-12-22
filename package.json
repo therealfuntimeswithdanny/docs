@@ -16,6 +16,7 @@
     "publish-lexicons": "node scripts/publish-lexicons.mjs",
     "screenshots": "node scripts/screenshots.mjs",
     "og-images": "node scripts/og-images.mjs",
+    "logic-video": "node scripts/logic-video.mjs",
     "image-urls": "node scripts/image-urls.mjs",
     "google-fonts": "node scripts/google-fonts.mjs"
   },

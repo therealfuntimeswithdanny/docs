@@ -206,7 +206,7 @@ export const browser = await chromium.launch();
 export const external = [];
 const CACHE = join(WORK, 'cache');
 await mkdir(CACHE, { recursive: true });
-const asset = async (href) => {
+export const asset = async (href) => {
   const f = join(CACHE, createHash('sha1').update(href).digest('hex'));
   const cors = { 'access-control-allow-origin': '*' };
   try {

@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
 import { clientMetadata } from '../shared/metadata.ts';
+import { withRanges } from './range.ts';
 import { routeFor } from './routes.ts';
 import { previewImage, purgePreviewImages, sharedPage, type ShareEnv } from './share.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
@@ -106,9 +107,13 @@ app.all('*', async (c) => {
   const route = routeFor(url.pathname);
   if (route && 'redirect' in route) return c.redirect(`${route.redirect}${url.search}`, 301);
   const request = route ? new Request(new URL(route.asset, url), c.req.raw) : c.req.raw;
-  const response = await c.env.ASSETS.fetch(request);
+  const path = url.pathname;
+  const video = path.startsWith('/videos/');
+  const asset = await c.env.ASSETS.fetch(request);
+  const response = video ? await withRanges(c.req.raw, asset) : asset;
   const headers = securityHeaders(new Headers(response.headers));
-  const path = new URL(c.req.url).pathname;
+  // The site's pages ask for a video by its version, so that copy never changes.
+  if (video && response.ok && url.searchParams.has('v')) headers.set('Cache-Control', 'public, max-age=31536000, immutable');
   if (path.startsWith('/assets/') && response.ok) headers.set('Cache-Control', 'public, max-age=300, must-revalidate');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 });

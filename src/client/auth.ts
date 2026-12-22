@@ -7,6 +7,7 @@ import {
 import { clientMetadata as clientMetadataFor } from '../shared/metadata.ts';
 import { cdnAvatar } from '../shared/cdn.ts';
 import { rememberSignIn } from './access.ts';
+import { finishSignIn, type SignInResult } from './finishSignIn.ts';
 import { APP_NAME, APP_ORIGIN, APP_SCOPE, DRIVE_SPACE_SCOPE, OAUTH_SCOPE } from './config.ts';
 
 // Sign-in with any AT Protocol account (Bluesky or any PDS) over OAuth. In
@@ -42,8 +43,6 @@ const getClient = () => {
   return client;
 };
 
-export type SignInResult = { session?: OAuthSession; returnTo?: string };
-
 // Restores the current session, or finishes a sign-in that just came back
 // from the authorization server.
 export async function initAuth(): Promise<SignInResult> {
@@ -53,17 +52,15 @@ export async function initAuth(): Promise<SignInResult> {
     window.location.replace(window.location.href.replace('//localhost', '//127.0.0.1'));
     return new Promise(() => {});
   }
-  const result = await getClient().init();
-  if (!result) return {};
+  const result = await finishSignIn(getClient());
+  if (!result.session) return {};
   try { localStorage.setItem(LAST_ACCOUNT_KEY, result.session.did); } catch { /* best effort */ }
-  const returnTo = 'state' in result && typeof result.state === 'string' && result.state.startsWith('/') ? result.state : undefined;
-  // `state` is only there when a sign-in has just finished.
-  if ('state' in result) {
+  if (result.signedIn) {
     let full = true;
     try { full = localStorage.getItem(RESPONDENT_SIGN_IN_KEY) !== '1'; } catch { /* best effort */ }
     rememberSignIn(result.session.did, full);
   }
-  return { session: result.session, returnTo };
+  return result;
 }
 
 // `scope` is everything AT Drive asks for, unless the person is only

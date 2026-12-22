@@ -37,7 +37,8 @@
               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="signin-suggestions">
             <ul class="signin__suggestions" id="signin-suggestions" role="listbox" aria-label="Matching accounts" hidden></ul>
           </div>
-          <button type="submit" class="button button--primary">Sign in</button>
+          <!-- Off until the page is ready: until then the browser would send the form itself, and lose where they were going. -->
+          <button type="submit" class="button button--primary" disabled>Sign in</button>
         </form>
         <p class="signin__error" data-signin-error role="alert"></p>
         <p class="signin__error" data-login-notice="forms-only" role="alert" hidden>You signed in only to answer a form. To open AT Drive, sign in again and approve its permissions.</p>

@@ -1,6 +1,8 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { hasDriveAccess, initAuth, loadProfile, signOut } from './auth.ts';
 import { RESPONDENT_SCOPE } from './config.ts';
+import { toast } from './dialog.ts';
+import { failedSignInFrom } from './finishSignIn.ts';
 import { wireLogin } from './login.ts';
 import {
   APP_PATH, type AuthType, DOCUMENT_ROUTE, documentPath, FORM_ROUTE, LOGIN_PATH, loginPath, loginTarget,
@@ -51,10 +53,11 @@ type LoginExtra = { notice?: string; message?: string };
 
 // Show the sign-in page's form (login.html is its own page, with all its
 // text): from another page, go there first. `extra` says what to add.
-function showSignIn(extra: LoginExtra = {}) {
+function showSignIn(extra: LoginExtra = {}, next = `${here()}${window.location.search}`) {
   if (here() !== LOGIN_PATH) {
     try { sessionStorage.setItem(LOGIN_EXTRA_KEY, JSON.stringify(extra)); } catch { /* best effort */ }
-    window.location.replace(loginPath(safeNext(`${here()}${window.location.search}`)));
+    // On the way to answering a form, ask only for what that needs.
+    window.location.replace(loginPath(safeNext(next), RESPOND_ROUTE.test(next) ? 'forms' : 'full'));
     return;
   }
   let saved: LoginExtra = {};
@@ -62,14 +65,27 @@ function showSignIn(extra: LoginExtra = {}) {
     saved = JSON.parse(sessionStorage.getItem(LOGIN_EXTRA_KEY) || '{}') as LoginExtra;
     sessionStorage.removeItem(LOGIN_EXTRA_KEY);
   } catch { /* nothing saved */ }
-  const { next, authType }: { next: string; authType: AuthType } = loginTarget(window.location.search, window.location.origin);
+  const target: { next: string; authType: AuthType } = loginTarget(window.location.search, window.location.origin);
+  const { authType } = target;
   wireLogin(root, {
-    next,
+    next: target.next,
     variant: authType === 'forms' ? 'forms' : 'full',
     scope: authType === 'forms' ? RESPONDENT_SCOPE : undefined,
     ...saved,
     ...extra,
   });
+}
+
+// Signing in again didn't work, but the sign-in from before still does: said
+// on the page they started from, which is a page load away.
+const FAILED_KEY = 'docs:sign-in-failed';
+function sayFailedSignIn() {
+  try {
+    const failed = sessionStorage.getItem(FAILED_KEY);
+    if (!failed) return;
+    sessionStorage.removeItem(FAILED_KEY);
+    toast(`Signing in again didn't work: ${failed}`);
+  } catch { /* best effort */ }
 }
 
 // Leave for the sign-in page, which brings you back here afterwards.
@@ -223,7 +239,7 @@ export async function boot(page: PageId) {
     return;
   }
   try {
-    const { session, returnTo } = await initAuth();
+    const { session, returnTo, failed } = await initAuth();
     if (!session) {
       if (isShared(page)) { await showShared(page); return; }
       if (page === 'respond') { await showRespond(); return; }
@@ -231,6 +247,7 @@ export async function boot(page: PageId) {
       goToSignIn();
       return;
     }
+    if (failed) { try { sessionStorage.setItem(FAILED_KEY, failed); } catch { /* best effort */ } }
     if (returnTo) {
       // Back from signing in (always at /app): go where the sign-in was headed.
       const target = safeNext(returnTo);
@@ -249,6 +266,7 @@ export async function boot(page: PageId) {
       const search = withoutOAuthParams(window.location.search);
       if (search !== window.location.search) window.history.replaceState(null, '', `${here()}${search}${window.location.hash}`);
     }
+    sayFailedSignIn();
     if (isShared(page)) { await showShared(page, session); return; }
     if (page === 'respond') { await showRespond(session); return; }
     await showApp(page, session);
@@ -256,6 +274,7 @@ export async function boot(page: PageId) {
     // A shared document is readable whether or not sign-in works.
     if (isShared(page)) { await showShared(page); return; }
     if (page === 'respond') { await showRespond(undefined, `Sign-in failed: ${errorMessage(error)}`); return; }
-    showSignIn({ message: `Sign-in failed: ${errorMessage(error)}` });
+    // From the sign-in that failed, keep where it was headed.
+    showSignIn({ message: `Sign-in failed: ${errorMessage(error)}` }, failedSignInFrom(error));
   }
 }

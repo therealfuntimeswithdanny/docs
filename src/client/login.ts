@@ -161,5 +161,6 @@ export function wireLogin(root: HTMLElement, { next, variant = 'full', notice, m
     submit(input.value);
   });
 
+  button.disabled = false;
   input.focus();
 }

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULT_ENDING, endingsOf, logicFrom, START, type Rule } from '../src/client/forms/logic.ts';
+import { DEFAULT_ENDING, endingsOf, linkName, linkValuesIn, logicFrom, numberFrom, type Score, scoresFrom, START, type Rule } from '../src/client/forms/logic.ts';
 import {
-  addOption, type Answer, DEFAULT_SETTINGS, type FormItem, type FormSettings, itemsFrom, optionIdsOf, questionsRecord, removeOption, responseFrom, settingsFrom, storedItems,
+  addOption, type Answer, answerError, DEFAULT_SETTINGS, type FormItem, type FormSettings, itemsFrom, optionIdsOf, questionsRecord, removeOption, responseFrom, settingsFrom, storedItems,
 } from '../src/client/forms/model.ts';
-import { endingCounts } from '../src/client/forms/outcomes.ts';
+import { endingCounts, linkCounts, scoreSummaries } from '../src/client/forms/outcomes.ts';
 import { syncResponses } from '../src/client/forms/sheetLink.ts';
-import { hasPhrase, nextFrom, outcomeOf, plainText, planOf, ruleText, walk } from '../src/client/forms/walk.ts';
+import { hasPhrase, nextFrom, outcomeOf, plainText, planOf, ruleText, scoreText, walk } from '../src/client/forms/walk.ts';
 
 // A meetup sign-up: speakers and listeners take different pages and meet again
 // on the last one.
@@ -119,6 +119,25 @@ test('ending early, picking the ending for later, and where a page leads', () =>
   // Finishing the form normally leaves the ending to the rules.
   assert.equal(run(value, { role: { value: 'Speak' }, topic: { value: 'Bread' } }).ending.id, 'speaker');
   assert.equal(run(value, { role: { value: 'Listen' }, topic: { value: 'Bread' } }).ending.id, DEFAULT_ENDING);
+});
+
+test('a rule that waits for a page someone jumps over still goes by what they said', () => {
+  const either = rule({ id: 'e', then: 'go', ending: 'big', match: 'any', when: [{ question: 'topic', op: 'has', text: ['rust'] }, { question: 'food', op: 'any', options: ['f'] }] });
+  const value = form([...branches, either], { endings: [{ id: 'big' }] }, [{ from: 'talk', page: 'last' }]);
+  assert.deepEqual(planOf(value).problems, []);
+  // The rule waits for Lunch, which a speaker never sees.
+  const speaker = run(value, { role: { value: 'Speak' }, topic: { value: 'Rust' } });
+  assert.deepEqual(speaker.path, [0, 1, 3]);
+  assert.equal(speaker.ending.id, 'big');
+  assert.equal(nextFrom(speaker, 3).rule?.id, 'e');
+  assert.equal(run(value, { role: { value: 'Speak' }, topic: { value: 'Go' } }).ending.id, DEFAULT_ENDING);
+  assert.equal(run(value, { role: { value: 'Listen' }, food: { values: ['Fish'] } }).ending.id, 'big');
+  // The same when their path ends before the next page.
+  const short = form([...branches, either], { endings: [{ id: 'big' }] }, [{ from: 'talk', ending: DEFAULT_ENDING }]);
+  assert.equal(run(short, { role: { value: 'Speak' }, topic: { value: 'Rust' } }).ending.id, 'big');
+  // It can't take anyone back, or to where they already are.
+  const back = form([...branches, { ...either, ending: undefined, page: 'last' }], {}, [{ from: 'talk', page: 'last' }]);
+  assert.deepEqual(run(back, { role: { value: 'Speak' }, topic: { value: 'Rust' } }).path, [0, 1, 3]);
 });
 
 test('showing, hiding and requiring questions', () => {
@@ -263,6 +282,14 @@ test('numbers, dates and times', () => {
   assert.match(backwards.problems[0].message, /before the first/);
 });
 
+test('numbers as people type them', () => {
+  for (const [typed, number] of [['12', 12], [' 1.5 ', 1.5], ['1,5', 1.5], ['1,000', 1000], ['-12,500.75', -12500.75], ['1,234,567', 1234567], ['0,125', 0.125], ['.5', 0.5], ['5.', 5]] as const) {
+    assert.equal(numberFrom(typed), number, typed);
+    assert.equal(answerError({ id: 'n', type: 'short', validation: { format: 'number' } }, { question: 'n', value: typed }), undefined, typed);
+  }
+  for (const typed of ['', 'ten', '1 000', '1,00,000', '1.2.3', '1e5', '12,3456,7', 'Infinity']) assert.equal(numberFrom(typed), undefined, typed);
+});
+
 test('options keep their ids through renames, additions and removals', () => {
   const item: FormItem = { id: 'q', type: 'choice', title: 'Q', options: ['Red', 'Blue'] };
   addOption(item, 'Green');
@@ -366,4 +393,169 @@ test('a rule, or the choice after a page, is given as the reason', () => {
   // An ending chosen earlier is why the last page leads there.
   const chosen = form([...branches, rule({ id: 'e', then: 'ending', ending: 'vip', when: [isRole('li')] })], { endings: [{ id: 'vip' }] }, [{ from: 'last', ending: DEFAULT_ENDING }]);
   assert.deepEqual([nextFrom(run(chosen, { role: { value: 'Listen' } }), 3)].map(({ ending, rule: why, after }) => [ending, why?.id, after]), [['vip', 'e', undefined]]);
+});
+
+// A price list: a ticket by how many, extras, and an hourly rate.
+const shop = (): FormItem[] => [
+  { id: 'ticket', type: 'choice', title: 'Ticket', options: ['Student', 'Adult'], optionIds: ['st', 'ad'], other: true },
+  { id: 'many', type: 'short', title: 'How many', validation: { format: 'number' } },
+  { id: 'two', type: 'section', title: 'Extras' },
+  { id: 'extras', type: 'checkboxes', title: 'Extras', options: ['Lunch', 'Bag', 'Discount'], optionIds: ['lu', 'ba', 'di'] },
+  { id: 'hours', type: 'short', title: 'Hours', validation: { format: 'number' } },
+  { id: 'three', type: 'section', title: 'Last' },
+  { id: 'note', type: 'paragraph', title: 'Note' },
+];
+const price: Score = { id: 'price', name: 'Total', before: '$', parts: [
+  { question: 'ticket', points: { st: '10.10', ad: '20.20', '@other': '1' }, times: 'many' },
+  { question: 'extras', points: { lu: '0.1', ba: '0.2', di: '-5' } },
+  { question: 'hours', each: '1.5' },
+] };
+const got = (value: ReturnType<typeof form>, values: Record<string, Partial<Answer>> = {}, links = new Map<string, string>()) => walk(planOf(value), answersOf(values), '2027-01-10', links);
+
+test('a score adds up options, multiplied numbers and decimals', () => {
+  const value = form([], { scores: [price] }, [], shop());
+  assert.deepEqual(planOf(value).problems, []);
+  const total = (values: Record<string, Partial<Answer>>) => got(value, values).scores[0];
+  assert.deepEqual(total({}), { id: 'price', value: 0 });
+  assert.equal(total({ ticket: { value: 'Student' }, many: { value: '3' } }).value, 30.3);
+  assert.equal(total({ ticket: { value: 'Adult' }, many: { value: '1,000' } }).value, 20200);
+  assert.equal(total({ ticket: { other: 'Press' }, many: { value: '2' } }).value, 2);
+  // Asked how many and left blank: none yet.
+  assert.equal(total({ ticket: { value: 'Adult' } }).value, 0);
+  assert.equal(total({ extras: { values: ['Lunch', 'Bag'] } }).value, 0.3);
+  assert.equal(total({ extras: { values: ['Discount'] }, hours: { value: '2' } }).value, -2);
+  assert.equal(total({ hours: { value: 'two' } }).value, 0);
+  // Never asked how many: one.
+  const alone = form([rule({ then: 'hide', items: ['many'], when: [{ link: 'solo', op: 'answered' }] })], { scores: [price], linkValues: ['solo'] }, [], shop());
+  assert.equal(got(alone, { ticket: { value: 'Adult' }, many: { value: '9' } }, new Map([['solo', 'yes']])).scores[0].value, 20.2);
+});
+
+test('the most there was to get, from the questions someone was shown', () => {
+  const points: Score = { id: 'p', name: 'Points', outOf: true, parts: [
+    { question: 'ticket', points: { st: '1', ad: '3' } }, { question: 'extras', points: { lu: '2', ba: '2', di: '-5' } },
+  ] };
+  const value = form([rule({ then: 'go', page: 'three', when: [{ question: 'ticket', op: 'any', options: ['st'] }] })], { scores: [points] }, [], shop());
+  assert.deepEqual(got(value, { ticket: { value: 'Adult' }, extras: { values: ['Lunch'] } }).scores[0], { id: 'p', value: 5, max: 7 });
+  // Students skip the extras, so those can't count against them.
+  assert.deepEqual(got(value, { ticket: { value: 'Student' }, extras: { values: ['Lunch'] } }).scores[0], { id: 'p', value: 1, max: 3 });
+  assert.equal(scoreText(points, 5, 7), '5 out of 7');
+  assert.equal(scoreText(price, 12.5), '$12.50');
+  assert.equal(scoreText(price, -1200), '−$1,200');
+  assert.equal(scoreText({ after: ' points' }, 3), '3 points');
+});
+
+test('rules about scores, wherever the path goes', () => {
+  const settings = { scores: [price], endings: [{ id: 'big' }] };
+  const go = rule({ id: 'g', then: 'go', ending: 'big', when: [{ score: 'price', op: 'gte', value: '100' }] });
+  const value = form([rule({ id: 'skip', then: 'go', page: 'three', when: [{ question: 'ticket', op: 'any', options: ['ad'] }] }), go], settings, [], shop());
+  assert.deepEqual(planOf(value).problems, []);
+  assert.equal(got(value, { hours: { value: '100' } }).ending.id, 'big');
+  assert.equal(got(value, { hours: { value: '10' } }).ending.id, DEFAULT_ENDING);
+  // Adults skip Extras, the last page that counts, and still get there.
+  assert.equal(got(value, { ticket: { value: 'Adult' }, many: { value: '5' } }).ending.id, 'big');
+  const between = form([rule({ then: 'ending', ending: 'big', when: [{ score: 'price', op: 'between', value: '1', to: '2' }] })], settings, [], shop());
+  assert.equal(got(between, { hours: { value: '1' } }).ending.id, 'big');
+  assert.equal(got(between, { hours: { value: '2' } }).ending.id, DEFAULT_ENDING);
+});
+
+test('the highest score picks the ending', () => {
+  const kinds: Score[] = [{ id: 'x', name: 'Espresso', parts: [{ question: 'extras', points: { lu: '1', ba: '1' } }] }, { id: 'y', name: 'Latte', parts: [{ question: 'ticket', points: { ad: '1', st: '-1' } }] }];
+  const top = (id: string) => rule({ id, then: 'ending', ending: `e${id}`, when: [{ score: id, op: 'top' }] });
+  const value = form([top('x'), top('y')], { scores: kinds, endings: [{ id: 'ex' }, { id: 'ey' }] }, [], shop());
+  assert.deepEqual(planOf(value).problems, []);
+  assert.equal(got(value, { ticket: { value: 'Adult' } }).ending.id, 'ey');
+  // A tie goes to the first rule, and nothing scored picks neither.
+  assert.equal(got(value, { ticket: { value: 'Adult' }, extras: { values: ['Lunch'] } }).ending.id, 'ex');
+  assert.equal(got(value).ending.id, DEFAULT_ENDING);
+  assert.match(planOf(form([top('x')], { scores: kinds.slice(0, 1), endings: [{ id: 'ex' }] }, [], shop())).problems[0].message, /only one score/);
+});
+
+test('scores that no longer work say why, and leave out only what is wrong', () => {
+  const broken: Score = { id: 'b', name: 'B', parts: [{ question: 'gone', points: {} }, { question: 'note' }, { question: 'hours', times: 'gone' }, { question: 'extras', points: { lu: '2' } }] };
+  const list = [...shop(), { id: 'live', type: 'score', score: 'nope' } as FormItem];
+  const plan = planOf(form([rule({ id: 'r', then: 'ending', ending: DEFAULT_ENDING, when: [{ score: 'nope', op: 'gt', value: '1' }] })], { scores: [broken, { id: 'none', name: '', parts: [] }] }, [], list));
+  const about = (key: 'score' | 'item' | 'rule', id: string) => plan.problems.filter((problem) => problem[key] === id).map(({ message }) => message);
+  assert.equal(about('score', 'b').length, 3);
+  assert.match(about('score', 'none')[0], /Nothing counts/);
+  assert.match(about('item', 'live')[0], /deleted, or never chosen/);
+  assert.match(about('rule', 'r')[0], /score that was deleted/);
+  assert.equal(walk(plan, answersOf({ extras: { values: ['Lunch'] } })).scores[0].value, 2);
+  // Showing something by a score it counts toward would go in circles.
+  assert.match(planOf(form([rule({ then: 'show', items: ['hours'], when: [{ score: 'price', op: 'gt', value: '1' }] })], { scores: [price] }, [], shop())).problems[0].message, /through a score/);
+});
+
+test('values from the link: which it takes, and rules about them', () => {
+  assert.deepEqual(['source', 'utm_source', 'code', 'State', 'a b', '__proto__', '-x', ''].map((name) => Boolean(linkName(name))), [true, true, false, false, false, false, false, false]);
+  assert.deepEqual(linkValuesIn(['source', 'plan'], '?source=News%20letter&code=x&other=1&plan=%20'), [{ name: 'source', value: 'News letter' }]);
+  assert.deepEqual(linkValuesIn(undefined, '?source=a'), []);
+  assert.equal(linkValuesIn(['source'], `?source=${'x'.repeat(900)}`)[0].value.length, 500);
+  const value = form([
+    rule({ id: 'v', then: 'ending', ending: 'vip', when: [{ link: 'source', op: 'is', text: ['newsletter'] }] }),
+    rule({ id: 'n', then: 'show', items: ['note'], when: [{ link: 'source', op: 'lacks', text: ['news'] }] }),
+    rule({ id: 'j', then: 'go', page: 'last', when: [{ link: 'source', op: 'answered' }] }),
+  ].map((r) => (r.id === 'n' ? { ...r, items: ['notes'] } : r)), { linkValues: ['source'], endings: [{ id: 'vip' }] });
+  assert.deepEqual(planOf(value).problems, []);
+  const came = got(value, {}, new Map([['source', 'Newsletter']]));
+  assert.equal(came.ending.id, 'vip');
+  assert.deepEqual(came.path, [0, 3]);
+  const without = got(value);
+  assert.equal(without.ending.id, DEFAULT_ENDING);
+  assert.deepEqual(without.path, [0, 1, 2, 3]);
+  assert.ok(without.seen.includes('notes'));
+  value.settings.linkValues = undefined;
+  assert.equal(planOf(value).problems.filter(({ message }) => /no longer carries/.test(message)).length, 3);
+});
+
+test('scores and link values survive saving, publishing and answering', () => {
+  const settings = {
+    ...DEFAULT_SETTINGS, scores: [{ ...price, after: ' points', outOf: true }], linkValues: ['source'],
+    endings: [{ id: '@default', scores: ['price'] }], logic: { rules: [rule({ id: 'r', then: 'ending', ending: '@default', when: [{ score: 'price', op: 'gt', value: '1.5' }, { link: 'source', op: 'answered' }] })], after: [] },
+  } as FormSettings;
+  const list = [...shop(), { id: 'live', type: 'score', title: 'So far', score: 'price' } as FormItem];
+  assert.deepEqual(settingsFrom(JSON.parse(JSON.stringify(settings))), settings);
+  assert.deepEqual(storedItems(itemsFrom(storedItems(list))), storedItems(list));
+  const published = questionsRecord({ title: 'T', description: '', items: list, settings }, '2027-01-10T10:00:00.000Z');
+  assert.deepEqual(settingsFrom(published.settings).scores, settings.scores);
+  // Records on a PDS can't hold decimals, so no number may be a number.
+  const numbers = (value: unknown): unknown[] => (typeof value === 'number' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(numbers) : []);
+  assert.deepEqual(numbers(settings.scores), []);
+  const outcome = outcomeOf(planOf({ items: list, settings }), got({ items: list, settings }, { ticket: { value: 'Student' }, many: { value: '1' } }));
+  assert.deepEqual(outcome.scores, [{ id: 'price', value: '10.1' }]);
+  const at = '2027-01-10T10:00:00.000Z';
+  const response = responseFrom('did:plc:a', 'self', { createdAt: at, updatedAt: at, answers: [], outcome, linkValues: [{ name: 'source', value: '=1+1' }, { name: 'state', value: 'x' }, 7] });
+  assert.deepEqual(response.outcome, outcome);
+  assert.deepEqual(response.linkValues, [{ name: 'source', value: '=1+1' }]);
+});
+
+test('scores from someone else\'s form are read warily', () => {
+  assert.equal(scoresFrom('x'), undefined);
+  assert.equal(scoresFrom([{ id: '@score', name: 'a', parts: [] }, 4, null]), undefined);
+  const [score] = scoresFrom([{ id: 'a', name: 5, before: 'x'.repeat(99), parts: [{ question: 'q', points: { ok: '1', bad: 'lots', '<b>': '2', num: 3 } }, { question: 'q', each: '9' }, 'no'] }, { id: 'a' }])!;
+  assert.equal(score.name, '');
+  assert.equal(score.before!.length, 20);
+  assert.deepEqual(score.parts, [{ question: 'q', points: { ok: '1' } }]);
+});
+
+test('rules about scores and the link, in words', () => {
+  const value = form([
+    rule({ then: 'ending', ending: DEFAULT_ENDING, when: [{ score: 'price', op: 'between', value: '10', to: '20.5' }, { link: 'source', op: 'is', text: ['newsletter', 'ad'] }] }),
+  ], { scores: [price], linkValues: ['source'] }, [], shop());
+  assert.equal(ruleText(value.settings.logic!.rules[0], planOf(value)), 'If score “Total” is between 10 and 20.5 and “source” in the link is “newsletter” or “ad”, end with “Default ending”');
+});
+
+test('scores and link values in the summary and the linked sheet', () => {
+  const at = '2027-01-10T10:00:00.000Z';
+  const settings = settingsFrom({ ...DEFAULT_SETTINGS, scores: [price], linkValues: ['source'] });
+  const answer = (who: string, value?: string, source?: string) => responseFrom(`did:plc:${who}`, 'self', {
+    createdAt: at, updatedAt: at, answers: [], ...(value ? { outcome: { ending: DEFAULT_ENDING, path: [START], seen: [], scores: [{ id: 'price', value }] } } : {}), ...(source ? { linkValues: [{ name: 'source', value: source }] } : {}),
+  });
+  const responses = [answer('a', '10.5', 'ad'), answer('b', '-2', '=1+1'), answer('c'), answer('d', '3.5', 'ad')];
+  assert.deepEqual(scoreSummaries(settings, responses).map(({ count, average, lowest, highest }) => [count, average, lowest, highest]), [[3, 4, -2, 10.5]]);
+  assert.deepEqual(linkCounts('source', responses)!.counts.map(({ label, count }) => [label, count]), [['ad', 2], ['=1+1', 1], ['None', 1]]);
+  assert.deepEqual(linkCounts('source', [answer('a', '1', 'x'), answer('b', '1', 'y'), answer('c', '1', 'z')], 2)!.counts.map(({ label, count }) => [label, count]), [['x', 1], ['y', 1], ['Everything else', 1]]);
+  const { workbook, link } = syncResponses({ tabs: [] }, { rkey: 's', tab: '', columns: [], rows: [] }, shop(), responses, (did) => did, new Set(), at, settings);
+  // No rules, so where people went says nothing.
+  assert.deepEqual(link.columns.slice(-2), ['@score-price', '@link-source']);
+  const cell = (address: string) => workbook.tabs[0].cells[address]?.v ?? '';
+  assert.deepEqual(['H1', 'I1', 'H2', 'I2', 'H3', 'I3', 'H4', 'I4'].map(cell), ['Total', 'source', '10.5', 'ad', '-2', "'=1+1", '', '']);
 });

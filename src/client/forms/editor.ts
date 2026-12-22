@@ -30,7 +30,7 @@ import {
 import { picturesOf } from './pictures.ts';
 import { mountResults, type ResultsHandle } from './results.ts';
 import { FormPermissionError } from './spaces.ts';
-import { endingName, logicPages, pageName, type Plan, planOf, questionsAsked, ruleText, scoreName } from './walk.ts';
+import { endingName, itemName, logicPages, pageName, type Plan, planOf, questionsAsked, ruleText, scoreName } from './walk.ts';
 
 // The form editor at /app/forms/{rkey}: Questions, Responses and Settings
 // tabs, like Google Forms. The form lives in a cc.coffeencode.drive.form record
@@ -498,7 +498,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       maxFiles.value = String(files.max);
       maxFiles.addEventListener('change', () => { files.max = Number(maxFiles.value); markDirty(); });
     } else if (item.type === 'score') {
-      body.innerHTML = '<label class="form-item__score">Shows <select data-score-pick></select></label><p class="form-send__note">It changes as people answer.</p>';
+      body.innerHTML = '<label class="form-item__score">Shows <select data-score-pick></select></label><p class="form-send__note">It changes as people answer.</p><div data-item-problem></div>';
       const pick = body.querySelector('select')!;
       fillScorePick(pick, item);
       pick.addEventListener('change', () => { item.score = pick.value; itemsChanged(); });
@@ -630,6 +630,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     $('[data-add="score"]').hidden = !state.settings.scores;
     const now = plan();
     const rules = state.settings.logic?.rules ?? [];
+    const cardProblems = new Map(now.problems.flatMap((problem) => (problem.item ? [[problem.item, problem.message]] : [])));
     const broken = new Map(now.problems.flatMap((problem) => (problem.rule ? [[problem.rule, problem.message]] : [])));
     list.querySelectorAll<HTMLElement>('[data-item]').forEach((li) => {
       const id = li.dataset.item!;
@@ -637,6 +638,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       const counted = (state.settings.scores ?? []).filter((score) => score.parts.some((part) => part.question === id || part.times === id));
       const button = li.querySelector<HTMLElement>('[data-item-logic]');
       if (button) button.hidden = !on;
+      const note = li.querySelector('[data-item-problem]');
+      if (note) note.innerHTML = cardProblems.has(id) ? problemNote(cardProblems.get(id)!) : '';
       const box = li.querySelector<HTMLElement>('[data-item-rules]')!;
       box.hidden = !about.length && !counted.length;
       box.replaceChildren(...about.map((rule) => {
@@ -1050,7 +1053,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     const problems = plan().problems.map((problem) => {
       const rule = state.settings.logic?.rules.find((entry) => entry.id === problem.rule);
       const score = state.settings.scores?.find((entry) => entry.id === problem.score);
-      const where = rule ? `${ruleText(rule, plan())}.` : score ? `Score “${scoreName(score)}”` : problem.page ? pageName(logicPages(state.items).find((page) => page.id === problem.page)!) : `Ending “${endingName(plan().endings, problem.ending!)}”`;
+      const item = state.items.find((entry) => entry.id === problem.item);
+      const where = item ? `“${itemName(item)}”` : rule ? `${ruleText(rule, plan())}.` : score ? `Score “${scoreName(score)}”` : problem.page ? pageName(logicPages(state.items).find((page) => page.id === problem.page)!) : `Ending “${endingName(plan().endings, problem.ending!)}”`;
       return `<li>${esc(where)}<br><strong>${esc(problem.message)}</strong></li>`;
     });
     box.hidden = !problems.length;

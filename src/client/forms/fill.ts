@@ -526,7 +526,9 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
         const value = (event.target as HTMLInputElement).value.trim();
         if (value) links.set(name, value); else links.delete(name);
         showLinks();
-        update();
+        // Unlike an answer, it can change the way to the page they're on.
+        at = follow();
+        if (at.path.includes(page)) update(); else { page = at.path[0]; render(); }
       });
       box.append(label);
     }

@@ -12,6 +12,8 @@
 // - Conditions are about questions people have already passed, and only those
 //   they were shown: a condition about a question someone never saw is false,
 //   whatever it says. One they saw and left blank can be "is not".
+// - A rule that leads somewhere is looked at on leaving the last page it asks
+//   about, or the next page someone gets to if they never see that one.
 // - A question with a "show" rule is hidden until one of those applies. "Hide"
 //   wins over "show". A page that has everything on it hidden is skipped.
 // - A score counts the questions people were shown, up to where they are. A
@@ -19,12 +21,12 @@
 //   the link's values, known from the start, by the first page.
 
 import {
-  type Condition, DEFAULT_ENDING, type Ending, endingsOf, type Op, OTHER, type Outcome, numberFrom, type Rule, type Score, type ScorePart, START, type Target,
+  type Condition, DEFAULT_ENDING, type Ending, endingsOf, type Op, OTHER, numberFrom, type Outcome, type Rule, type Score, type ScorePart, START, type Target,
 } from './logic.ts';
 import { type Answer, type FormItem, type FormSettings, hasOptions, isAnswered, isQuestion, type Page, pagesOf } from './model.ts';
 
 export type LogicPage = Page & { id: string; number: number; name: string };
-export type Problem = { message: string; rule?: string; page?: string; ending?: string; score?: string };
+export type Problem = { message: string; rule?: string; page?: string; ending?: string; score?: string; item?: string };
 export type Plan = {
   items: FormItem[];
   pages: LogicPage[];
@@ -222,6 +224,9 @@ export function planOf(form: { items: FormItem[]; settings?: FormSettings }): Pl
     scoreProblems.push(...problems.map((message) => ({ message, score: score.id })));
     plan.scores.push({ ...score, parts: score.parts.filter((part) => !partProblem(part, byId)) });
   }
+  for (const item of form.items) {
+    if (item.type === 'score' && !plan.scores.some(({ id }) => id === item.score)) scoreProblems.push({ message: 'The score it shows was deleted, or never chosen, so nobody will see it.', item: item.id });
+  }
   const hasEnding = (id: string) => endings.some((ending) => ending.id === id);
 
   const targetProblem = (target: Target, from: number): string | undefined => {
@@ -282,13 +287,23 @@ export function planOf(form: { items: FormItem[]; settings?: FormSettings }): Pl
   // Pages and endings nothing leads to.
   const reached = new Set([0]);
   const ended = new Set([DEFAULT_ENDING, ...plan.rules.flatMap((rule) => (rule.then === 'ending' ? rule.ending! : []))]);
+  // Whether a rule can fit someone who only gets to the pages reached.
+  const canFit = (rule: Rule) => {
+    const known = ({ question }: Condition) => question === undefined || reached.has(pageOf.get(question)!);
+    return rule.match === 'any' ? rule.when.some(known) : rule.when.every(known);
+  };
+  // Rules lead on from the page they wait for, or a later one if it's jumped over.
+  const due: Rule[] = [];
   for (let index = 0; index < pages.length; index += 1) {
+    due.push(...(plan.goRules.get(index) || []));
     if (!reached.has(index)) continue;
-    for (const target of [...(plan.goRules.get(index) || []), plan.after.get(pages[index].id) ?? { page: pages[index + 1]?.id }]) {
+    const onward = due.filter((rule) => canFit(rule) && (rule.page === undefined || pageAt.get(rule.page)! > index));
+    for (const target of [...onward, plan.after.get(pages[index].id) ?? { page: pages[index + 1]?.id }]) {
       if (target.ending !== undefined) ended.add(target.ending);
       else if (target.page !== undefined) reached.add(pageAt.get(target.page)!);
     }
   }
+  for (const rule of due) if (rule.ending !== undefined && canFit(rule)) ended.add(rule.ending);
   pages.forEach((page, index) => { if (!reached.has(index)) plan.problems.push({ message: 'Nothing leads to this page, so nobody will see it.', page: page.id }); });
   for (const ending of endings) if (!ended.has(ending.id)) plan.problems.push({ message: 'Nothing leads to this ending, so nobody will see it.', ending: ending.id });
   return plan;
@@ -409,6 +424,9 @@ export function walk(plan: Plan, answers: Answers, today = localDate(), links: R
     return rule.match === 'any' ? rule.when.some(holds) : rule.when.every(holds);
   };
 
+  const leadsOn = (rule: Rule, from: number) => rule.page === undefined || pages.findIndex(({ id }) => id === rule.page) > from;
+  const asked = new Set<Rule>();
+  let left = 0;
   let finish: string | undefined;
   for (let index = 0; index < pages.length;) {
     const page = pages[index];
@@ -424,7 +442,12 @@ export function walk(plan: Plan, answers: Answers, today = localDate(), links: R
       if (item.required || plan.itemRules.get(item.id)?.some((rule) => rule.then === 'require' && applies(rule))) result.required.add(item.id);
     }
     if (!page.items.length || page.items.some((item) => result.visible.has(item.id))) result.path.push(index);
-    const rule = plan.goRules.get(index)?.find(applies);
+    // Rules that waited for a page jumped over on the way here go by what's
+    // known now, if they still lead on.
+    const due = new Set(pages.slice(left, index + 1).flatMap((_, passed) => plan.goRules.get(left + passed) || []));
+    left = index + 1;
+    const rule = plan.rules.find((candidate) => due.has(candidate) && leadsOn(candidate, index) && applies(candidate));
+    for (const candidate of due) if (leadsOn(candidate, index)) asked.add(candidate);
     const after = rule ? undefined : plan.after.get(page.id);
     const target: Target = rule ?? after ?? {};
     const to = target.ending !== undefined ? undefined : target.page !== undefined ? pages.findIndex((p) => p.id === target.page) : index + 1;
@@ -438,8 +461,9 @@ export function walk(plan: Plan, answers: Answers, today = localDate(), links: R
     index = to;
   }
   // Leading somewhere other than the default ending settles it. Otherwise the
-  // first rule that picks an ending does.
-  const picks = finish === undefined || finish === DEFAULT_ENDING ? plan.rules.find((rule) => rule.then === 'ending' && applies(rule)) : undefined;
+  // first rule that picks an ending does, or that would have led to one from a
+  // page they never got to.
+  const picks = finish === undefined || finish === DEFAULT_ENDING ? plan.rules.find((rule) => (rule.then === 'ending' || (rule.then === 'go' && rule.ending !== undefined && !asked.has(rule))) && applies(rule)) : undefined;
   const ending = picks?.ending ?? finish ?? DEFAULT_ENDING;
   result.ending = plan.endings.find((entry) => entry.id === ending) ?? plan.endings[0];
   const last = [...result.steps.values()].at(-1);

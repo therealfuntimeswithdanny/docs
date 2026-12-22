@@ -100,6 +100,10 @@ Not yet: real-time collaboration, charts, and comments on spreadsheets.
   go to a page or finish the form, show, hide or require questions, or choose
   between endings. Each ending has its own words, image, confetti and a button
   that links somewhere, and can turn people away without saving a response.
+  Scores add up points or prices from the answers, for quizzes and quotes: rules
+  can use them, endings can show them, and so can the form as people answer.
+  The form's link can carry values (`?source=newsletter`) that are saved with
+  each response; people are told by the Submit button.
   See [How logic works](#how-logic-works).
 - Design (the palette button): twelve themes, or your own main color,
   background, pattern, fonts (any Google Font), text size, corners, cards,
@@ -219,13 +223,14 @@ as it always has been. In the code and the lexicons a page is still a section.
   `planOf` checks the rules and lists what's wrong with them; `walk` follows a
   set of answers through the form. Filling in, Preview, the editor's warnings
   and the rules in words all come from it.
-- `src/client/forms/logicPanel.ts` is the Logic panel, `endingsEditor.ts` the
+- `src/client/forms/logicPanel.ts` is the Logic panel, `scoresEditor.ts` the
+  scores and link values at the end of it, `endingsEditor.ts` the
   ending cards and `endingView.ts` an ending as people see it.
 
 What to know before changing it:
 
 - A rule about where to go is checked on the page of the last question it asks
-  about. Rules run from top to bottom and the first that fits is used; otherwise
+  about, or the next page someone gets to if they skip that one. Rules run from top to bottom and the first that fits is used; otherwise
   the page's own "After page" choice decides. Nothing leads backward, so a form
   can't loop.
 - A question someone wasn't shown has no answer, as far as rules can tell. A
@@ -235,8 +240,14 @@ What to know before changing it:
 - Only answers on the path someone ended up taking are sent, and files are only
   uploaded then. The response's `outcome` keeps the ending, the pages and the
   questions they saw.
-- The rules are in the form's questions, which anyone with the link can read.
-  They shape the form; they don't keep a secret or enforce anything.
+- Numbers in scores and rules are kept as text, because records on a PDS can't
+  hold decimals. A score counts only questions the person was shown. The most
+  there was to get is known only when nothing in it counts or multiplies a
+  number.
+- Someone editing their answers keeps the link values they first came with.
+- The rules, points and link values are in the form's questions, which anyone
+  with the link can read. They shape the form; they don't keep a secret or
+  enforce anything.
 
 ### Where forms keep questions and answers
 
@@ -494,7 +505,8 @@ AT Drive: Docs deploys as its own Cloudflare Worker with static assets.
    permissions.
    Logic in forms adds an optional `outcome` to
    `cc.coffeencode.drive.formResponse`. Publish the lexicons before deploying it;
-   it needs no new permission, so nobody signs in again.
+   it needs no new permission, so nobody signs in again. The same goes for
+   `linkValues`, what the form's link carried.
 
 The OAuth `client_id` is `https://<origin>/oauth-client-metadata.json`,
 served by the Worker from the same config.

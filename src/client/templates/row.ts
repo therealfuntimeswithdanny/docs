@@ -1,7 +1,7 @@
 import { signInOutdated } from '../access.ts';
 import { signInAgain } from '../auth.ts';
 import { toast } from '../dialog.ts';
-import { currentSettings, saveSettings } from '../features.ts';
+import { currentSettings, featureOn, saveSettings } from '../features.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
 import { errorMessage, type DocsStore } from '../store.ts';
 import {
@@ -278,7 +278,7 @@ export async function mountTemplateRow(section: HTMLElement, store: DocsStore) {
     try {
       const view = await loadView();
       if (first) {
-        row.append(...view.starters.map(({ id, ...rest }) => {
+        row.append(...view.starters.filter(({ feature }) => !feature || featureOn(feature)).map(({ id, ...rest }) => {
           const card = cardFor({ ...rest, key: id }, view);
           card.querySelector('.template-card__foot')!.insertAdjacentHTML('beforeend', '<span class="template-card__starter">Starter</span>');
           return card;

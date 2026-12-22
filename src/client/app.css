@@ -1447,6 +1447,81 @@ body.has-look::before, body.has-look::after, .form-panel.has-watermark::after, .
 .form-confetti i { border-radius: 2px; height: 14px; position: absolute; top: 0; width: 9px; }
 @media (prefers-reduced-motion: reduce) { .form-progress span { transition: none; } }
 
+/* Endings: what people see after a form */
+.form-message__heading:focus { outline: none; }
+.form-ending__go { margin: 16px 0; }
+.form-ending__link { align-items: center; display: inline-flex; flex-wrap: wrap; gap: 2px 10px; max-width: 100%; }
+.form-ending__link small { font-weight: 400; opacity: .85; overflow-wrap: anywhere; }
+.form-ending__note { color: var(--muted); font-size: 14px; }
+.form-ending-again { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; }
+.form-copy { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 14px; }
+.form-copy__title { font-size: 16px; margin: 0 0 8px; }
+.form-copy dl { margin: 0; }
+.form-copy dt { color: var(--muted); font-size: 14px; }
+.form-copy dd { margin: 0 0 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.form-copy dd.is-blank { color: var(--muted); }
+.form-why { align-items: baseline; background: var(--paper-deep); border: 1px dashed var(--line-strong); border-radius: var(--radius); color: var(--ink); display: flex; font-size: 14px; gap: 10px; margin: 0 0 12px; padding: 10px 14px; }
+
+/* Logic on the Questions tab */
+.form-item__logic { background: none; border: 0; border-radius: 999px; color: var(--muted); cursor: pointer; font: 600 14px var(--ui-font); padding: 7px 10px; }
+.form-item__logic:hover { background: var(--paper-deep); color: var(--ink); }
+.form-item__rules { display: grid; gap: 4px; list-style: none; margin: 14px 0 0; padding: 0; }
+.form-item__rules button { align-items: baseline; background: var(--paper-deep); border: 0; border-radius: var(--radius); color: var(--ink); cursor: pointer; display: flex; font: 14px var(--ui-font); gap: 8px; overflow-wrap: anywhere; padding: 6px 10px; text-align: left; width: 100%; }
+.form-item__rules button:hover { text-decoration: underline; }
+.form-item__rules i { color: var(--accent); }
+.form-item__rules .is-broken i { color: var(--danger); }
+.form-page-end { color: var(--muted); font-size: 14px; list-style: none; margin: 0 0 12px; padding: 0 12px; }
+.form-page-end label { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
+.form-page-end select { background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--ink); font: 14px var(--ui-font); max-width: 100%; min-width: 0; padding: 5px 8px; }
+.logic-problem { align-items: baseline; color: var(--danger); display: flex; font-size: 14px; gap: 8px; margin: 6px 0 0; }
+
+.form-endings { margin-top: 48px; }
+.form-ending { margin-bottom: 40px; position: relative; }
+.form-ending__label { background: var(--ink); border-radius: var(--radius-lg) var(--radius-lg) 0 0; color: var(--paper); font: 700 12px var(--ui-font); left: -1px; max-width: 100%; overflow: hidden; padding: 4px 12px; position: absolute; text-overflow: ellipsis; top: -24px; white-space: nowrap; }
+.form-ending__about, .form-ending__hint { color: var(--muted); font-size: 14px; margin: 0 0 10px; }
+.form-ending__hint:empty { display: none; }
+.form-ending__pair { display: grid; gap: 0 16px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.form-endings__add { margin: 0; text-align: center; }
+
+/* The Logic panel */
+.form-logic > .doc-side__header + .doc-side__hint { margin-bottom: 12px; }
+.form-logic__add { margin: 0 0 6px; }
+.form-logic__empty { color: var(--muted); font-size: 14px; }
+.form-logic__group { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.form-logic__group ol { display: grid; gap: 8px; list-style: none; margin: 10px 0 0; padding: 0; }
+.logic-rule { border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; padding: 0 10px; }
+.logic-rule.is-open { border-color: var(--accent); }
+.logic-rule.is-broken { border-color: var(--danger); }
+.logic-rule > .logic-problem { margin: 0 0 10px; }
+.logic-rule__text { background: none; border: 0; color: var(--ink); cursor: pointer; font: 14px/1.45 var(--ui-font); overflow-wrap: anywhere; padding: 10px 0; text-align: left; width: 100%; }
+.logic-edit { border-top: 1px solid var(--line); display: grid; gap: 12px; padding: 12px 0; }
+.logic-edit > * { min-width: 0; }
+.logic-edit > .form-link-button { justify-self: start; }
+.logic-edit__match { align-items: center; display: flex; flex-wrap: wrap; font-size: 14px; gap: 6px; }
+.logic-edit__foot { align-items: center; display: flex; }
+.logic-edit select, .logic-edit input:not([type="checkbox"]) { background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--ink); font: 14px var(--ui-font); min-width: 0; padding: 7px 8px; width: 100%; }
+.logic-edit__match select { width: auto; }
+.logic-condition { border: 0; display: grid; gap: 6px; margin: 0; min-width: 0; padding: 0; }
+.logic-condition__head { align-items: center; display: grid; gap: 6px; grid-template-columns: auto minmax(0, 1fr) auto; }
+.logic-condition__word { font-weight: 700; min-width: 28px; }
+.logic-then { align-items: center; display: grid; gap: 6px; grid-template-columns: auto minmax(0, 1fr); }
+.logic-then select + select { grid-column: 1 / -1; }
+.logic-options, .logic-items { display: grid; gap: 6px; }
+.logic-options label, .logic-items label { align-items: baseline; display: flex; font-size: 14px; gap: 8px; overflow-wrap: anywhere; }
+.logic-items { border: 1px solid var(--line); border-radius: var(--radius); max-height: 240px; overflow-y: auto; padding: 8px 10px; }
+.logic-items__page { font-weight: 600; }
+.logic-items__page ~ .logic-items__item { padding-left: 20px; }
+.logic-phrases { display: flex; flex-wrap: wrap; gap: 6px; }
+.logic-edit .logic-phrases input { flex: 1 1 120px; width: auto; }
+.logic-phrase { align-items: center; background: var(--paper-deep); border-radius: 999px; display: inline-flex; font-size: 14px; max-width: 100%; overflow-wrap: anywhere; padding: 2px 4px 2px 10px; }
+.logic-phrase button { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 4px 6px; }
+.logic-values, .logic-date { align-items: center; display: flex; flex-wrap: wrap; gap: 6px; }
+.logic-date { flex: 1 1 100%; }
+.logic-date > * { flex: 1 1 110px; }
+.form-send__problems { background: var(--paper-deep); border-left: 4px solid var(--danger); border-radius: var(--radius); font-size: 14px; margin: 0 0 16px; padding: 12px 14px; }
+.form-send__problems p { margin: 0; }
+.form-send__problems ul { margin: 8px 0; padding-left: 20px; }
+
 /* Where a look is shown inside the app */
 .form-preview { display: flex; flex-direction: column; }
 .form-preview__canvas { flex: 1 0 auto; }

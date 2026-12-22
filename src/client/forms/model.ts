@@ -3,7 +3,8 @@
 // the page people answer on, the results and the tests all share them.
 //
 // A form is a list of items. Questions collect an answer; text, image and
-// section items lay the form out, and each section starts a new page.
+// section items lay the form out, and each section starts a new page (AT Forms
+// calls a section a page).
 
 import { type Ending, endingsFrom, type Logic, logicFrom, type Outcome, outcomeFrom } from './logic.ts';
 import { type FormLook, lookFrom } from './look.ts';
@@ -99,7 +100,7 @@ export const MAX_ANSWER_LENGTH = 20000;
 export const isQuestion = (item: FormItem) => QUESTION_TYPE_SET.has(item.type);
 export const hasOptions = (type: ItemType) => type === 'choice' || type === 'checkboxes' || type === 'dropdown';
 export const typeLabel = (type: ItemType) => QUESTION_TYPES.find((q) => q.type === type)?.label
-  ?? (type === 'text' ? 'Title and description' : type === 'image' ? 'Image' : 'Section');
+  ?? (type === 'text' ? 'Title and description' : type === 'image' ? 'Image' : 'Page');
 
 export const DEFAULT_SETTINGS: FormSettings = {
   accepting: true,
@@ -115,7 +116,7 @@ export function newItem(type: ItemType): FormItem {
   const item: FormItem = { id: newItemId(), type, title: '' };
   if (hasOptions(type)) item.options = ['Option 1'];
   if (type === 'file') item.files = { types: ['image', 'video', 'document'], max: 1 };
-  if (type === 'section') item.title = 'Untitled section';
+  if (type === 'section') item.title = 'Untitled page';
   return item;
 }
 

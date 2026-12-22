@@ -15,24 +15,30 @@ import { createFillBar, forgetFill, shouldFill } from '../templates/fill.ts';
 import { findBlanks, nextBlank } from '../../shared/blanks.ts';
 import { editedTemplateRecord, type Template, templateFrom, templatePath } from '../../shared/templates.ts';
 import { blobCid } from './blobRef.ts';
+import { defaultEndingCard, type EndingsEditor, mountEndings } from './endingsEditor.ts';
 import { mountFill } from './fill.ts';
 import { onKitUpdate } from './kitForms.ts';
 import { applyKit, kitFrom } from './kits.ts';
+import { DEFAULT_ENDING, type Target } from './logic.ts';
+import type { LogicPanel } from './logicPanel.ts';
 import type { FormLook } from './look.ts';
 import { applyLook, showFooter, showHeader } from './lookView.ts';
 import {
-  DEFAULT_SETTINGS, FILE_KINDS, hasOptions, isQuestion, itemsFrom, MAX_FILES, MAX_ITEMS, MAX_OPTIONS, MAX_SUBMIT_LABEL, MAX_THANKS_HEADING, newItem, newItemId, questionsRecord, QUESTION_TYPES,
-  settingsFrom, storedItems, typeLabel, type FileKind, type FormItem, type FormSettings, type ItemType, type QuestionType,
+  addOption, DEFAULT_SETTINGS, FILE_KINDS, hasOptions, isQuestion, itemsFrom, MAX_FILES, MAX_ITEMS, MAX_OPTIONS, MAX_SUBMIT_LABEL, MAX_THANKS_HEADING, newItem, newItemId, questionsRecord, QUESTION_TYPES,
+  removeOption, settingsFrom, storedItems, typeLabel, type FileKind, type FormItem, type FormSettings, type ItemType, type QuestionType,
 } from './model.ts';
 import { picturesOf } from './pictures.ts';
 import { mountResults, type ResultsHandle } from './results.ts';
 import { FormPermissionError } from './spaces.ts';
+import { endingName, logicPages, pageName, type Plan, planOf, ruleText } from './walk.ts';
 
 // The form editor at /app/forms/{rkey}: Questions, Responses and Settings
 // tabs, like Google Forms. The form lives in a cc.coffeencode.drive.form record
 // in the owner's private space and saves a moment after each change. Once
 // published (Send), every save also updates the questions people see. The
-// Design panel (design.ts) sits beside the Questions tab, which shows the look.
+// Design panel (design.ts) sits beside the Questions tab, which shows the look,
+// and so does the Logic panel (logicPanel.ts). Logic is an alpha feature: turned
+// off, its controls are gone, except on a form that already has some.
 //
 // It also edits templates, at /app/form-templates/{rkey}/edit. Those can't be
 // sent, and have no responses, folder or tags.
@@ -71,6 +77,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         </div>
         <div class="doc-bar__actions">
           <button type="button" class="doc-bar__icon" data-form-design title="Design" aria-label="Design" aria-pressed="false" aria-controls="form-design"><i class="fa-solid fa-palette" aria-hidden="true"></i></button>
+          <button type="button" class="doc-bar__icon" data-form-logic title="Logic" aria-label="Logic" aria-pressed="false" aria-controls="form-logic" hidden><i class="fa-solid fa-code-branch" aria-hidden="true"></i></button>
           <button type="button" class="doc-bar__icon" data-form-preview title="Preview" aria-label="Preview"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
           <button type="button" class="doc-bar__share" data-form-template-done title="Save and go back to the template" hidden><i class="fa-solid fa-check" aria-hidden="true"></i> Done</button>
           <button type="button" class="doc-bar__share" data-form-send title="Send" aria-label="Send" aria-haspopup="dialog"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send</button>
@@ -90,13 +97,18 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
             <textarea class="form-edit__description" data-form-description rows="1" placeholder="Form description" aria-label="Form description"></textarea>
           </div>
           <ol class="form-items" data-form-items></ol>
-          <div data-form-foot hidden></div>
           <div class="form-add" role="toolbar" aria-label="Add to the form">
             <button type="button" class="form-add__button" data-add="choice"><i class="fa-solid fa-circle-plus" aria-hidden="true"></i> Question</button>
             <button type="button" class="form-add__button" data-add="text" aria-label="Title and description"><i class="fa-solid fa-heading" aria-hidden="true"></i> <span class="form-add__long">Title and description</span><span class="form-add__short" aria-hidden="true">Text</span></button>
             <button type="button" class="form-add__button" data-add="image"><i class="fa-regular fa-image" aria-hidden="true"></i> Image</button>
-            <button type="button" class="form-add__button" data-add="section"><i class="fa-solid fa-grip-lines" aria-hidden="true"></i> Section</button>
+            <button type="button" class="form-add__button" data-add="section"><i class="fa-regular fa-file" aria-hidden="true"></i> Page</button>
           </div>
+          <section class="form-endings" data-form-endings aria-label="Endings">
+            ${defaultEndingCard(MAX_THANKS_HEADING)}
+            <div data-endings-list></div>
+            <p class="form-endings__add"><button type="button" class="button" data-ending-add hidden><i class="fa-solid fa-plus" aria-hidden="true"></i> Add ending</button></p>
+          </section>
+          <div data-form-foot hidden></div>
           <input type="file" accept="image/*" data-form-image-file hidden>
         </section>
         <section class="form-panel" data-form-panel="responses" role="tabpanel" hidden></section>
@@ -110,16 +122,10 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
           </div>
           <div class="form-card">
             <h2 class="form-settings__heading">Presentation</h2>
-            <label class="form-switch"><input type="checkbox" data-setting="progressBar"><span class="form-switch__text"><strong>Show a progress bar</strong><small>For forms with more than one section.</small></span></label>
+            <label class="form-switch"><input type="checkbox" data-setting="progressBar"><span class="form-switch__text"><strong>Show a progress bar</strong><small>For forms with more than one page.</small></span></label>
             <label class="form-switch"><input type="checkbox" data-setting="numbers"><span class="form-switch__text"><strong>Number the questions</strong><small>Each question's number is shown before it.</small></span></label>
             <label class="form-settings__field form-settings__field--flush"><span>Submit button</span><input type="text" class="form-field" data-setting-text="submitLabel" maxlength="${MAX_SUBMIT_LABEL}" placeholder="Submit"></label>
-            <p class="form-settings__more"><button type="button" class="button" data-open-design><i class="fa-solid fa-palette" aria-hidden="true"></i> Logo, colors, banner and fonts</button></p>
-          </div>
-          <div class="form-card">
-            <h2 class="form-settings__heading">After someone answers</h2>
-            <label class="form-settings__field form-settings__field--flush"><span>Heading</span><input type="text" class="form-field" data-setting-text="thanksHeading" maxlength="${MAX_THANKS_HEADING}" placeholder="Thanks!"></label>
-            <label class="form-settings__field form-settings__field--flush"><span>Confirmation message</span><textarea class="form-field form-field--area" rows="2" data-setting-text="confirmation"></textarea></label>
-            <label class="form-switch"><input type="checkbox" data-setting="celebrate"><span class="form-switch__text"><strong>Confetti</strong><small>A short burst in the form's colors. People who prefer less motion don't see it.</small></span></label>
+            <p class="form-settings__more"><button type="button" class="button" data-open-design><i class="fa-solid fa-palette" aria-hidden="true"></i> Logo, colors, banner and fonts</button> <button type="button" class="button" data-open-ending><i class="fa-solid fa-flag-checkered" aria-hidden="true"></i> Message after answering</button></p>
           </div>
           <div class="form-card form-settings__about">
             <h2 class="form-settings__heading"><i class="fa-solid fa-lock" aria-hidden="true"></i> Who can see what</h2>
@@ -133,9 +139,11 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         </section>
       </main>
       <aside class="doc-side form-design" id="form-design" data-form-design-panel hidden></aside>
+      <aside class="doc-side form-design form-logic" id="form-logic" data-form-logic-panel hidden></aside>
       <dialog class="doc-dialog form-send" data-form-send-dialog aria-labelledby="form-send-title">
         <div class="doc-dialog__card">
           <h1 id="form-send-title">Send form</h1>
+          <div class="form-send__problems" data-send-problems hidden></div>
           <div data-send-unpublished>
             <p>Sending makes a link to this form. Anyone you give the link to can sign in with Bluesky or any AT Protocol account and answer it.</p>
             <ul class="form-send__points">
@@ -297,21 +305,23 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     li.className = `form-card form-card--editing form-item form-item--${item.type}`;
     li.dataset.item = item.id;
     const question = isQuestion(item);
-    const placeholder = question ? 'Question' : item.type === 'section' ? 'Section title' : item.type === 'image' ? 'Image title (optional)' : 'Title';
+    const placeholder = question ? 'Question' : item.type === 'section' ? 'Page title' : item.type === 'image' ? 'Image title (optional)' : 'Title';
     li.innerHTML = `
-      ${item.type === 'section' ? `<div class="form-item__section-label">Section ${state.items.slice(0, index + 1).filter((i) => i.type === 'section').length + 1}</div>` : ''}
+      ${item.type === 'section' ? `<div class="form-item__section-label">Page ${logicPages(state.items).find((page) => page.id === item.id)?.number}</div>` : ''}
       <div class="form-item__row">
         <input class="form-item__title" data-field="title" type="text" placeholder="${placeholder}" aria-label="${placeholder}">
         ${question
           ? `<select class="form-item__type" data-field="type" aria-label="Question type">${typeOptions}</select>`
-          : `<span class="form-item__kind"><i class="fa-solid ${item.type === 'image' ? 'fa-image' : item.type === 'section' ? 'fa-grip-lines' : 'fa-heading'}" aria-hidden="true"></i> ${esc(typeLabel(item.type))}</span>`}
+          : `<span class="form-item__kind"><i class="fa-solid ${item.type === 'image' ? 'fa-image' : item.type === 'section' ? 'fa-file' : 'fa-heading'}" aria-hidden="true"></i> ${esc(typeLabel(item.type))}</span>`}
       </div>
       ${item.type === 'image' ? '' : `<textarea class="form-item__description" data-field="description" rows="1" placeholder="${item.type === 'text' || item.type === 'section' ? 'Description (optional)' : 'Description or help text (optional)'}" aria-label="Description"></textarea>`}
       <div class="form-item__body" data-body></div>
+      <ul class="form-item__rules" data-item-rules hidden></ul>
       <div class="form-item__foot">
         <button type="button" class="form-icon-button" data-move="-1" title="Move up" aria-label="Move up"${index === 0 ? ' disabled' : ''}><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
         <button type="button" class="form-icon-button" data-move="1" title="Move down" aria-label="Move down"${index === state.items.length - 1 ? ' disabled' : ''}><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
         <span class="form-item__spacer"></span>
+        ${question ? '<button type="button" class="form-item__logic" data-item-logic hidden><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Logic</button>' : ''}
         <button type="button" class="form-icon-button" data-duplicate title="Duplicate" aria-label="Duplicate"><i class="fa-regular fa-copy" aria-hidden="true"></i></button>
         <button type="button" class="form-icon-button" data-remove title="Delete" aria-label="Delete"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>
         ${question ? '<span class="form-item__divider" aria-hidden="true"></span><label class="form-switch form-switch--small"><input type="checkbox" data-field="required"><span class="form-switch__text">Required</span></label>' : ''}
@@ -319,7 +329,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
 
     const title = li.querySelector<HTMLInputElement>('[data-field="title"]')!;
     title.value = item.title;
-    title.addEventListener('input', () => { item.title = title.value; markDirty(); });
+    title.addEventListener('input', () => { item.title = title.value; itemsChanged(); });
+    li.querySelector('[data-item-logic]')?.addEventListener('click', () => void openLogic((panel) => panel.start(item.id)));
     const description = li.querySelector<HTMLTextAreaElement>('[data-field="description"]');
     if (description) {
       description.value = item.description || '';
@@ -366,7 +377,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     const hadOptions = hasOptions(item.type);
     item.type = type;
     if (hasOptions(type) && !hadOptions) item.options = ['Option 1'];
-    if (!hasOptions(type)) { delete item.options; delete item.other; }
+    if (!hasOptions(type)) { delete item.options; delete item.optionIds; delete item.other; }
     if (type === 'dropdown') delete item.other;
     if (type !== 'short' && type !== 'paragraph') delete item.validation;
     if (type === 'paragraph' && item.validation) delete item.validation.format;
@@ -389,17 +400,17 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
           <button type="button" class="form-icon-button" title="Remove option" aria-label="Remove option ${i + 1}"${options.length === 1 ? ' disabled' : ''}><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
         const input = row.querySelector('input')!;
         input.value = option;
-        input.addEventListener('input', () => { options[i] = input.value; markDirty(); });
+        input.addEventListener('input', () => { options[i] = input.value; itemsChanged(); });
         input.addEventListener('keydown', (event) => {
           if (event.key === 'Enter' && options.length < MAX_OPTIONS) {
             event.preventDefault();
-            options.splice(i + 1, 0, `Option ${options.length + 1}`);
+            addOption(item, `Option ${options.length + 1}`, i + 1);
             renderItems(`[data-item="${item.id}"] .form-edit-option:nth-child(${i + 2}) input`, true);
             markDirty();
           }
         });
         row.querySelector('button')!.addEventListener('click', () => {
-          options.splice(i, 1);
+          removeOption(item, i);
           renderItems(`[data-item="${item.id}"] .form-edit-option:nth-child(${Math.max(1, i)}) input`);
           markDirty();
         });
@@ -417,7 +428,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       add.innerHTML = `<i class="${optionIcon(item.type)}" aria-hidden="true"></i><button type="button" class="form-link-button" data-add-option>Add option</button>${item.type !== 'dropdown' && !item.other ? ' <span class="form-edit-option__or">or</span> <button type="button" class="form-link-button" data-add-other>add “Other”</button>' : ''}`;
       add.querySelector('[data-add-option]')!.addEventListener('click', () => {
         if (options.length >= MAX_OPTIONS) return;
-        options.push(`Option ${options.length + 1}`);
+        addOption(item, `Option ${options.length + 1}`);
         renderItems(`[data-item="${item.id}"] .form-edit-option:nth-child(${options.length}) input`, true);
         markDirty();
       });
@@ -437,7 +448,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         format.addEventListener('change', () => {
           item.validation = { ...item.validation, format: (format.value || undefined) as never };
           if (!item.validation.format) delete item.validation.format;
-          markDirty();
+          // What a rule can ask about it depends on this.
+          itemsChanged();
         });
       }
       const max = body.querySelector<HTMLInputElement>('[data-max]')!;
@@ -514,6 +526,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
 
   const renderItems = (focus?: string, select = false) => {
     list.replaceChildren(...state.items.map(itemCard));
+    pageEnds();
+    itemsChanged(false);
     if (!state.items.length) {
       const empty = document.createElement('li');
       empty.className = 'form-items__empty';
@@ -542,6 +556,125 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     button.addEventListener('click', () => addItem(button.dataset.add as ItemType));
   });
 
+  // --- Logic ---
+  // Off, its controls are gone, but not from a form that has logic already.
+  const logicOn = () => featureOn('formLogic') || Boolean(state.settings.logic || state.settings.endings);
+  const plan = (): Plan => planOf({ items: state.items, settings: state.settings });
+  const logicPanel = $('[data-form-logic-panel]');
+  const logicButton = $<HTMLButtonElement>('[data-form-logic]');
+  let logic: Promise<LogicPanel> | undefined;
+  let endings: EndingsEditor | undefined;
+
+  const problemNote = (message: string) => `<p class="logic-problem"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <span>${esc(message)}</span></p>`;
+  // Where each page leads, after the last thing on it.
+  const pageEnds = () => {
+    list.querySelectorAll('.form-page-end').forEach((end) => end.remove());
+    const { pages, endings: all } = plan();
+    if (!logicOn() || !state.items.length || (pages.length < 2 && all.length < 2)) return;
+    pages.forEach((page, index) => {
+      const li = document.createElement('li');
+      li.className = 'form-page-end';
+      li.dataset.pageEnd = page.id;
+      const isLast = index === pages.length - 1;
+      li.innerHTML = `<label><i class="fa-solid fa-arrow-turn-down" aria-hidden="true"></i> After page ${page.number} <select data-page-after></select></label><div data-page-problem></div>`;
+      const select = li.querySelector('select')!;
+      const fill = () => {
+        const now = plan();
+        const stored = state.settings.logic?.after.find((entry) => entry.from === page.id);
+        const choices: Array<[string, string]> = isLast ? [] : [['', 'Go to the next page'], ...now.pages.slice(index + 2).map((other): [string, string] => [`p:${other.id}`, `Go to ${pageName(other)}`])];
+        choices.push([isLast ? '' : `e:${DEFAULT_ENDING}`, 'Finish the form'], ...now.endings.slice(1).map((ending): [string, string] => [`e:${ending.id}`, `Finish with “${endingName(now.endings, ending.id)}”`]));
+        const value = !stored ? '' : stored.page ? (stored.page === now.pages[index + 1]?.id ? '' : `p:${stored.page}`) : isLast && stored.ending === DEFAULT_ENDING ? '' : `e:${stored.ending}`;
+        if (!choices.some(([key]) => key === value)) choices.unshift([value, 'Choose where']);
+        select.replaceChildren(...choices.map(([key, text]) => new Option(text, key, key === value, key === value)));
+      };
+      fill();
+      // The names of pages and endings change as they're typed.
+      select.addEventListener('focus', fill);
+      select.addEventListener('change', () => {
+        const target: Target = select.value.startsWith('p:') ? { page: select.value.slice(2) } : { ending: select.value.slice(2) };
+        const rest = (state.settings.logic?.after ?? []).filter((entry) => entry.from !== page.id);
+        state.settings.logic = { rules: state.settings.logic?.rules ?? [], after: select.value ? [...rest, { from: page.id, ...target }] : rest };
+        logicChanged();
+        markDirty();
+      });
+      const last = page.items.at(-1) ?? page.section;
+      list.querySelector(`[data-item="${CSS.escape(last?.id ?? '')}"]`)?.after(li);
+    });
+  };
+
+  // Shows the rules on the questions they're about or change, and what's wrong.
+  const logicChanged = () => {
+    const on = logicOn();
+    logicButton.hidden = !on;
+    const now = plan();
+    const rules = state.settings.logic?.rules ?? [];
+    const broken = new Map(now.problems.flatMap((problem) => (problem.rule ? [[problem.rule, problem.message]] : [])));
+    list.querySelectorAll<HTMLElement>('[data-item]').forEach((li) => {
+      const id = li.dataset.item!;
+      const about = rules.filter((rule) => rule.when.some((condition) => condition.question === id) || rule.items?.includes(id));
+      const button = li.querySelector<HTMLElement>('[data-item-logic]');
+      if (button) button.hidden = !on;
+      const box = li.querySelector<HTMLElement>('[data-item-rules]')!;
+      box.hidden = !about.length;
+      box.replaceChildren(...about.map((rule) => {
+        const row = document.createElement('li');
+        row.innerHTML = `<button type="button"${broken.has(rule.id) ? ' class="is-broken"' : ''}><i class="fa-solid ${broken.has(rule.id) ? 'fa-triangle-exclamation' : 'fa-code-branch'}" aria-hidden="true"></i> <span></span></button>`;
+        row.querySelector('span')!.textContent = ruleText(rule, now, state.items);
+        const open = row.querySelector('button')!;
+        open.title = broken.get(rule.id) ?? 'Change this rule';
+        open.addEventListener('click', () => void openLogic((panel) => panel.open(rule.id)));
+        return row;
+      }));
+    });
+    list.querySelectorAll<HTMLElement>('[data-page-end]').forEach((end) => {
+      end.querySelector('[data-page-problem]')!.innerHTML = now.problems.filter((problem) => problem.page === end.dataset.pageEnd).map((problem) => problemNote(problem.message)).join('');
+    });
+    endings?.notes();
+  };
+  // Something about the questions changed: rules name them and depend on them.
+  let logicFrame = 0;
+  const itemsChanged = (dirty = true) => {
+    if (dirty) markDirty();
+    if (logicFrame) return;
+    logicFrame = requestAnimationFrame(() => {
+      logicFrame = 0;
+      logicChanged();
+      if (!logicPanel.hidden) void logic?.then((panel) => panel.refresh(), () => {});
+    });
+  };
+
+  const closeLogic = (focus = true) => {
+    if (logicPanel.hidden) return;
+    logicPanel.hidden = true;
+    logicButton.setAttribute('aria-pressed', 'false');
+    void logic?.then((panel) => { panel.tidy(); logicChanged(); }, () => {});
+    if (focus) logicButton.focus();
+  };
+  const openLogic = async (then?: (panel: LogicPanel) => void) => {
+    showTab('questions');
+    closeDesign(false);
+    logicPanel.hidden = false;
+    logicButton.setAttribute('aria-pressed', 'true');
+    try {
+      logic ??= import('./logicPanel.ts').then(({ mountLogicPanel }) => mountLogicPanel({
+        panel: logicPanel,
+        items: () => state.items,
+        settings: () => state.settings,
+        changed: () => { logicChanged(); markDirty(); },
+        newEnding: () => endings?.add(),
+        onClose: closeLogic,
+      }));
+      const panel = await logic;
+      panel.refresh();
+      if (then) then(panel); else logicPanel.querySelector<HTMLElement>('[data-logic-close]')?.focus({ preventScroll: true });
+    } catch (error) {
+      logic = undefined;
+      closeLogic();
+      setStatus(`The Logic panel didn't load: ${errorMessage(error)}`);
+    }
+  };
+  logicButton.addEventListener('click', () => { if (logicPanel.hidden) void openLogic(); else closeLogic(); });
+
   // --- Design ---
   const questionsPanel = $('[data-form-panel="questions"]');
   const designPanel = $('[data-form-design-panel]');
@@ -565,6 +698,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   };
   const openDesign = async () => {
     showTab('questions');
+    closeLogic(false);
     designPanel.hidden = false;
     designButton.setAttribute('aria-pressed', 'true');
     try {
@@ -608,6 +742,22 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   designButton.addEventListener('click', () => { if (designPanel.hidden) void openDesign(); else closeDesign(); });
   $('[data-open-design]').addEventListener('click', () => void openDesign());
 
+  // --- Endings ---
+  endings = mountEndings({
+    box: $('[data-form-endings]'),
+    settings: () => state.settings,
+    on: logicOn,
+    plan,
+    changed: (structure) => { if (structure) { pageEnds(); logicChanged(); if (!logicPanel.hidden) itemsChanged(false); } markDirty(); },
+    upload: (file) => track(uploadForDesign(file)),
+    imageUrl: blobUrl,
+  });
+  $('[data-open-ending]').addEventListener('click', () => {
+    showTab('questions');
+    $(`[data-ending="${DEFAULT_ENDING}"]`).scrollIntoView({ block: 'center' });
+    $('[data-setting-text="thanksHeading"]').focus({ preventScroll: true });
+  });
+
   // --- Settings ---
   const closedField = $('[data-closed-message-field]');
   const renderSettings = () => {
@@ -631,7 +781,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const showTab = (next: Tab) => {
     root.querySelectorAll<HTMLElement>('[data-form-tab]').forEach((button) => button.setAttribute('aria-selected', String(button.dataset.formTab === next)));
     root.querySelectorAll<HTMLElement>('[data-form-panel]').forEach((panel) => { panel.hidden = panel.dataset.formPanel !== next; });
-    if (next !== 'questions') closeDesign(false);
+    if (next !== 'questions') { closeDesign(false); closeLogic(false); }
     if (next === 'responses') {
       if (!results) {
         results = mountResults($('[data-form-panel="responses"]'), {
@@ -792,17 +942,19 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       { id: 'tab:settings', label: 'Settings' },
       'separator',
       { id: 'design', label: 'Design', icon: 'fa-solid fa-palette' },
+      { id: 'logic', label: 'Logic', icon: 'fa-solid fa-code-branch' },
     ] },
   ];
   const currentTab = () => root.querySelector<HTMLElement>('[data-form-tab][aria-selected="true"]')?.dataset.formTab;
   buildMenubar($('[data-form-menubar]'), {
     state: (id) => (id.startsWith('tab:') ? { enabled: true, checked: currentTab() === id.slice(4) }
-      : id === 'design' ? { enabled: true, checked: !designPanel.hidden } : { enabled: true }),
+      : id === 'design' ? { enabled: true, checked: !designPanel.hidden } : id === 'logic' ? { enabled: logicOn(), checked: !logicPanel.hidden } : { enabled: true }),
     run: (id) => {
       if (id.startsWith('tab:')) { showTab(id.slice(4) as Tab); return; }
       if (id === 'send') openSend();
       else if (id === 'preview') $('[data-form-preview]').click();
       else if (id === 'design') designButton.click();
+      else if (id === 'logic') logicButton.click();
       else if (id === 'moveToFolder') folderButton.click();
       else if (id === 'tags') tagButton.click();
       else if (id === 'save') void save().catch(() => {});
@@ -828,7 +980,22 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     $<HTMLInputElement>('[data-send-link]').value = link();
     $<HTMLAnchorElement>('[data-send-open]').href = respondPath(store.did, rkey);
   };
+  // Logic that doesn't work is left out for people answering, so it's only
+  // pointed out here.
+  const renderSendProblems = () => {
+    const box = $('[data-send-problems]');
+    const problems = plan().problems.map((problem) => {
+      const where = problem.rule ? 'A rule' : problem.page ? pageName(logicPages(state.items).find((page) => page.id === problem.page)!) : `Ending “${endingName(plan().endings, problem.ending!)}”`;
+      return `<li><strong>${esc(where)}</strong> ${esc(problem.message)}</li>`;
+    });
+    box.hidden = !problems.length;
+    const more = problems.length - 5;
+    box.innerHTML = problems.length ? `<p><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <strong>${problems.length === 1 ? 'One thing' : `${problems.length} things`} to check in this form's logic.</strong> People can still answer it; rules that don't work are skipped.</p>
+      <ul>${problems.slice(0, 5).join('')}${more > 0 ? `<li>and ${more} more</li>` : ''}</ul><button type="button" class="form-link-button" data-send-logic>Open Logic</button>` : '';
+    box.querySelector('[data-send-logic]')?.addEventListener('click', () => { dialog.close(); void openLogic(); });
+  };
   const openSend = () => {
+    renderSendProblems();
     sendStatus.textContent = '';
     sendStatus.classList.remove('is-error');
     renderSend();
@@ -896,7 +1063,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         const item = state.items.find((i) => i.image === blob);
         return (item && localImages.get(item.id)) || blobUrl(blob);
       },
-      onSubmit: async (_result, setStatusText) => { setStatusText('This is a preview, so nothing was sent.'); throw new Error('This is a preview, so nothing was sent.'); },
+      tryOut: 'This is a preview, so nothing was sent.',
+      explain: true,
     });
     previewLayer.scrollTop = 0;
   });
@@ -977,6 +1145,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   renderItems();
   renderLook();
   renderSettings();
+  endings.render();
   renderOrganize();
   renderVisibility();
   loaded = true;

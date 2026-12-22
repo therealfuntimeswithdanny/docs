@@ -256,6 +256,18 @@ await step('starters', async () => {
   await pick('Rush delivery');
   ok((await p.innerText('[data-fill-score]')) === '$85', 'the quote adds up', await p.innerText('[data-fill-score]'));
   await shot(p, 'c10-quote');
+  await p.goto(`${origin}/app/form-templates/price-quote`);
+  await p.click('[data-template-action=use]');
+  await p.waitForURL('**/app/forms/*');
+  await p.waitForSelector('.fill-bar:not([hidden])');
+  const blanks = [];
+  for (let turn = 0; turn < 2; turn++) {
+    blanks.push(await p.evaluate(() => { const at = document.activeElement; return at.value?.slice(at.selectionStart, at.selectionEnd); }));
+    await p.keyboard.type(turn ? 'Pick a time' : 'Honey');
+    if (!turn) await p.click('.fill-bar [data-fill-next]');
+  }
+  ok(blanks.join() === '[What you offer],[Book a time]', 'a form made from it asks for both blanks, the button on its ending too', blanks.join());
+  await shot(p, 'c10-quote-blanks');
   await tryOut('event-paths');
   await p.fill('#q-name', 'Sam');
   await pick('Listen');
@@ -264,6 +276,49 @@ await step('starters', async () => {
   await p.click('[data-fill-next]');
   ok(/See you there/.test(await p.innerText('[data-fill-ending]')), 'and their ending');
   ok(!p.errors.length, 'no errors', p.errors.join());
+});
+
+await step('skipping everything that counts', async () => {
+  const before = stored();
+  db.space.set(key(ALICE, D, FORM), {
+    ...before, title: 'Quiz or not',
+    items: [
+      { id: 'want', type: 'choice', title: 'Take the quiz?', options: ['Yes', 'No'], optionIds: ['y', 'n'] },
+      { id: 'quiz', type: 'section', title: 'The quiz' },
+      { id: 'one', type: 'choice', title: 'Nearest planet?', options: ['Mercury', 'Mars'], optionIds: ['me', 'ma'] },
+      { id: 'bye', type: 'section', title: 'Goodbye' },
+      { id: 'word', type: 'short', title: 'Last words?' },
+      { id: 'so-far', type: 'score', title: 'You got', score: 'pts' },
+    ],
+    settings: {
+      ...before.settings, thanksHeading: 'Thanks anyway',
+      scores: [{ id: 'pts', name: 'Points', outOf: true, parts: [{ question: 'one', points: { me: '1' } }] }],
+      endings: [{ id: '@default', scores: ['pts'] }, { id: 'low', heading: 'Better luck next time', scores: ['pts'] }],
+      logic: { after: [], rules: [
+        { id: 'skip', match: 'all', when: [{ question: 'want', op: 'any', options: ['n'] }], then: 'go', page: 'bye' },
+        { id: 'low', match: 'all', when: [{ score: 'pts', op: 'lt', value: '1' }], then: 'ending', ending: 'low' },
+      ] },
+    },
+  });
+  const take = async (want, quiz) => {
+    await edit();
+    await p.click('[data-form-preview]');
+    await p.waitForSelector('.form-fill');
+    await p.click(`.form-fill .form-option:has-text("${want}") input`);
+    const why = await p.innerText('[data-fill-why]');
+    await p.click('.form-fill [data-fill-next]');
+    if (quiz) { await p.click(`.form-fill .form-option:has-text("${quiz}") input`); await p.click('.form-fill [data-fill-next]'); }
+    const live = await p.locator('.form-card--score').isVisible();
+    await shot(p, `c10-${want}-last`);
+    await p.click('.form-fill [data-fill-next]');
+    return { why, live, ending: await p.innerText('[data-fill-ending]') };
+  };
+  const wrong = await take('Yes', 'Mars');
+  ok(wrong.live && /Better luck/.test(wrong.ending) && /0 out of 1/.test(wrong.ending), 'taking it and getting nothing right is 0', JSON.stringify(wrong));
+  const skipped = await take('No');
+  ok(/none on this path/.test(skipped.why) && !skipped.live, 'skipping it shows no score', JSON.stringify(skipped));
+  ok(/Thanks anyway/.test(skipped.ending) && !/Better luck|out of|Points/.test(skipped.ending), 'and no ending about one', skipped.ending);
+  db.space.set(key(ALICE, D, FORM), before);
 });
 
 await step('on a phone', async () => {

@@ -459,6 +459,30 @@ test('rules about scores, wherever the path goes', () => {
   assert.equal(got(between, { hours: { value: '2' } }).ending.id, DEFAULT_ENDING);
 });
 
+test('someone who was never asked anything that counts has no score', () => {
+  const quiz: Score = { id: 'quiz', name: 'Quiz', outOf: true, parts: [{ question: 'extras', points: { lu: '1', ba: '1' } }] };
+  const lost: Score = { id: 'lost', name: 'Lost', parts: [{ question: 'ticket', points: { st: '-2', ad: '-2' } }] };
+  const skip = rule({ id: 'skip', then: 'go', page: 'three', when: [{ question: 'ticket', op: 'any', options: ['st'] }] });
+  const low = rule({ id: 'low', then: 'ending', ending: 'low', when: [{ score: 'quiz', op: 'lt', value: '1' }] });
+  const value = form([skip, low], { scores: [quiz], endings: [{ id: 'low' }] }, [], shop());
+  // Taking it and getting nothing right is not the same as skipping it.
+  assert.equal(got(value, { ticket: { value: 'Adult' } }).ending.id, 'low');
+  const skipped = got(value, { ticket: { value: 'Student' } });
+  assert.equal(skipped.ending.id, DEFAULT_ENDING);
+  assert.deepEqual(skipped.scores, []);
+  assert.ok(!('scores' in outcomeOf(planOf(value), skipped)));
+  // Nor can it be the highest because the others are below nothing.
+  const top = form([skip, rule({ id: 't', then: 'ending', ending: 'low', when: [{ score: 'quiz', op: 'top' }] })], { scores: [quiz, lost], endings: [{ id: 'low' }] }, [], shop());
+  assert.equal(got(top, { ticket: { value: 'Student' } }).ending.id, DEFAULT_ENDING);
+  assert.deepEqual(got(top, { ticket: { value: 'Student' } }).scores.map(({ id }) => id), ['lost']);
+  // A page with only their score on it has nothing to show them.
+  const list = shop();
+  const live = form([rule({ then: 'hide', items: ['extras'], when: [{ question: 'ticket', op: 'any', options: ['st'] }] })], { scores: [quiz] }, [],
+    [...list, { id: 'result', type: 'section', title: 'Result' }, { id: 'live', type: 'score', score: 'quiz' }] as FormItem[]);
+  const reaches = (ticket: string) => got(live, { ticket: { value: ticket } }).path.includes(planOf(live).pages.findIndex(({ id }) => id === 'result'));
+  assert.deepEqual([reaches('Adult'), reaches('Student')], [true, false]);
+});
+
 test('the highest score picks the ending', () => {
   const kinds: Score[] = [{ id: 'x', name: 'Espresso', parts: [{ question: 'extras', points: { lu: '1', ba: '1' } }] }, { id: 'y', name: 'Latte', parts: [{ question: 'ticket', points: { ad: '1', st: '-1' } }] }];
   const top = (id: string) => rule({ id, then: 'ending', ending: `e${id}`, when: [{ score: id, op: 'top' }] });

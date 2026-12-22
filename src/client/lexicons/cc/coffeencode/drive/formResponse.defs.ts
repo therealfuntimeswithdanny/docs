@@ -14,7 +14,7 @@ export { $nsid };
 type Main = { $type: "cc.coffeencode.drive.formResponse";"createdAt":l.DatetimeString;"updatedAt":l.DatetimeString;"answers":(Answer)[];
 
   /**
-   * For forms with logic, what happened when this was sent: { ending, path, seen, scores }. ending is the id of the ending reached (@default for the usual one), path the ids of the pages gone through (@start for the first) and seen the ids of the questions shown, so one that was never shown can be told from one left blank. scores lists { id, value, max } for each of the form's scores, with the numbers as text; max is the most there was to get, when that can be said.
+   * For forms with logic, what happened when this was sent: { ending, path, seen, scores }. ending is the id of the ending reached (@default for the usual one), path the ids of the pages gone through (@start for the first) and seen the ids of the questions shown, so one that was never shown can be told from one left blank. scores lists { id, value, max } for each of the form's scores that counts a question they were shown, with the numbers as text; max is the most there was to get, when that can be said.
    */
   "outcome"?:l.LexMap;
 

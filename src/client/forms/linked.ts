@@ -1,7 +1,7 @@
 import { type DocsStore, createTid } from '../store.ts';
 import { cdnAvatar } from '../../shared/cdn.ts';
 import { workbookFrom, type Workbook } from '../sheets/model.ts';
-import { itemsFrom, type FormResponse } from './model.ts';
+import { itemsFrom, settingsFrom, type FormResponse } from './model.ts';
 import { sheetLinkFrom, syncResponses, type SheetLink } from './sheetLink.ts';
 
 // Keeps a form's linked spreadsheet up to date. AT Drive has no server that
@@ -50,7 +50,7 @@ export async function syncFormSheet(store: DocsStore, form: Record<string, unkno
   if (!sheet) throw new LinkedSheetMissing('The linked spreadsheet was deleted.');
   const profiles = await loadProfiles(responses.map((r) => r.did));
   const hidden = new Set(Array.isArray(form.hiddenResponses) ? form.hiddenResponses.filter((k): k is string => typeof k === 'string') : []);
-  const result = syncResponses(workbookFrom(sheet.workbook), link, itemsFrom(form.items), responses, whoLabel(profiles), hidden);
+  const result = syncResponses(workbookFrom(sheet.workbook), link, itemsFrom(form.items), responses, whoLabel(profiles), hidden, undefined, settingsFrom(form.settings));
   if (result.added || result.updated || result.link.tab !== link.tab || headerChanged(sheet.workbook, result.workbook)) {
     await store.putSheet(link.rkey, { ...sheet, workbook: result.workbook, updatedAt: new Date().toISOString() });
   }
@@ -71,7 +71,7 @@ export async function createFormSheet(store: DocsStore, formRkey: string, form: 
   const linked = { ...form, sheet: { rkey, tab: '', columns: [], rows: [] } };
   const profiles = await loadProfiles(responses.map((r) => r.did));
   const hidden = new Set(Array.isArray(form.hiddenResponses) ? form.hiddenResponses.filter((k): k is string => typeof k === 'string') : []);
-  const result = syncResponses({ tabs: [] }, sheetLinkFrom(linked.sheet)!, itemsFrom(form.items), responses, whoLabel(profiles), hidden);
+  const result = syncResponses({ tabs: [] }, sheetLinkFrom(linked.sheet)!, itemsFrom(form.items), responses, whoLabel(profiles), hidden, undefined, settingsFrom(form.settings));
   await store.putSheet(rkey, { ...record, workbook: result.workbook });
   return result;
 }

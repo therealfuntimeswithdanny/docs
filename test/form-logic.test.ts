@@ -4,6 +4,8 @@ import { DEFAULT_ENDING, endingsOf, logicFrom, START, type Rule } from '../src/c
 import {
   addOption, type Answer, DEFAULT_SETTINGS, type FormItem, type FormSettings, itemsFrom, optionIdsOf, questionsRecord, removeOption, responseFrom, settingsFrom, storedItems,
 } from '../src/client/forms/model.ts';
+import { endingCounts } from '../src/client/forms/outcomes.ts';
+import { syncResponses } from '../src/client/forms/sheetLink.ts';
 import { hasPhrase, nextFrom, outcomeOf, plainText, planOf, ruleText, walk } from '../src/client/forms/walk.ts';
 
 // A meetup sign-up: speakers and listeners take different pages and meet again
@@ -331,4 +333,26 @@ test('rules in words', () => {
     'If “Topic” contains “bread” or “cake” or “What do you eat?” includes all of Meat and Fish, end with “Yum”',
     'If “Topic” is left blank, hide “Slides” and “Notes”',
   ]);
+});
+
+test('the linked sheet says where people went, and what they were not shown', () => {
+  const list = items();
+  const settings = settingsFrom({ ...DEFAULT_SETTINGS, logic: { rules: branches, after: [] }, endings: [{ id: 'vip', heading: 'Welcome aboard' }] });
+  const at = '2027-01-10T10:00:00.000Z';
+  const old = responseFrom('did:plc:a', 'self', { createdAt: at, updatedAt: at, answers: [{ question: 'role', value: 'Speak' }] });
+  const before = syncResponses({ tabs: [] }, { rkey: 's', tab: '', columns: [], rows: [] }, list, [old], (did) => did, new Set(), at, settings);
+  assert.deepEqual(before.link.columns, ['role', 'topic', 'slides', 'food', 'notes']);
+  const later = responseFrom('did:plc:b', 'self', {
+    createdAt: at, updatedAt: at, answers: [{ question: 'role', value: 'Listen' }],
+    outcome: { ending: 'vip', path: [START, 'lunch', 'last', 'gone'], seen: ['role', 'food', 'notes'] },
+  });
+  const { workbook, link } = syncResponses(before.workbook, before.link, list, [old, later], (did) => did, new Set(), at, settings);
+  assert.deepEqual(link.columns.slice(-2), ['@ending', '@path']);
+  const cell = (address: string) => workbook.tabs[0].cells[address]?.v ?? '';
+  assert.deepEqual(['H1', 'I1'].map(cell), ['Ending', 'Path']);
+  // Before logic, a blank is only a blank.
+  assert.deepEqual(['D2', 'H2', 'I2'].map(cell), ['', '', '']);
+  assert.deepEqual(['D3', 'F3', 'H3', 'I3'].map(cell), ['Not shown', '', 'Welcome aboard', 'Page 1 → Page 3 → Page 4 → a deleted page']);
+  assert.deepEqual(endingCounts(settings, [old, later]), { answered: 1, counts: [{ label: 'Default ending', count: 0 }, { label: 'Welcome aboard', count: 1 }] });
+  assert.equal(endingCounts(settings, [old]), undefined);
 });

@@ -54,7 +54,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
   const plan = planOf({ items, settings });
   const { pages, branches } = plan;
   // Whether an answer can change anything else on the page.
-  const reacts = branches || plan.scores.length > 0;
+  const reacts = branches || plan.scores.some(({ parts }) => parts.length > 0);
   const links = new Map((options.linkValues || []).map(({ name, value }) => [name, value]));
   const answers = new Map<string, Answer>();
   const files = new Map<string, PendingFile[]>();
@@ -354,7 +354,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     if (!why) return;
     const lead = next.to !== undefined ? pageName(pages[next.to]) : targetText(plan, { ending: at.ending.id });
     const hidden = pages[page].items.filter((item) => !at.visible.has(item.id)).map((item) => `“${itemName(item)}”`);
-    why.innerHTML = `<i class="fa-solid fa-code-branch" aria-hidden="true"></i><span><strong>Next: ${esc(lead)}</strong> ${next.rule ? `because ${esc(whenText(next.rule, plan))}` : next.after !== undefined ? `as set after page ${pages[next.after].number}` : '(no rule changes this)'}${hidden.length ? `<br>Hidden on this page: ${esc(hidden.join(', '))}` : ''}${plan.scores.map((score) => `<br>${esc(scoreName(score))}: ${esc(scoreOf(score.id)!)}`).join('')}</span>`;
+    why.innerHTML = `<i class="fa-solid fa-code-branch" aria-hidden="true"></i><span><strong>Next: ${esc(lead)}</strong> ${next.rule ? `because ${esc(whenText(next.rule, plan))}` : next.after !== undefined ? `as set after page ${pages[next.after].number}` : '(no rule changes this)'}${hidden.length ? `<br>Hidden on this page: ${esc(hidden.join(', '))}` : ''}${plan.scores.map((score) => `<br>${esc(scoreName(score))}: ${esc(scoreOf(score.id) ?? 'none on this path')}`).join('')}</span>`;
   };
 
   // How far along they are, on their own path. It can turn out longer as they

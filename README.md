@@ -241,7 +241,8 @@ What to know before changing it:
   uploaded then. The response's `outcome` keeps the ending, the pages and the
   questions they saw.
 - Numbers in scores and rules are kept as text, because records on a PDS can't
-  hold decimals. A score counts only questions the person was shown. The most
+  hold decimals. A score counts only questions the person was shown, and someone
+  shown none of them has no score at all, which rules don't treat as 0. The most
   there was to get is known only when nothing in it counts or multiplies a
   number.
 - Someone editing their answers keeps the link values they first came with.

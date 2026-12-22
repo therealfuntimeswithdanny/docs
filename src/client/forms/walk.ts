@@ -16,7 +16,9 @@
 //   about, or the next page someone gets to if they never see that one.
 // - A question with a "show" rule is hidden until one of those applies. "Hide"
 //   wins over "show". A page that has everything on it hidden is skipped.
-// - A score counts the questions people were shown, up to where they are. A
+// - A score counts the questions people were shown, up to where they are.
+//   Someone shown none of them has no score, which isn't the same as 0: a
+//   condition about it is false, and nothing shows or keeps it. A
 //   rule about one goes by the questions that count toward it, and a rule about
 //   the link's values, known from the start, by the first page.
 
@@ -343,8 +345,10 @@ function pickedIn(item: FormItem, answer: Answer): Set<string> {
   return picked;
 }
 
-// What a score comes to, from the questions someone was shown.
-function scored(score: Score, shown: Map<string, FormItem>, answers: Answers): ScoreResult {
+// What a score comes to, from the questions someone was shown. Nothing, if
+// that was none of them.
+function scored(score: Score, shown: Map<string, FormItem>, answers: Answers): ScoreResult | undefined {
+  if (!score.parts.some(({ question }) => shown.has(question))) return undefined;
   let value = 0;
   let max: number | undefined = 0;
   for (const { question, points = {}, each, times } of score.parts) {
@@ -404,12 +408,13 @@ export function walk(plan: Plan, answers: Answers, today = localDate(), links: R
   const { pages } = plan;
   const shown = new Map<string, FormItem>();
   const result: Walk = { path: [], steps: new Map(), visible: new Set(), seen: [], required: new Set(), ending: plan.endings[0], scores: [] };
-  const scoreNow = () => plan.scores.map((score) => scored(score, shown, answers));
+  const scoreNow = () => plan.scores.flatMap((score) => scored(score, shown, answers) ?? []);
   const applies = (rule: Rule) => {
     const holds = (condition: Condition) => {
       if (condition.score) {
         const scores = scoreNow();
-        const { value } = scores.find(({ id }) => id === condition.score)!;
+        const value = scores.find(({ id }) => id === condition.score)?.value;
+        if (value === undefined) return false;
         // With nothing scored at all, none is the highest.
         return condition.op === 'top' ? scores.some((score) => score.value !== 0) && scores.every((score) => value >= score.value) : valueHolds(condition, 'number', value, today);
       }
@@ -441,7 +446,9 @@ export function walk(plan: Plan, answers: Answers, today = localDate(), links: R
       if (!shown.has(item.id)) continue;
       if (item.required || plan.itemRules.get(item.id)?.some((rule) => rule.then === 'require' && applies(rule))) result.required.add(item.id);
     }
-    if (!page.items.length || page.items.some((item) => result.visible.has(item.id))) result.path.push(index);
+    // A score they don't have shows nothing.
+    const shows = (item: FormItem) => result.visible.has(item.id) && (item.type !== 'score' || scoreNow().some(({ id }) => id === item.score));
+    if (!page.items.length || page.items.some(shows)) result.path.push(index);
     // Rules that waited for a page jumped over on the way here go by what's
     // known now, if they still lead on.
     const due = new Set(pages.slice(left, index + 1).flatMap((_, passed) => plan.goRules.get(left + passed) || []));

@@ -1,9 +1,10 @@
-import { FONTS, type Workbook } from './model.ts';
+import { FONTS } from '../../shared/fonts.ts';
+import type { Workbook } from './model.ts';
 
-// Google Fonts: the list to search, and loading the ones a spreadsheet uses.
-// The list is its own chunk, fetched only when a font isn't a standard one.
-// Only names on it are ever requested from Google, so other font names in a
-// private or imported spreadsheet aren't sent anywhere.
+// Google Fonts: the list to search, and loading the ones a spreadsheet or a
+// form uses. The list is its own chunk, fetched only when a font isn't a
+// standard one. Only names on it are ever requested from Google, so other font
+// names in a private or imported file aren't sent anywhere.
 
 export type GoogleFont = { family: string; styles: string[] };
 

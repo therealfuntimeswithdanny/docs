@@ -1,5 +1,6 @@
 import { mountFill } from '../forms/fill.ts';
-import { type FormItem, hasOptions, isQuestion } from '../forms/model.ts';
+import { applyLook, loadLookFonts, showHeader } from '../forms/lookView.ts';
+import { type FormItem, type FormSettings, hasOptions, isQuestion } from '../forms/model.ts';
 import { blobCid } from '../forms/spaces.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
 import { pageText } from '../pageText.ts';
@@ -34,11 +35,18 @@ export const formView: TemplateView = {
 
   thumb: ({ title, body }, url) => {
     const thumb = emptyThumb('form');
-    // Bodies always come through itemsFrom (see templateFrom).
+    // Bodies always come through itemsFrom and settingsFrom (see templateFrom).
     const items = (body.items as FormItem[]).slice(0, THUMB_ITEMS);
+    const { look } = body.settings as FormSettings;
+    const imageUrl = async (blob: unknown) => {
+      const cid = blobCid(blob);
+      return cid ? url(cid, 'image') : undefined;
+    };
+    applyLook(thumb, look, imageUrl);
     const page = document.createElement('span');
     page.className = 'template-thumb__form';
     page.innerHTML = `<span class="form-card form-card--head"><span class="form-fill__title">${esc(title)}</span>${text(body.description)}</span>${items.map(picture).join('')}`;
+    showHeader(page.querySelector<HTMLElement>('.form-card--head')!, look, imageUrl, false);
     const boxes = [...page.querySelectorAll('[data-thumb-image]')];
     items.filter((item) => item.type === 'image').forEach((item, index) => {
       const cid = blobCid(item.image);
@@ -49,16 +57,22 @@ export const formView: TemplateView = {
   },
 
   show: async (container, { title, body }, url) => {
+    const settings = body.settings as FormSettings;
+    const imageUrl = async (blob: unknown) => {
+      const cid = blobCid(blob);
+      return cid ? url(cid, 'image') : undefined;
+    };
+    applyLook(container, settings.look, imageUrl);
     mountFill(container, {
       title,
       description: String(body.description),
       items: body.items as FormItem[],
-      imageUrl: async (blob) => {
-        const cid = blobCid(blob);
-        return cid ? url(cid, 'image') : undefined;
-      },
+      settings,
+      imageUrl,
       onSubmit: async () => { throw new Error(pageText('not-sent')); },
     });
+    // Their names have to be known before anything can wait for the fonts.
+    await loadLookFonts(settings.look);
     await whenReady(container);
   },
 };

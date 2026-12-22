@@ -93,8 +93,22 @@ Not yet: real-time collaboration, charts, and comments on spreadsheets.
   kinds and how many files (up to 10); the size limit is whatever the
   respondent's PDS allows.
 - Settings: accepting responses (with a message for when the form is closed),
-  a limit of one response per account, letting people edit their answers, and
-  a confirmation message.
+  a limit of one response per account, letting people edit their answers, a
+  progress bar, numbered questions, the submit button's text, and the heading,
+  message and optional confetti people see after answering.
+- Design (the palette button): twelve themes, or your own main color,
+  background, pattern, fonts (any Google Font), text size, corners, cards,
+  buttons and width; a banner (six drawings in the form's colors, or an
+  uploaded image, which also suggests colors); and a logo or emoji, with a
+  size, position, dark mode version and watermark. A form can
+  follow each person's light or dark setting or always be one of them. See
+  [How a form's look works](#how-a-forms-look-works).
+- Branding: a header with your name, tagline and logo, linked to your site; a
+  footer with your text and links; a background image; and your logo in the
+  form's QR code and browser tab. Save it all as a brand kit, as many as you
+  like, in Settings or from a form, and use it on other forms. When a kit
+  changes you pick which forms to update. Every form still ends with "Built
+  using AT Forms by AT Drive".
 - Send makes a link (with a QR code). Respondents sign in with any atproto
   account, granting only the permissions answering needs, and see their handle
   and avatar before they answer. Preview shows the form as respondents see it.
@@ -120,8 +134,9 @@ on your PDS. Its records:
 | `cc.coffeencode.docs.template` | TID | A document template: title, description, the content, and `source` (the public template it was saved from). Older ones may have an `editorHistory`, which goes the next time they're saved |
 | `cc.coffeencode.docs.sheetTemplate` | TID | A spreadsheet template: title, description, `workbook`, and `source` |
 | `cc.coffeencode.drive.formTemplate` | TID | A form template: title, description, `form` (the form's own description, items and settings), and `source` |
+| `cc.coffeencode.drive.brandKit` | TID | A brand kit for forms: its name, `look` (in the shape of a form's `settings.look`) and `include`, what it sets besides the brand, logo, main color and fonts |
 | `cc.coffeencode.docs.settings` | `self` | Settings: `theme`, the alpha and beta `features` turned on, and which Templates rows are closed (`hideTemplates` for documents, `hideSheetTemplates`, `hideFormTemplates`) |
-| `cc.coffeencode.drive.form` | TID | A form's draft: title, description, items (questions, text, images, sections), settings, `folder`, `tags`, whether it's published, hidden responses and the linked sheet |
+| `cc.coffeencode.drive.form` | TID | A form's draft: title, description, items (questions, text, images, sections), settings, `folder`, `tags`, whether it's published, hidden responses, the linked sheet and the `brandKit` used last |
 
 Records can't hold floating-point numbers, so each cell keeps what was typed
 as a string (`{ "v": "12.5" }` or `{ "v": "=SUM(A1:A9)" }`), with an optional
@@ -148,6 +163,39 @@ editors and the pages for shared files and for answering a form. The table in
 [`public/app.html`](public/app.html) and [`public/app/`](public/app), and every page except the editors holds its layout and wording as HTML: the file browser (all files, folders, documents, sheets, forms), sign-in, settings, shared files, answering a form, and the "feature is off" pages. Scripts only fill in your data and switch which part shows; words they need live in a `<template id="page-text">` (see `src/client/pageText.ts`). The Worker maps every URL to its file. Sign-in happens
 in the browser (atproto OAuth with DPoP), and the browser talks to your PDS
 directly.
+
+### How a form's look works
+
+The look is `look` in the form's `settings`, so it goes wherever they go: the
+questions people see, copies and templates. Only what differs from the usual
+look is stored, and a form without one looks as it always has. The banner and
+logo are image blobs, like the images in a form.
+
+- `src/client/forms/look.ts` is the model: reading a look (it can come from
+  someone else's form, so colors must be `#rrggbb`, fonts plain names and the
+  rest one of a list), the themes, and `paletteOf`, which works out every color
+  for light and dark from the ones picked. Text always has a contrast of at
+  least 4.5:1; a main color that's too pale is deepened.
+- `src/client/forms/lookView.ts` puts it on a page: `applyLook` sets it on the
+  element behind the form, and `showHeader` draws the banner and logo. Rules for
+  `.has-look` at the end of `app.css` do the rest. Inside the app only the form
+  itself is dressed, never the bars around it.
+- `src/client/forms/design.ts` is the Design panel.
+
+- `src/client/forms/kits.ts` is the model of a brand kit. A kit always sets the
+  brand, logo, main color and fonts, and its `include` lists what else it sets
+  (banner, background, shapes, layout). `applyKit` replaces those parts of a
+  form's look and leaves the rest. The form keeps its own copy, and the kit's
+  key in `brandKit`, which isn't in the questions people read.
+- `src/client/forms/kitEditor.ts` makes and edits kits, with the Design panel
+  beside a sample form; `kitList.ts` is the list in Settings, and `kitForms.ts`
+  updates the forms made with a kit. It leaves their `updatedAt` alone, so the
+  editor doesn't drop a newer local backup.
+- Links in a look can only be `https:`, `http:` or `mailto:` (`cleanLink`),
+  since a form opens where people are signed in.
+
+The sign-in page someone sees before answering can't show the look: the
+questions, and the look with them, can only be read once they've signed in.
 
 ### Where forms keep questions and answers
 
@@ -388,6 +436,9 @@ AT Drive: Docs deploys as its own Cloudflare Worker with static assets.
    do the same with `cc.coffeencode.docs.sheetTemplate`,
    `cc.coffeencode.docs.sheetTemplateShare`, `cc.coffeencode.drive.formTemplate`
    and `cc.coffeencode.drive.formTemplateShare`.
+   Brand kits add `cc.coffeencode.drive.brandKit` to the space, with no new
+   scope: publish the lexicons, then deploy, and people sign in again to save
+   kits. Everything else keeps working until they do.
    AT Forms adds the `cc.coffeencode.drive.form` collection to the space and
    two new space types (`cc.coffeencode.drive.formSpace` and
    `cc.coffeencode.drive.formResponseSpace`) with their scopes. Its lexicons

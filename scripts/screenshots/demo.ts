@@ -5,7 +5,8 @@
 // Query parameters: ?doc=<rkey> picks the demo document; for the Bluesky
 // demo, &post=<at-uri>&cid=<cid>&handle=<handle>&did=<did> fill in the post
 // and mention. ?home=<path> shows the home page at that path instead (for
-// example /app or /app/folders/garden). ?sheet=<rkey> opens a demo spreadsheet.
+// example /app or /app/folders/garden). ?sheet=<rkey> opens a demo spreadsheet,
+// and ?form=<rkey> a demo form.
 // Every alpha and beta feature is on unless ?features=<comma list> names the
 // ones to turn on (empty for none); ?settings shows the Settings page.
 // ?shared=<rkey> starts with that document shared.
@@ -185,9 +186,34 @@ const signUp = {
 const formTemplates: StoredRecord[] = [
   { rkey: 'volunteer-sign-up', value: { createdAt: iso(900), updatedAt: iso(20), title: 'Volunteer sign-up', description: 'Who can help, and on which days.', form: signUp } },
 ];
+// --- Forms' branding ---
+// Drawn here, since the demo has no PDS to keep pictures on.
+const sprout = (leaf: string, ground: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="192" height="192"><circle cx="48" cy="48" r="46" fill="${ground}"/><path d="M48 78V44" stroke="${leaf}" stroke-width="6" stroke-linecap="round"/><path d="M48 50C48 32 36 24 20 24c0 18 10 28 28 26ZM48 42c0-14 9-22 26-22 0 16-9 24-26 22Z" fill="${leaf}"/></svg>`;
+const pictures: Record<string, string> = { 'demo-logo': sprout('#ffffff', '#2f6b3c'), 'demo-logo-dark': sprout('#163a20', '#a9d8b2') };
+const picture = (cid: string) => ({ $type: 'blob', ref: { $link: cid }, mimeType: 'image/svg+xml', size: pictures[cid].length });
+const brandKits: StoredRecord[] = [
+  { rkey: 'maple-street', value: { createdAt: iso(900), updatedAt: iso(20), name: 'Maple Street Garden', include: ['background'], look: {
+    accent: '#2f6b3c', background: '#eef3e8', headingFont: 'Bricolage Grotesque', bodyFont: 'Work Sans',
+    logo: { image: picture('demo-logo'), dark: picture('demo-logo-dark'), alt: 'A sprout' },
+    brand: { name: 'Maple Street Garden', tagline: 'Growing food with our neighbors', url: 'https://maplestreet.example/', footer: 'Questions? Come by on Saturdays, 9 to 12.',
+      links: [{ label: 'Website', url: 'https://maplestreet.example/' }, { label: 'Email us', url: 'mailto:hello@maplestreet.example' }] },
+  } } },
+  { rkey: 'supper-club', value: { createdAt: iso(800), updatedAt: iso(30), name: 'Supper club', include: [], look: {
+    accent: '#c2410c', headingFont: 'Lora', bodyFont: 'Lora', logo: { emoji: '🍲' }, brand: { name: 'Supper club' },
+  } } },
+];
+const potluck = {
+  description: 'Join us for food and games. Let us know you are coming by Friday.',
+  items: [
+    { id: 'name', type: 'short', title: 'Your name', required: true },
+    { id: 'night', type: 'choice', title: 'Which night works best?', required: true, options: ['Friday', 'Saturday', 'Sunday'] },
+    { id: 'bring', type: 'short', title: 'What will you bring?' },
+  ],
+  settings: { look: { cover: { art: 'hills' }, logo: { emoji: '🍲' } } },
+};
 const forms: StoredRecord[] = [
   { rkey: 'spring-volunteers', value: { createdAt: iso(800), updatedAt: iso(15), title: 'Spring volunteers', ...signUp, folder: 'garden', tags: ['t-council'] } },
-  { rkey: 'potluck', value: { createdAt: iso(2600), updatedAt: iso(300), title: 'Winter potluck RSVP', ...signUp, tags: ['t-shared'] } },
+  { rkey: 'potluck', value: { createdAt: iso(2600), updatedAt: iso(300), title: 'Winter potluck RSVP', ...potluck, tags: ['t-shared'] } },
 ];
 
 const shares = new Map<string, Record<string, unknown>>();
@@ -225,6 +251,10 @@ const store = {
   async listSheetVersions(): Promise<ListPage> { return { records: sheetVersions }; },
   async putSheetVersion() { /* demo: keep the seeded list stable */ },
   async listForms() { return home === '/app/forms' ? forms : []; },
+  async getForm(rkey: string) { return forms.find((form) => form.rkey === rkey)?.value; },
+  async putForm() { /* demo */ },
+  async listBrandKits() { return brandKits; },
+  async putBrandKit() { /* demo */ },
   async listTemplates(kind: TemplateKind) { return { document: templates, sheet: sheetTemplates, form: formTemplates }[kind]; },
   async listShares() { return new Map(); },
   async listFolders() { return folders; },
@@ -239,7 +269,7 @@ const store = {
   async getDictionary() { return { words: ['PDS'], ignored: [] }; },
   async updateDictionary() { /* demo */ },
   async uploadBlob() { throw new Error('Uploads are off in the demo.'); },
-  async blobUrl() { return undefined; },
+  async blobUrl(cid: string) { return pictures[cid] && `data:image/svg+xml,${encodeURIComponent(pictures[cid])}`; },
   async imageUrl() { return undefined; },
 } as unknown as DocsStore;
 
@@ -254,6 +284,10 @@ if (params.has('settings')) {
   window.history.replaceState(null, '', home);
   const { mountHome } = await import('../../src/client/home.ts');
   await mountHome({ root, store, accountLabel: '@demo', onSignOut: () => {}, onImport: () => {} });
+} else if (params.get('form')) {
+  document.body.classList.add('is-form');
+  const { mountFormEditor } = await import('../../src/client/forms/editor.ts');
+  await mountFormEditor({ root, store, rkey: params.get('form')!, accountLabel: '@demo', onSignOut: () => {} });
 } else if (params.get('sheet')) {
   document.body.classList.add('is-editor', 'is-sheet');
   const { mountSheetEditor } = await import('../../src/client/sheets/editor.ts');

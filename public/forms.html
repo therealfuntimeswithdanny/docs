@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AT Forms: collect answers that stay with the people who gave them | AT Drive</title>
-  <meta name="description" content="AT Forms builds forms and collects answers from anyone with an atproto account. Each answer is saved to the respondent's own PDS, and only you can read them.">
+  <meta name="description" content="AT Forms builds forms and collects answers from anyone with an atproto account. Each answer is saved to the respondent's own PDS, and only you can read them. Add your own logo, colors and fonts.">
   <link rel="canonical" href="https://docs.coffeencode.cc/forms">
   <meta property="og:site_name" content="AT Drive">
   <meta property="og:title" content="AT Forms: collect answers that stay with the people who gave them">
-  <meta property="og:description" content="AT Forms builds forms and collects answers from anyone with an atproto account. Each answer is saved to the respondent's own PDS, and only you can read them.">
+  <meta property="og:description" content="AT Forms builds forms and collects answers from anyone with an atproto account. Each answer is saved to the respondent's own PDS, and only you can read them. Add your own logo, colors and fonts.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://docs.coffeencode.cc/forms">
   <meta property="og:image" content="https://docs.coffeencode.cc/social/forms.png">
@@ -17,7 +17,7 @@
   <meta property="og:image:alt" content="AT Forms: collect answers that stay with the people who gave them">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="AT Forms: collect answers that stay with the people who gave them">
-  <meta name="twitter:description" content="AT Forms builds forms and collects answers from anyone with an atproto account. Each answer is saved to the respondent's own PDS, and only you can read them.">
+  <meta name="twitter:description" content="AT Forms builds forms and collects answers from anyone with an atproto account. Each answer is saved to the respondent's own PDS, and only you can read them. Add your own logo, colors and fonts.">
   <meta name="twitter:image" content="https://docs.coffeencode.cc/social/forms.png">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -69,6 +69,35 @@
     <section class="landing__section" id="features" aria-labelledby="forms-features-title">
       <h2 id="forms-features-title">Forms where every answer stays with the person who gave it</h2>
       <p class="landing__section-note">A closer look at AT Forms.</p>
+      <article class="landing__showcase landing__showcase--flip reveal" id="design">
+        <div class="landing__showcase-text">
+          <p class="landing__kicker"><i class="fa-solid fa-palette" aria-hidden="true"></i> Design</p>
+          <h3>Make the form look like yours</h3>
+          <p>Start from one of 12 themes, or choose your own colors, fonts, background and card style. Add a banner and a logo or emoji. If a color would be hard to read, AT Forms uses a stronger shade of it.</p>
+        </div>
+        <picture class="landing__showcase-shot">
+          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fforms-design-dark.png%3Fv%3D73719a4820" media="(prefers-color-scheme: dark)">
+          <source srcset="/screenshots/forms-design-dark.png" media="(prefers-color-scheme: dark)">
+          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fforms-design-light.png%3Fv%3Df593a4aec0">
+          <img src="/screenshots/forms-design-light.png" width="1100" height="720" loading="lazy" alt="The Design panel beside a form titled “Winter potluck RSVP” in the Sunset theme, with a banner of hills. The panel lists two brand kits and the 12 themes.">
+        </picture>
+      </article>
+
+      <article class="landing__showcase reveal" id="brand-kits">
+        <div class="landing__showcase-text">
+          <p class="landing__kicker"><i class="fa-solid fa-swatchbook" aria-hidden="true"></i> Brand kits</p>
+          <h3>Save your brand once, use it on any form</h3>
+          <p>Keep your name, logo, colors, fonts, links and footer in a brand kit, and apply it to a form in one click. Make as many kits as you need, for free. When a kit changes, you choose which forms to update.</p>
+          <p class="landing__fact">How it compares: Google Forms has free colors, fonts and header images too. Default themes that an admin sets for a whole organization <a href="https://knowledge.workspace.google.com/admin/drive/what-are-default-templates-and-themes" target="_blank" rel="noopener">need certain Google Workspace plans</a>, such as Business Plus. Brand kits work differently: they're free and saved to your own account, not shared across a team. <small>Checked December 2026.</small></p>
+        </div>
+        <picture class="landing__showcase-shot">
+          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fforms-brand-dark.png%3Fv%3De19d887514" media="(prefers-color-scheme: dark)">
+          <source srcset="/screenshots/forms-brand-dark.png" media="(prefers-color-scheme: dark)">
+          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fforms-brand-light.png%3Fv%3Dfd2ccc8810">
+          <img src="/screenshots/forms-brand-light.png" width="1100" height="720" loading="lazy" alt="Editing a brand kit called “Maple Street Garden”: a sample form with a sprout logo, name, tagline and green colors, beside the settings for what the kit includes.">
+        </picture>
+      </article>
+
       <article class="landing__showcase landing__showcase--flip reveal" id="templates">
         <div class="landing__showcase-text">
           <p class="landing__kicker"><i class="fa-solid fa-shapes" aria-hidden="true"></i> Templates <span class="beta-tag beta-tag--alpha">Alpha</span></p>
@@ -113,10 +142,12 @@
 
       <div class="landing__grid">
         <article class="reveal"><i class="fa-solid fa-list-check" aria-hidden="true"></i><h3>The question types you need</h3><p>Short and long answers, multiple choice, checkboxes, dropdowns, dates, times and file uploads, with required questions and help text.</p></article>
-        <article class="reveal"><i class="fa-solid fa-layer-group" aria-hidden="true"></i><h3>Sections and pages</h3><p>Split a long form into pages, and add titles, descriptions and images between questions.</p></article>
+        <article class="reveal"><i class="fa-solid fa-layer-group" aria-hidden="true"></i><h3>Sections and pages</h3><p>Split a long form into pages with a progress bar, and add titles, descriptions and images between questions.</p></article>
         <article class="reveal"><i class="fa-solid fa-paperclip" aria-hidden="true"></i><h3>File uploads</h3><p>Accept images, videos or documents. Files go to each respondent's own PDS, up to the size it allows.</p></article>
         <article class="reveal"><i class="fa-solid fa-table" aria-hidden="true"></i><h3>Linked to AT Sheets</h3><p>Keep a spreadsheet of every response that updates itself, and share it if you choose to.</p></article>
         <article class="reveal"><i class="fa-solid fa-sliders" aria-hidden="true"></i><h3>Your rules</h3><p>Close the form when you're done, limit each account to one response, and let people edit their answers or not.</p></article>
+        <article class="reveal"><i class="fa-solid fa-qrcode" aria-hidden="true"></i><h3>Branded sharing</h3><p>Your logo and main color go in the form's QR code, and the logo becomes the browser tab icon for people answering.</p></article>
+        <article class="reveal"><i class="fa-solid fa-flag-checkered" aria-hidden="true"></i><h3>A proper finish</h3><p>Write your own submit button, thank-you heading and message, with confetti if the occasion calls for it.</p></article>
         <article class="reveal"><i class="fa-solid fa-lock" aria-hidden="true"></i><h3>Private by default</h3><p>The questions are seen only by people with the link, and nobody but you can read the answers. Nobody can change anyone else's.</p></article>
       </div>
       <p class="landing__section-note landing__section-note--after"><a class="button button--primary button--large" href="/app/forms">Open AT Forms <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></p>

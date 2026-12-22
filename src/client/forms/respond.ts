@@ -6,6 +6,7 @@ import { wireLogin } from '../login.ts';
 import { pageTemplate, pageText } from '../pageText.ts';
 import { createTid, errorMessage } from '../store.ts';
 import { mountFill, paragraphs, type FillResult } from './fill.ts';
+import { applyLook, celebrate, showFooter, showHeader, showTabIcon } from './lookView.ts';
 import { itemsFrom, settingsFrom, storedAnswers, type Answer, type AnswerFile, type FormResponse } from './model.ts';
 import { FormNotFoundError, FormSpaces, uploadBlob } from './spaces.ts';
 
@@ -68,6 +69,10 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   const description = typeof questions.description === 'string' ? questions.description : '';
   const items = itemsFrom(questions.items);
   const settings = settingsFrom(questions.settings);
+  const imageUrl = (blob: unknown) => spaces.imageUrl(did, rkey, blob);
+  // This page is only the form, so all of it takes the form's look.
+  applyLook(document.body, settings.look, imageUrl);
+  void showTabIcon(settings.look, imageUrl);
   document.title = pageText('title-suffix', { title });
   own.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
 
@@ -75,6 +80,8 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     main.replaceChildren(pageTemplate('respond-message'));
     const wrap = main.querySelector<HTMLElement>('.form-fill')!;
     wrap.prepend(banner(profile));
+    showHeader(main.querySelector<HTMLElement>('.form-card--head')!, settings.look, imageUrl);
+    showFooter(main.querySelector<HTMLElement>('[data-message-foot]')!, settings.look);
     main.querySelector('[data-message-title]')!.textContent = title;
     main.querySelector('[data-message-heading]')!.textContent = heading;
     main.querySelector('[data-message-body]')!.innerHTML = paragraphs(text);
@@ -99,10 +106,11 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
       title,
       description,
       items,
-      imageUrl: (blob) => spaces.imageUrl(did, rkey, blob),
+      settings,
+      imageUrl,
       initial: existing?.answers,
       banner: banner(profile),
-      submitLabel: pageText(existing ? 'save-changes' : 'submit'),
+      submitLabel: existing ? pageText('save-changes') : settings.submitLabel || pageText('submit'),
       onSubmit: async (result, setStatus) => {
         const responseRkey = existing?.rkey ?? (settings.limitOne ? 'self' : createTid());
         const now = new Date().toISOString();
@@ -116,6 +124,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
         const saved: FormResponse = { did: session.did, rkey: responseRkey, key: '', createdAt: existing?.createdAt || now, updatedAt: now, answers };
         own = [saved, ...own.filter((r) => r.rkey !== responseRkey)];
         showDone(saved);
+        if (settings.celebrate) celebrate(settings.look);
       },
     });
     box.querySelector('.form-fill')!.append(pageTemplate('respond-foot'));
@@ -162,7 +171,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     if (settings.allowEdit && settings.accepting) actions.push({ label: pageText('edit-action'), run: () => showForm(response) });
     if (!settings.limitOne && settings.accepting) actions.push({ label: pageText('another-action'), primary: true, run: () => showForm() });
     actions.push(deleteAction(response));
-    messageCard(pageText('thanks-heading'), settings.confirmation || pageText('thanks-default'), actions);
+    messageCard(settings.thanksHeading || pageText('thanks-heading'), settings.confirmation || pageText('thanks-default'), actions);
   };
 
   const latest = own[0];

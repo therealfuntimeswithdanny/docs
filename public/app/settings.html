@@ -67,6 +67,18 @@
           <p class="settings__hint">System follows your device's light or dark setting.</p>
         </section>
 
+        <section class="settings__section" aria-labelledby="settings-kits" data-settings-kits hidden>
+          <h2 id="settings-kits">Brand kits</h2>
+          <p class="settings__hint">Save your name, logo, colors, fonts and footer once, then use them on any form from its Design panel. Kits are private to you.</p>
+          <p class="settings__hint" data-kits-status role="status"
+            data-text-loading="Loading your brand kits…" data-text-none="You have no brand kits yet." data-text-failed="Your brand kits didn't load: {error}"
+            data-text-permission="Brand kits need a new permission. Log out, then sign in again and approve it."
+            data-text-saved="“{name}” is saved." data-text-current="Every form made with “{name}” already matches it." data-text-deleted="“{name}” is deleted."
+            data-text-forms-failed="“{name}” is saved, but your forms couldn't be checked: {error}" data-text-delete-failed="Not deleted: {error}"></p>
+          <ul class="settings-kits" data-kits-list></ul>
+          <p><button type="button" class="button" data-kit-new><i class="fa-solid fa-plus" aria-hidden="true"></i> New brand kit</button></p>
+        </section>
+
         <section class="settings__section" aria-labelledby="settings-beta" data-settings-stage="beta" hidden>
           <h2 id="settings-beta">Beta features</h2>
           <p class="settings__hint">Nearly finished features you can try early. Turn one off and it's hidden again; your files stay where they are.</p>
@@ -81,6 +93,17 @@
       </main>
     </div>
   </div>
+  <template id="settings-kit">
+    <li class="settings-kit">
+      <span data-kit-mark></span>
+      <strong data-kit-title></strong>
+      <span class="settings-kit__actions">
+        <button type="button" class="button" data-kit-edit>Edit</button>
+        <button type="button" class="button" data-kit-forms>Update forms</button>
+        <button type="button" class="form-icon-button" data-kit-delete title="Delete"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>
+      </span>
+    </li>
+  </template>
   <!-- Every feature's card; settings.ts moves each into its stage's list above. -->
   <template id="settings-features">
       <li class="settings-feature" id="feature-docSharing" data-feature-card="docSharing">

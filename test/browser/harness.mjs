@@ -56,11 +56,42 @@ const CID = 'bafyreigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi';
 const IMG = 'bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy',
   IMG2 = 'bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-export const db = { space: new Map(), repo: new Map(), fail: new Set(), uploads: 0, log: [], blobGone: false };
+// The address of some bytes, as a PDS gives it. The client checks what it reads
+// from a space against it.
+const cidOf = (bytes) => {
+  const cid = Buffer.concat([Buffer.from([1, 0x55, 0x12, 0x20]), createHash('sha256').update(bytes).digest()]);
+  const bits = [...cid].map((byte) => byte.toString(2).padStart(8, '0')).join('');
+  return `b${bits.match(/.{1,5}/g).map((five) => 'abcdefghijklmnopqrstuvwxyz234567'[parseInt(five.padEnd(5, '0'), 2)]).join('')}`;
+};
+// Set db.blobs to a Map to keep what is uploaded and serve it back, and to have
+// images go the way they do on a PDS: deleted once no record uses them, with
+// records that name a missing one refused. Without it, every upload is IMG2
+// and every image the same dot.
+const blobsIn = (record) => [...JSON.stringify(record ?? null).matchAll(/"\$link":"([^"]+)"/g)].map(([, cid]) => cid);
+const dropUnused = (old) => {
+  const used = db.blobs && new Set([...db.space.values(), ...db.repo.values(), ...db.questions.values()].flatMap(blobsIn));
+  if (used) for (const cid of old) if (!used.has(cid)) db.blobs.delete(cid);
+};
+const remove = (records, k) => {
+  const old = blobsIn(records.get(k));
+  records.delete(k);
+  dropUnused(old);
+};
+const putWithBlobs = (records, k, record) => {
+  if (db.blobs && blobsIn(record).some((cid) => !db.blobs.has(cid))) return false;
+  const old = blobsIn(records.get(k));
+  records.set(k, record);
+  dropUnused(old);
+  return true;
+};
+// Each published form's questions are also kept by the form's key, in db.questions.
+const QUESTIONS = 'cc.coffeencode.drive.formQuestions';
+const formOf = (space) => String(space ?? '').split('/').pop();
+export const db = { blobs: undefined, space: new Map(), questions: new Map(), repo: new Map(), fail: new Set(), uploads: 0, log: [], blobGone: false };
 const key = (did, c, r) => `${did}|${c}|${r}`;
 export const priv = (did, c) => [...db.space].filter(([k]) => k.startsWith(`${did}|${c}|`)).map(([k, v]) => ({ rkey: k.split('|')[2], value: v }));
 export const pub = (did, c) => [...db.repo].filter(([k]) => k.startsWith(`${did}|${c}|`)).map(([k, v]) => ({ rkey: k.split('|')[2], value: v }));
-const xrpc = (as, nsid, q, body) => {
+const xrpc = (as, nsid, q, body, raw, type) => {
   const c = q.get('collection') || body?.collection,
     r = q.get('rkey') || body?.rkey;
   db.log.push(`${nsid} ${c || ''} ${r || ''}`);
@@ -69,6 +100,10 @@ const xrpc = (as, nsid, q, body) => {
   switch (nsid) {
     case 'com.atproto.space.listSpaces':
       return [200, { spaces: [{ space: `at:space/${as}/cc.coffeencode.docs.space/self` }] }];
+    // A form's own spaces. Everyone's records are kept together here, whatever
+    // the space, and a form can only be answered by the account that made it.
+    case 'com.atproto.space.createSpace':
+      return [200, { space: `at:space/${as}/${body.spaceType}/${body.skey}` }];
     case 'com.atproto.space.listRecords': {
       const all = priv(as, c).sort((x, y) => (x.rkey < y.rkey ? 1 : -1)),
         n = Math.min(Number(q.get('limit') || 50), 100),
@@ -77,14 +112,15 @@ const xrpc = (as, nsid, q, body) => {
       return [200, { records, ...(at + n < all.length ? { cursor: String(at + n) } : {}) }];
     }
     case 'com.atproto.space.getRecord': {
-      const v = db.space.get(key(as, c, r));
+      const v = (c === QUESTIONS && db.questions.get(formOf(q.get('space')))) || db.space.get(key(as, c, r));
       return v ? [200, { uri, cid: CID, value: v }] : [400, { error: 'RecordNotFound', message: 'not found' }];
     }
     case 'com.atproto.space.putRecord':
-      db.space.set(key(as, c, r), body.record);
+      if (!putWithBlobs(db.space, key(as, c, r), body.record)) return [400, { error: 'InvalidRequest', message: 'Could not find blob' }];
+      if (c === QUESTIONS) putWithBlobs(db.questions, formOf(body.space), body.record);
       return [200, { uri, cid: CID }];
     case 'com.atproto.space.deleteRecord':
-      db.space.delete(key(as, c, r));
+      remove(db.space, key(as, c, r));
       return [200, {}];
     case 'com.atproto.repo.getRecord': {
       const v = db.repo.get(key(q.get('repo'), c, r));
@@ -94,13 +130,18 @@ const xrpc = (as, nsid, q, body) => {
       return [200, { records: pub(q.get('repo'), c).map(({ rkey, value }) => ({ uri: `at://${as}/${c}/${rkey}`, cid: CID, value })) }];
     case 'com.atproto.repo.putRecord':
       if (JSON.stringify(body.record).includes('{"/":')) return [400, { error: 'InvalidRequest', message: 'bad blob' }];
-      db.repo.set(key(as, c, r), body.record);
+      if (!putWithBlobs(db.repo, key(as, c, r), body.record)) return [400, { error: 'InvalidRequest', message: 'Could not find blob' }];
       return [200, { uri, cid: CID }];
     case 'com.atproto.repo.deleteRecord':
-      db.repo.delete(key(as, c, r));
+      remove(db.repo, key(as, c, r));
       return [200, {}];
     case 'com.atproto.repo.uploadBlob':
       db.uploads++;
+      if (db.blobs) {
+        const cid = cidOf(raw);
+        db.blobs.set(cid, raw);
+        return [200, { blob: { $type: 'blob', ref: { $link: cid }, mimeType: type, size: raw.length } }];
+      }
       return [200, { blob: { $type: 'blob', ref: { $link: IMG2 }, mimeType: 'image/png', size: 70 } }];
     default:
       return [400, { error: 'Unknown', message: nsid }];
@@ -116,7 +157,7 @@ const server = createServer(async (req, res) => {
     const nsid = url.pathname.slice(11);
     if (nsid.endsWith('getBlob')) {
       res.writeHead(200, { 'content-type': 'image/png' });
-      res.end(PNG);
+      res.end(db.blobs?.get(url.searchParams.get('cid')) ?? PNG);
       return;
     }
     let body;
@@ -125,7 +166,7 @@ const server = createServer(async (req, res) => {
     } catch {}
     const slow = db.slow?.[`${nsid} ${url.searchParams.get('collection') || body?.collection || ''}`];
     if (slow) await new Promise((r) => setTimeout(r, slow));
-    const [status, out] = xrpc(req.headers['x-as'], nsid, url.searchParams, body);
+    const [status, out] = xrpc(req.headers['x-as'], nsid, url.searchParams, body, raw, req.headers['content-type']);
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(out));
     return;
@@ -195,10 +236,12 @@ export async function open(as, opts = {}) {
         if (u.pathname.endsWith('getBlob'))
           return db.blobGone
             ? route.fulfill({ status: 404, headers: cors, body: '' })
-            : route.fulfill({ headers: { ...cors, 'content-type': 'image/png' }, body: PNG });
+            : route.fulfill({ headers: { ...cors, 'content-type': 'image/png' }, body: db.blobs?.get(u.searchParams.get('cid')) ?? PNG });
         const [status, out] = xrpc('', u.pathname.slice(6), u.searchParams);
         return route.fulfill({ status, headers: cors, json: out });
       }
+      const kept = u.host === 'cdn.coffeencode.cc' && [...(db.blobs ?? [])].find(([cid]) => u.pathname.includes(cid));
+      if (kept) return route.fulfill({ headers: { 'content-type': 'image/png' }, body: kept[1] });
       return route.fulfill({ status: 404, headers: cors, body: '' });
     },
   );

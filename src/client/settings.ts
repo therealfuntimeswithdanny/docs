@@ -1,5 +1,5 @@
 import { wireAccountMenu } from './accountMenu.ts';
-import { currentSettings, saveSettings, STAGES, stageTag } from './features.ts';
+import { currentSettings, featureOn, saveSettings, STAGES, stageTag } from './features.ts';
 import { errorMessage, type DocsStore } from './store.ts';
 import { FEATURES, type FeatureId, type Theme, togglable, withFeature } from '../shared/features.ts';
 
@@ -90,11 +90,22 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
       const name = FEATURES.find((f) => f.id === id)!.name;
       const turnOn = button.getAttribute('aria-checked') !== 'true';
       button.setAttribute('aria-checked', String(turnOn));
-      void save(withFeature(currentSettings(), id, turnOn), () => say(turnOn ? 'On' : 'Off', { name }), () => {
+      void save(withFeature(currentSettings(), id, turnOn), () => { say(turnOn ? 'On' : 'Off', { name }); showKits(); }, () => {
         button.setAttribute('aria-checked', String(!turnOn));
       });
     });
   });
+
+  // Brand kits are for forms, so they're here when AT Forms is on.
+  const kits = root.querySelector<HTMLElement>('[data-settings-kits]')!;
+  let kitsShown = false;
+  const showKits = () => {
+    kits.hidden = !featureOn('forms');
+    if (kits.hidden || kitsShown) return;
+    kitsShown = true;
+    void import('./forms/kitList.ts').then(({ mountKitList }) => mountKitList(kits, store));
+  };
+  showKits();
 
   // Arriving from a switched-off feature's page: point at its switch.
   const target = window.location.hash ? root.querySelector<HTMLElement>(window.location.hash.replace(/[^#\w-]/g, '')) : null;

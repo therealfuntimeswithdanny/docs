@@ -36,6 +36,8 @@ export const SHEET_VERSION_COLLECTION = 'cc.coffeencode.docs.sheetVersion';
 // Forms (AT Forms): the owner's working copy. Published forms also have two
 // spaces of their own (see forms/spaces.ts).
 export const FORM_COLLECTION = 'cc.coffeencode.drive.form';
+// Brand kits: a saved name, logo, colors and fonts to use on forms (forms/kits.ts).
+export const BRAND_KIT_COLLECTION = 'cc.coffeencode.drive.brandKit';
 // The person's settings (theme, alpha and beta features): one record, rkey self.
 export const SETTINGS_COLLECTION = 'cc.coffeencode.docs.settings';
 export const SPACE_TYPE = docsSpace.$spaceType;
@@ -264,6 +266,13 @@ export class DocsStore {
     this.spaces ??= new FormSpaces(this.session);
     return this.spaces;
   }
+
+  // --- Brand kits ---
+  listBrandKits() { return this.listAll(BRAND_KIT_COLLECTION); }
+  putBrandKit(rkey: string, record: Record<string, unknown>) {
+    return this.put({ ...record, $type: BRAND_KIT_COLLECTION }, rkey);
+  }
+  deleteBrandKit(rkey: string) { return this.remove(BRAND_KIT_COLLECTION, rkey); }
 
   // --- Folders and tags ---
   listFolders() { return this.listAll(FOLDER_COLLECTION); }

@@ -5,6 +5,8 @@
 // A form is a list of items. Questions collect an answer; text, image and
 // section items lay the form out, and each section starts a new page.
 
+import { type FormLook, lookFrom } from './look.ts';
+
 export type QuestionType = 'short' | 'paragraph' | 'choice' | 'checkboxes' | 'dropdown' | 'date' | 'time' | 'file';
 export type LayoutType = 'text' | 'image' | 'section';
 export type ItemType = QuestionType | LayoutType;
@@ -35,6 +37,13 @@ export type FormSettings = {
   limitOne: boolean;
   allowEdit: boolean;
   confirmation: string;
+  // Left out unless the owner changed them.
+  submitLabel?: string;
+  thanksHeading?: string;
+  progressBar?: boolean;
+  numbers?: boolean;
+  celebrate?: boolean;
+  look?: FormLook;
 };
 
 export type AnswerFile = { file: unknown; name?: string };
@@ -71,6 +80,8 @@ export const FILE_KINDS: Array<{ kind: FileKind; label: string }> = [
 export const MAX_FILES = 10;
 export const MAX_OPTIONS = 200;
 export const MAX_ITEMS = 300;
+export const MAX_SUBMIT_LABEL = 40;
+export const MAX_THANKS_HEADING = 200;
 // Respondent text is kept within what one record can hold.
 export const MAX_ANSWER_LENGTH = 20000;
 
@@ -149,12 +160,21 @@ export function itemsFrom(value: unknown): FormItem[] {
 export function settingsFrom(value: unknown): FormSettings {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const bool = (key: keyof FormSettings) => (typeof raw[key] === 'boolean' ? raw[key] as boolean : DEFAULT_SETTINGS[key] as boolean);
+  const optional: Partial<FormSettings> = {};
+  const submitLabel = str(raw.submitLabel, MAX_SUBMIT_LABEL).trim();
+  const thanksHeading = str(raw.thanksHeading, MAX_THANKS_HEADING).trim();
+  if (submitLabel) optional.submitLabel = submitLabel;
+  if (thanksHeading) optional.thanksHeading = thanksHeading;
+  for (const key of ['progressBar', 'numbers', 'celebrate'] as const) if (raw[key] === true) optional[key] = true;
+  const look = lookFrom(raw.look);
+  if (look) optional.look = look;
   return {
     accepting: bool('accepting'),
     limitOne: bool('limitOne'),
     allowEdit: bool('allowEdit'),
     closedMessage: typeof raw.closedMessage === 'string' ? raw.closedMessage.slice(0, 5000) : DEFAULT_SETTINGS.closedMessage,
     confirmation: typeof raw.confirmation === 'string' ? raw.confirmation.slice(0, 5000) : DEFAULT_SETTINGS.confirmation,
+    ...optional,
   };
 }
 
@@ -376,6 +396,11 @@ export function formSearchText(record: Record<string, unknown>): string {
   }
   return parts.filter(Boolean).join(' ');
 }
+
+// The record people with the link read, for one version of a form.
+export const questionsRecord = (form: { title: string; description: string; items: FormItem[]; settings: FormSettings }, updatedAt: string) => ({
+  updatedAt, title: form.title, description: form.description, items: storedItems(form.items), settings: settingsFrom(form.settings),
+});
 
 // A copy of a form: its questions and settings only, never its link,
 // responses or linked spreadsheet.

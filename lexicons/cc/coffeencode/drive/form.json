@@ -20,7 +20,7 @@
           },
           "settings": {
             "type": "unknown",
-            "description": "{ accepting, closedMessage, limitOne, allowEdit, confirmation }: whether the form takes responses, the text shown when it doesn't, one response per account, whether respondents can edit theirs, and the text shown after submitting."
+            "description": "{ accepting, closedMessage, limitOne, allowEdit, confirmation, ... }: whether the form takes responses, the text shown when it doesn't, one response per account, whether respondents can edit theirs, and the text shown after submitting. Optional: submitLabel, thanksHeading (text), progressBar, numbers, celebrate (true to show a progress bar, number the questions, or show confetti after submitting), and look: { accent, background (#rrggbb), pattern, mode (light | dark), headingFont, bodyFont (family names), textSize, align, corners, cards, buttons, width, strip, cover: { art | image: blob, alt, height, focus }, logo: { image: blob, alt, dark: blob (for dark cards) } | { emoji } with size, side, place, watermark, backdrop: { image: blob, fit } (a picture behind the form), brand: { name, tagline, url, footer, links: [{ label, url }] } }, how the form looks. Links are http, https or mailto. Anything left out has the usual look."
           },
           "published": { "type": "boolean", "description": "True once the form's spaces exist and it has a link." },
           "hiddenResponses": {
@@ -33,6 +33,7 @@
             "type": "unknown",
             "description": "The linked spreadsheet: { rkey, tab, columns, rows, syncedAt }. rkey is the cc.coffeencode.docs.sheet, tab the id of its responses tab, columns the question ids in column order (after Timestamp and Respondent), rows the responses ('{did} {rkey}') in row order, and syncedAt when it was last brought up to date."
           },
+          "brandKit": { "type": "string", "format": "record-key", "description": "Record key of the cc.coffeencode.drive.brandKit last applied to this form. The form holds its own copy of the branding, in settings.look." },
           "folder": { "type": "string", "format": "record-key", "description": "Record key of the cc.coffeencode.docs.folder this form sits in." },
           "tags": {
             "type": "array",

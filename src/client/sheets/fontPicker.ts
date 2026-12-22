@@ -1,8 +1,8 @@
-import { fontStack } from './grid.ts';
-import { FONTS } from './model.ts';
+import { FONTS, fontStack } from '../../shared/fonts.ts';
 import { googleFonts, loadFont, searchFonts } from './webFonts.ts';
 
-// The toolbar's font menu, and the dialog that searches Google Fonts.
+// The toolbar's font menu, and the dialog that searches Google Fonts (which
+// the Design panel of AT Forms uses too).
 
 export type FontPickerOptions = {
   page: HTMLElement;
@@ -81,7 +81,17 @@ export function createFontPicker({ page, button, dialog, current, used, onPick, 
   });
   window.addEventListener('resize', close);
 
-  // --- Google Fonts search ---
+  const search = createFontSearch(dialog);
+  return {
+    close,
+    openSearch: () => { close(); search.open(onPick); },
+  };
+}
+
+// The Google Fonts dialog. One dialog can serve several buttons: whoever opens
+// it says what to do with the font that's picked.
+export function createFontSearch(dialog: HTMLDialogElement) {
+  let onPick: (font: string) => void = () => {};
   const search = dialog.querySelector<HTMLInputElement>('[data-fonts-search]')!;
   const results = dialog.querySelector<HTMLElement>('[data-fonts-list]')!;
   const note = dialog.querySelector<HTMLElement>('[data-fonts-status]')!;
@@ -124,9 +134,8 @@ export function createFontPicker({ page, button, dialog, current, used, onPick, 
   dialog.addEventListener('close', () => observer?.disconnect());
 
   return {
-    close,
-    openSearch: () => {
-      close();
+    open: (pick: (font: string) => void) => {
+      onPick = pick;
       search.value = '';
       results.replaceChildren();
       note.textContent = 'Loading fonts…';

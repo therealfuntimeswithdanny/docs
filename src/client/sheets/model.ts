@@ -1,3 +1,7 @@
+import { cleanFont } from '../../shared/fonts.ts';
+
+export { cleanFont };
+
 // The spreadsheet data model, as stored in a cc.coffeencode.docs.sheet
 // record's `workbook`. Cells are kept sparse, keyed by their A1 address, and
 // every value is the text the person typed (a number, some text or a formula
@@ -34,20 +38,7 @@ export const DEFAULT_FONT = 'Arial';
 export const DEFAULT_FONT_SIZE = 10;
 export const MIN_FONT_SIZE = 6;
 export const MAX_FONT_SIZE = 96;
-// The fonts the toolbar offers. A file can bring others; they're kept by name.
-export const FONTS = [
-  'Arial', 'Arial Black', 'Calibri', 'Cambria', 'Comic Sans MS', 'Courier New', 'Georgia', 'Impact', 'Lato',
-  'Tahoma', 'Times New Roman', 'Trebuchet MS', 'Verdana',
-];
 export const FONT_SIZES = [6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72, 96];
-
-// A font name ends up in a style attribute, and can come from someone else's
-// file or shared spreadsheet, so only letters, digits, spaces and _ . - pass.
-export function cleanFont(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const name = value.trim();
-  return /^[\p{L}\p{M}\p{N} _.-]{1,64}$/u.test(name) ? name : undefined;
-}
 
 // A size in points, rounded (records can't hold floats) and kept in range.
 export function cleanFontSize(value: unknown): number | undefined {

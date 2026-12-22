@@ -3,6 +3,7 @@ import { memberspace, SpaceClient, SpaceManager } from '@atproto/lex-space';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import * as formSpace from '../lexicons/cc/coffeencode/drive/formSpace.ts';
 import * as responseSpace from '../lexicons/cc/coffeencode/drive/formResponseSpace.ts';
+import { blobCid, blobMime } from './blobRef.ts';
 import { responseFrom, type FormResponse } from './model.ts';
 
 // The two spaces of a published form, both with the form owner as their
@@ -66,21 +67,7 @@ export async function uploadBlob(session: OAuthSession, file: File): Promise<unk
   throw new Error([payload?.error, payload?.message].filter(Boolean).join(': ') || `Upload failed (${response.status}).`);
 }
 
-// The CID of a blob ref, as stored in a record.
-export function blobCid(blob: unknown): string | undefined {
-  if (!blob || typeof blob !== 'object') return undefined;
-  const ref = (blob as { ref?: unknown }).ref;
-  if (typeof ref === 'string') return ref;
-  if (ref && typeof ref === 'object') {
-    const link = (ref as { $link?: unknown }).$link;
-    if (typeof link === 'string') return link;
-    const text = String(ref);
-    if (text && text !== '[object Object]') return text;
-  }
-  return undefined;
-}
-export const blobMime = (blob: unknown) => (blob && typeof blob === 'object' && typeof (blob as { mimeType?: unknown }).mimeType === 'string' ? (blob as { mimeType: string }).mimeType : '');
-export const blobSize = (blob: unknown) => (blob && typeof blob === 'object' && typeof (blob as { size?: unknown }).size === 'number' ? (blob as { size: number }).size : 0);
+export { blobCid, blobMime, blobSize } from './blobRef.ts';
 
 export class FormSpaces {
   readonly did: string;

@@ -244,5 +244,14 @@ await p.waitForSelector('.app-toast__action');
 await p.click('.app-toast__close');
 await p.waitForTimeout(500);
 ok(priv(ALICE, T).length === 1 && !pub(ALICE, S).length, 'deleted both');
+// a font from the Google Fonts search
+await p.goto(origin + '/app/sheets/3laaaaaaaaaaa');
+await p.waitForSelector('.sheet-grid td');
+await p.locator('.sheet-grid td').first().click();
+await p.click('[data-action="googleFonts"]');
+await p.fill('[data-fonts-search]', 'Kalam');
+await p.locator('[data-fonts-list] button', { hasText: /^Kalam$/ }).click();
+await p.waitForFunction(() => /Kalam/.test(document.querySelector('.sheet-font-button').textContent));
+ok(/Kalam/.test(await p.locator('.sheet-grid td').first().evaluate((el) => getComputedStyle(el).fontFamily)), 'a searched font goes on the cell');
 for (const [n, x] of Object.entries({ p, v, b })) ok(!x.errors.length, `no page errors (${n})`, x.errors);
 await finish();

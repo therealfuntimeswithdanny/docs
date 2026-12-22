@@ -1,3 +1,4 @@
+import { fontStack } from '../../shared/fonts.ts';
 import type { Engine } from './engine.ts';
 import { displayOf } from './format.ts';
 import {
@@ -5,6 +6,8 @@ import {
   type CellStyle, type Rect, type RowLayout, type Tab,
 } from './model.ts';
 import { normalize, type Range } from './ops.ts';
+
+export { fontStack };
 
 // The cell grid: a table inside a scrolling box. Only the rows in view are
 // drawn (rows have a fixed height), so a sheet can hold thousands of rows.
@@ -37,17 +40,6 @@ export type GridOptions = {
 };
 
 const esc = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-// What to show when the font isn't installed: a metric-compatible twin for
-// the Office fonts, then a generic family of the same kind.
-export function fontStack(name: string): string {
-  const lower = name.toLowerCase();
-  const twin = lower === 'calibri' ? 'Carlito, ' : lower === 'cambria' ? 'Caladea, ' : '';
-  const generic = /mono|courier|consol|menlo/.test(lower) ? 'monospace'
-    : /comic/.test(lower) ? 'cursive'
-      : !/sans/.test(lower) && /times|georgia|cambria|garamond|palatino|roman|serif|book antiqua/.test(lower) ? 'serif' : 'sans-serif';
-  return `'${name}', ${twin}${generic}`;
-}
 
 // height is how tall the cell is drawn, which its line of text mustn't exceed.
 export function styleCss(style: CellStyle | undefined, align: string, height = Infinity): string {

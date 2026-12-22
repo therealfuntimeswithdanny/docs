@@ -14,18 +14,25 @@ import { deleteTemplate, leaveDeleted, saveAsTemplate, templateBackupKey } from 
 import { createFillBar, forgetFill, shouldFill } from '../templates/fill.ts';
 import { findBlanks, nextBlank } from '../../shared/blanks.ts';
 import { editedTemplateRecord, type Template, templateFrom, templatePath } from '../../shared/templates.ts';
+import { blobCid } from './blobRef.ts';
 import { mountFill } from './fill.ts';
+import { onKitUpdate } from './kitForms.ts';
+import { applyKit, kitFrom } from './kits.ts';
+import type { FormLook } from './look.ts';
+import { applyLook, showFooter, showHeader } from './lookView.ts';
 import {
-  DEFAULT_SETTINGS, FILE_KINDS, hasOptions, isQuestion, itemsFrom, MAX_FILES, MAX_ITEMS, MAX_OPTIONS, newItem, newItemId, QUESTION_TYPES,
+  DEFAULT_SETTINGS, FILE_KINDS, hasOptions, isQuestion, itemsFrom, MAX_FILES, MAX_ITEMS, MAX_OPTIONS, MAX_SUBMIT_LABEL, MAX_THANKS_HEADING, newItem, newItemId, questionsRecord, QUESTION_TYPES,
   settingsFrom, storedItems, typeLabel, type FileKind, type FormItem, type FormSettings, type ItemType, type QuestionType,
 } from './model.ts';
+import { picturesOf } from './pictures.ts';
 import { mountResults, type ResultsHandle } from './results.ts';
-import { blobCid, FormPermissionError } from './spaces.ts';
+import { FormPermissionError } from './spaces.ts';
 
 // The form editor at /app/forms/{rkey}: Questions, Responses and Settings
 // tabs, like Google Forms. The form lives in a cc.coffeencode.drive.form record
 // in the owner's private space and saves a moment after each change. Once
-// published (Send), every save also updates the questions people see.
+// published (Send), every save also updates the questions people see. The
+// Design panel (design.ts) sits beside the Questions tab, which shows the look.
 //
 // It also edits templates, at /app/form-templates/{rkey}/edit. Those can't be
 // sent, and have no responses, folder or tags.
@@ -63,6 +70,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
           <nav class="doc-menubar" data-form-menubar aria-label="Form menus"></nav>
         </div>
         <div class="doc-bar__actions">
+          <button type="button" class="doc-bar__icon" data-form-design title="Design" aria-label="Design" aria-pressed="false" aria-controls="form-design"><i class="fa-solid fa-palette" aria-hidden="true"></i></button>
           <button type="button" class="doc-bar__icon" data-form-preview title="Preview" aria-label="Preview"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
           <button type="button" class="doc-bar__share" data-form-template-done title="Save and go back to the template" hidden><i class="fa-solid fa-check" aria-hidden="true"></i> Done</button>
           <button type="button" class="doc-bar__share" data-form-send title="Send" aria-label="Send" aria-haspopup="dialog"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send</button>
@@ -77,11 +85,12 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       <main class="form-main">
         <div class="form-gate" data-form-gate hidden><p data-form-gate-message></p><a class="button" href="${FORMS_PATH}">Back to your forms</a></div>
         <section class="form-panel" data-form-panel="questions" role="tabpanel">
-          <div class="form-card form-card--head form-card--editing">
+          <div class="form-card form-card--head form-card--editing" data-form-head>
             <input class="form-edit__title" data-form-heading type="text" placeholder="Form title" aria-label="Form title">
             <textarea class="form-edit__description" data-form-description rows="1" placeholder="Form description" aria-label="Form description"></textarea>
           </div>
           <ol class="form-items" data-form-items></ol>
+          <div data-form-foot hidden></div>
           <div class="form-add" role="toolbar" aria-label="Add to the form">
             <button type="button" class="form-add__button" data-add="choice"><i class="fa-solid fa-circle-plus" aria-hidden="true"></i> Question</button>
             <button type="button" class="form-add__button" data-add="text" aria-label="Title and description"><i class="fa-solid fa-heading" aria-hidden="true"></i> <span class="form-add__long">Title and description</span><span class="form-add__short" aria-hidden="true">Text</span></button>
@@ -101,7 +110,16 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
           </div>
           <div class="form-card">
             <h2 class="form-settings__heading">Presentation</h2>
+            <label class="form-switch"><input type="checkbox" data-setting="progressBar"><span class="form-switch__text"><strong>Show a progress bar</strong><small>For forms with more than one section.</small></span></label>
+            <label class="form-switch"><input type="checkbox" data-setting="numbers"><span class="form-switch__text"><strong>Number the questions</strong><small>Each question's number is shown before it.</small></span></label>
+            <label class="form-settings__field form-settings__field--flush"><span>Submit button</span><input type="text" class="form-field" data-setting-text="submitLabel" maxlength="${MAX_SUBMIT_LABEL}" placeholder="Submit"></label>
+            <p class="form-settings__more"><button type="button" class="button" data-open-design><i class="fa-solid fa-palette" aria-hidden="true"></i> Logo, colors, banner and fonts</button></p>
+          </div>
+          <div class="form-card">
+            <h2 class="form-settings__heading">After someone answers</h2>
+            <label class="form-settings__field form-settings__field--flush"><span>Heading</span><input type="text" class="form-field" data-setting-text="thanksHeading" maxlength="${MAX_THANKS_HEADING}" placeholder="Thanks!"></label>
             <label class="form-settings__field form-settings__field--flush"><span>Confirmation message</span><textarea class="form-field form-field--area" rows="2" data-setting-text="confirmation"></textarea></label>
+            <label class="form-switch"><input type="checkbox" data-setting="celebrate"><span class="form-switch__text"><strong>Confetti</strong><small>A short burst in the form's colors. People who prefer less motion don't see it.</small></span></label>
           </div>
           <div class="form-card form-settings__about">
             <h2 class="form-settings__heading"><i class="fa-solid fa-lock" aria-hidden="true"></i> Who can see what</h2>
@@ -114,6 +132,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
           </div>
         </section>
       </main>
+      <aside class="doc-side form-design" id="form-design" data-form-design-panel hidden></aside>
       <dialog class="doc-dialog form-send" data-form-send-dialog aria-labelledby="form-send-title">
         <div class="doc-dialog__card">
           <h1 id="form-send-title">Send form</h1>
@@ -142,7 +161,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       </dialog>
       <div class="form-preview" data-form-preview-layer hidden>
         <div class="form-preview__bar"><span><i class="fa-regular fa-eye" aria-hidden="true"></i> Preview: answers aren't sent</span><button type="button" class="button" data-preview-close>Close preview</button></div>
-        <div class="form-preview__body form-page" data-preview-body></div>
+        <div class="form-preview__canvas" data-preview-canvas><div class="form-page" data-preview-body></div></div>
       </div>
     </div>`;
 
@@ -167,17 +186,22 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     sheet: undefined as unknown,
     folder: undefined as string | undefined,
     tags: [] as string[],
+    // The brand kit applied last. It's only here, not in what people read.
+    brandKit: undefined as string | undefined,
     deleted: false,
     // The template as it was opened: every save keeps what isn't shown here.
     template: undefined as Template | undefined,
   };
   let loaded = false;
-  // Images picked in this visit, shown from the file until saved.
+  // Images picked in this visit, shown from the file until saved: those of
+  // items by the item's id, and those of the design in `pictures`.
   const localImages = new Map<string, string>();
+  const pictures = picturesOf(store);
+  const blobUrl = pictures.url;
   let focusIndex = -1;
 
   // --- Saving ---
-  const contents = () => ({ description: state.description, items: storedItems(state.items), settings: { ...state.settings } });
+  const contents = () => ({ description: state.description, items: storedItems(state.items), settings: settingsFrom(state.settings) });
   const record = (now: string) => {
     if (state.template) return editedTemplateRecord('form', state.template, { title: state.title, body: contents() }, store.did, now);
     const r: Record<string, unknown> = {
@@ -191,11 +215,9 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     if (state.sheet) r.sheet = state.sheet;
     if (state.folder) r.folder = state.folder;
     if (state.tags.length) r.tags = state.tags;
+    if (state.brandKit) r.brandKit = state.brandKit;
     return r;
   };
-  const questionsRecord = (now: string) => ({
-    updatedAt: now, title: state.title, ...contents(),
-  });
 
   let version = 0;
   let savedVersion = 0;
@@ -227,7 +249,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         await (isTemplate ? store.putTemplate('form', rkey, next) : store.putForm(rkey, next));
         state.exists = true;
         state.createdAt ||= now;
-        if (state.published) await store.formSpaces().putQuestions(rkey, questionsRecord(now));
+        if (state.published) await store.formSpaces().putQuestions(rkey, questionsRecord(state, now));
         savedVersion = Math.max(savedVersion, target);
         try { localStorage.removeItem(backupKey); } catch { /* best effort */ }
         setStatus(version === savedVersion ? (state.published ? 'Saved · Live' : 'Saved') : 'Unsaved changes');
@@ -471,7 +493,9 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   };
 
   let pickImageFor: FormItem | undefined;
-  let uploading: Promise<void> = Promise.resolve();
+  let uploading: Promise<unknown> = Promise.resolve();
+  // saveAll waits for every upload that has started, not only the latest.
+  const track = <T>(upload: Promise<T>) => { uploading = Promise.all([uploading, upload]); return upload; };
   imageFile.addEventListener('change', () => {
     const file = imageFile.files?.[0];
     imageFile.value = '';
@@ -480,12 +504,12 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     if (!file || !item) return;
     if (!file.type.startsWith('image/')) { setStatus('Choose an image file.'); return; }
     setStatus('Uploading image…');
-    uploading = store.uploadBlob(file).then((blob) => {
+    void track(store.uploadBlob(file).then((blob) => {
       item.image = blob;
       localImages.set(item.id, URL.createObjectURL(file));
       renderItems();
       markDirty();
-    }, (error) => setStatus(`Image not uploaded: ${errorMessage(error)}`));
+    }, (error) => setStatus(`Image not uploaded: ${errorMessage(error)}`)));
   });
 
   const renderItems = (focus?: string, select = false) => {
@@ -518,11 +542,77 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     button.addEventListener('click', () => addItem(button.dataset.add as ItemType));
   });
 
+  // --- Design ---
+  const questionsPanel = $('[data-form-panel="questions"]');
+  const designPanel = $('[data-form-design-panel]');
+  const designButton = $<HTMLButtonElement>('[data-form-design]');
+  const renderLook = () => {
+    applyLook(questionsPanel, state.settings.look, blobUrl);
+    showFooter($('[data-form-foot]'), state.settings.look);
+    showHeader($('[data-form-head]'), state.settings.look, blobUrl);
+  };
+  const uploadForDesign = async (file: File) => {
+    const blob = await pictures.upload(file, setStatus);
+    if (blob) setStatus(version !== savedVersion ? 'Unsaved changes' : state.published ? 'Saved · Live' : 'Saved');
+    return blob;
+  };
+  let design: Promise<{ sync: () => void; loadKits: () => Promise<void> }> | undefined;
+  const closeDesign = (focus = true) => {
+    if (designPanel.hidden) return;
+    designPanel.hidden = true;
+    designButton.setAttribute('aria-pressed', 'false');
+    if (focus) designButton.focus();
+  };
+  const openDesign = async () => {
+    showTab('questions');
+    designPanel.hidden = false;
+    designButton.setAttribute('aria-pressed', 'true');
+    try {
+      design ??= import('./design.ts').then(({ mountDesign }) => mountDesign({
+        panel: designPanel,
+        look: () => state.settings.look,
+        onChange: (look: FormLook | undefined, kit: string | undefined) => { state.settings.look = look; state.brandKit = kit; renderLook(); markDirty(); },
+        kits: {
+          current: () => state.brandKit,
+          list: async () => (await store.listBrandKits()).map(({ rkey: key, value }) => kitFrom(key, value)),
+          create: async () => (await import('./kitEditor.ts')).openKitEditor({ store, look: state.settings.look, name: state.settings.look?.brand?.name }),
+        },
+        upload: (file) => track(uploadForDesign(file)),
+        imageUrl: blobUrl,
+        onClose: closeDesign,
+      }));
+      const panel = await design;
+      panel.sync();
+      void panel.loadKits();
+      designPanel.querySelector<HTMLElement>('[data-design-close]')?.focus({ preventScroll: true });
+    } catch (error) {
+      design = undefined;
+      closeDesign();
+      setStatus(`The Design panel didn't load: ${errorMessage(error)}`);
+    }
+  };
+  // Kits are managed in Settings, often in another tab.
+  if (!isTemplate) {
+    onKitUpdate(store.did, rkey, (kit) => {
+      if (!loaded) return;
+      // Already saved by the other tab.
+      state.settings.look = applyKit(state.settings.look, kit);
+      state.brandKit = kit.rkey;
+      renderLook();
+      void design?.then((panel) => { panel.sync(); void panel.loadKits(); }, () => {});
+    });
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !designPanel.hidden) void design?.then((panel) => panel.loadKits(), () => {});
+  });
+  designButton.addEventListener('click', () => { if (designPanel.hidden) void openDesign(); else closeDesign(); });
+  $('[data-open-design]').addEventListener('click', () => void openDesign());
+
   // --- Settings ---
   const closedField = $('[data-closed-message-field]');
   const renderSettings = () => {
     root.querySelectorAll<HTMLInputElement>('[data-setting]').forEach((box) => { box.checked = Boolean(state.settings[box.dataset.setting as 'accepting']); });
-    root.querySelectorAll<HTMLTextAreaElement>('[data-setting-text]').forEach((area) => { area.value = String(state.settings[area.dataset.settingText as 'confirmation'] ?? ''); });
+    root.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('[data-setting-text]').forEach((area) => { area.value = String(state.settings[area.dataset.settingText as 'confirmation'] ?? ''); });
     closedField.hidden = state.settings.accepting;
   };
   root.querySelectorAll<HTMLInputElement>('[data-setting]').forEach((box) => box.addEventListener('change', () => {
@@ -531,7 +621,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     results?.refreshHeader();
     markDirty();
   }));
-  root.querySelectorAll<HTMLTextAreaElement>('[data-setting-text]').forEach((area) => area.addEventListener('input', () => {
+  root.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('[data-setting-text]').forEach((area) => area.addEventListener('input', () => {
     (state.settings as Record<string, unknown>)[area.dataset.settingText!] = area.value;
     markDirty();
   }));
@@ -541,6 +631,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const showTab = (next: Tab) => {
     root.querySelectorAll<HTMLElement>('[data-form-tab]').forEach((button) => button.setAttribute('aria-selected', String(button.dataset.formTab === next)));
     root.querySelectorAll<HTMLElement>('[data-form-panel]').forEach((panel) => { panel.hidden = panel.dataset.formPanel !== next; });
+    if (next !== 'questions') closeDesign(false);
     if (next === 'responses') {
       if (!results) {
         results = mountResults($('[data-form-panel="responses"]'), {
@@ -699,15 +790,19 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       { id: 'tab:questions', label: 'Questions' },
       { id: 'tab:responses', label: 'Responses' },
       { id: 'tab:settings', label: 'Settings' },
+      'separator',
+      { id: 'design', label: 'Design', icon: 'fa-solid fa-palette' },
     ] },
   ];
   const currentTab = () => root.querySelector<HTMLElement>('[data-form-tab][aria-selected="true"]')?.dataset.formTab;
   buildMenubar($('[data-form-menubar]'), {
-    state: (id) => (id.startsWith('tab:') ? { enabled: true, checked: currentTab() === id.slice(4) } : { enabled: true }),
+    state: (id) => (id.startsWith('tab:') ? { enabled: true, checked: currentTab() === id.slice(4) }
+      : id === 'design' ? { enabled: true, checked: !designPanel.hidden } : { enabled: true }),
     run: (id) => {
       if (id.startsWith('tab:')) { showTab(id.slice(4) as Tab); return; }
       if (id === 'send') openSend();
       else if (id === 'preview') $('[data-form-preview]').click();
+      else if (id === 'design') designButton.click();
       else if (id === 'moveToFolder') folderButton.click();
       else if (id === 'tags') tagButton.click();
       else if (id === 'save') void save().catch(() => {});
@@ -750,7 +845,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       // Save first, so the questions people see are the latest.
       if (!state.exists) version += 1;
       await save();
-      await store.formSpaces().publish(rkey, questionsRecord(new Date().toISOString()));
+      await store.formSpaces().publish(rkey, questionsRecord(state, new Date().toISOString()));
       state.published = true;
       version += 1;
       await save();
@@ -779,11 +874,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     const show = box.hidden;
     qrToggle.setAttribute('aria-pressed', String(show));
     if (show) {
-      const { default: qrcode } = await import('qrcode-generator');
-      const code = qrcode(0, 'M');
-      code.addData(link());
-      code.make();
-      $('[data-send-qr-code]').innerHTML = code.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+      const { qrSvg } = await import('./qr.ts');
+      $('[data-send-qr-code]').innerHTML = await qrSvg(link(), state.settings.look, blobUrl);
     }
     box.hidden = !show;
   });
@@ -793,14 +885,16 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   $('[data-form-preview]').addEventListener('click', () => {
     previewLayer.hidden = false;
     document.body.classList.add('is-previewing');
+    const settings = settingsFrom(state.settings);
+    applyLook($('[data-preview-canvas]'), settings.look, blobUrl);
     mountFill($('[data-preview-body]'), {
       title: state.title,
       description: state.description,
       items: itemsFrom(storedItems(state.items)),
+      settings,
       imageUrl: async (blob) => {
         const item = state.items.find((i) => i.image === blob);
-        const cid = blobCid(blob);
-        return (item && localImages.get(item.id)) || (cid ? store.blobUrl(cid) : undefined);
+        return (item && localImages.get(item.id)) || blobUrl(blob);
       },
       onSubmit: async (_result, setStatusText) => { setStatusText('This is a preview, so nothing was sent.'); throw new Error('This is a preview, so nothing was sent.'); },
     });
@@ -836,6 +930,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     state.sheet = value.sheet && typeof value.sheet === 'object' ? value.sheet : undefined;
     state.folder = docFolder(value);
     state.tags = docTags(value);
+    state.brandKit = typeof value.brandKit === 'string' ? value.brandKit : undefined;
     if (typeof value.createdAt === 'string') state.createdAt = value.createdAt;
   };
   try {
@@ -880,6 +975,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   requestAnimationFrame(() => autosize(descriptionInput));
   showPageTitle();
   renderItems();
+  renderLook();
   renderSettings();
   renderOrganize();
   renderVisibility();

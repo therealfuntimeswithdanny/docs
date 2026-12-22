@@ -1,13 +1,15 @@
 import { confirmDialog } from '../dialog.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
+import { showFooter, showHeader } from './lookView.ts';
 import {
-  answerError, fileAccept, fileKindOf, fileKindsText, isQuestion, pagesOf, type Answer, type AnswerFile, type FormItem,
+  answerError, fileAccept, fileKindOf, fileKindsText, isQuestion, pagesOf, type Answer, type AnswerFile, type FormItem, type FormSettings,
 } from './model.ts';
 
 // A form, ready to fill in: its header, one page at a time, and a Submit
 // button on the last page. Used by the page people answer on and by the
 // editor's preview. Files are only uploaded on submit, so a chosen file is
-// kept as a File until then.
+// kept as a File until then. The colors and fonts of its look are set by whoever
+// shows it, on the element behind it (see lookView.ts).
 
 export type PendingFile = File | AnswerFile;
 export type FillResult = { answers: Map<string, Answer>; files: Map<string, PendingFile[]> };
@@ -16,6 +18,7 @@ export type FillOptions = {
   title: string;
   description: string;
   items: FormItem[];
+  settings?: FormSettings;
   imageUrl: (blob: unknown) => Promise<string | undefined>;
   initial?: Map<string, Answer>;
   // Shown above the form (who's answering, or a preview notice).
@@ -31,7 +34,7 @@ const fileSize = (bytes: number) => (bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)}
 export const paragraphs = (text: string) => (text ? `<p class="form-fill__text">${esc(text)}</p>` : '');
 
 export function mountFill(root: HTMLElement, options: FillOptions) {
-  const { items } = options;
+  const { items, settings } = options;
   const pages = pagesOf(items);
   const answers = new Map<string, Answer>();
   const files = new Map<string, PendingFile[]>();
@@ -40,6 +43,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     if (answer.files) files.set(id, [...answer.files]);
   }
   const requiredCount = items.filter((item) => isQuestion(item) && item.required).length;
+  const numbers = new Map(settings?.numbers ? items.filter(isQuestion).map((item, index) => [item.id, index + 1]) : []);
   let page = 0;
   const errors = new Map<string, string>();
 
@@ -51,10 +55,15 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
         ${paragraphs(options.description)}
         ${requiredCount ? '<p class="form-fill__required-note"><span class="form-required" aria-hidden="true">*</span> Indicates a required question</p>' : ''}
       </header>
+      ${settings?.progressBar && pages.length > 1 ? '<div class="form-progress" data-fill-progress role="progressbar" aria-label="Progress" aria-valuemin="1"><span></span></div>' : ''}
       <form class="form-fill__page" data-fill-form novalidate></form>
+      <div data-fill-foot></div>
     </div>`;
   if (options.banner) root.querySelector('[data-fill-banner]')!.append(options.banner);
+  showHeader(root.querySelector<HTMLElement>('.form-card--head')!, settings?.look, options.imageUrl);
+  showFooter(root.querySelector<HTMLElement>('[data-fill-foot]')!, settings?.look);
   const form = root.querySelector<HTMLFormElement>('[data-fill-form]')!;
+  const progress = root.querySelector<HTMLElement>('[data-fill-progress]');
 
   const answer = (id: string): Answer => {
     let a = answers.get(id);
@@ -272,7 +281,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     }
     const titleTag = item.type === 'choice' || item.type === 'checkboxes' || item.type === 'file' ? 'span' : 'label';
     card.innerHTML = `
-      <${titleTag} class="form-fill__question" id="q-${esc(item.id)}-title"${titleTag === 'label' ? ` for="q-${esc(item.id)}"` : ''}>${esc(item.title || 'Untitled question')}${item.required ? ' <span class="form-required" aria-label="required">*</span>' : ''}</${titleTag}>
+      <${titleTag} class="form-fill__question" id="q-${esc(item.id)}-title"${titleTag === 'label' ? ` for="q-${esc(item.id)}"` : ''}>${numbers.has(item.id) ? `${numbers.get(item.id)}. ` : ''}${esc(item.title || 'Untitled question')}${item.required ? ' <span class="form-required" aria-label="required">*</span>' : ''}</${titleTag}>
       ${item.description ? `<p class="form-fill__help">${esc(item.description)}</p>` : ''}
       <div data-fill-input></div>
       <p class="form-fill__error" data-fill-error role="alert"></p>`;
@@ -294,9 +303,15 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     const nav = document.createElement('div');
     nav.className = 'form-fill__nav';
     const last = page === pages.length - 1;
+    if (progress) {
+      progress.setAttribute('aria-valuemax', String(pages.length));
+      progress.setAttribute('aria-valuenow', String(page + 1));
+      progress.setAttribute('aria-valuetext', `Page ${page + 1} of ${pages.length}`);
+      progress.querySelector('span')!.style.width = `${((page + 1) / pages.length) * 100}%`;
+    }
     nav.innerHTML = `
       ${page > 0 ? '<button type="button" class="button" data-fill-back>Back</button>' : ''}
-      <button type="submit" class="button button--primary" data-fill-next>${last ? esc(options.submitLabel || 'Submit') : 'Next'}</button>
+      <button type="submit" class="button button--primary" data-fill-next>${last ? esc(options.submitLabel || settings?.submitLabel || 'Submit') : 'Next'}</button>
       ${pages.length > 1 ? `<span class="form-fill__progress">Page ${page + 1} of ${pages.length}</span>` : ''}
       <span class="form-fill__status" data-fill-status role="status" aria-live="polite"></span>
       <button type="button" class="form-link-button form-fill__clear" data-fill-clear>Clear form</button>`;

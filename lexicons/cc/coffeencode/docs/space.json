@@ -6,7 +6,7 @@
       "type": "space",
       "key": "literal:self",
       "title": "AT Drive: Docs",
-      "description": "A person's private AT Drive workspace. Each account has one, governed by a personalspace policy, so only that account can read it. It holds their documents, spreadsheets and forms, templates, saved versions, spelling dictionary, folders, tags and settings.",
+      "description": "A person's private AT Drive workspace. Each account has one, governed by a personalspace policy, so only that account can read it. It holds their documents, spreadsheets and forms, templates, brand kits, saved versions, spelling dictionary, folders, tags and settings.",
       "collections": [
         "cc.coffeencode.docs.document",
         "cc.coffeencode.docs.version",
@@ -19,6 +19,7 @@
         "cc.coffeencode.docs.sheetTemplate",
         "cc.coffeencode.drive.form",
         "cc.coffeencode.drive.formTemplate",
+        "cc.coffeencode.drive.brandKit",
         "cc.coffeencode.docs.settings"
       ]
     }

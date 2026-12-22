@@ -29,7 +29,7 @@ type Main = { $type: "cc.coffeencode.drive.form";"createdAt":l.DatetimeString;"u
   "items":l.LexMap;
 
   /**
-   * { accepting, closedMessage, limitOne, allowEdit, confirmation }: whether the form takes responses, the text shown when it doesn't, one response per account, whether respondents can edit theirs, and the text shown after submitting.
+   * { accepting, closedMessage, limitOne, allowEdit, confirmation, ... }: whether the form takes responses, the text shown when it doesn't, one response per account, whether respondents can edit theirs, and the text shown after submitting. Optional: submitLabel, thanksHeading (text), progressBar, numbers, celebrate (true to show a progress bar, number the questions, or show confetti after submitting), and look: { accent, background (#rrggbb), pattern, mode (light | dark), headingFont, bodyFont (family names), textSize, align, corners, cards, buttons, width, strip, cover: { art | image: blob, alt, height, focus }, logo: { image: blob, alt, dark: blob (for dark cards) } | { emoji } with size, side, place, watermark, backdrop: { image: blob, fit } (a picture behind the form), brand: { name, tagline, url, footer, links: [{ label, url }] } }, how the form looks. Links are http, https or mailto. Anything left out has the usual look.
    */
   "settings"?:l.LexMap;
 
@@ -49,6 +49,11 @@ type Main = { $type: "cc.coffeencode.drive.form";"createdAt":l.DatetimeString;"u
   "sheet"?:l.LexMap;
 
   /**
+   * Record key of the cc.coffeencode.drive.brandKit last applied to this form. The form holds its own copy of the branding, in settings.look.
+   */
+  "brandKit"?:l.RecordKeyString;
+
+  /**
    * Record key of the cc.coffeencode.docs.folder this form sits in.
    */
   "folder"?:l.RecordKeyString;
@@ -61,7 +66,7 @@ type Main = { $type: "cc.coffeencode.drive.form";"createdAt":l.DatetimeString;"u
 export type { Main };
 
 /** A form in a person's private AT Drive space (AT Forms): the owner's working copy of its questions and settings. Publishing it creates two spaces keyed by the same rkey: a cc.coffeencode.drive.formSpace that anyone with the link can read (the questions) and a cc.coffeencode.drive.formResponseSpace that anyone can write to but only the owner can read (the answers). */
-const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500})),"description":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":20000,"maxGraphemes":5000})),"items":/*#__PURE__*/ l.lexMap(),"settings":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"published":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hiddenResponses":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"maxLength":600}), {"maxLength":10000})),"sheet":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"folder":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"record-key"}), {"maxLength":100}))}));
+const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500})),"description":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":20000,"maxGraphemes":5000})),"items":/*#__PURE__*/ l.lexMap(),"settings":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"published":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hiddenResponses":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"maxLength":600}), {"maxLength":10000})),"sheet":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"brandKit":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"folder":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"record-key"}), {"maxLength":100}))}));
 
 export { main };
 

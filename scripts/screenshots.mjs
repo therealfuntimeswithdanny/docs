@@ -30,9 +30,11 @@ await build({
   define: { 'process.env.NODE_ENV': '"production"' },
 });
 // The app's pages with the demo in place of their own script: demo.html is
-// the All files page, and demo-docs.html, demo-sheets.html and demo-forms.html
-// the tabs with a Templates row.
-for (const [file, id, shellName] of [['app.html', 'all', 'demo.html'], ['app/docs.html', 'docs', 'demo-docs.html'], ['app/sheets.html', 'sheets', 'demo-sheets.html'], ['app/forms.html', 'forms', 'demo-forms.html']]) {
+// the All files page, demo-docs.html, demo-sheets.html and demo-forms.html the
+// tabs with a Templates row, and demo-form.html and demo-settings.html a form
+// and Settings.
+for (const [file, id, shellName] of [['app.html', 'all', 'demo.html'], ['app/docs.html', 'docs', 'demo-docs.html'], ['app/sheets.html', 'sheets', 'demo-sheets.html'], ['app/forms.html', 'forms', 'demo-forms.html'],
+  ['app/form.html', 'form', 'demo-form.html'], ['app/settings.html', 'settings', 'demo-settings.html']]) {
   const appHtml = await readFile(join(root, 'dist', file), 'utf8');
   const shell = appHtml.replace(`/assets/pages/${id}.js`, '/assets/demo.js');
   if (shell === appHtml) throw new Error(`dist/${file} does not load /assets/pages/${id}.js; the demo shell would run the real app.`);
@@ -85,6 +87,19 @@ const allShots = [
   { name: 'templates', shell: 'demo-docs', home: '/app/docs', size: [1100, 720], query: 'features=docSharing,sheets,forms,templates' },
   { name: 'sheets-templates', shell: 'demo-sheets', home: '/app/sheets', size: [1100, 720], query: 'features=docSharing,sheets,forms,templates' },
   { name: 'forms-templates', shell: 'demo-forms', home: '/app/forms', size: [1100, 720], query: 'features=docSharing,sheets,forms,templates' },
+  { name: 'forms-design', shell: 'demo-form', form: 'potluck', size: [1100, 720], act: async (page) => {
+    await page.click('[data-form-design]');
+    await page.waitForSelector('#form-design [data-kit]');
+    await page.click('#form-design [data-theme="sunset"]');
+    await page.mouse.move(5, 300);
+    await page.waitForTimeout(1200);
+  } },
+  { name: 'forms-brand', shell: 'demo-settings', settings: true, size: [1100, 720], act: async (page) => {
+    await page.click('.settings-kit [data-kit-edit]');
+    await page.waitForSelector('.kit-editor .form-brand__name', { timeout: 8000 });
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.waitForTimeout(1200);
+  } },
   { name: 'sheets-editor', sheet: 'garden-budget', size: [1280, 800] },
   { name: 'sheets-history', sheet: 'garden-budget', size: [1100, 720], act: async (page) => {
     await page.click('.doc-bar__actions [data-action="versionHistory"]');
@@ -115,7 +130,7 @@ try {
       // Spelling marks on demo text are noise in a screenshot.
       if (!shot.spell) await context.addInitScript(() => localStorage.setItem('docs:spellcheck', 'off'));
       const page = await context.newPage();
-      await page.goto(`${origin}/${shot.shell || 'demo'}.html?${shot.home ? `home=${encodeURIComponent(shot.home)}` : shot.sheet ? `sheet=${shot.sheet}` : `doc=${shot.doc}`}${shot.query ? `&${shot.query}` : ''}`);
+      await page.goto(`${origin}/${shot.shell || 'demo'}.html?${shot.home ? `home=${encodeURIComponent(shot.home)}` : shot.sheet ? `sheet=${shot.sheet}` : shot.form ? `form=${shot.form}` : shot.settings ? 'settings' : `doc=${shot.doc}`}${shot.query ? `&${shot.query}` : ''}`);
       await page.waitForSelector('body[data-ready="true"]');
       await page.evaluate(() => document.fonts.ready);
       await page.mouse.click(5, shot.size[1] - 10);

@@ -150,6 +150,9 @@ await p.goBack();
 await p.waitForSelector('[data-template-article] p');
 ok(await p.locator('button:has-text("Create a document using template")').isEnabled(), 'Back leaves the button usable');
 // row again + quick use + no third-party requests
+// The template's own page does load its embed, so leave that page before
+// listening, or a slow request of its own counts against the cards.
+await p.goto(origin + '/app/settings');
 external.length = 0;
 await p.goto(origin + '/app/docs');
 await p.waitForSelector('.template-card');

@@ -12,6 +12,9 @@ import { fileURLToPath } from 'node:url';
 // URL. Run it after changing a screenshot (npm run screenshots runs it); it
 // replaces the sources it added last time.
 //
+// It also puts a new ?v= on the pages' own videos (/videos/…), which browsers
+// keep for a year too.
+//
 //   npm run image-urls
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -45,6 +48,9 @@ for (const page of pages) {
     if (line.includes('</picture>')) inPicture = false;
   }
   html = lines.join('\n');
+  for (const [, path] of html.matchAll(/"(\/videos\/[\w-]+\.mp4)(?:\?v=\w+)?"/g)) {
+    html = html.replaceAll(new RegExp(`"${path}(\\?v=\\w+)?"`, 'g'), `"${path}?v=${await versionOf(path)}"`);
+  }
   if (html !== before) { await writeFile(file, html); changed++; console.log(`updated public/${page}`); }
 }
 console.log(changed ? `${changed} page(s) updated` : 'image URLs already up to date');

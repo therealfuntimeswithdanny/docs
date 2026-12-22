@@ -461,6 +461,7 @@ Other scripts:
 - `npm run build`: bundles the client into `dist/`
 - `npm run lex`: regenerates `src/client/lexicons/` from `lexicons/`
 - `npm run screenshots -- --post <bsky.app post link>`: retakes the landing page screenshots (light and dark) from the real editor with demo documents; needs `npx playwright install chromium` once. It then runs `npm run image-urls`
+- `npm run logic-video`: remakes the video about logic on the homepage and `/forms` (`public/videos/logic-light.mp4` and `-dark.mp4`, and a still of each) from the real editor and answer page, with the browser tests' pretend PDS. Needs a Mac, for its video encoder. The story, captions and timing are in `scripts/logic-video.mjs`; `-- light --stills 2,8` draws just those seconds. Run it again after changing how the editor or the answer page looks.
 - `npm run image-urls`: points the site pages' screenshots at IMRS (`imrs.coffeencode.cc/?url=`, AVIF, with the local PNG as the fallback) and refreshes the `?v=` hash in each URL. IMRS fetches the live copy and caches it for a year, so deploy changed screenshots in the same release as the HTML this writes
 
 ## Deploying
@@ -530,7 +531,8 @@ src/client/        browser app (every page starts in boot.ts)
                    page), logic.ts and walk.ts (rules and endings), results.ts, linked.ts and sheetLink.ts (the linked
                    sheet)
   auth.ts          atproto OAuth in the browser
-src/worker/        Cloudflare Worker (Hono); share.ts writes link previews
+src/worker/        Cloudflare Worker (Hono); share.ts writes link previews,
+                   range.ts sends the site's videos in parts
 src/shared/        code used by both
 lexicons/          lexicon definitions
 test/              unit tests, and browser/ (templates in a real browser)

@@ -87,6 +87,7 @@ const allShots = [
   { name: 'templates', shell: 'demo-docs', home: '/app/docs', size: [1100, 720], query: 'features=docSharing,sheets,forms,templates' },
   { name: 'sheets-templates', shell: 'demo-sheets', home: '/app/sheets', size: [1100, 720], query: 'features=docSharing,sheets,forms,templates' },
   { name: 'forms-templates', shell: 'demo-forms', home: '/app/forms', size: [1100, 720], query: 'features=docSharing,sheets,forms,templates' },
+  { name: 'forms-editor', shell: 'demo-form', form: 'potluck', size: [1280, 800] },
   { name: 'forms-design', shell: 'demo-form', form: 'potluck', size: [1100, 720], act: async (page) => {
     await page.click('[data-form-design]');
     await page.waitForSelector('#form-design [data-kit]');

@@ -170,6 +170,7 @@ a { color: var(--accent); }
 }
 
 .landing__alpha i { color: var(--danger); margin-right: 4px; }
+.landing__beta i { color: var(--accent); margin-right: 4px; }
 .beta-tag { background: var(--paper-deep); border: 1px solid var(--line-strong); border-radius: 999px; color: var(--accent); font: 700 10px/1 var(--ui-font, inherit); letter-spacing: .06em; margin-left: 6px; padding: 3px 7px; text-transform: uppercase; vertical-align: middle; }
 .beta-tag--alpha { border-color: var(--danger); color: var(--danger); }
 

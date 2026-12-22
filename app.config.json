@@ -5,7 +5,7 @@
   "features": {
     "docSharing": "beta",
     "sheets": "alpha",
-    "forms": "alpha",
+    "forms": "beta",
     "cellMerging": "beta",
     "socialEmbeds": "beta",
     "templates": "alpha"

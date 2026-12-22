@@ -23,7 +23,7 @@ Each feature that isn't finished has a stage in [`app.config.json`](app.config.j
 | `beta` | The same, under "Beta features" |
 | `on` | Shipped to everyone; the toggle is gone |
 
-Today AT Sheets, AT Forms and templates are alpha, and sharing documents, merged cells and
+Today AT Sheets and templates are alpha, and AT Forms, sharing documents, merged cells and
 social embeds are beta; the document editor itself has no flag. A feature that's off is hidden from its
 owner only: answering a form and opening a shared link always work, and
 nothing is deleted. Choices are saved in the `cc.coffeencode.docs.settings`

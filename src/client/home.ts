@@ -153,7 +153,7 @@ const viewFromLocation = (): View => {
 
 export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOut, onImport, onImportSheet }: HomeOptions) {
   document.title = APP_NAME;
-  // AT Sheets and AT Forms are alpha features: switched off, everything of
+  // AT Sheets is an alpha feature and AT Forms a beta one: switched off, everything of
   // theirs is hidden here (their files are left alone).
   const sheetsOn = featureOn('sheets');
   const formsOn = featureOn('forms');

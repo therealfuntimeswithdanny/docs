@@ -41,13 +41,14 @@ export const initAuth = async () => {
   return r;
 };
 export const hasDriveAccess = async () => !(localStorage.getItem('as') || '').startsWith('forms:');
-export const signIn = async (_h: string, returnTo = location.pathname) => {
+export const signIn = async (_h: string, returnTo = location.pathname, scope?: string) => {
+  localStorage.setItem('fake-asked', scope ?? 'everything');
   if (localStorage.getItem('fake-cancel')) {
     localStorage.setItem('fake-return', returnTo);
     location.assign('/app' + localStorage.getItem('fake-cancel'));
     return;
   }
-  localStorage.setItem('as', 'did:plc:bobbobbobbobbobbobbobbob');
+  localStorage.setItem('as', localStorage.getItem('fake-who') ?? 'did:plc:bobbobbobbobbobbobbobbob');
   localStorage.setItem('fake-return', returnTo);
   location.assign('/app');
 };

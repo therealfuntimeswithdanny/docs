@@ -441,7 +441,8 @@ test('the most there was to get, from the questions someone was shown', () => {
   assert.equal(scoreText(points, 5, 7), '5 out of 7');
   assert.equal(scoreText(price, 12.5), '$12.50');
   assert.equal(scoreText(price, -1200), '−$1,200');
-  assert.equal(scoreText({ after: ' points' }, 3), '3 points');
+  for (const [after, shown] of [[' points', '3 points'], ['points', '3 points'], ['%', '3%'], [' €', '3 €']]) assert.equal(scoreText({ after }, 3), shown);
+  assert.equal(scoreText({ after: 'points', outOf: true }, 3, 4), '3 out of 4 points');
 });
 
 test('rules about scores, wherever the path goes', () => {

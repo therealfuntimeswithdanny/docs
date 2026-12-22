@@ -497,8 +497,10 @@ export const outcomeOf = (plan: Plan, result: Walk): Outcome => ({
 // A score as people read it: "$12.50", or "8 out of 10".
 export function scoreText({ before = '', after = '', outOf }: Pick<Score, 'before' | 'after' | 'outOf'>, value: number, max?: number): string {
   const money = /\p{Sc}/u.test(before + after);
+  // "12 points", however it was typed, and "12%".
+  const [ahead, behind] = [/\p{L}$/u.test(before) ? `${before} ` : before, /^\p{L}/u.test(after) ? ` ${after}` : after];
   const number = (amount: number) => Math.abs(amount).toLocaleString(undefined, { minimumFractionDigits: money && !Number.isInteger(amount) ? 2 : 0, maximumFractionDigits: 2 });
-  return `${value < 0 ? '−' : ''}${before}${number(value)}${outOf && max !== undefined ? ` out of ${number(max)}` : ''}${after}`;
+  return `${value < 0 ? '−' : ''}${ahead}${number(value)}${outOf && max !== undefined ? ` out of ${number(max)}` : ''}${behind}`;
 }
 
 // --- Rules in words ---

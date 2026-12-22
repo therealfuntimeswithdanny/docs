@@ -1133,11 +1133,13 @@ body.is-previewing { overflow: hidden; }
   .form-settings__field { margin-left: 0; }
   .form-add { flex-wrap: nowrap; gap: 0; }
   .form-add__button { padding: 8px 10px; white-space: nowrap; }
+  .form-add:has([data-add="score"]:not([hidden])) .form-add__button { flex-direction: column; font-size: 12px; gap: 3px; padding: 6px 12px; }
   .form-add__long { display: none; }
   .form-add__short { display: inline; }
   .form-item__row > .form-item__title { flex: none; width: 100%; }
   .form-bars__row { grid-template-columns: minmax(70px, 38%) 1fr; }
 }
+@media (max-width: 380px) { .form-item__logic i { display: none; } }
 
 /* Clean: tighter heading tracking and a calmer document column. */
 .doc-page__editor { font-size: 17px; line-height: 1.65; }

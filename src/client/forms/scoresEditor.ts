@@ -129,7 +129,7 @@ export function mountScores({ box, items, settings, plan, changed }: ScoresOptio
       <label class="logic-field"><span>Name</span><input type="text" data-score-title maxlength="${LOGIC_MAX.name}" placeholder="Total"></label>
       <div class="logic-around">
         <label class="logic-field"><span>Before the number</span><input type="text" data-score-before maxlength="${LOGIC_MAX.around}" placeholder="$"></label>
-        <label class="logic-field"><span>After it</span><input type="text" data-score-after maxlength="${LOGIC_MAX.around}" placeholder=" points"></label>
+        <label class="logic-field"><span>After it</span><input type="text" data-score-after maxlength="${LOGIC_MAX.around}" placeholder="points"></label>
       </div>
       <p class="doc-side__hint" data-score-sample></p>
       <div data-parts></div>

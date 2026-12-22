@@ -155,8 +155,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
             <p class="form-send__footer"><button type="button" class="button" data-send-close>Cancel</button><button type="button" class="button button--primary" data-send-publish><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Get link</button></p>
           </div>
           <div data-send-published hidden>
-            <label class="form-send__label" for="form-send-link">Link</label>
             <fieldset class="form-send__values" data-send-values hidden></fieldset>
+            <label class="form-send__label" for="form-send-link">Link</label>
             <div class="form-send__link"><input id="form-send-link" type="text" readonly data-send-link><button type="button" class="button button--primary" data-send-copy><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button></div>
             <p class="form-send__note">Anyone with this link can sign in and answer. Only you can read the answers.</p>
             <div class="share-dialog__qr" data-send-qr hidden><div data-send-qr-code></div><p>Scan to open the form</p></div>

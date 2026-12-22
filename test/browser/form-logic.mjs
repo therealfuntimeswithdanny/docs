@@ -59,7 +59,7 @@ await step('making rules', async () => {
   ok(await seen(p, '[data-form-logic]'), 'the Logic button shows');
   await p.click('[data-item="role"] [data-item-logic]');
   await p.waitForSelector('.logic-rule.is-open');
-  ok((await p.locator('.logic-rule.is-open [data-logic-question]').inputValue()) === 'role', 'a rule starts from its question');
+  ok((await p.locator('.logic-rule.is-open [data-logic-question]').inputValue()) === 'q:role', 'a rule starts from its question');
   await p.click('[data-logic-close]');
   await p.waitForTimeout(200);
   ok(!(await p.locator('[data-item="role"] [data-item-rules] li').count()), 'one that was never touched is forgotten');
@@ -75,7 +75,7 @@ await step('making rules', async () => {
 
   // Neither: turned away, by an ending made from the rule.
   await p.click('[data-logic-add]');
-  await p.selectOption('.logic-rule.is-open [data-logic-question]', 'role');
+  await p.selectOption('.logic-rule.is-open [data-logic-question]', 'q:role');
   await p.check('.logic-rule.is-open .logic-options label:has-text("Neither") input');
   await p.selectOption('.logic-rule.is-open [data-logic-target]', '+ending');
   const made = await p.locator('[data-endings-list] [data-ending]').getAttribute('data-ending');
@@ -130,7 +130,9 @@ await step('changing the questions', async () => {
   await p.keyboard.press('Escape');
 });
 
-// Back to the whole form, however the step above left it.
+// Back to the whole form, once the editor has saved it without the page, so
+// that save can't land on top of this.
+for (let i = 0; i < 80 && stored().items.some((item) => item.id === 'lunch'); i += 1) await p.waitForTimeout(100);
 const whole = stored();
 if (!whole.items.some((item) => item.id === 'lunch')) whole.items.splice(whole.items.findIndex((item) => item.id === 'food'), 0, { id: 'lunch', type: 'section', title: 'Lunch' });
 await p.goto(origin + '/app/forms');

@@ -3,7 +3,8 @@ import {
 } from '../../shared/embeds.ts';
 import { Fragment, Mark, type Node as PMNode } from 'prosemirror-model';
 import { APP_ORIGIN } from '../config.ts';
-import { lineHeightFrom, schema, type Alignment } from './schema.ts';
+import { LEAFLET_FACET, lineHeightFrom } from './leafletFormat.ts';
+import { schema, type Alignment } from './schema.ts';
 
 const APP_HOST = new URL(APP_ORIGIN).host;
 
@@ -12,7 +13,6 @@ const APP_HOST = new URL(APP_ORIGIN).host;
 // (pub.leaflet.pages.linearDocument + pub.leaflet.blocks.*). Pure functions —
 // no DOM — so they run in the node test suite too.
 
-export const LEAFLET_FACET = 'pub.leaflet.richtext.facet';
 // Uploaded videos have no Leaflet block, so AT Drive: Docs uses its own.
 export const VIDEO_BLOCK = 'cc.coffeencode.docs.video';
 export type FacetFeature = Record<string, unknown> & { $type: string };

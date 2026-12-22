@@ -1,6 +1,6 @@
 import { draftEscapeHtml as esc } from '../html.ts';
-import { LEAFLET_FACET, type Facet } from './leaflet.ts';
-import { lineHeightFrom } from './schema.ts';
+import type { Facet } from './leaflet.ts';
+import { LEAFLET_FACET, lineHeightFrom } from './leafletFormat.ts';
 import { hydrateEmbeds, socialEmbedHtml } from './socialEmbed.ts';
 import { socialEmbedFromBlock } from '../../shared/embeds.ts';
 

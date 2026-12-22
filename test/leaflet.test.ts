@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { docFromLeaflet, docTitle, leafletBlocksFromDoc } from '../src/client/editor/leaflet.ts';
-import { LINE_HEIGHTS, lineHeightFrom, schema } from '../src/client/editor/schema.ts';
+import { LINE_HEIGHTS, lineHeightFrom } from '../src/client/editor/leafletFormat.ts';
+import { schema } from '../src/client/editor/schema.ts';
 
 const text = (plaintext: string, facets?: unknown[]) => ({ $type: 'pub.leaflet.blocks.text', plaintext, ...(facets ? { facets } : {}) });
 const sample = {

@@ -1,9 +1,9 @@
 import { postUrl, SERVICES, socialEmbedFromBlock } from '../../shared/embeds.ts';
 import type { ILevelsOptions, INumberingOptions } from 'docx';
 import { draftEscapeHtml as esc } from '../html.ts';
-import { LEAFLET_FACET, type Facet } from './leaflet.ts';
+import type { Facet } from './leaflet.ts';
+import { LEAFLET_FACET, lineHeightFrom, type LineHeight } from './leafletFormat.ts';
 import { blockToHtml } from './preview.ts';
-import { lineHeightFrom, type LineHeight } from './schema.ts';
 
 // Downloads: Markdown, a standalone web page and Word (.docx), all built from
 // the Leaflet-shaped document the editor saves. PDF goes through the

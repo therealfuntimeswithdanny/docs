@@ -8,7 +8,8 @@ import {
   addColumnAfter, addRowAfter, CellSelection, goToNextCell, isInTable, selectedRect,
 } from 'prosemirror-tables';
 import { redoCommand, undoCommand } from './history.ts';
-import { schema, type Alignment, type LineHeight } from './schema.ts';
+import type { LineHeight } from './leafletFormat.ts';
+import { schema, type Alignment } from './schema.ts';
 
 // Editing commands shared by the keymap, the menus and the toolbar.
 

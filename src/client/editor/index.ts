@@ -43,7 +43,8 @@ import { documentToHtml, hydratePreviewImages, updatePreview } from './preview.t
 import {
   BSKY_POST_LINK, mastodonFrom, postUrl, SERVICES, socialEmbedFrom, type SocialEmbed,
 } from '../../shared/embeds.ts';
-import { schema, type LineHeight } from './schema.ts';
+import type { LineHeight } from './leafletFormat.ts';
+import { schema } from './schema.ts';
 import { commentsPlugin, createCommentsPanel } from './comments.ts';
 import { fileToHtml, importTitle } from './importer.ts';
 import { createShare } from './share.ts';

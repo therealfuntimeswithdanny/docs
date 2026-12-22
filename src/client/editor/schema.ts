@@ -1,5 +1,6 @@
 import { Schema, type DOMOutputSpec, type NodeSpec, type MarkSpec, type Node as PMNode } from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
+import { lineHeightFrom, type LineHeight } from './leafletFormat.ts';
 
 // The document model. One ProseMirror document holds the title and every
 // body block, so a single history covers
@@ -20,20 +21,6 @@ const parseAlign = (dom: HTMLElement): Alignment => {
 
 // Paragraph layout for prose: a first-line indent, and line spacing where null
 // keeps the editor's default. Only paragraphs carry these.
-// Line spacing is a percentage of the font size (115 means 1.15 lines). It is
-// a whole number because AT Protocol records can't hold decimals: a PDS
-// rejects any record with one, so 1.15 or 1.5 would make every save fail.
-export const LINE_HEIGHTS = [115, 150, 200] as const;
-export type LineHeight = typeof LINE_HEIGHTS[number] | null;
-// Reads a stored percentage, a multiplier (1.15, from documents saved before
-// spacing became a percentage), or a CSS line-height ("1.5", "150%").
-export const lineHeightFrom = (value: unknown): LineHeight => {
-  const number = typeof value === 'number' ? value : typeof value === 'string' ? Number.parseFloat(value) : Number.NaN;
-  if (!Number.isFinite(number) || number <= 0) return null;
-  const isPercent = typeof value === 'string' ? value.trim().endsWith('%') : number > 4;
-  const percent = Math.round(isPercent ? number : number * 100);
-  return (LINE_HEIGHTS as readonly number[]).includes(percent) ? percent as LineHeight : null;
-};
 const paragraphStyle = (node: PMNode) => {
   const styles: string[] = [];
   if (node.attrs.align && node.attrs.align !== 'left') styles.push(`text-align:${node.attrs.align}`);

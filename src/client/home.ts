@@ -15,6 +15,7 @@ import {
 import { copyOfForm, formSearchText } from './forms/model.ts';
 import { isSheetImportable, SHEET_IMPORT_ACCEPT } from './sheets/files.ts';
 import { copyOfRecord } from './copy.ts';
+import { createFileThumbs } from './fileThumbs.ts';
 import { featureOn, stageTag } from './features.ts';
 import type { FeatureId } from '../shared/features.ts';
 import { mountTemplateRow } from './templates/row.ts';
@@ -108,6 +109,14 @@ const savedSort = (): SortKey => {
     return value && value in SORTS ? value as SortKey : 'updated';
   } catch { return 'updated'; }
 };
+// A list of names, or a grid of cards with a picture of each file; remembered
+// in this browser like the order.
+type Layout = 'list' | 'grid';
+const LAYOUT_PREF_KEY = 'docs:home-layout';
+const savedLayout = (): Layout => {
+  try { return localStorage.getItem(LAYOUT_PREF_KEY) === 'grid' ? 'grid' : 'list'; } catch { return 'list'; }
+};
+const KIND_ICONS: Record<Kind, string> = { document: 'fa-file-lines', sheet: 'fa-table', form: 'fa-clipboard-list' };
 const time = (iso: unknown) => (typeof iso === 'string' ? Date.parse(iso) || 0 : 0);
 const titleOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const sortRows = (rows: Row[], sort: SortKey) => [...rows].sort(
@@ -193,6 +202,21 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     try { localStorage.setItem(SORT_PREF_KEY, sort); } catch { /* best effort */ }
     render();
   });
+
+  let layout = savedLayout();
+  const thumbs = createFileThumbs(store);
+  const layoutButtons = root.querySelectorAll<HTMLButtonElement>('[data-home-layout]');
+  const showLayout = () => {
+    layoutButtons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.homeLayout === layout)));
+    list.classList.toggle('doc-list--grid', layout === 'grid');
+  };
+  showLayout();
+  layoutButtons.forEach((button) => button.addEventListener('click', () => {
+    layout = button.dataset.homeLayout === 'grid' ? 'grid' : 'list';
+    try { localStorage.setItem(LAYOUT_PREF_KEY, layout); } catch { /* best effort */ }
+    showLayout();
+    render();
+  }));
 
   let view = viewFromLocation();
   let rows: Row[] = [];
@@ -388,6 +412,12 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       if (tag) labels.append(tagChip(tag));
     }
     if (!labels.childElementCount) labels.remove();
+    if (layout === 'grid') {
+      // Cards of every kind sit together, so each name says which it is.
+      item.querySelector('.doc-list__title')!.insertAdjacentHTML('afterbegin', `<i class="fa-solid ${KIND_ICONS[row.kind]} doc-list__kind" aria-hidden="true"></i> `);
+      item.querySelector<HTMLElement>('.doc-list__title')!.title = row.title;
+      item.querySelector('.doc-list__link')!.prepend(thumbs.for(row));
+    }
     item.querySelector<HTMLElement>('[data-move]')!.addEventListener('click', (event) => {
       pickFolderFor(event.currentTarget as HTMLElement, row.folder, (folder) => {
         row.folder = folder;
@@ -603,6 +633,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
             : !folders.size ? `You have no folders yet. Make one to sort your ${plurals}.` : '';
     }
 
+    thumbs.reset();
     folderGrid.replaceChildren(...shownFolders.map(folderItem));
     folderGrid.hidden = !shownFolders.length;
     list.replaceChildren(...sortRows(docs, sort).map((row) => docItem(row, query, snippets.get(row))));

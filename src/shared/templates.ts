@@ -125,6 +125,13 @@ function bodyOf(kind: TemplateKind, body: Rec, title: string, author?: string): 
   };
 }
 
+// What one of a person's own files holds, in the shape of a template's contents,
+// for drawing a picture of it. A form keeps its questions on the record itself.
+export function fileBody(kind: TemplateKind, record: Rec): Rec {
+  const { field } = TEMPLATE_KINDS[kind];
+  return templateFrom(kind, { [field]: kind === 'form' ? record : record[field] }).body;
+}
+
 // A template record, private or public, read leniently.
 export function templateFrom(kind: TemplateKind, record: Rec): Template {
   const { field } = TEMPLATE_KINDS[kind];

@@ -14,6 +14,7 @@ import { STARTERS } from '../src/client/templates/starters.ts';
 import {
   changedSincePublished, editedTemplateRecord, fetchSharedTemplate, fileFromTemplate, newTemplateRecord, parseTemplateUri, publicTemplateRecord,
   renamedTemplateRecord, sharedTemplatePath, TEMPLATE_KIND_IDS, TEMPLATE_KINDS, templateEditPath, templateFrom, templatePath, templateRoute, templateShareDescription, templateShareUri,
+  fileBody,
 } from '../src/shared/templates.ts';
 import { previewImagePrefix, previewTags } from '../src/worker/share.ts';
 
@@ -278,4 +279,14 @@ test('sign-in asks for every template record', async () => {
   }
   const { RESPONDENT_SCOPE } = await import('../src/client/config.ts');
   assert.ok(!/template/i.test(RESPONDENT_SCOPE));
+});
+
+test('a file of one’s own is read as a template’s contents, for its picture', () => {
+  assert.equal((fileBody('document', { document: { pages: [1] } }).pages as unknown[]).length, 1);
+  assert.deepEqual(fileBody('document', { document: 'nonsense' }), {});
+  assert.ok((fileBody('sheet', {}).tabs as unknown[]).length >= 1);
+  const form = fileBody('form', { description: 'Friday', items: [{ id: 'q1', type: 'short', title: 'Name' }] });
+  assert.equal(form.description, 'Friday');
+  assert.equal((form.items as unknown[]).length, 1);
+  assert.deepEqual(fileBody('form', { items: 'nonsense', settings: 4 }).items, []);
 });

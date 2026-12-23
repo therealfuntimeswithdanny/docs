@@ -8,7 +8,7 @@
 
 import { addr, cleanTabName, colName, MAX_COLS, MAX_ROWS, newTabId, type Workbook } from '../sheets/model.ts';
 import { setCell, uniqueTabName } from '../sheets/ops.ts';
-import { DEFAULT_SETTINGS, isQuestion, type FormItem, type FormResponse, type FormSettings } from './model.ts';
+import { DEFAULT_SETTINGS, isHidden, isQuestion, type FormItem, type FormResponse, type FormSettings } from './model.ts';
 import { answerOrNotShown, extraColumns } from './outcomes.ts';
 
 export type SheetLink = {
@@ -76,7 +76,7 @@ export function syncResponses(
   }
   const questions = items.filter(isQuestion);
   for (const question of questions) if (!link.columns.includes(question.id)) link.columns.push(question.id);
-  const extras = new Map(extraColumns(items, settings, responses.filter((response) => !hidden.has(response.key))).map((column) => [column.id, column]));
+  const extras = new Map(extraColumns(items, settings, responses.filter((response) => !isHidden(hidden, response))).map((column) => [column.id, column]));
   for (const id of extras.keys()) if (!link.columns.includes(id)) link.columns.push(id);
   link.columns = link.columns.slice(0, MAX_COLS - FIXED_COLUMNS);
   const byId = new Map(questions.map((q) => [q.id, q]));
@@ -112,7 +112,7 @@ export function syncResponses(
   const since = link.syncedAt ? Date.parse(link.syncedAt) : NaN;
   const ordered = [...responses].sort((a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));
   for (const response of ordered) {
-    if (hidden.has(response.key)) continue;
+    if (isHidden(hidden, response)) continue;
     const index = link.rows.indexOf(response.key);
     if (index === -1) {
       if (link.rows.length + 1 >= MAX_ROWS) continue;

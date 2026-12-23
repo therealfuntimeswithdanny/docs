@@ -1,4 +1,4 @@
-import { confirmSignOut } from '../dialog.ts';
+import { confirmDialog, confirmSignOut, toast } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
 import { APP_NAME } from '../config.ts';
 import { buildMenubar, type Menu, templateMenus, withoutMenuItem } from '../editor/chrome.ts';
@@ -24,7 +24,7 @@ import type { LogicPanel } from './logicPanel.ts';
 import type { FormLook } from './look.ts';
 import { applyLook, showFooter, showHeader } from './lookView.ts';
 import {
-  addOption, DEFAULT_SETTINGS, FILE_KINDS, hasOptions, isQuestion, itemsFrom, MAX_FILES, MAX_ITEMS, MAX_OPTIONS, MAX_SUBMIT_LABEL, MAX_THANKS_HEADING, newItem, newItemId, questionsRecord, QUESTION_TYPES,
+  addOption, DEFAULT_SETTINGS, FILE_KINDS, hasOptions, isHidden, isQuestion, itemsFrom, MAX_FILES, MAX_ITEMS, MAX_OPTIONS, MAX_SUBMIT_LABEL, MAX_THANKS_HEADING, newItem, newItemId, questionsRecord, QUESTION_TYPES,
   removeOption, settingsFrom, storedItems, typeLabel, type FileKind, type FormItem, type FormSettings, type ItemType, type QuestionType,
 } from './model.ts';
 import { picturesOf } from './pictures.ts';
@@ -366,15 +366,29 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       renderItems(`[data-item="${copy.id}"] [data-field="title"]`);
       markDirty();
     });
-    li.querySelector('[data-remove]')!.addEventListener('click', () => {
-      state.items.splice(index, 1);
-      const next = state.items[Math.min(index, state.items.length - 1)];
-      renderItems(next ? `[data-item="${next.id}"] [data-field="title"]` : undefined);
-      markDirty();
-    });
+    li.querySelector('[data-remove]')!.addEventListener('click', () => void removeItem(item));
     li.addEventListener('focusin', () => { focusIndex = state.items.indexOf(item); });
     li.querySelector('[data-body]')!.replaceWith(itemBody(item));
     return li;
+  };
+
+  // On a form people can already answer, deleting a question takes its answers
+  // out of Responses, so it's asked about first. Undo puts the same item back,
+  // with its id, which is what answers and rules go by.
+  const removeItem = async (item: FormItem) => {
+    if (state.published && isQuestion(item) && !await confirmDialog('The form is live: people will stop seeing this question, and the answers to it will no longer show in Responses.', { title: 'Delete this question?', confirmLabel: 'Delete', danger: true })) return;
+    const at = state.items.indexOf(item);
+    if (at < 0) return;
+    state.items.splice(at, 1);
+    const next = state.items[Math.min(at, state.items.length - 1)];
+    renderItems(next ? `[data-item="${next.id}"] [data-field="title"]` : undefined);
+    markDirty();
+    toast(isQuestion(item) ? 'Question deleted' : 'Deleted', { label: 'Undo', run: () => {
+      if (state.items.includes(item) || state.items.length >= MAX_ITEMS) return;
+      state.items.splice(Math.min(at, state.items.length), 0, item);
+      renderItems(`[data-item="${item.id}"] [data-field="title"]`);
+      markDirty();
+    } });
   };
 
   const changeType = (item: FormItem, type: QuestionType) => {
@@ -1208,9 +1222,9 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   if (!state.exists) { version += 1; void save(); headingInput.focus(); }
   if (state.published) {
     // The response count, in the background.
-    void store.formSpaces().listResponses(rkey).then((responses) => {
+    void store.formSpaces().listResponses(rkey).then(({ responses }) => {
       const hidden = new Set(state.hiddenResponses);
-      showCount(responses.filter((r) => !hidden.has(r.key)).length);
+      showCount(responses.filter((r) => !isHidden(hidden, r)).length);
     }, () => {});
   }
   if (new URLSearchParams(window.location.search).get('tab') === 'responses' && !isTemplate) showTab('responses');

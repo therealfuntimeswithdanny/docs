@@ -35,6 +35,8 @@ export type FillOptions = {
   submitLabel?: string;
   // Said on an ending that turns people away, after their answers not being sent.
   unsavedNote?: string;
+  // Told when such an ending is shown.
+  onUnsent?: () => void;
   // Trying the form out: this is said on its endings, and nothing is sent.
   tryOut?: string;
   // Says what happens next and why, for the form's owner.
@@ -501,6 +503,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     if (options.tryOut || at.ending.unsaved || !options.onSubmit) {
       for (const [id, list] of result.files) result.answers.set(id, { question: id, files: list.map((file) => (file instanceof File ? { file, name: file.name } : file)) });
       showEnding(result);
+      if (at.ending.unsaved) options.onUnsent?.();
       return;
     }
     const button = form.querySelector<HTMLButtonElement>('[data-fill-next]')!;

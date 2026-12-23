@@ -22,6 +22,7 @@ export function mountScores({ box, items, settings, plan, changed }: ScoresOptio
     <section class="form-logic__group">
       <h3>Scores</h3>
       <p class="doc-side__hint">Give answers points or prices, and they add up. Rules can use a score, endings can show it, and so can the form while people answer.</p>
+      <p class="doc-side__hint">Don't rely on scores for anything that matters: anyone with the link can read the points and rules, and scores are worked out in their browser, so they can be faked.</p>
       <ol data-scores></ol>
       <p><button type="button" class="form-link-button" data-score-add><i class="fa-solid fa-plus" aria-hidden="true"></i> Add score</button></p>
     </section>

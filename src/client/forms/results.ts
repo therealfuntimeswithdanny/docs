@@ -1,11 +1,13 @@
 import { confirmDialog } from '../dialog.ts';
+import { downloadBlob, safeFileName } from '../sheets/files.ts';
+import { responsesCsv } from './csvExport.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
 import { sheetPath } from '../routes.ts';
 import { featureOn } from '../features.ts';
 import { errorMessage, type DocsStore } from '../store.ts';
-import { createFormSheet, LinkedSheetMissing, loadProfiles, syncFormSheet, type Profile } from './linked.ts';
+import { createFormSheet, LinkedSheetMissing, loadProfiles, syncFormSheet, whoLabel, type Profile } from './linked.ts';
 import {
-  answerText, isQuestion, summarize, type AnswerFile, type FormItem, type FormResponse, type FormSettings, type OptionCount,
+  allFrom, answerText, isHidden, isQuestion, summarize, type AnswerFile, type FormItem, type FormResponse, type FormSettings, type OptionCount,
 } from './model.ts';
 import { endingCounts, hasRoutes, linkCounts, NOT_SHOWN, outcomesIn, sawQuestion, scoreIn, scoreSummaries } from './outcomes.ts';
 import { sheetLinkFrom } from './sheetLink.ts';
@@ -55,11 +57,13 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
         <h2 class="form-results__count" data-results-count>Responses</h2>
         <span class="form-results__tools">
           <button type="button" class="form-icon-button" data-results-refresh title="Check for new responses" aria-label="Check for new responses"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>
+          <button type="button" class="button" data-results-csv hidden><i class="fa-solid fa-file-csv" aria-hidden="true"></i> Download CSV</button>
           <span data-results-sheet></span>
         </span>
       </div>
       <label class="form-switch form-results__accepting"><input type="checkbox" data-results-accepting><span class="form-switch__text" data-results-accepting-text>Accepting responses</span></label>
       <p class="form-results__status" data-results-status role="status" aria-live="polite"></p>
+      <p class="form-results__warning" data-results-warning role="alert" hidden></p>
       <nav class="form-subtabs" role="tablist" aria-label="Response views">
         <button type="button" role="tab" data-view="summary" aria-selected="true">Summary</button>
         <button type="button" role="tab" data-view="individual" aria-selected="false">Individual</button>
@@ -72,6 +76,8 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
   const accepting = $<HTMLInputElement>('[data-results-accepting]');
   let view: 'summary' | 'individual' = 'summary';
   let responses: FormResponse[] = [];
+  // Accounts whose responses couldn't be read this time.
+  let failed: string[] = [];
   let profiles = new Map<string, Profile>();
   let index = 0;
   let loading = false;
@@ -79,7 +85,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
 
   const visible = () => {
     const hidden = new Set(ctx.state().hidden);
-    return responses.filter((r) => !hidden.has(r.key));
+    return responses.filter((r) => !isHidden(hidden, r));
   };
 
   const refreshHeader = () => {
@@ -89,6 +95,11 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
     accepting.closest('label')!.hidden = !s.published;
     const count = visible().length;
     $('[data-results-count]').textContent = loaded ? plural(count, 'response') : 'Responses';
+    const unread = failed.filter((did) => !s.hidden.includes(allFrom(did))).length;
+    const warning = $('[data-results-warning]');
+    warning.hidden = !unread;
+    warning.textContent = unread ? `Responses from ${plural(unread, 'account')} couldn't be read, so they're missing here. Check again in a moment; an account that was closed or suspended stays missing.` : '';
+    $('[data-results-csv]').hidden = !loaded || !count;
     renderSheetButton();
   };
   accepting.addEventListener('change', () => { ctx.setAccepting(accepting.checked); refreshHeader(); });
@@ -172,7 +183,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
     loading = true;
     status.textContent = loaded ? 'Checking for new responses…' : 'Reading responses…';
     try {
-      responses = await spaces.listResponses(rkey);
+      ({ responses, failed } = await spaces.listResponses(rkey));
       profiles = await loadProfiles(responses.map((r) => r.did));
       loaded = true;
       status.textContent = '';
@@ -188,6 +199,11 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
     }
   };
   $('[data-results-refresh]').addEventListener('click', () => void load());
+  $('[data-results-csv]').addEventListener('click', () => {
+    const { items, settings, title } = ctx.state();
+    const csv = responsesCsv(items, settings, visible(), whoLabel(profiles));
+    downloadBlob(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }), safeFileName(`${title || 'Untitled form'} (Responses)`, 'csv'));
+  });
 
   panel.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((tab) => tab.addEventListener('click', () => {
     view = tab.dataset.view as typeof view;
@@ -355,16 +371,24 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
       <span><strong>${index + 1}</strong> of ${shown.length}</span>
       <button type="button" class="form-icon-button" data-next aria-label="Next response"${index >= shown.length - 1 ? ' disabled' : ''}><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
       <span class="form-item__spacer"></span>
-      <button type="button" class="button button--danger" data-hide><i class="fa-regular fa-trash-can" aria-hidden="true"></i> Remove</button>`;
+      <button type="button" class="button button--danger" data-hide><i class="fa-regular fa-trash-can" aria-hidden="true"></i> Remove</button>
+      <button type="button" class="button button--danger" data-hide-account><i class="fa-solid fa-user-slash" aria-hidden="true"></i> Remove all from this account</button>`;
     pager.querySelector('[data-prev]')!.addEventListener('click', () => { index -= 1; render(); });
     pager.querySelector('[data-next]')!.addEventListener('click', () => { index += 1; render(); });
-    pager.querySelector('[data-hide]')!.addEventListener('click', async () => {
-      if (!await confirmDialog('It won\'t show here or be added to a linked spreadsheet. It stays in the respondent\'s own repo, which only they can change.', { title: 'Remove this response?', confirmLabel: 'Remove', danger: true })) return;
-      ctx.setHidden([...ctx.state().hidden, response.key]);
+    const remove = (key: string) => {
+      ctx.setHidden([...ctx.state().hidden, key]);
       ctx.onCount(visible().length);
       index = Math.min(index, Math.max(0, visible().length - 1));
       render();
       refreshHeader();
+    };
+    pager.querySelector('[data-hide]')!.addEventListener('click', async () => {
+      if (!await confirmDialog('It won\'t show here or be added to a linked spreadsheet. It stays in the respondent\'s own repo, which only they can change.', { title: 'Remove this response?', confirmLabel: 'Remove', danger: true })) return;
+      remove(response.key);
+    });
+    pager.querySelector('[data-hide-account]')!.addEventListener('click', async () => {
+      if (!await confirmDialog(`Everything ${who(response.did).handle} has sent, and anything they send to this form later, stays out of here and out of a linked spreadsheet. This can't be undone. Rows already in a spreadsheet stay there.`, { title: 'Remove all from this account?', confirmLabel: 'Remove all', danger: true })) return;
+      remove(allFrom(response.did));
     });
     body.append(pager);
 

@@ -362,6 +362,9 @@ export function answersFrom(value: unknown): Map<string, Answer> {
 }
 
 export const responseKey = (did: string, rkey: string) => `${did} ${rkey}`;
+// Among the removed responses, this stands for everything an account sends.
+export const allFrom = (did: string) => `${did} *`;
+export const isHidden = (hidden: ReadonlySet<string>, response: FormResponse) => hidden.has(response.key) || hidden.has(allFrom(response.did));
 
 export function responseFrom(did: string, rkey: string, value: Record<string, unknown>): FormResponse {
   const createdAt = typeof value.createdAt === 'string' && Number.isFinite(Date.parse(value.createdAt)) ? value.createdAt : '';

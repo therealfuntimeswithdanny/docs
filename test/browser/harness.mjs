@@ -122,6 +122,10 @@ const xrpc = (as, nsid, q, body, raw, type) => {
       return [200, { repos: [...dids].map((repo) => ({ $type: 'com.atproto.space.defs#repoWrite', repo, repoRev: rev, data: { $bytes: 'AAAA' }, spaceRev: rev })) }];
     }
     case 'com.atproto.space.listRecords': {
+      // db.unreadable: accounts whose repo can't be read just now.
+      // db.missing: accounts with no repo in the space, as before a first response.
+      if (db.missing?.has(as)) return [400, { error: 'RepoNotFound', message: 'no repo' }];
+      if (db.unreadable?.has(as)) return [500, { error: 'InternalServerError', message: 'try later' }];
       const all = priv(as, c).sort((x, y) => (x.rkey < y.rkey ? 1 : -1)),
         n = Math.min(Number(q.get('limit') || 50), 100),
         at = Number(q.get('cursor') || 0),
@@ -135,6 +139,10 @@ const xrpc = (as, nsid, q, body, raw, type) => {
     case 'com.atproto.space.putRecord':
       if (!putWithBlobs(db.space, key(as, c, r), body.record)) return [400, { error: 'InvalidRequest', message: 'Could not find blob' }];
       if (c === QUESTIONS) putWithBlobs(db.questions, formOf(body.space), body.record);
+      return [200, { uri, cid: CID }];
+    case 'com.atproto.space.createRecord':
+      if (db.space.has(key(as, c, r))) return [400, { error: 'RecordAlreadyExists', message: 'it exists' }];
+      if (!putWithBlobs(db.space, key(as, c, r), body.record)) return [400, { error: 'InvalidRequest', message: 'Could not find blob' }];
       return [200, { uri, cid: CID }];
     case 'com.atproto.space.deleteRecord':
       remove(db.space, key(as, c, r));

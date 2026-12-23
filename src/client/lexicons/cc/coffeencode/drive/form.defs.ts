@@ -39,7 +39,7 @@ type Main = { $type: "cc.coffeencode.drive.form";"createdAt":l.DatetimeString;"u
   "published"?:boolean;
 
   /**
-   * Responses the owner removed, as '{did} {rkey}'. They live in their authors' repos, which the owner can't write to, so AT Forms hides them instead.
+   * Responses the owner removed, as '{did} {rkey}', or '{did} *' for everything from one account. They live in their authors' repos, which the owner can't write to, so AT Forms hides them instead.
    */
   "hiddenResponses"?:(string)[];
 

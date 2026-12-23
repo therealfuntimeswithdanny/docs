@@ -1124,6 +1124,7 @@ body.is-previewing { overflow: hidden; }
 .form-message__actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; }
 .form-message__actions:empty { display: none; }
 .form-page__foot { color: var(--muted); font-size: 13px; margin: 18px 0 0; text-align: center; }
+.form-page__foot + .form-page__foot { margin-top: 6px; }
 
 /* Results */
 .form-results__head { padding-bottom: 0; }
@@ -1131,6 +1132,8 @@ body.is-previewing { overflow: hidden; }
 .form-results__count { font: 600 24px var(--ui-font); margin: 0; }
 .form-results__tools { align-items: center; display: flex; gap: 6px; }
 .form-results__tools > span { align-items: center; display: inline-flex; gap: 4px; }
+/* Some responses couldn't be read. */
+.form-results__warning { margin: 8px 0 0; color: var(--danger); font-size: 14px; }
 .form-results__status { color: var(--muted); font-size: 14px; margin: 4px 0 0; }
 .form-results__status:empty { display: none; }
 .form-subtabs { border-top: 1px solid var(--line); display: flex; justify-content: center; margin: 8px -24px 0; }

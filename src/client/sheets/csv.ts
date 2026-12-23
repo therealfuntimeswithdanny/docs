@@ -47,11 +47,18 @@ export function tabFromRows(rows: string[][], tab: Tab): { tab: Tab; truncated: 
     if (cells.length > MAX_COLS) truncated = true;
     cells.slice(0, MAX_COLS).forEach((value, c) => {
       if (value === '') return;
-      tab.cells[addr(r, c)] = { v: value.startsWith('=') || value.startsWith("'") ? `'${value}` : value };
+      tab.cells[addr(r, c)] = { v: !wasInert(value) && (value.startsWith('=') || value.startsWith("'")) ? `'${value}` : value };
     });
   });
   return { tab, truncated };
 }
+
+// Spreadsheet apps run a cell of a CSV file that starts like a formula. A
+// leading apostrophe makes it text; numbers are left alone.
+const RUNS = /^[=+\-@\t\r]/;
+export const inertText = (value: string) => (RUNS.test(value) && !/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?%?$/i.test(value) ? `'${value}` : value);
+// What inertText wrote, read back.
+const wasInert = (value: string) => value.startsWith("'") && RUNS.test(value.slice(1));
 
 const quote = (value: string, sep: string) => (value.includes(sep) || /["\r\n]/.test(value) || /^\s|\s$/.test(value)
   ? `"${value.replace(/"/g, '""')}"` : value);

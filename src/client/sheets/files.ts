@@ -1,4 +1,4 @@
-import { parseCsv, tabFromRows } from './csv.ts';
+import { inertText, parseCsv, tabFromRows } from './csv.ts';
 import type { Engine } from './engine.ts';
 import { displayOf } from './format.ts';
 import { addr, emptyTab, usedExtent, type Tab, type Workbook } from './model.ts';
@@ -43,7 +43,11 @@ export function tabDisplayRows(workbook: Workbook, tabIndex: number, engine: Eng
     const row: string[] = [];
     for (let c = 0; c <= cols; c += 1) {
       const cell = tab.cells[addr(r, c)];
-      row.push(cell ? displayOf(engine.result(tabIndex, r, c), cell.s).text : '');
+      if (!cell) { row.push(''); continue; }
+      const result = engine.result(tabIndex, r, c);
+      const { text } = displayOf(result, cell.s);
+      // Only text can be mistaken for a formula: -$5.00 is a number.
+      row.push(typeof result.value === 'string' ? inertText(text) : text);
     }
     out.push(row);
   }

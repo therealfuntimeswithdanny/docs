@@ -19,6 +19,8 @@ export function withoutResponses(workbook: Workbook, linkedTab?: string): Workbo
   for (const tab of copy.tabs) {
     if (tab.id !== linkedTab && !isResponsesTab(tab)) continue;
     tab.cells = Object.fromEntries(Object.entries(tab.cells).filter(([key]) => parseAddr(key)?.row === 0));
+    delete tab.rowKeys;
+    delete tab.colKeys;
     const merges = tab.merges?.filter((range) => parseRect(range)?.r2 === 0);
     if (merges?.length) tab.merges = merges; else delete tab.merges;
   }

@@ -1,4 +1,4 @@
-import { confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog } from '../dialog.ts';
+import { choiceDialog, confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog, toast } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
 import { APP_NAME } from '../config.ts';
 import { buildMenubar, isMac, keyLabel, showContextMenu, templateMenus, withoutMenuItem, type Menu, type MenuHandlers } from '../editor/chrome.ts';
@@ -253,6 +253,10 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     tags: [] as string[],
     // The form whose responses this spreadsheet collects (AT Forms), if any.
     form: undefined as string | undefined,
+    // When the stored spreadsheet was last changed, as far as this page knows.
+    remoteAt: undefined as string | undefined,
+    // It was changed elsewhere since, so saving from here would undo that.
+    stale: false,
     // The template as it was opened: every save keeps what isn't shown here.
     template: undefined as Template | undefined,
     showFormulas: false,
@@ -1162,13 +1166,13 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const backupKey = isTemplate ? templateBackupKey(did, rkey) : `docs:sheet-backup:${did}:${rkey}`;
   const writeBackup = () => {
     if (state.deleted) return;
-    try { localStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), record: sheetRecord(new Date().toISOString()) })); } catch { /* full or unavailable */ }
+    try { localStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), base: state.remoteAt, record: sheetRecord(new Date().toISOString()) })); } catch { /* full or unavailable */ }
   };
-  const loadBackup = (): { savedAt: number; record: Record<string, unknown> } | undefined => {
+  const loadBackup = (): { savedAt: number; base?: string; record: Record<string, unknown> } | undefined => {
     try {
-      const parsed = JSON.parse(localStorage.getItem(backupKey) || 'null') as { savedAt?: unknown; record?: unknown } | null;
+      const parsed = JSON.parse(localStorage.getItem(backupKey) || 'null') as { savedAt?: unknown; base?: unknown; record?: unknown } | null;
       if (!parsed || typeof parsed.savedAt !== 'number' || !parsed.record || typeof parsed.record !== 'object') return undefined;
-      return { savedAt: parsed.savedAt, record: parsed.record as Record<string, unknown> };
+      return { savedAt: parsed.savedAt, base: typeof parsed.base === 'string' ? parsed.base : undefined, record: parsed.record as Record<string, unknown> };
     } catch { return undefined; }
   };
   const clearBackup = () => { try { localStorage.removeItem(backupKey); } catch { /* ignore */ } };
@@ -1181,6 +1185,11 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   let inFlight: Promise<void> | undefined;
   const sync = (manual = false): Promise<void> => {
     if (state.deleted) return Promise.resolve();
+    if (state.stale) {
+      if (!manual) return Promise.resolve();
+      void resolveStale();
+      return Promise.reject(new Error('This spreadsheet changed elsewhere, so it hasn\u2019t been saved.'));
+    }
     if (inFlight) {
       if (!manual) return inFlight.catch(() => {});
       return inFlight.catch(() => {}).then(() => (state.version !== state.savedVersion ? sync(true) : undefined));
@@ -1201,10 +1210,25 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       if (size > RECORD_BYTE_BUDGET) {
         throw new Error(`This spreadsheet is too large to save (${Math.round(size / 1024)} KB; your PDS takes about ${Math.round(RECORD_BYTE_BUDGET / 1024)} KB). Remove some cells or formatting, or split it into two spreadsheets. Your changes are kept in this browser for now.`);
       }
+      // New form responses are added from elsewhere, and saving over them
+      // would lose them.
+      if (!isTemplate && state.form && state.exists) {
+        const latest = await store.getSheet(rkey);
+        if (latest && latest.updatedAt !== state.remoteAt) {
+          state.stale = true;
+          writeBackup();
+          setStatus('Not saved: this spreadsheet changed elsewhere.');
+          void resolveStale();
+          if (manual) throw new Error('This spreadsheet changed elsewhere, so it hasn\u2019t been saved.');
+          return;
+        }
+      }
       await (isTemplate ? store.putTemplate('sheet', rkey, record) : store.putSheet(rkey, record));
+      state.remoteAt = now;
       state.exists = true;
       state.savedVersion = versionAtStart;
-      if (state.version === state.savedVersion) clearBackup();
+      // Changes made while saving now sit on top of what was just saved.
+      if (state.version === state.savedVersion) clearBackup(); else writeBackup();
       const time = new Date().toLocaleTimeString(undefined, { timeStyle: 'short' });
       // A template's public copy only changes when its owner updates it.
       if (isTemplate) { setStatus(`Saved at ${time}`); return; }
@@ -1226,9 +1250,58 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     }
   };
 
+  // This page's version under a name of its own, not linked to any form.
+  const saveAsOwnCopy = async (record: Record<string, unknown>) => {
+    const copyKey = createTid();
+    const now = new Date().toISOString();
+    const { form: _form, ...copy } = record;
+    await store.putSheet(copyKey, { ...copy, createdAt: now, updatedAt: now, title: `Copy of ${state.title || 'Untitled spreadsheet'}` });
+    clearBackup();
+    window.location.assign(sheetPath(copyKey));
+  };
+  let resolving = false;
+  const resolveStale = async () => {
+    if (resolving) return;
+    resolving = true;
+    const choice = await choiceDialog('It was changed somewhere else, most likely by new form responses. Saving from here would remove them.', [
+      { value: 'copy', label: 'Save mine as a copy' },
+      { value: 'reload', label: 'Discard mine and reload', danger: true },
+    ], { title: 'This spreadsheet has changed', cancelLabel: 'Not now' });
+    resolving = false;
+    if (choice === 'reload') { clearBackup(); window.location.reload(); }
+    if (choice === 'copy') await saveAsOwnCopy(sheetRecord(new Date().toISOString())).catch((error) => setStatus(`Could not make a copy: ${errorMessage(error)}`));
+  };
+
+  const conflictKey = `${backupKey}:conflict`;
+  const offerSetAside = async () => {
+    let record: Record<string, unknown>;
+    try {
+      const stored = localStorage.getItem(conflictKey);
+      if (!stored) return;
+      record = JSON.parse(stored) as Record<string, unknown>;
+    } catch { return; }
+    const forget = () => { try { localStorage.removeItem(conflictKey); } catch { /* ignore */ } };
+    const choice = await choiceDialog('It changed since you made edits here that weren\u2019t saved.', [
+      { value: 'copy', label: 'Save my edits as a copy' },
+      { value: 'discard', label: 'Discard my edits', danger: true },
+    ], { title: 'Unsaved edits', cancelLabel: 'Ask me later' });
+    if (choice === 'discard') forget();
+    if (choice !== 'copy') return;
+    try {
+      const copyKey = createTid();
+      const now = new Date().toISOString();
+      const { form: _form, ...copy } = record;
+      await store.putSheet(copyKey, { ...copy, createdAt: now, updatedAt: now, title: `Copy of ${state.title || 'Untitled spreadsheet'}` });
+      forget();
+      window.location.assign(sheetPath(copyKey));
+    } catch (error) {
+      setStatus(`Could not make a copy: ${errorMessage(error)}`);
+    }
+  };
+
   const makeCopy = async () => {
     try {
-      if (!state.exists || state.version !== state.savedVersion) await sync(true);
+      if (!state.stale && (!state.exists || state.version !== state.savedVersion)) await sync(true);
       setStatus('Making a copy…');
       const copyKey = createTid();
       const now = new Date().toISOString();
@@ -1757,13 +1830,15 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     setStatus('Opening your private space…');
     let remote = await (isTemplate ? store.getTemplate('sheet', rkey) : store.getSheet(rkey));
     // A spreadsheet linked to a form gets its new responses first.
-    if (remote && !isTemplate && typeof remote.form === 'string') {
+    // Changes still waiting to be saved go in first: responses wait.
+    const waiting = !isTemplate && remote && loadBackup()?.base === remote.updatedAt;
+    if (remote && !isTemplate && !waiting && typeof remote.form === 'string') {
       setStatus('Adding new form responses…');
       try {
         const { syncSheetForForm } = await import('../forms/linked.ts');
         remote = await syncSheetForForm(store, rkey, remote);
       } catch (error) {
-        console.warn('Could not add form responses', error);
+        toast(`New form responses weren't added: ${errorMessage(error)}`);
       }
     }
     const backup = loadBackup();
@@ -1771,7 +1846,16 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       state.exists = true;
       state.createdAt = typeof remote.createdAt === 'string' ? remote.createdAt : undefined;
       const remoteUpdatedAt = Date.parse(typeof remote.updatedAt === 'string' ? remote.updatedAt : '') || 0;
-      if (backup && backup.savedAt > remoteUpdatedAt) { restoredFromBackup = true; hydrate(backup.record); } else hydrate(remote);
+      // Unsaved changes to a linked spreadsheet only go back onto the version
+      // they were made to, or they'd undo what was added since.
+      const fits = !remote.form || backup?.base === remote.updatedAt;
+      if (backup && backup.savedAt > remoteUpdatedAt && fits) { restoredFromBackup = true; hydrate(backup.record); } else {
+        hydrate(remote);
+        if (backup && !fits) {
+          try { localStorage.setItem(conflictKey, JSON.stringify(backup.record)); clearBackup(); } catch { /* left where it is */ }
+        }
+      }
+      state.remoteAt = typeof remote.updatedAt === 'string' ? remote.updatedAt : undefined;
     } else if (backup) {
       restoredFromBackup = true;
       hydrate(backup.record);
@@ -1879,6 +1963,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   grid.render();
   grid.select({ row: 0, col: 0 });
   updateToolbar();
+  void offerSetAside();
   if (restoredFromBackup || !state.exists) {
     markDirty();
     void sync();

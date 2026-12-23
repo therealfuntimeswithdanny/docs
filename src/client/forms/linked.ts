@@ -1,4 +1,4 @@
-import { type DocsStore, createTid } from '../store.ts';
+import { type DocsStore, createTid, RECORD_BYTE_BUDGET } from '../store.ts';
 import { cdnAvatar } from '../../shared/cdn.ts';
 import { workbookFrom, type Workbook } from '../sheets/model.ts';
 import { itemsFrom, settingsFrom, type FormResponse } from './model.ts';
@@ -52,12 +52,21 @@ export async function syncFormSheet(store: DocsStore, form: Record<string, unkno
   const hidden = new Set(Array.isArray(form.hiddenResponses) ? form.hiddenResponses.filter((k): k is string => typeof k === 'string') : []);
   const result = syncResponses(workbookFrom(sheet.workbook), link, itemsFrom(form.items), responses, whoLabel(profiles), hidden, undefined, settingsFrom(form.settings));
   if (result.added || result.updated || result.link.tab !== link.tab || headerChanged(sheet.workbook, result.workbook)) {
-    await store.putSheet(link.rkey, { ...sheet, workbook: result.workbook, updatedAt: new Date().toISOString() });
+    const next = { ...sheet, workbook: result.workbook, updatedAt: new Date().toISOString() };
+    checkSize(next);
+    await store.putSheet(link.rkey, next);
   }
   return result;
 }
 
 export class LinkedSheetMissing extends Error {}
+
+// A spreadsheet is one record, which a PDS only takes so much of.
+function checkSize(record: Record<string, unknown>) {
+  if (new TextEncoder().encode(JSON.stringify(record)).length > RECORD_BYTE_BUDGET) {
+    throw new Error('There are too many responses for one spreadsheet. Nothing is lost: use Download CSV under the form\'s Responses to get them all.');
+  }
+}
 
 const headerChanged = (before: unknown, after: Workbook) => JSON.stringify(workbookFrom(before)) !== JSON.stringify(after);
 
@@ -72,7 +81,9 @@ export async function createFormSheet(store: DocsStore, formRkey: string, form: 
   const profiles = await loadProfiles(responses.map((r) => r.did));
   const hidden = new Set(Array.isArray(form.hiddenResponses) ? form.hiddenResponses.filter((k): k is string => typeof k === 'string') : []);
   const result = syncResponses({ tabs: [] }, sheetLinkFrom(linked.sheet)!, itemsFrom(form.items), responses, whoLabel(profiles), hidden, undefined, settingsFrom(form.settings));
-  await store.putSheet(rkey, { ...record, workbook: result.workbook });
+  const next = { ...record, workbook: result.workbook };
+  checkSize(next);
+  await store.putSheet(rkey, next);
   return result;
 }
 

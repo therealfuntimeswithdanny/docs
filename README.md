@@ -127,7 +127,9 @@ Not yet: real-time collaboration, charts, and comments on spreadsheets.
   a CSV download, removing one response or everything from an account, a
   warning when some accounts couldn't be read,
   and an optional live-linked AT Sheet ("Form responses 1" tab) that adds new
-  and changed responses whenever the form's responses or the sheet are opened.
+  and changed responses whenever the form's responses or the sheet are opened. The sheet can be sorted and rearranged: rows and
+  columns written by the form are found by hidden keys, not position, and ones
+  you delete stay deleted.
   A form with logic also shows the ending and pages each person reached, and
   tells a question that was skipped from one that was never shown.
 

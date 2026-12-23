@@ -59,6 +59,11 @@ export type Tab = {
   // Merged cells, as A1 ranges like "B2:D3". The top-left cell holds the
   // contents; the rest are hidden and empty.
   merges?: string[];
+  // Rows and columns something else fills in (AT Forms, see
+  // forms/sheetLink.ts), by row or column number from 0. They move when rows
+  // and columns are inserted, deleted or sorted.
+  rowKeys?: Record<string, string>;
+  colKeys?: Record<string, string>;
   // The font and size of cells that don't set their own, such as the default
   // of an imported file. DEFAULT_FONT and DEFAULT_FONT_SIZE when unset.
   font?: string;
@@ -278,6 +283,12 @@ export function cleanStyle(value: unknown): CellStyle | undefined {
 }
 
 // Reads a stored workbook defensively: anything malformed is dropped.
+function cleanKeys(value: unknown, limit: number): Record<string, string> | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const entries = Object.entries(value).filter(([at, key]) => /^\d+$/.test(at) && Number(at) < limit && typeof key === 'string' && key.length <= 80);
+  return entries.length ? Object.fromEntries(entries) as Record<string, string> : undefined;
+}
+
 export function workbookFrom(value: unknown): Workbook {
   const raw = value && typeof value === 'object' ? value as { tabs?: unknown } : {};
   const tabs: Tab[] = [];
@@ -313,6 +324,10 @@ export function workbookFrom(value: unknown): Workbook {
       }
       if (Object.keys(cols).length) tab.cols = cols;
     }
+    const rowKeys = cleanKeys(t.rowKeys, MAX_ROWS);
+    const colKeys = cleanKeys(t.colKeys, MAX_COLS);
+    if (rowKeys) tab.rowKeys = rowKeys;
+    if (colKeys) tab.colKeys = colKeys;
     const font = cleanFont(t.font);
     const size = cleanFontSize(t.size);
     if (font) tab.font = font;

@@ -57,6 +57,19 @@ function structural(workbook: Workbook, tabIndex: number, axis: 'row' | 'col', a
     moved[axis === 'row' ? addr(index, p.col) : addr(p.row, index)] = cell;
   }
   tab.cells = moved;
+  const field = axis === 'row' ? 'rowKeys' : 'colKeys';
+  if (tab[field]) {
+    const keys: Record<string, string> = {};
+    for (const [name, key] of Object.entries(tab[field]!)) {
+      let index = Number(name);
+      if (count > 0) { if (index >= at) index += count; } else if (index >= at) {
+        if (index < at - count) continue;
+        index += count;
+      }
+      if (index < limit) keys[index] = key;
+    }
+    if (Object.keys(keys).length) tab[field] = keys; else delete tab[field];
+  }
   if (tab.merges) moveMerges(tab, axis, at, count, limit);
   if (axis === 'col' && tab.cols) {
     const cols: Record<string, number> = {};
@@ -134,7 +147,7 @@ export function sortRange(wb: Workbook, tabIndex: number, range: Range, byCol: n
   for (let r = r1; r <= r2; r += 1) {
     const cells: Array<Cell | undefined> = [];
     for (let c = c1; c <= c2; c += 1) cells.push(tab.cells[addr(r, c)]);
-    rows.push({ from: r, key: engine.value(tabIndex, r, byCol), cells });
+    rows.push({ from: r, key: engine.value(tabIndex, r, byCol), cells, mark: tab.rowKeys?.[r] });
   }
   rows.sort((a, b) => {
     const blankA = sortRank(a.key) === 3;
@@ -144,6 +157,10 @@ export function sortRange(wb: Workbook, tabIndex: number, range: Range, byCol: n
   });
   rows.forEach((row, i) => {
     const r = r1 + i;
+    // What says which response a row holds goes with its first column.
+    if (c1 === 0 && tab.rowKeys) {
+      if (row.mark === undefined) delete tab.rowKeys[r]; else tab.rowKeys[r] = row.mark;
+    }
     row.cells.forEach((cell, j) => {
       const moved = cell && isFormula(cell.v) ? { ...cell, v: shiftFormula(cell.v, r - row.from, 0) } : cell;
       setCell(tab, r, c1 + j, moved);

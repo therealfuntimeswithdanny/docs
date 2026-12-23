@@ -105,7 +105,7 @@ Not yet: real-time collaboration, charts, and comments on spreadsheets.
   The form's link can carry values (`?source=newsletter`) that are saved with
   each response; people are told by the Submit button.
   See [How logic works](#how-logic-works).
-- Design (the palette button): twelve themes, or your own main color,
+- Design (Theme, beside the File menu): twelve themes, or your own main color,
   background, pattern, fonts (any Google Font), text size, corners, cards,
   buttons and width; a banner (six drawings in the form's colors, or an
   uploaded image, which also suggests colors); and a logo or emoji, with a

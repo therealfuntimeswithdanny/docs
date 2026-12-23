@@ -27,7 +27,7 @@
             "type": "array",
             "maxLength": 10000,
             "items": { "type": "string", "maxLength": 600 },
-            "description": "Responses the owner removed, as '{did} {rkey}'. They live in their authors' repos, which the owner can't write to, so AT Forms hides them instead."
+            "description": "Responses the owner removed, as '{did} {rkey}', or '{did} *' for everything from one account. They live in their authors' repos, which the owner can't write to, so AT Forms hides them instead."
           },
           "sheet": {
             "type": "unknown",

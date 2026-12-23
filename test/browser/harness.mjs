@@ -123,6 +123,8 @@ const xrpc = (as, nsid, q, body, raw, type) => {
     }
     case 'com.atproto.space.listRecords': {
       // db.unreadable: accounts whose repo can't be read just now.
+      // db.missing: accounts with no repo in the space, as before a first response.
+      if (db.missing?.has(as)) return [400, { error: 'RepoNotFound', message: 'no repo' }];
       if (db.unreadable?.has(as)) return [500, { error: 'InternalServerError', message: 'try later' }];
       const all = priv(as, c).sort((x, y) => (x.rkey < y.rkey ? 1 : -1)),
         n = Math.min(Number(q.get('limit') || 50), 100),

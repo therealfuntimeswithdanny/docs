@@ -95,4 +95,16 @@ await step('a deleted question can be put back', async () => {
   ok(db.space.get(key(ALICE, D, F)).items[0].id === 'q1', 'back with the same id');
 });
 
+// As the owner: the pretend PDS can't show a form to anyone else. Reading
+// one's own answers is the same request either way.
+await step('someone who has never answered gets the form', async () => {
+  db.space.delete(key(ALICE, R, 'self'));
+  db.missing = new Set([ALICE]);
+  const p = await open(ALICE);
+  await p.goto(form);
+  await p.waitForSelector('#q-q1');
+  ok(true, 'the form opens');
+  db.missing = undefined;
+});
+
 await finish();

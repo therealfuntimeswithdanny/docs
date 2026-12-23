@@ -62,7 +62,8 @@ export function timestampText(iso: string): string {
 // running as a formula (and keeps a typed apostrophe).
 export const cellText = (text: string) => (/^['=]/.test(text) ? `'${text}` : text);
 
-export type SyncResult = { workbook: Workbook; link: SheetLink; added: number; updated: number };
+// `unmatched` counts earlier rows of an old link that couldn't be told apart.
+export type SyncResult = { workbook: Workbook; link: SheetLink; added: number; updated: number; unmatched: number };
 
 function hashed(text: string): string {
   let a = 0x811c9dc5;
@@ -85,15 +86,26 @@ function adopt(tab: Tab, link: SheetLink, responses: FormResponse[], who: (did: 
   const lastCol = Math.max(0, ...cells.map(({ col }) => col));
   const byKey = new Map(responses.map((response) => [response.key, response]));
   const rows: Record<string, string> = {};
+  const allRows = Array.from({ length: lastRow }, (_, i) => i + 1);
+  const timeOf = (response: FormResponse) => cellText(timestampText(response.createdAt));
+  // By time and name, then by a time only one row and one response have: the
+  // name may be written differently now.
+  let unmatched = 0;
+  const later: FormResponse[] = [];
   link.rows.forEach((key, index) => {
     const response = byKey.get(key);
     if (!response) return;
-    const time = cellText(timestampText(response.createdAt));
     const name = cellText(who(response.did));
-    const fits = (row: number) => !rows[row] && textAt(tab, row, 0) === time && textAt(tab, row, 1) === name;
-    const found = fits(index + 1) ? [index + 1] : Array.from({ length: lastRow }, (_, i) => i + 1).filter(fits);
-    if (found.length === 1) rows[found[0]] = rowKey(key);
+    const fits = (row: number) => !rows[row] && textAt(tab, row, 0) === timeOf(response) && textAt(tab, row, 1) === name;
+    const found = fits(index + 1) ? [index + 1] : allRows.filter(fits);
+    if (found.length === 1) rows[found[0]] = rowKey(key); else later.push(response);
   });
+  for (const response of later) {
+    const time = timeOf(response);
+    const found = allRows.filter((row) => !rows[row] && textAt(tab, row, 0) === time);
+    if (found.length === 1 && responses.filter((other) => timeOf(other) === time).length === 1) rows[found[0]] = rowKey(response.key);
+    else unmatched += 1;
+  }
   const cols: Record<string, string> = {};
   const titles = link.columns.map((id) => cellText(titleOf(id) ?? ''));
   const header = Array.from({ length: lastCol + 1 }, (_, col) => textAt(tab, 0, col));
@@ -107,6 +119,7 @@ function adopt(tab: Tab, link: SheetLink, responses: FormResponse[], who: (did: 
   });
   tab.rowKeys = rows;
   tab.colKeys = cols;
+  return unmatched;
 }
 
 export function syncResponses(
@@ -145,8 +158,9 @@ export function syncResponses(
     const question = byId.get(id);
     return extras.get(id)?.title ?? (question && (question.title || 'Untitled question'));
   };
+  let unmatched = 0;
   if (legacy && !fresh) {
-    adopt(sheet, link, responses, who, titleOf, rowKey);
+    unmatched = adopt(sheet, link, responses, who, titleOf, rowKey);
     // What was written before the last sync is taken to be up to date.
     const since = Date.parse(link.syncedAt ?? '');
     const byKey = new Map(responses.map((response) => [response.key, response]));
@@ -172,9 +186,11 @@ export function syncResponses(
     const title = titleOf(id);
     const heading = title ? cellText(title) : '';
     if (textAt(sheet, 0, Number(at)) === heading) continue;
+    // With anything still in it, it's the same column under another heading.
+    if (filled.has(Number(at))) continue;
     const moved = heading ? [...filled].find((col) => col >= FIXED_COLUMNS && !colKeys[col] && textAt(sheet, 0, col) === heading) : undefined;
     if (moved !== undefined) colKeys[moved] = id;
-    if (moved !== undefined || !filled.has(Number(at))) delete colKeys[at];
+    delete colKeys[at];
   }
 
   // A column for each question that has never had one, past the last one and
@@ -270,5 +286,5 @@ export function syncResponses(
   if (!Object.keys(rowKeys).length) delete sheet.rowKeys;
   if (!Object.keys(colKeys).length) delete sheet.colKeys;
   link.syncedAt = now;
-  return { workbook, link, added, updated };
+  return { workbook, link, added, updated, unmatched };
 }

@@ -5,7 +5,7 @@ import { draftEscapeHtml as esc } from '../html.ts';
 import { sheetPath } from '../routes.ts';
 import { featureOn } from '../features.ts';
 import { errorMessage, type DocsStore } from '../store.ts';
-import { createFormSheet, LinkedSheetMissing, loadProfiles, syncFormSheet, whoLabel, type Profile } from './linked.ts';
+import { createFormSheet, LinkedSheetMissing, loadProfiles, syncFormSheet, unmatchedNote, whoLabel, type Profile } from './linked.ts';
 import {
   allFrom, answerText, isHidden, isQuestion, summarize, type AnswerFile, type FormItem, type FormResponse, type FormSettings, type OptionCount,
 } from './model.ts';
@@ -157,8 +157,9 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
   const syncSheet = async () => {
     if (!sheetLinkFrom(ctx.state().sheet)) return;
     try {
-      const result = await syncFormSheet(store, ctx.record(), responses);
+      const result = await syncFormSheet(store, ctx.record(), responses, failed);
       if (result) ctx.setSheet(result.link);
+      if (result?.unmatched) status.textContent = unmatchedNote(result.unmatched);
     } catch (error) {
       if (error instanceof LinkedSheetMissing) { ctx.setSheet(undefined); renderSheetButton(); status.textContent = 'The linked spreadsheet was deleted, so it\'s no longer linked.'; }
       else status.textContent = `The linked spreadsheet couldn't be updated: ${errorMessage(error)}`;

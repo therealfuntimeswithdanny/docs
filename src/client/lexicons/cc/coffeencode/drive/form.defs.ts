@@ -44,7 +44,7 @@ type Main = { $type: "cc.coffeencode.drive.form";"createdAt":l.DatetimeString;"u
   "hiddenResponses"?:(string)[];
 
   /**
-   * The linked spreadsheet: { rkey, tab, columns, rows, syncedAt }. rkey is the cc.coffeencode.docs.sheet, tab the id of its responses tab, columns the question ids in column order (after Timestamp and Respondent), rows the responses ('{did} {rkey}') in row order, and syncedAt when it was last brought up to date.
+   * The linked spreadsheet: { rkey, tab, columns, rows, updated, salt, syncedAt }. rkey is the cc.coffeencode.docs.sheet, tab the id of its responses tab, columns the question ids in the order their columns were added, rows the responses ('{did} {rkey}') written so far, updated each one's updatedAt as written, salt what is mixed into the row keys kept in the sheet, and syncedAt when it was last brought up to date.
    */
   "sheet"?:l.LexMap;
 

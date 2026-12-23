@@ -75,3 +75,23 @@ test('row keys don’t name accounts, and templates leave them out', () => {
   assert.ok(!JSON.stringify(workbook.tabs[0].rowKeys).includes('plc'));
   assert.equal(withoutResponses(workbook).tabs[0].rowKeys, undefined);
 });
+
+test('an old link matches by time when the name is written differently now', () => {
+  const { workbook, link } = start();
+  delete workbook.tabs[0].rowKeys;
+  workbook.tabs[0].cells.B2 = { v: 'Ally' };
+  const { salt: _salt, ...old } = link;
+  const after = sync(workbook, old, [response('a', 'Alicia', 1, 5), bob]);
+  assert.deepEqual(after.column('C'), ['Alicia', 'Bob', '', '', '']);
+  assert.equal(after.unmatched, 0);
+});
+
+test('renaming a question to the owner’s heading leaves their column alone', () => {
+  const { workbook, link } = start();
+  workbook.tabs[0].cells.D1 = { v: 'Notes' };
+  workbook.tabs[0].cells.D2 = { v: 'called' };
+  const renamed = itemsFrom([{ id: 'name', type: 'short', title: 'Notes' }]);
+  const after = sync(workbook, link, [response('a', 'Alicia', 1, 5), bob], renamed);
+  assert.deepEqual(after.column('D'), ['called', '', '', '', '']);
+  assert.deepEqual(after.column('C'), ['Alicia', 'Bob', '', '', '']);
+});

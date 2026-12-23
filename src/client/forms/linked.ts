@@ -1,3 +1,4 @@
+import { toast } from '../dialog.ts';
 import { type DocsStore, createTid, RECORD_BYTE_BUDGET } from '../store.ts';
 import { cdnAvatar } from '../../shared/cdn.ts';
 import { workbookFrom, type Workbook } from '../sheets/model.ts';
@@ -39,13 +40,17 @@ export const whoLabel = (profiles: Map<string, Profile>) => (did: string) => {
   return handle ? `@${handle}` : did;
 };
 
-export type SheetSync = { link: SheetLink; added: number; updated: number };
+export type SheetSync = { link: SheetLink; added: number; updated: number; unmatched: number };
+
+export const unmatchedNote = (count: number) => `${count === 1 ? 'One earlier row' : `${count} earlier rows`} in the linked spreadsheet couldn't be matched to a response, so later changes won't reach ${count === 1 ? 'it' : 'them'}.`;
 
 // Brings the linked spreadsheet up to date with `responses`, and returns the
 // link as it now stands, for the caller to save in the form record.
-export async function syncFormSheet(store: DocsStore, form: Record<string, unknown>, responses: FormResponse[]): Promise<SheetSync | undefined> {
+export async function syncFormSheet(store: DocsStore, form: Record<string, unknown>, responses: FormResponse[], failed: string[] = []): Promise<SheetSync | undefined> {
   const link = sheetLinkFrom(form.sheet);
   if (!link) return undefined;
+  // An old link's rows are matched to responses once, so only with all of them.
+  if (!link.salt && link.rows.length && failed.length) return undefined;
   const sheet = await store.getSheet(link.rkey);
   if (!sheet) throw new LinkedSheetMissing('The linked spreadsheet was deleted.');
   const profiles = await loadProfiles(responses.map((r) => r.did));
@@ -95,9 +100,10 @@ export async function syncSheetForForm(store: DocsStore, sheetRkey: string, shee
   const form = await store.getForm(formRkey);
   const link = sheetLinkFrom(form?.sheet);
   if (!form || !form.published || link?.rkey !== sheetRkey) return sheet;
-  const { responses } = await store.formSpaces().listResponses(formRkey);
-  const result = await syncFormSheet(store, form, responses);
+  const { responses, failed } = await store.formSpaces().listResponses(formRkey);
+  const result = await syncFormSheet(store, form, responses, failed);
   if (!result) return sheet;
   await store.patchForm(formRkey, { sheet: result.link });
+  if (result.unmatched) toast(unmatchedNote(result.unmatched));
   return await store.getSheet(sheetRkey) || sheet;
 }

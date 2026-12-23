@@ -41,6 +41,23 @@ await step('a spreadsheet changed elsewhere isn’t saved over', async () => {
   ok(priv(ALICE, SH).some(({ value }) => value.title === 'Copy of Mine' && !value.form), 'mine is kept as a copy');
 });
 
+await step('unsaved edits to a sheet that has since changed are offered, not applied', async () => {
+  const [{ rkey }] = priv(ALICE, SH).filter(({ value }) => value.form);
+  const p = await open(ALICE);
+  await p.addInitScript(([name, value]) => {
+    if (!sessionStorage.getItem('set')) { localStorage.setItem(name, value); sessionStorage.setItem('set', '1'); }
+  }, [`docs:sheet-backup:${ALICE}:${rkey}`, JSON.stringify({ savedAt: Date.now() + 60_000, base: 'older', record: { ...db.space.get(key(ALICE, SH, rkey)), title: 'Unsaved' } })]);
+  await p.goto(`${origin}/app/sheets/${rkey}`);
+  await p.waitForSelector('text=Unsaved edits');
+  await p.click('text=Ask me later');
+  await p.reload();
+  await p.waitForSelector('text=Unsaved edits');
+  ok(db.space.get(key(ALICE, SH, rkey)).title !== 'Unsaved', 'still there later, and not applied');
+  await p.click('text=Save my edits as a copy');
+  await p.waitForFunction((old) => !location.pathname.endsWith(old), rkey);
+  ok(priv(ALICE, SH).length === 3, 'kept as a copy');
+});
+
 await step('a response that arrives before it’s opened is added', async () => {
   db.space.set(key(BOB, R, 'self'), answer('Bob too'));
   const [{ rkey }] = priv(ALICE, SH).filter(({ value }) => value.form);

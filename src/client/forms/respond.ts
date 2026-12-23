@@ -10,7 +10,7 @@ import { mountFill, paragraphs, type FillResult } from './fill.ts';
 import { DEFAULT_ENDING, type Ending, endingsOf, linkValuesIn } from './logic.ts';
 import { applyLook, celebrate, showFooter, showHeader, showTabIcon } from './lookView.ts';
 import { itemsFrom, settingsFrom, storedAnswers, type Answer, type AnswerFile, type FormResponse } from './model.ts';
-import { FormNotFoundError, FormSpaces, uploadBlob } from './spaces.ts';
+import { FormNotFoundError, FormSpaces, ResponseExistsError, uploadBlob } from './spaces.ts';
 
 // The page people answer a form on: /app/forms/{did}/{rkey}. Answering needs
 // an atproto account, but only these permissions: read the form's questions
@@ -54,7 +54,9 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   try {
     [questions, own, profile] = await Promise.all([
       spaces.getQuestions(did, rkey),
-      spaces.ownResponses(did, rkey).catch(() => [] as FormResponse[]),
+      // Never taken to be none when it can't be read: sending would then
+      // replace the answer they gave before.
+      spaces.ownResponses(did, rkey),
       loadProfile(session.did),
     ]);
   } catch (error) {
@@ -64,8 +66,16 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     main.querySelector('[data-error-heading]')!.textContent = pageText(missing ? 'not-found' : 'failed');
     main.querySelector('[data-error-text]')!.textContent = errorMessage(error);
     main.querySelector('[data-retry]')!.addEventListener('click', () => window.location.reload());
+    const again = main.querySelector<HTMLButtonElement>('[data-sign-in-again]')!;
+    // A sign-in without the permission this needs can only be replaced.
+    again.hidden = missing;
+    again.addEventListener('click', () => { void signOut(session).then(() => window.location.reload()); });
     return;
   }
+
+  // Answers typed and not yet sent are lost on leaving, so the browser asks.
+  let unsent = false;
+  window.addEventListener('beforeunload', (event) => { if (unsent) event.preventDefault(); });
 
   const title = typeof questions.title === 'string' && questions.title.trim() ? questions.title.trim() : pageText('untitled');
   const description = typeof questions.description === 'string' ? questions.description : '';
@@ -96,6 +106,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   };
 
   const messageCard = (heading: string, body: string | Node[], actions: Array<{ label: string; primary?: boolean; run: () => void | Promise<void> }> = [], more: Node[] = []) => {
+    unsent = false;
     main.replaceChildren(pageTemplate('respond-message'));
     const wrap = main.querySelector<HTMLElement>('.form-fill')!;
     wrap.prepend(banner(profile));
@@ -128,7 +139,9 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   // The form itself, filled in with `existing` when editing a response.
   const showForm = (existing?: FormResponse) => {
     main.replaceChildren();
+    unsent = false;
     const box = document.createElement('div');
+    for (const type of ['input', 'change']) box.addEventListener(type, () => { unsent = true; });
     main.append(box);
     mountFill(box, {
       title,
@@ -141,18 +154,30 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
       banner: banner(profile),
       submitLabel: existing ? pageText('save-changes') : settings.submitLabel || pageText('submit'),
       unsavedNote: existing ? pageText('unsaved-earlier') : undefined,
+      // An ending that turns people away: there's nothing left to lose.
+      onUnsent: () => { unsent = false; },
       onSubmit: async (result, setStatus) => {
         const responseRkey = existing?.rkey ?? (settings.limitOne ? 'self' : createTid());
         const now = new Date().toISOString();
         const answers = await withUploads(result, setStatus);
         setStatus(pageText('sending'));
         const extra = { ...(result.outcome ? { outcome: result.outcome } : {}), ...(result.linkValues.length ? { linkValues: result.linkValues } : {}) };
-        await spaces.putResponse(did, rkey, responseRkey, {
+        const record = {
           createdAt: existing?.createdAt || now,
           updatedAt: now,
           answers: storedAnswers(items, answers),
           ...extra,
-        });
+        };
+        try {
+          if (!existing && responseRkey === 'self') await spaces.createResponse(did, rkey, responseRkey, record);
+          else await spaces.putResponse(did, rkey, responseRkey, record);
+        } catch (error) {
+          if (!(error instanceof ResponseExistsError)) throw error;
+          // Answered elsewhere since this page opened: show that answer instead.
+          own = await spaces.ownResponses(did, rkey);
+          showAnswered(own.find((r) => r.rkey === responseRkey) ?? own[0]);
+          return;
+        }
         const saved: FormResponse = { did: session.did, rkey: responseRkey, key: '', createdAt: existing?.createdAt || now, updatedAt: now, answers, ...extra };
         own = [saved, ...own.filter((r) => r.rkey !== responseRkey)];
         showDone(saved, result.ending);
@@ -206,16 +231,18 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     messageCard(endingHeading(ending), [endingBody(ending, imageUrl, answered(response))], actions);
   };
 
+  // One response each: offer to edit it, if the owner allows that.
+  const showAnswered = (latest: FormResponse) => messageCard(pageText('already-heading'),
+    pageText(settings.allowEdit ? 'already-edit' : 'already-once'),
+    settings.allowEdit ? [{ label: pageText('edit-action'), primary: true, run: () => showForm(latest) }, deleteAction(latest)] : [deleteAction(latest)], endingAgain(latest));
+
   const latest = own[0];
   if (!settings.accepting) {
     messageCard(pageText('closed-heading'), settings.closedMessage || pageText('closed-default'), latest ? [deleteAction(latest)] : [], latest ? endingAgain(latest) : []);
     return;
   }
   if (latest && settings.limitOne) {
-    // One response each: offer to edit it, if the owner allows that.
-    messageCard(pageText('already-heading'),
-      pageText(settings.allowEdit ? 'already-edit' : 'already-once'),
-      settings.allowEdit ? [{ label: pageText('edit-action'), primary: true, run: () => showForm(latest) }, deleteAction(latest)] : [deleteAction(latest)], endingAgain(latest));
+    showAnswered(latest);
     return;
   }
   showForm();

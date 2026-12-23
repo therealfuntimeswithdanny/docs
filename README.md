@@ -124,6 +124,8 @@ Not yet: real-time collaboration, charts, and comments on spreadsheets.
   and for a form with logic says what comes next and why.
 - Responses: a summary (bar charts for choice questions, lists of text
   answers and files), each response one at a time with the respondent's handle,
+  a CSV download, removing one response or everything from an account, a
+  warning when some accounts couldn't be read,
   and an optional live-linked AT Sheet ("Form responses 1" tab) that adds new
   and changed responses whenever the form's responses or the sheet are opened.
   A form with logic also shows the ending and pages each person reached, and

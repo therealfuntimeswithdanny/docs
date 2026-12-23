@@ -84,7 +84,7 @@ export async function syncSheetForForm(store: DocsStore, sheetRkey: string, shee
   const form = await store.getForm(formRkey);
   const link = sheetLinkFrom(form?.sheet);
   if (!form || !form.published || link?.rkey !== sheetRkey) return sheet;
-  const responses = await store.formSpaces().listResponses(formRkey);
+  const { responses } = await store.formSpaces().listResponses(formRkey);
   const result = await syncFormSheet(store, form, responses);
   if (!result) return sheet;
   await store.patchForm(formRkey, { sheet: result.link });

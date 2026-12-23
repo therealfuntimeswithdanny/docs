@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strFromU8, unzipSync } from 'fflate';
-import { parseCsv, tabFromRows, toCsv } from '../src/client/sheets/csv.ts';
+import { inertText, parseCsv, tabFromRows, toCsv } from '../src/client/sheets/csv.ts';
 import { emptyTab, type Workbook } from '../src/client/sheets/model.ts';
 import { formatFromCode, formulaFromExcel, formulaToExcel, workbookToXlsx, xlsxToTabs } from '../src/client/sheets/xlsx.ts';
 import { parseXml } from '../src/client/sheets/xml.ts';
@@ -103,4 +103,11 @@ test('merged cells survive an Excel round trip, and the file lists them after th
   // What a merge hides doesn't come back.
   assert.deepEqual(Object.keys(tabs[0].cells).sort(), ['A1', 'A3', 'B3']);
   assert.equal(xlsxToTabs(workbookToXlsx({ tabs: [emptyTab('Plain')] })).tabs[0].merges, undefined);
+});
+
+test('nothing in a downloaded CSV starts like a formula, and it reads back as it was', () => {
+  for (const text of ['=HYPERLINK("x")', '@SUM(1)', '+1+1', '-2+3', '\tx']) assert.equal(inertText(text), `'${text}`);
+  for (const number of ['-5', '+4.5', '-.5', '1e3', '-12%', 'plain', '']) assert.equal(inertText(number), number);
+  const { tab } = tabFromRows([[inertText('=1+1'), inertText('+1 555 0100')]], { id: 't', name: 'S', cells: {} });
+  assert.deepEqual([tab.cells.A1.v, tab.cells.B1.v], ["'=1+1", "'+1 555 0100"]);
 });

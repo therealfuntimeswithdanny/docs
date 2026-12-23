@@ -37,6 +37,15 @@ const isNotFound = (error: unknown) => /RecordNotFound|not found|404/i.test(erro
 
 export class FormPermissionError extends Error {}
 export class FormNotFoundError extends Error {}
+// A first response was about to be written over one that's already there.
+export class ResponseExistsError extends Error {}
+
+// Every response that could be read, and the accounts whose responses couldn't.
+export type ResponseList = { responses: FormResponse[]; failed: string[] };
+
+// Errors that asking again won't change.
+const LASTING = /RepoTakendown|RepoSuspended|RepoDeactivated|Forbidden|InsufficientScope|NotAuthorized/i;
+const TRIES = 3;
 
 const wrap = (error: unknown, what = 'this form'): Error => {
   const text = errorText(error);
@@ -148,7 +157,7 @@ export class FormSpaces {
 
   // Every response in the form's response space: each account in its writer
   // set, and the responses in its repo there.
-  async listResponses(rkey: string): Promise<FormResponse[]> {
+  async listResponses(rkey: string): Promise<ResponseList> {
     const space = this.responses(this.did, rkey);
     const repos: string[] = [];
     try {
@@ -157,7 +166,9 @@ export class FormSpaces {
       }
     } catch (error) { throw wrap(error); }
     const all: FormResponse[] = [];
-    const readRepo = async (repo: string) => {
+    const failed: string[] = [];
+    const listRepo = async (repo: string) => {
+      const found: FormResponse[] = [];
       let cursor: string | undefined;
       const seen = new Set<string>();
       do {
@@ -165,17 +176,32 @@ export class FormSpaces {
         const body = response.body as { records?: Array<{ rkey?: string; uri?: string; value?: unknown }>; cursor?: string };
         for (const record of body.records || []) {
           const key = typeof record.rkey === 'string' ? record.rkey : typeof record.uri === 'string' ? record.uri.split('/').pop() : undefined;
-          if (key && record.value && typeof record.value === 'object') all.push(responseFrom(repo, key, record.value as Record<string, unknown>));
+          if (key && record.value && typeof record.value === 'object') found.push(responseFrom(repo, key, record.value as Record<string, unknown>));
         }
         cursor = body.cursor && !seen.has(body.cursor) && body.records?.length ? body.cursor : undefined;
         if (cursor) seen.add(cursor);
       } while (cursor);
+      return found;
     };
-    // A few repos at a time; one that can't be read (deactivated, say) is skipped.
-    for (let i = 0; i < repos.length; i += 6) {
-      await Promise.all(repos.slice(i, i + 6).map((repo) => readRepo(repo).catch(() => {})));
-    }
-    return all.sort((a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));
+    // One account that can't be read doesn't stop the rest, but the owner is
+    // told, so a count that's short never looks complete.
+    const readRepo = async (repo: string) => {
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          all.push(...await listRepo(repo));
+          return;
+        } catch (error) {
+          const text = errorText(error);
+          // Nothing of theirs is left here.
+          if (/RepoNotFound/i.test(text)) return;
+          if (attempt >= TRIES || LASTING.test(text)) { failed.push(repo); return; }
+          await new Promise((resolve) => { setTimeout(resolve, 500 * attempt); });
+        }
+      }
+    };
+    // A few repos at a time.
+    for (let i = 0; i < repos.length; i += 6) await Promise.all(repos.slice(i, i + 6).map(readRepo));
+    return { responses: all.sort((a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0)), failed };
   }
 
   // A file someone attached to their response, for the owner.
@@ -230,6 +256,19 @@ export class FormSpaces {
     try {
       await space.putRecord({ ...record, $type: RESPONSE_COLLECTION } as Parameters<typeof space.putRecord>[0], responseRkey);
     } catch (error) { throw wrap(error); }
+  }
+
+  // Writes a response only if there's none under that key yet: the answer page
+  // uses it for the one response of a form, so it can never replace an earlier
+  // one that it didn't know about (from another tab or device, say).
+  async createResponse(authority: string, rkey: string, responseRkey: string, record: Record<string, unknown>) {
+    const space = this.responses(authority, rkey);
+    try {
+      await space.createRecord({ ...record, $type: RESPONSE_COLLECTION } as Parameters<typeof space.createRecord>[0], responseRkey);
+    } catch (error) {
+      if (/RecordAlreadyExists|already exists/i.test(errorText(error))) throw new ResponseExistsError('You\'ve already answered this form.');
+      throw wrap(error);
+    }
   }
 
   async deleteResponse(authority: string, rkey: string, responseRkey: string) {

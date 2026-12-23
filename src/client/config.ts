@@ -6,6 +6,8 @@ import { oauthScope } from '../shared/metadata.ts';
 export const APP_NAME: string = config.name;
 export const APP_ORIGIN: string = config.origin;
 export const APP_SCOPE: string = config.scope;
+// The Coffee & Code account server, where new accounts are made.
+export const PDS_URL: string = config.pds;
 // The scope a sign-in requests, including the authFull permission set.
 export const OAUTH_SCOPE: string = oauthScope(config.scope);
 // What signing in only to answer a form asks for: read a form's questions,

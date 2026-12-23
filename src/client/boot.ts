@@ -1,9 +1,10 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { hasDriveAccess, initAuth, loadProfile, signOut } from './auth.ts';
-import { RESPONDENT_SCOPE } from './config.ts';
+import { PDS_URL, RESPONDENT_SCOPE } from './config.ts';
 import { toast } from './dialog.ts';
 import { failedSignInFrom } from './finishSignIn.ts';
 import { wireLogin } from './login.ts';
+import { resumeHandoff } from './altSignIn.ts';
 import {
   APP_PATH, type AuthType, DOCUMENT_ROUTE, documentPath, FORM_ROUTE, LOGIN_PATH, loginPath, loginTarget,
   rememberNewDocumentFolder, RESPOND_ROUTE, safeNext, SHEET_ROUTE, sheetPath, withoutOAuthParams,
@@ -152,7 +153,9 @@ async function showApp(page: PageId, session: OAuthSession) {
 
   if (page === 'settings') {
     const { mountSettings } = await import('./settings.ts');
-    mountSettings({ ...common, handle: profile.handle, displayName: profile.displayName });
+    // Only Coffee & Code accounts can have Google or GitHub linked to them.
+    const server = await session.getTokenInfo(false).then((info) => info.aud.replace(/\/$/, ''), () => '');
+    mountSettings({ ...common, handle: profile.handle, displayName: profile.displayName, linkDid: server === PDS_URL ? session.did : undefined });
     return;
   }
   // A feature that's switched off is hidden: its pages say where to turn it on.
@@ -236,6 +239,19 @@ export async function boot(page: PageId) {
   // The link preview screenshot never signs in.
   if (isShared(page) && new URLSearchParams(window.location.search).get('view') === 'og') {
     await showShared(page);
+    return;
+  }
+  // Making an account after Google or GitHub: nobody is signed in yet.
+  if (page === 'signup') {
+    const { mountSignUp } = await import('./signup.ts');
+    await mountSignUp(root);
+    return;
+  }
+  // Back from Google, GitHub or sign-up: go on to sign in to that account,
+  // whoever is signed in here now.
+  if (page === 'login' && new URLSearchParams(window.location.search).has('handoff')) {
+    showSignIn();
+    await resumeHandoff(root);
     return;
   }
   try {

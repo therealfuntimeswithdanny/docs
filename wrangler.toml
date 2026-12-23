@@ -28,6 +28,18 @@ binding = "BROWSER"
 binding = "PREVIEWS"
 bucket_name = "docs-previews"
 
+# Sign-up and account linking (src/worker/auth/). AUTH_KV holds short-lived
+# tickets and rate limits; LINKS says which Google or GitHub account belongs to
+# which DID, and is shared with Coffee & Code. Previews have neither, so the
+# buttons stay hidden there. Google and GitHub also need four secrets (README).
+[[kv_namespaces]]
+binding = "AUTH_KV"
+id = "8b6ab82cf08c47f5bc25cb40b0cfeeee"
+
+[[kv_namespaces]]
+binding = "LINKS"
+id = "1f5d662df18341c4839265d22dc46e47"
+
 [previews.browser]
 binding = "BROWSER"
 

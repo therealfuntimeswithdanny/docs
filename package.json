@@ -7,7 +7,7 @@
   "license": "MIT",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "dev": "node scripts/build.mjs && wrangler dev",
+    "dev": "node scripts/build.mjs && wrangler dev --local-upstream 127.0.0.1:8787",
     "deploy": "node scripts/build.mjs && wrangler deploy",
     "lex": "lex build --lexicons ./lexicons --out ./src/client/lexicons --clear --import-ext .ts --index-file",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",

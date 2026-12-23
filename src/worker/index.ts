@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
 import { clientMetadata } from '../shared/metadata.ts';
+import { auth } from './auth/index.ts';
+import type { AuthEnv } from './auth/util.ts';
 import { withRanges } from './range.ts';
 import { routeFor } from './routes.ts';
 import { previewImage, purgePreviewImages, sharedPage, type ShareEnv } from './share.ts';
@@ -10,11 +12,12 @@ import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, templateRoute } from '../shared/temp
 
 // The Worker only serves the app: static assets (with security headers), the
 // OAuth client metadata document, and each page's HTML file (see routes.ts). It stores
-// nothing about anyone's documents; those live in each person's own PDS.
+// nothing about anyone's documents; those live in each person's own PDS. It also
+// creates accounts and remembers Google and GitHub links (see auth/).
 // Shared documents and published templates are public records it reads to write link previews, and
 // their preview images are kept in R2 (see share.ts).
 
-type Env = ShareEnv;
+type Env = ShareEnv & AuthEnv;
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -50,6 +53,8 @@ app.get('/oauth-client-metadata.json', (c) => c.json(clientMetadata(config), 200
 }));
 
 app.get('/healthz', (c) => c.text('ok'));
+
+app.route('/', auth);
 
 app.get('/og/:did/:file', (c) => {
   const did = c.req.param('did');

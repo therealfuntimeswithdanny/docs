@@ -293,6 +293,41 @@ A linked sheet is an ordinary `cc.coffeencode.docs.sheet` whose `form` field
 names the form; the form records the sheet in `sheet`. It is only as public as
 you make it with sharing.
 
+### Accounts, Google and GitHub
+
+Under the handle field, the sign-in page (and a form's sign-in) offers:
+
+- **Create account**: shows a single-use invite code, then opens
+  account.coffeencode.cc's own sign-up screen.
+- **GitHub** and **Google**: find the linked Coffee & Code account, or create one
+  at `/app/signup`.
+
+None of these opens AT Drive on its own. The Worker (`src/worker/auth/`) only
+works out which account it is, then the browser signs in to it over OAuth like
+any other, so the Worker keeps no passwords or tokens. Google and GitHub can be
+added to an existing Coffee & Code account from Settings, after typing its
+password again.
+
+It needs two KV namespaces (see `wrangler.toml`): `AUTH_KV` for short-lived
+tickets and rate limits, and `LINKS`, shared with Coffee & Code. For Google and
+GitHub, create an OAuth app at each with the callback
+`https://docs.coffeencode.cc/auth/google/callback` (or `.../github/callback`),
+then:
+
+```sh
+npx wrangler secret put GOOGLE_CLIENT_ID
+npx wrangler secret put GOOGLE_CLIENT_SECRET
+npx wrangler secret put GITHUB_CLIENT_ID
+npx wrangler secret put GITHUB_CLIENT_SECRET
+```
+
+A button stays hidden until its pair is set. Publish the Google consent screen,
+or only its test users can sign in. Locally (`npm run dev`), put `APP_ORIGIN=http://127.0.0.1:8787`
+and the four values in `.dev.vars`, and register the matching callbacks.
+
+The invite service answers anyone who asks, so the limits here protect only this
+app's route.
+
 ### Sign-in links
 
 The sign-in page is `/app/login`. Link to it with:

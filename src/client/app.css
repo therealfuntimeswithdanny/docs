@@ -55,6 +55,20 @@ a { color: var(--accent); }
 .signin__option > span { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
 .signin__option strong, .signin__option span span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .signin__option span span { color: var(--muted); font-size: 14px; }
+.signin__alt { margin-top: 18px; }
+.signin__alt [hidden], .signin__alt[hidden] { display: none; }
+.signin__or { color: var(--muted); font-size: 14px; margin: 0 0 14px; }
+.signin__alt-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.signin__provider { font-size: 18px; justify-content: center; min-width: 52px; }
+.signin__invite { margin-top: 18px; }
+.signin__code { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.signin__code code { font-size: 17px; overflow-wrap: anywhere; user-select: all; }
+.signup__form { display: flex; flex-direction: column; gap: 14px; text-align: left; }
+.signup__form[hidden] { display: none; }
+.signup__form label { display: flex; flex-direction: column; font-weight: 600; gap: 4px; }
+.signup__form input { background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--ink); font: 16px var(--ui-font); padding: 10px 12px; }
+.signup__form .button { justify-content: center; }
+.signup__hint { color: var(--muted); font-size: 14px; font-weight: 400; }
 .signin__error { color: var(--danger); min-height: 1.5em; margin: 12px 0 0; }
 .signin__note { color: var(--muted); font-size: 14px; margin-top: 26px; }
 .signin__note i { margin-right: 4px; }

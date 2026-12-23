@@ -31,6 +31,7 @@ const cases: Array<[string, PageId]> = [
   [`/app/form-templates/${DID}/3lxyz`, 'shared-form-template'],
   ['/app/settings', 'settings'],
   ['/app/login', 'login'],
+  ['/app/signup', 'signup'],
 ];
 
 test('every path of the app maps to its own page', () => {

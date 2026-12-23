@@ -33,10 +33,10 @@ import { FormPermissionError } from './spaces.ts';
 import { endingName, itemName, logicPages, pageName, type Plan, planOf, questionsAsked, ruleText, scoreName } from './walk.ts';
 
 // The form editor at /app/forms/{rkey}: Questions, Responses and Settings
-// tabs, like Google Forms. The form lives in a cc.coffeencode.drive.form record
+// tabs beside the File menu. The form lives in a cc.coffeencode.drive.form record
 // in the owner's private space and saves a moment after each change. Once
 // published (Send), every save also updates the questions people see. The
-// Design panel (design.ts) sits beside the Questions tab, which shows the look,
+// Design panel (design.ts), opened by Theme, sits beside the Questions tab, which shows the look,
 // and so does the Logic panel (logicPanel.ts). Logic is an alpha feature: turned
 // off, its controls are gone, except on a form that already has some.
 //
@@ -73,22 +73,24 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
             <span class="doc-bar__private" data-form-visibility><i class="fa-solid fa-lock" aria-hidden="true"></i> Private</span>
             <span class="doc-bar__status" data-form-status role="status" aria-live="polite">Loading…</span>
           </div>
-          <nav class="doc-menubar" data-form-menubar aria-label="Form menus"></nav>
+          <div class="doc-bar__nav">
+            <nav class="doc-menubar" data-form-menubar aria-label="Form menus"></nav>
+            <div class="form-tabs" aria-label="Form views" role="tablist">
+              <button type="button" role="tab" class="form-tabs__tab" data-form-tab="questions" aria-selected="true">Questions</button>
+              <button type="button" role="tab" class="form-tabs__tab" data-form-tab="responses" aria-selected="false">Responses <span class="form-tabs__count" data-form-count hidden></span></button>
+              <button type="button" role="tab" class="form-tabs__tab" data-form-tab="settings" aria-selected="false">Settings</button>
+            </div>
+            <button type="button" class="form-tabs__tab" data-form-logic aria-pressed="false" aria-controls="form-logic" hidden>Logic</button>
+            <button type="button" class="form-tabs__tab" data-form-design aria-pressed="false" aria-controls="form-design">Theme</button>
+          </div>
         </div>
         <div class="doc-bar__actions">
-          <button type="button" class="doc-bar__icon" data-form-design title="Design" aria-label="Design" aria-pressed="false" aria-controls="form-design"><i class="fa-solid fa-palette" aria-hidden="true"></i></button>
-          <button type="button" class="doc-bar__icon" data-form-logic title="Logic" aria-label="Logic" aria-pressed="false" aria-controls="form-logic" hidden><i class="fa-solid fa-code-branch" aria-hidden="true"></i></button>
           <button type="button" class="doc-bar__icon" data-form-preview title="Preview" aria-label="Preview"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
           <button type="button" class="doc-bar__share" data-form-template-done title="Save and go back to the template" hidden><i class="fa-solid fa-check" aria-hidden="true"></i> Done</button>
           <button type="button" class="doc-bar__share" data-form-send title="Send" aria-label="Send" aria-haspopup="dialog"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send</button>
           <button type="button" class="doc-bar__avatar" data-form-account aria-label="Account">${avatarUrl ? `<img src="${esc(avatarUrl)}" alt="">` : '<i class="fa-solid fa-circle-user" aria-hidden="true"></i>'}</button>
         </div>
       </header>
-      <nav class="form-tabs" aria-label="Form views" role="tablist">
-        <button type="button" role="tab" class="form-tabs__tab" data-form-tab="questions" aria-selected="true">Questions</button>
-        <button type="button" role="tab" class="form-tabs__tab" data-form-tab="responses" aria-selected="false">Responses <span class="form-tabs__count" data-form-count hidden></span></button>
-        <button type="button" role="tab" class="form-tabs__tab" data-form-tab="settings" aria-selected="false">Settings</button>
-      </nav>
       <main class="form-main">
         <div class="form-gate" data-form-gate hidden><p data-form-gate-message></p><a class="button" href="${FORMS_PATH}">Back to your forms</a></div>
         <section class="form-panel" data-form-panel="questions" role="tabpanel">
@@ -973,32 +975,19 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       { id: 'saveAsTemplate', label: 'Save as template…', icon: 'fa-solid fa-shapes' },
       ...(isTemplate ? ['separator' as const, { id: 'delete', label: 'Delete', icon: 'fa-solid fa-trash' }] : []),
     ] },
-    { id: 'view', label: 'View', items: [
-      { id: 'tab:questions', label: 'Questions' },
-      { id: 'tab:responses', label: 'Responses' },
-      { id: 'tab:settings', label: 'Settings' },
-      'separator',
-      { id: 'design', label: 'Design', icon: 'fa-solid fa-palette' },
-      { id: 'logic', label: 'Logic', icon: 'fa-solid fa-code-branch' },
-    ] },
   ];
-  const currentTab = () => root.querySelector<HTMLElement>('[data-form-tab][aria-selected="true"]')?.dataset.formTab;
   buildMenubar($('[data-form-menubar]'), {
-    state: (id) => (id.startsWith('tab:') ? { enabled: true, checked: currentTab() === id.slice(4) }
-      : id === 'design' ? { enabled: true, checked: !designPanel.hidden } : id === 'logic' ? { enabled: logicOn(), checked: !logicPanel.hidden } : { enabled: true }),
+    state: () => ({ enabled: true }),
     run: (id) => {
-      if (id.startsWith('tab:')) { showTab(id.slice(4) as Tab); return; }
       if (id === 'send') openSend();
       else if (id === 'preview') $('[data-form-preview]').click();
-      else if (id === 'design') designButton.click();
-      else if (id === 'logic') logicButton.click();
       else if (id === 'moveToFolder') folderButton.click();
       else if (id === 'tags') tagButton.click();
       else if (id === 'save') void save().catch(() => {});
       else if (id === 'saveAsTemplate') void saveFormAsTemplate();
       else if (id === 'delete') void removeTemplate();
     },
-  }, isTemplate ? ['send', 'tab:responses'].reduce(withoutMenuItem, templateMenus(MENUS)) : templatesOn ? MENUS : withoutMenuItem(MENUS, 'saveAsTemplate'));
+  }, isTemplate ? withoutMenuItem(templateMenus(MENUS), 'send') : templatesOn ? MENUS : withoutMenuItem(MENUS, 'saveAsTemplate'));
   document.addEventListener('keydown', (event) => {
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
       event.preventDefault();
@@ -1199,7 +1188,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     setStatus('');
     $('[data-form-gate]').hidden = false;
     $('[data-form-gate-message]').textContent = error instanceof PermissionError ? error.message : `Could not open this ${isTemplate ? 'template' : 'form'}: ${errorMessage(error)}`;
-    root.querySelectorAll<HTMLElement>('[data-form-panel], .form-tabs').forEach((el) => { el.hidden = true; });
+    root.querySelectorAll<HTMLElement>('[data-form-panel], .form-tabs, [data-form-logic], [data-form-design]').forEach((el) => { el.hidden = true; });
     return;
   }
 

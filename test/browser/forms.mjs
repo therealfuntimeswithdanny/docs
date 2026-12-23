@@ -105,15 +105,10 @@ ok(
     !(await vis('[data-form-tag-button]')),
   'no Send, Responses, folder or tags',
 );
-for (const [i, name] of [
-  [0, 'File'],
-  [1, 'View'],
-]) {
-  await p.click(`.doc-menubar__item >> nth=${i}`);
-  const m = await p.locator('.doc-menu:visible').innerText();
-  ok(!/Send|Responses|folder|Tags|Save as template/i.test(m), `${name} menu trimmed`, m);
-  await p.keyboard.press('Escape');
-}
+await p.click('.doc-menubar__item >> nth=0');
+const menu = await p.locator('.doc-menu:visible').innerText();
+ok(!/Send|Responses|folder|Tags|Save as template/i.test(menu), 'File menu trimmed', menu);
+await p.keyboard.press('Escape');
 await p.click('[data-form-tab="settings"]');
 ok(!(await vis('[data-setting="accepting"]')) && (await vis('[data-setting="limitOne"]')), 'no open/closed switch');
 await p.click('[data-form-tab="questions"]');

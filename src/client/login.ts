@@ -1,3 +1,4 @@
+import { wireAltSignIn } from './altSignIn.ts';
 import { signIn } from './auth.ts';
 import { cdnAvatar } from '../shared/cdn.ts';
 import { draftEscapeHtml as esc } from './html.ts';
@@ -163,4 +164,7 @@ export function wireLogin(root: HTMLElement, { next, variant = 'full', notice, m
 
   button.disabled = false;
   input.focus();
+
+  // Creating an account, Google and GitHub.
+  wireAltSignIn(root, { next, scope, showError: (text) => { error.textContent = text; } });
 }

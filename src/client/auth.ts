@@ -65,14 +65,16 @@ export async function initAuth(): Promise<SignInResult> {
 
 // `scope` is everything AT Drive asks for, unless the person is only
 // answering a form (see RESPONDENT_SCOPE).
-export async function signIn(handle: string, returnTo = window.location.pathname, scope = OAUTH_SCOPE) {
+// `handle` may also be a DID, or a server's address: with `prompt: 'create'`
+// that opens the server's own screen for making an account.
+export async function signIn(handle: string, returnTo = window.location.pathname, scope = OAUTH_SCOPE, prompt?: 'create') {
   const input = handle.trim().replace(/^@/, '');
   if (!input) throw new Error('Enter your handle, like you.bsky.social.');
   try {
     if (scope === OAUTH_SCOPE) localStorage.removeItem(RESPONDENT_SIGN_IN_KEY);
     else localStorage.setItem(RESPONDENT_SIGN_IN_KEY, '1');
   } catch { /* best effort */ }
-  await getClient().signInRedirect(input, { scope, state: returnTo });
+  await getClient().signInRedirect(input, { scope, state: returnTo, ...(prompt ? { prompt } : {}) });
 }
 
 // Signs the same account in again, to approve permissions the app didn't ask

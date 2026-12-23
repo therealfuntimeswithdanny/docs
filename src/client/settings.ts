@@ -1,4 +1,5 @@
 import { wireAccountMenu } from './accountMenu.ts';
+import { wireLinks } from './links.ts';
 import { currentSettings, featureOn, saveSettings, STAGES, stageTag } from './features.ts';
 import { errorMessage, type DocsStore } from './store.ts';
 import { FEATURES, type FeatureId, type Theme, togglable, withFeature } from '../shared/features.ts';
@@ -14,12 +15,14 @@ type SettingsOptions = {
   accountLabel: string;
   handle?: string;
   displayName?: string;
+  // The account, when Google or GitHub can be linked to it.
+  linkDid?: string;
   onSignOut: () => void;
 };
 
 // Settings are the page's own HTML (public/app/settings.html), with all its
 // text. This fills in the account, which toggles are on, and the feature cards.
-export function mountSettings({ root, store, avatarUrl, accountLabel, handle, displayName, onSignOut }: SettingsOptions) {
+export function mountSettings({ root, store, avatarUrl, accountLabel, handle, displayName, linkDid, onSignOut }: SettingsOptions) {
   const settings = currentSettings();
   const on = (id: FeatureId) => settings.features.includes(id);
 
@@ -106,6 +109,8 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
     void import('./forms/kitList.ts').then(({ mountKitList }) => mountKitList(kits, store));
   };
   showKits();
+
+  void wireLinks(root, linkDid);
 
   // Arriving from a switched-off feature's page: point at its switch.
   const target = window.location.hash ? root.querySelector<HTMLElement>(window.location.hash.replace(/[^#\w-]/g, '')) : null;

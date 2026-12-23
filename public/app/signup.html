@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="AT Drive: Docs: write documents that stay private, stored in a private space on your own AT Protocol account.">
+  <title>Create your account – AT Drive</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;1,400&family=Merriweather+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/pages/signup.js"></script>
+</head>
+<body class="app-shell">
+  <div id="app">
+    <main class="signin">
+      <div class="signin__card">
+        <a href="/" class="signin__home" aria-label="AT Drive home"><i class="fa-solid fa-hard-drive signin__logo" aria-hidden="true"></i></a>
+        <h1>Create your account</h1>
+        <p class="signin__lede">This makes a Coffee &amp; Code account: an Atmosphere account you can also use in other apps.</p>
+        <form class="signup__form" data-signup hidden>
+          <p>Email, from <span data-signup-provider></span>: <strong data-signup-email></strong></p>
+          <label>Display name <input name="displayName" required maxlength="64" autocomplete="name"></label>
+          <label>Handle <input name="handle" required minlength="3" maxlength="18" autocapitalize="none" spellcheck="false">
+            <span class="signup__hint">Followed by .coffeencode.cc. If it's taken, a number is added.</span></label>
+          <label>Password <input name="password" type="password" required minlength="8" maxlength="256" autocomplete="new-password">
+            <span class="signup__hint">You'll type it once more on the next screen.</span></label>
+          <label>Confirm password <input name="confirm" type="password" required autocomplete="new-password"></label>
+          <button type="submit" class="button button--primary">Create my account</button>
+        </form>
+        <p class="signin__error" data-signup-error role="alert"></p>
+        <p class="signin__note"><a href="/app/login">Cancel</a> · <a href="/legal/privacy">Privacy policy</a></p>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

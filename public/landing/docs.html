@@ -55,108 +55,210 @@
       </div>
       <p class="landing__fine">Part of <a href="/">AT Drive</a>. Free and open source. Sign in with Bluesky or any PDS.</p>
       <figure class="landing__shot">
-        <picture>
-              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Feditor-dark.png%3Fv%3D464e70772d" media="(prefers-color-scheme: dark)">
-              <source srcset="/screenshots/editor-dark.png" media="(prefers-color-scheme: dark)">
-              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Feditor-light.png%3Fv%3Dc37557f0dc">
-              <img src="/screenshots/editor-light.png" width="1280" height="800" alt="AT Docs: a document titled “Field notes” with headings, a bulleted list, a table and the formatting toolbar.">
-            </picture>
+        <div class="landing__video" data-video data-light="/videos/docs-tour-light.mp4?v=e62f437c5a" data-dark="/videos/docs-tour-dark.mp4?v=254723774f">
+          <picture>
+            <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-tour-dark.png%3Fv%3Def1ae9ef1a" media="(prefers-color-scheme: dark)">
+            <source srcset="/screenshots/docs-tour-dark.png" media="(prefers-color-scheme: dark)">
+            <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-tour-light.png%3Fv%3D41ca0568be">
+            <img src="/screenshots/docs-tour-light.png" width="1600" height="1000" alt="A silent video. A document called “Field notes” is written from a blank page: a title and a first line, then a sunset picture, a packing list with icons and a table of tides. A label shows it is private. Then its Share window opens, set to Restricted.">
+          </picture>
+        </div>
       </figure>
     </section>
 
     <section class="landing__section" id="features" aria-labelledby="features-title">
       <h2 id="features-title">Everything you expect from a word processor</h2>
-      <p class="landing__section-note">A closer look at AT Docs.</p>
+      <p class="landing__section-note">A closer look at AT Docs, one feature at a time.</p>
+      <nav class="landing__jump" aria-label="Features">
+        <a href="#write">Write</a>
+        <a href="#share">Share</a>
+        <a href="#organize">Stay organized</a>
+      </nav>
 
-      <article class="landing__showcase landing__showcase--flip reveal" id="templates">
-        <div class="landing__showcase-text">
-          <p class="landing__kicker"><i class="fa-solid fa-shapes" aria-hidden="true"></i> Templates <span class="beta-tag beta-tag--alpha">Alpha</span></p>
-          <h3>Don't start from a blank page</h3>
-          <p>Save any document as a private template, or start from a ready-made one for meeting notes, a project plan, a letter or a resume. Publish a template and share its link, so others can make their own documents from it. In alpha: turn it on in <a href="/app/settings">Settings</a>.</p>
-        </div>
-        <picture class="landing__showcase-shot">
-          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Ftemplates-dark.png%3Fv%3D465fb98edc" media="(prefers-color-scheme: dark)">
-          <source srcset="/screenshots/templates-dark.png" media="(prefers-color-scheme: dark)">
-          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Ftemplates-light.png%3Fv%3D6f9bdb5a8e">
-          <img src="/screenshots/templates-light.png" width="1100" height="720" loading="lazy" alt="The Documents tab with a row of templates above the documents: “Council update”, “Trip journal”, and starters for meeting notes and a project plan, each with a small preview of its page.">
-        </picture>
-      </article>
+      <section class="landing__group" id="write" aria-labelledby="write-title">
+        <h2 class="landing__group-title" id="write-title">Write</h2>
+        <article class="landing__showcase reveal" id="editor">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-pen-nib" aria-hidden="true"></i> A real editor</p>
+            <h3>Everything is one slash away</h3>
+            <p>Headings, lists, quotes, code, tables, images, math and more are all in one menu: type / and pick. Markdown shortcuts work as you type, too.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/docs-writing-light.mp4?v=bb84d716e3" data-dark="/videos/docs-writing-dark.mp4?v=712f220a2a">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-writing-dark.png%3Fv%3D55d558c0c3" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/docs-writing-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-writing-light.png%3Fv%3D7a6e6e6010">
+              <img src="/screenshots/docs-writing-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Someone types a slash in a document called “Field notes”, picks Table from the menu and fills in tide times, moving between cells with Tab. Then they type two number signs to start a heading and a dash to start a list.">
+            </picture>
+          </div>
+        </article>
 
-      <article class="landing__showcase reveal">
-        <div class="landing__showcase-text">
-          <p class="landing__kicker"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Version history</p>
-          <h3>Go back to any earlier draft</h3>
-          <p>AT Docs saves a version about every minute while you write. Name the ones that matter, look through any of them side by side with your work, and restore one with a click.</p>
-        </div>
-        <picture class="landing__showcase-shot">
-          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fhistory-dark.png%3Fv%3D16c51ca4ce" media="(prefers-color-scheme: dark)">
-          <source srcset="/screenshots/history-dark.png" media="(prefers-color-scheme: dark)">
-          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fhistory-light.png%3Fv%3D5568c6f67b">
-          <img src="/screenshots/history-light.png" width="1100" height="720" loading="lazy" alt="The version history panel beside a document, listing named versions like “Sent to the council” and autosaved ones by time.">
-        </picture>
-      </article>
+        <article class="landing__showcase landing__showcase--flip reveal" id="templates">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-shapes" aria-hidden="true"></i> Templates <span class="beta-tag beta-tag--alpha">Alpha</span></p>
+            <h3>Don't start from a blank page</h3>
+            <p>Save any document as a private template, or start from a ready-made one for meeting notes, a project plan, a letter or a resume. Publish a template and share its link, so others can make their own documents from it. In alpha: turn it on in <a href="/app/settings">Settings</a>.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/docs-templates-light.mp4?v=d574638b12" data-dark="/videos/docs-templates-dark.mp4?v=62e8a55f1a">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-templates-dark.png%3Fv%3D32efadc2a7" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/docs-templates-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-templates-light.png%3Fv%3D2f111d1750">
+              <img src="/screenshots/docs-templates-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Someone picks “Trip journal” from a row of templates. A new document opens with its blanks marked, and they fill in each one, moving on with Tab. Then they open the File menu and choose Save as template.">
+            </picture>
+          </div>
+        </article>
 
-      <article class="landing__showcase landing__showcase--flip reveal">
-        <div class="landing__showcase-text">
-          <p class="landing__kicker"><i class="fa-brands fa-bluesky" aria-hidden="true"></i> Made for the Atmosphere</p>
-          <h3>Bring Bluesky into your writing</h3>
-          <p>Mention people by their handle, embed Bluesky posts, and add link cards and website embeds. Your document knows where it lives.</p>
-        </div>
-        <picture class="landing__showcase-shot">
-          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fatmosphere-dark.png%3Fv%3D3578879226" media="(prefers-color-scheme: dark)">
-          <source srcset="/screenshots/atmosphere-dark.png" media="(prefers-color-scheme: dark)">
-          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fatmosphere-light.png%3Fv%3D0d7abe031d">
-          <img src="/screenshots/atmosphere-light.png" width="1100" height="720" loading="lazy" alt="A document in preview with an @mention, an embedded Bluesky post and a link card.">
-        </picture>
-      </article>
+        <article class="landing__showcase reveal" id="icons">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-icons" aria-hidden="true"></i> Icons <span class="beta-tag">Beta</span></p>
+            <h3>Put an icon anywhere in your text</h3>
+            <p>Type a colon and a name to find a Font Awesome icon, or browse them from the toolbar. Change its color and size, or turn and flip it. Turn icons on in <a href="/app/settings">Settings</a>.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/docs-icons-light.mp4?v=edda6e7d5c" data-dark="/videos/docs-icons-dark.mp4?v=eb88e464c9">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-icons-dark.png%3Fv%3Dcb3f6ab6dd" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/docs-icons-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-icons-light.png%3Fv%3De4048631c7">
+              <img src="/screenshots/docs-icons-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Someone adds icons to a packing list by typing a colon and a word: a mug for coffee, a map and shoe prints. They make the mug orange and larger.">
+            </picture>
+          </div>
+        </article>
 
-      <article class="landing__showcase reveal">
-        <div class="landing__showcase-text">
-          <p class="landing__kicker"><i class="fa-solid fa-file-export" aria-hidden="true"></i> Import and export</p>
-          <h3>Your words aren't stuck here</h3>
-          <p>Bring in Markdown or Word files. Download any document as a PDF, a Word file, Markdown or a standalone web page.</p>
-        </div>
-        <picture class="landing__showcase-shot">
-          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fexport-dark.png%3Fv%3Ddd2e17e7c6" media="(prefers-color-scheme: dark)">
-          <source srcset="/screenshots/export-dark.png" media="(prefers-color-scheme: dark)">
-          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fexport-light.png%3Fv%3D9409a16b7a">
-          <img src="/screenshots/export-light.png" width="960" height="640" loading="lazy" alt="The File menu open, with options to import Markdown or Word and download as PDF, Word, Markdown or a web page.">
-        </picture>
-      </article>
+        <article class="landing__showcase landing__showcase--flip reveal" id="spelling">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-spell-check" aria-hidden="true"></i> Spelling and grammar</p>
+            <h3>One dictionary, in every app</h3>
+            <p>The checker runs entirely in your browser. Words you add go into a personal dictionary in your own repo, which Coffee &amp; Code shares, so a word you teach one app is known in the other.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/docs-spelling-light.mp4?v=ff5b1cc579" data-dark="/videos/docs-spelling-dark.mp4?v=b6da076975">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-spelling-dark.png%3Fv%3D7bcbe55c2d" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/docs-spelling-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-spelling-light.png%3Fv%3D713d3ace09">
+              <img src="/screenshots/docs-spelling-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Two words in a document are underlined. Someone clicks “definately” and picks “definitely”, then clicks the place name “Skerrow” and adds it to the dictionary. Both underlines go away.">
+            </picture>
+          </div>
+        </article>
 
-      <article class="landing__showcase landing__showcase--flip reveal">
-        <div class="landing__showcase-text">
-          <p class="landing__kicker"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i> Folders and tags</p>
-          <h3>Keep every project in its place</h3>
-          <p>Group documents into folders, and folders inside folders. Add colored tags, then filter your list to just the ones you need. Folders and tags are saved in your private space too.</p>
-        </div>
-        <picture class="landing__showcase-shot">
-          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Forganize-dark.png%3Fv%3D205a7b3a58" media="(prefers-color-scheme: dark)">
-          <source srcset="/screenshots/organize-dark.png" media="(prefers-color-scheme: dark)">
-          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Forganize-light.png%3Fv%3Da2e6618e98">
-          <img src="/screenshots/organize-light.png" width="1100" height="720" loading="lazy" alt="The documents list with a row of tag filters, and each document showing its folder and colored tags like “Draft” and “Council”.">
-        </picture>
-      </article>
+        <article class="landing__showcase reveal" id="bluesky">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-brands fa-bluesky" aria-hidden="true"></i> Made for the Atmosphere</p>
+            <h3>Bring Bluesky into your writing</h3>
+            <p>Mention people by their handle, embed Bluesky posts, and add link cards and website embeds. Your document knows where it lives.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/docs-bluesky-light.mp4?v=9c919069cb" data-dark="/videos/docs-bluesky-dark.mp4?v=44560b9138">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-bluesky-dark.png%3Fv%3D5a8194b608" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/docs-bluesky-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-bluesky-light.png%3Fv%3D8927ff9352">
+              <img src="/screenshots/docs-bluesky-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Someone types an at sign and “sam”, and picks Sam Okafor from the list. Then they paste a link to a Bluesky post, and the post appears in the document with its picture of seals in the fog.">
+            </picture>
+          </div>
+        </article>
 
-      <article class="landing__showcase reveal">
-        <div class="landing__showcase-text">
-          <p class="landing__kicker"><i class="fa-solid fa-spell-check" aria-hidden="true"></i> Spelling and grammar</p>
-          <h3>One dictionary, in every app</h3>
-          <p>The checker runs entirely in your browser. Words you add go into a personal dictionary in your own repo, which Coffee &amp; Code shares, so a word you teach one app is known in the other.</p>
-        </div>
-        <picture class="landing__showcase-shot">
-          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdictionary-dark.png%3Fv%3D397eb616fb" media="(prefers-color-scheme: dark)">
-          <source srcset="/screenshots/dictionary-dark.png" media="(prefers-color-scheme: dark)">
-          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdictionary-light.png%3Fv%3D56105585b1">
-          <img src="/screenshots/dictionary-light.png" width="1100" height="720" loading="lazy" alt="A spelling suggestion card under the word “Eurosky”, with options to add it to the dictionary or ignore it.">
-        </picture>
-      </article>
+        <article class="landing__showcase landing__showcase--flip reveal" id="embeds">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-photo-film" aria-hidden="true"></i> Social embeds <span class="beta-tag">Beta</span></p>
+            <h3>Paste a link, get the post</h3>
+            <p>Links to YouTube, X, Facebook and Mastodon turn into the video or post itself. YouTube, X and Facebook load nothing until someone clicks. Turn social embeds on in <a href="/app/settings">Settings</a>.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/docs-embeds-light.mp4?v=377e94c98e" data-dark="/videos/docs-embeds-dark.mp4?v=6f237f4c6c">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-embeds-dark.png%3Fv%3Dbf3797bfd1" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/docs-embeds-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-embeds-light.png%3Fv%3D195e07bd22">
+              <img src="/screenshots/docs-embeds-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Someone pastes a YouTube link, which becomes a card with a Load video button. They press it and the video plays in the document. Then a Mastodon post appears below it.">
+            </picture>
+          </div>
+        </article>
+      </section>
 
-      <div class="landing__grid">
-        <article class="reveal"><i class="fa-solid fa-pen-nib" aria-hidden="true"></i><h3>A real editor</h3><p>Headings, lists, quotes, code, tables, images, math and a slash menu for everything else. Markdown shortcuts work as you type.</p></article>
-        <article class="reveal"><i class="fa-solid fa-link" aria-hidden="true"></i><h3>Share with a link <span class="beta-tag">Beta</span></h3><p>Turn on a public link for any document, with a QR code, downloads for readers, and comments if you allow them. Turn sharing on in <a href="/app/settings">Settings</a>.</p></article>
-        <article class="reveal"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><h3>Find your way around</h3><p>Search your documents, find and replace, an outline of your headings, word count and keyboard shortcuts.</p></article>
-      </div>
+      <section class="landing__group" id="share" aria-labelledby="share-title">
+        <h2 class="landing__group-title" id="share-title">Share</h2>
+        <article class="landing__showcase reveal" id="sharing">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-link" aria-hidden="true"></i> Sharing and comments <span class="beta-tag">Beta</span></p>
+            <h3>Private until you share it</h3>
+            <p>Turn on a public link for any document, with a QR code, downloads for readers, and comments if you allow them. Turn sharing on in <a href="/app/settings">Settings</a>.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/docs-sharing-light.mp4?v=b707b6d0b9" data-dark="/videos/docs-sharing-dark.mp4?v=13447828ec">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-sharing-dark.png%3Fv%3Defc87c1f71" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/docs-sharing-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-sharing-light.png%3Fv%3D8660705f88">
+              <img src="/screenshots/docs-sharing-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Someone opens the Share window, makes “Field notes” public, lets people comment and copies the link. A friend opens it, selects the words “wrong twice” and leaves a comment beside them.">
+            </picture>
+          </div>
+        </article>
+
+        <article class="landing__showcase landing__showcase--flip reveal" id="export">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-file-export" aria-hidden="true"></i> Import and export</p>
+            <h3>Your words aren't stuck here</h3>
+            <p>Bring in Markdown or Word files. Download any document as a PDF, a Word file, Markdown or a standalone web page.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/docs-importing-light.mp4?v=9441e21b9a" data-dark="/videos/docs-importing-dark.mp4?v=79e3a0d1b0">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-importing-dark.png%3Fv%3D70ba41fc38" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/docs-importing-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-importing-light.png%3Fv%3Db91a8c21c1">
+              <img src="/screenshots/docs-importing-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Someone imports a Markdown file from the File menu and it opens as a document. Then they download it as a Word file, Markdown, a web page and a PDF.">
+            </picture>
+          </div>
+        </article>
+      </section>
+
+      <section class="landing__group" id="organize" aria-labelledby="organize-title">
+        <h2 class="landing__group-title" id="organize-title">Stay organized</h2>
+        <article class="landing__showcase reveal" id="history">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Version history</p>
+            <h3>Go back to any earlier draft</h3>
+            <p>AT Docs saves a version about every minute while you write. Name the ones that matter, look through any of them side by side with your work, and restore one with a click.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/docs-history-light.mp4?v=472210997f" data-dark="/videos/docs-history-dark.mp4?v=662f4c5d7e">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-history-dark.png%3Fv%3D98f268a86b" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/docs-history-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-history-light.png%3Fv%3Db419a34e93">
+              <img src="/screenshots/docs-history-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. A document has lost most of its text. Someone opens the version history, looks at the version named “With the tide log” and restores it, and the text and table are back.">
+            </picture>
+          </div>
+        </article>
+
+        <article class="landing__showcase landing__showcase--flip reveal" id="folders">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i> Folders and tags</p>
+            <h3>Keep every project in its place</h3>
+            <p>Group documents into folders, and folders inside folders. Add colored tags, then filter your list to just the ones you need. Folders and tags are saved in your private space too.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/docs-folders-light.mp4?v=9207cd9b92" data-dark="/videos/docs-folders-dark.mp4?v=968b801c53">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-folders-dark.png%3Fv%3D4d4e53f4a0" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/docs-folders-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-folders-light.png%3Fv%3D959e28e730">
+              <img src="/screenshots/docs-folders-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. In a list of documents, someone moves “Field notes” to the Travel folder and gives it the tags Coast and Ideas. Then they press the Ideas tag, and the list shows only the three documents that have it.">
+            </picture>
+          </div>
+        </article>
+
+        <article class="landing__showcase reveal" id="find">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Find and outline</p>
+            <h3>Find your way around</h3>
+            <p>Search your documents, find and replace, an outline of your headings, word count and keyboard shortcuts.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/docs-finding-light.mp4?v=899cc67383" data-dark="/videos/docs-finding-dark.mp4?v=3141bd5702">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-finding-dark.png%3Fv%3De562e8c08f" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/docs-finding-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-finding-light.png%3Fv%3Dff1467bed0">
+              <img src="/screenshots/docs-finding-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Someone searches a document for “north steps” and changes all four to “harbor steps”. Then they open the outline and press Tide log to jump to that heading.">
+            </picture>
+          </div>
+        </article>
+      </section>
     </section>
 
     <section class="landing__section landing__also" aria-labelledby="also-title">

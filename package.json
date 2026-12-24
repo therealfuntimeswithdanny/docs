@@ -17,6 +17,7 @@
     "screenshots": "node scripts/screenshots.mjs",
     "og-images": "node scripts/og-images.mjs",
     "logic-video": "node scripts/logic-video.mjs",
+    "docs-videos": "node scripts/docs-videos.mjs",
     "image-urls": "node scripts/image-urls.mjs",
     "google-fonts": "node scripts/google-fonts.mjs",
     "fontawesome-hashes": "node scripts/fontawesome-hashes.mjs"

@@ -53,7 +53,8 @@ export const signIn = async (_h: string, returnTo = location.pathname, scope?: s
   location.assign('/app');
 };
 export const signOut = async () => {};
-export const loadProfile = async (did: string) => ({
+// 'fake-people' names people by their DID, for the site's videos.
+export const loadProfile = async (did: string) => JSON.parse(localStorage.getItem('fake-people') ?? '{}')[did] ?? ({
   handle: localStorage.getItem('fake-handle') ?? (did.includes('alice') ? 'alice.test' : 'bob.test'),
   displayName: did.includes('alice') ? 'Alice' : 'Bob',
 });

@@ -151,6 +151,18 @@ a { color: var(--accent); }
 .landing__section-note { color: var(--muted); margin: -40px 0 56px; text-align: center; }
 .landing__section-note--after { margin: 48px 0 0; }
 
+/* A page with many showcase rows: a jump menu, then the rows in groups. */
+.landing__jump { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: -24px 0 72px; }
+.landing__jump a { border: 1px solid var(--line-strong); border-radius: 999px; color: var(--accent); font: 600 15px/1 var(--ui-font); padding: 13px 20px; text-decoration: none; }
+.landing__jump a:hover { background: var(--paper-deep); border-color: var(--accent); }
+.landing__jump a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.landing__group { scroll-margin-top: 24px; }
+.landing__group-title { border-top: 1px solid var(--line); font: 600 clamp(24px, 2.8vw, 32px)/1.2 var(--heading-font); margin: 0 0 40px; padding-top: 28px; }
+.landing__group > :last-child { margin-bottom: 56px; }
+.landing__group:last-child > :last-child { margin-bottom: 0; }
+/* The video is the wide side whichever side it's on. */
+@media (min-width: 821px) { .landing__group .landing__showcase--flip { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); } }
+
 /* The Tools menu in the site nav: a native <details>. */
 .landing__tools { position: relative; }
 .landing__tools > summary { align-items: center; color: var(--ink); cursor: pointer; display: inline-flex; font-weight: 600; gap: 6px; list-style: none; user-select: none; }

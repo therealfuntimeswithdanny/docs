@@ -1,7 +1,7 @@
-// The video on the homepage and /forms, served by the Worker's own code from
-// public/: when it loads, plays and stops, and that it can be sent in parts.
+// The videos on the homepage, /forms and /docs, served by the Worker's own code
+// from public/: when they load, play and stop, and that they're sent in parts.
 
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 import app from '../../src/worker/index.ts';
@@ -131,6 +131,69 @@ await step('on a phone', async () => {
 await step('without scripts', async () => {
   const page = await visit('/forms', { javaScriptEnabled: false });
   ok(await page.locator('[data-video] img').isVisible() && !(await page.locator('.landing__video-button').count()), 'there is the picture');
+});
+// /docs has one for each feature.
+const boxes = (page) => page.locator('[data-video]').evaluateAll((all) => all.map((box) => {
+  const video = box.querySelector('video');
+  return { light: box.dataset.light, dark: box.dataset.dark, loaded: Boolean(video?.currentSrc), playing: Boolean(video && !video.paused), duration: video?.duration, still: box.querySelector('img').getAttribute('src') };
+}));
+const center = (page, index) => page.locator('[data-video]').nth(index).evaluate((box) => box.scrollIntoView({ block: 'center', behavior: 'instant' }));
+const plays = (page, index) => page.waitForFunction((at) => document.querySelectorAll('[data-video] video')[at].currentTime > 0.2, index).then(() => true, () => false);
+
+await step('every video on /docs', async () => {
+  const page = await visit('/docs');
+  const all = await boxes(page);
+  ok(all.length === 12, 'there are 12', String(all.length));
+  const wrong = [];
+  for (const { light, dark, still } of all) {
+    for (const file of [light, dark]) {
+      const { size } = await stat(join(PUBLIC, file.split('?')[0])).catch(() => ({ size: 0 }));
+      if (!size || size > 5 * 1024 * 1024 || !/\?v=\w{10}$/.test(file)) wrong.push(`${file} ${size}`);
+    }
+    for (const file of [still, still.replace('-light', '-dark')]) if (!(await stat(join(PUBLIC, file)).catch(() => undefined))) wrong.push(file);
+  }
+  ok(!wrong.length, 'each has a light and a dark file under 5 MB, by version, and stills', wrong.join());
+  await page.waitForTimeout(400);
+  ok((await boxes(page)).slice(2).every(({ loaded }) => !loaded), 'only what is on screen loads');
+  for (let index = 0; index < all.length; index += 1) {
+    await center(page, index);
+    const played = await plays(page, index);
+    const now = await boxes(page);
+    const { duration } = now[index];
+    ok(played && duration >= 9.9 && duration <= 15.1, `${all[index].light.split(/[?/]/)[2]} plays, 10 to 15 seconds`, String(duration));
+    ok(now.filter(({ playing }) => playing).length <= 2 && now.slice(index + 2).every(({ loaded }) => !loaded), 'with the ones off screen stopped', JSON.stringify(now.map(({ playing, loaded }) => [playing, loaded])));
+  }
+  ok(sent.every(({ status }) => status === 206 || status === 200), 'all of them are there', JSON.stringify(sent.filter(({ status }) => status >= 400)));
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForFunction(() => /docs-finding-dark/.test([...document.querySelectorAll('[data-video] video')].at(-1).currentSrc));
+  ok(await plays(page, all.length - 1), 'and in dark, the dark ones');
+  for (const [name, id] of [['Write', 'write'], ['Share', 'share'], ['Stay organized', 'organize']]) {
+    await page.locator('.landing__jump a', { hasText: name }).click();
+    const top = await page.locator(`#${id}-title`).evaluate((heading) => heading.getBoundingClientRect().top);
+    ok(top >= 0 && top < 200, `the menu jumps to ${name}`, String(top));
+  }
+  ok(!page.problems.length, 'no errors', page.problems.join());
+  // Its last requests would count as the next page's.
+  await page.context().close();
+});
+
+await step('/docs with less motion', async () => {
+  const page = await visit('/docs', { reducedMotion: 'reduce' });
+  for (const index of [0, 5, 11]) await center(page, index);
+  await page.waitForTimeout(400);
+  ok(!sent.length && await page.locator('.landing__video-button[aria-label="Play video"]').count() === 12, 'stills with play buttons, and nothing loaded', JSON.stringify(sent));
+  ok(await page.locator('[data-video] img').last().evaluate((image) => image.complete && image.naturalWidth >= 1600), 'the stills are there');
+});
+
+await step('/docs on a phone', async () => {
+  const page = await visit('/docs', { viewport: { width: 375, height: 760 } });
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing runs off the side');
+  await center(page, 3);
+  ok(await plays(page, 3), 'it plays');
+  const [box, button] = await Promise.all(['[data-video]', '.landing__video-button'].map((selector) => page.locator(selector).nth(3).boundingBox()));
+  // A caption is at most 1120 wide, in the middle of 1600 (film.mjs checks).
+  ok(Math.abs(box.width / box.height - 1.6) < 0.02 && button.x > box.x + box.width * (1360 / 1600), 'with its button clear of the captions', JSON.stringify([box, button]));
+  await shot(page, 'v5-docs-phone');
 });
 server.close();
 await finish();

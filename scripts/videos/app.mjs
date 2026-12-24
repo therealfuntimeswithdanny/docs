@@ -1,0 +1,122 @@
+// The real app, opened for the videos: the browser tests' pretend PDS filled
+// with Maya's trip, and stand-ins for the other services her document uses.
+
+import { ALICE, BOB, db, key, open, origin } from '../../test/browser/harness.mjs';
+import { blueskyPost, mastodonPost, MAYA, PICTURES, png, SAM, videoPlayer, WARDEN } from './coast.mjs';
+import { WINDOW } from './film.mjs';
+
+export { ALICE, BOB, db, key, origin };
+const N = 'cc.coffeencode.docs.';
+export const COLLECTIONS = { document: `${N}document`, folder: `${N}folder`, tag: `${N}tag`, version: `${N}version`, template: `${N}template`, share: `${N}share`, comment: `${N}comment`, settings: `${N}settings` };
+export const PEOPLE = { [ALICE]: { did: ALICE, ...MAYA }, [BOB]: { did: BOB, ...SAM } };
+const COAST = 'did:plc:northstepsnorthstepsnorth';
+export const LINKS = {
+  bluesky: `https://bsky.app/profile/${WARDEN.handle}/post/3lcoastwatch2k`,
+  mastodon: 'https://coast.example/@sam/113650000000000001',
+  youtube: 'https://www.youtube.com/watch?v=c0astwalk01',
+};
+
+// --- What's in the documents, as they're stored ---
+const bytes = (text) => new TextEncoder().encode(text).length;
+// **bold**, _italic_ and :name: icons.
+const rich = (source) => {
+  let plaintext = '';
+  const facets = [];
+  for (const part of source.split(/(\*\*[^*]+\*\*|_[^_]+_|:[a-z-]+:)/).filter(Boolean)) {
+    const [mark, text] = part.startsWith('**') ? ['bold', part.slice(2, -2)] : part.startsWith('_') ? ['italic', part.slice(1, -1)] : [part.startsWith(':') && 'icon', part];
+    const byteStart = bytes(plaintext);
+    plaintext += text;
+    if (!mark) continue;
+    const feature = mark === 'icon' ? { $type: `${N}icon`, name: text.slice(1, -1), style: 'solid', color: ICON_COLORS[text.slice(1, -1)] } : { $type: `pub.leaflet.richtext.facet#${mark}` };
+    facets.push({ index: { byteStart, byteEnd: bytes(plaintext) }, features: [feature] });
+  }
+  return { plaintext, ...(facets.length ? { facets } : {}) };
+};
+const ICON_COLORS = { 'mug-hot': '#b45309', 'shoe-prints': '#1a73e8', map: '#188038' };
+export const p = (source) => ({ block: { $type: 'pub.leaflet.blocks.text', ...rich(source) } });
+export const h = (plaintext, level = 2) => ({ block: { $type: 'pub.leaflet.blocks.header', level, plaintext } });
+export const ul = (...sources) => ({ block: { $type: 'pub.leaflet.blocks.unorderedList', children: sources.map((source) => ({ content: { $type: 'pub.leaflet.blocks.text', ...rich(source) } })) } });
+export const table = (...rows) => ({ block: { $type: 'pub.leaflet.blocks.table', rows: rows.map((cells) => ({ cells: cells.map(rich) })), headerRow: true, borders: true, style: 'default' } });
+export const picture = (blob, alt) => ({ block: { $type: 'pub.leaflet.blocks.image', image: blob, alt, aspectRatio: { width: 1200, height: 675 } } });
+export const leaflet = (title, ...blocks) => ({ $type: 'pub.leaflet.document', author: ALICE, title, pages: [{ $type: 'pub.leaflet.pages.linearDocument', blocks }] });
+
+export const TIDES = table(['Day', 'Low tide', 'Notes'], ['Friday', '06:42', 'Rock pools by the north steps'], ['Saturday', '07:31', 'Fog until ten, seals at the point'], ['Sunday', '08:15', 'Southern cove, best of the trip']);
+export const BRING = ['Waterproof boots, not the trail runners', 'A paper map of the headland paths', 'Twice as much coffee as seems reasonable'];
+export const INTRO = 'Three days on the coast, written up while they’re still fresh. The tide tables were _wrong twice_, which turned out to be the best part.';
+export const fieldNotes = (extra = {}) => leaflet('Field notes',
+  p(INTRO),
+  ...(extra.picture ? [picture(extra.picture, 'The southern cove at sunset')] : []),
+  h('What to bring next time'), ul(...(extra.bring ?? BRING)),
+  h('Tide log'), TIDES,
+  h('Next time'), p('Start at the north steps and finish at the southern cove. Leave by six, and stay for the sunset.'));
+
+// Pastes as someone would, from the clipboard.
+export const paste = async (page, text) => {
+  await page.evaluate((copied) => navigator.clipboard.writeText(copied), text);
+  await page.keyboard.press('Meta+V');
+};
+export const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+export const NOTES = '3lfieldnotesa';
+
+// Empties the pretend PDS and puts back what every video starts from.
+export async function begin(browser, scheme) {
+  db.blobs = new Map();
+  for (const records of [db.space, db.repo, db.questions]) records.clear();
+  for (const did of [ALICE, BOB]) db.space.set(key(did, COLLECTIONS.settings, 'self'), { $type: COLLECTIONS.settings, theme: scheme, features: ['docSharing', 'icons', 'socialEmbeds', 'templates'], updatedAt: minutesAgo(0) });
+  const blobs = {};
+  for (const name of Object.keys(PICTURES)) {
+    const sent = await fetch(`${origin}/fake/xrpc/com.atproto.repo.uploadBlob`, { method: 'POST', headers: { 'content-type': 'image/png', 'x-as': ALICE }, body: await png(browser, PICTURES[name], 1.25) });
+    blobs[name] = (await sent.json()).blob;
+  }
+  return blobs;
+}
+export const put = (kind, rkey, record, did = ALICE) => db.space.set(key(did, COLLECTIONS[kind], rkey), { $type: COLLECTIONS[kind], createdAt: minutesAgo(3000), updatedAt: minutesAgo(5), ...record });
+export const putDocument = (rkey, document, more = {}) => put('document', rkey, { title: document.title, document, ...more });
+
+const json = (route, body) => route.fulfill({ headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, json: body });
+const html = (route, body) => route.fulfill({ contentType: 'text/html', body });
+
+// One person's browser, on one page of the app.
+export async function visit(did, path, scheme, { spelling = false, sharp = 3, size = WINDOW } = {}) {
+  const page = await open(did, { viewport: size, deviceScaleFactor: sharp, colorScheme: scheme, spelling, timezoneId: 'UTC', locale: 'en-US' });
+  await page.addInitScript((people) => localStorage.setItem('fake-people', people), JSON.stringify(PEOPLE));
+  const dark = scheme === 'dark';
+  await page.route(/https:\/\/(kit|ka-f|api)\.fontawesome\.com\//, (route) => route.continue());
+  await page.route('https://public.api.bsky.app/**', (route) => {
+    const url = new URL(route.request().url());
+    // Pictures come the way Bluesky gives them, and load through atCDN below.
+    const profiles = [...Object.values(PEOPLE), { did: COAST, ...WARDEN }].map((one) => ({ ...one, avatar: `https://cdn.bsky.app/img/avatar/plain/${one.did}/face@jpeg` }));
+    if (url.pathname.endsWith('searchActorsTypeahead')) {
+      const typed = url.searchParams.get('q').toLowerCase();
+      return json(route, { actors: profiles.filter(({ handle, displayName }) => `${handle} ${displayName}`.toLowerCase().split(/[\s.]/).some((word) => word.startsWith(typed))) });
+    }
+    if (url.pathname.endsWith('getProfiles')) return json(route, { profiles: profiles.filter((one) => url.searchParams.getAll('actors').includes(one.did)) });
+    if (url.pathname.endsWith('getProfile')) return json(route, profiles.find((one) => [one.did, one.handle].includes(url.searchParams.get('actor'))));
+    return json(route, { posts: url.searchParams.getAll('uris').map((uri) => ({ uri, cid: 'bafyreicoastwatch' })) });
+  });
+  await page.route('https://cdn.coffeencode.cc/img/avatar/**', (route) => {
+    const { avatar } = [...Object.values(PEOPLE), { did: COAST, ...WARDEN }].find((one) => route.request().url().includes(one.did));
+    return route.fulfill({ contentType: 'image/svg+xml', body: decodeURIComponent(avatar.slice(avatar.indexOf(',') + 1)) });
+  });
+  await page.route('https://embed.bsky.app/**', (route) => html(route, blueskyPost(dark)));
+  await page.route('https://coast.example/**', (route) => (route.request().url().includes('oembed') ? json(route, { type: 'rich', html: '<iframe class="mastodon-embed"></iframe>' }) : html(route, mastodonPost(dark))));
+  await page.route(/https:\/\/www\.youtube(-nocookie)?\.com\//, (route) => html(route, videoPlayer()));
+  await page.route('https://constellation.microcosm.blue/**', (route) => json(route, { records: [] }));
+  await page.route('**/fake/xrpc/com.atproto.repo.createRecord', (route) => {
+    const { collection, record } = route.request().postDataJSON();
+    db.repo.set(key(did, collection, '3lcommentaaaa'), record);
+    return json(route, { uri: `at://${did}/${collection}/3lcommentaaaa`, cid: 'bafyreicomment' });
+  });
+  await page.goto(origin + path);
+  // A steady cursor in the text, thick enough to see, and nothing that
+  // depends on when it was photographed.
+  await page.addStyleTag({ content: '* { caret-animation: manual; } .ProseMirror, input, textarea { caret-color: #1a73e8; } ::-webkit-scrollbar { display: none; }' });
+  await page.evaluate(() => document.fonts.ready);
+  return page;
+}
+export const openDocument = async (scheme, rkey = NOTES, options) => {
+  const page = await visit(ALICE, `/app/document/${rkey}`, scheme, options);
+  await page.waitForSelector('.doc-page__editor');
+  await page.waitForTimeout(700);
+  return page;
+};

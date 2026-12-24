@@ -29,7 +29,8 @@ const securityHeaders = (headers: Headers) => {
   if (headers.get('Content-Type')?.includes('text/html')) {
     headers.set('Content-Security-Policy', [
       "default-src 'self'",
-      "script-src 'self' 'wasm-unsafe-eval'",
+      // Cloudflare Web Analytics, whose script Cloudflare adds to each page.
+      "script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com",
       "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com",
       "img-src 'self' blob: data: https:",

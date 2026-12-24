@@ -879,7 +879,7 @@ body.is-shared-sheet { overflow: hidden; }
 .shared-sheet__cell span { align-items: center; display: flex; padding: 0 10px; }
 .shared-sheet__cell [data-shared-cell-name] { border-right: 1px solid var(--line); font-weight: 600; justify-content: center; width: 90px; }
 .shared-sheet__cell [data-shared-cell-value] { color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shared-sheet.is-og .shared-bar__actions, .shared-sheet.is-og .shared-sheet__cell { display: none; }
+.shared-sheet.is-og .shared-bar__actions, .shared-sheet.is-og .shared-sheet__cell, .shared-sheet.is-og [data-shared-report] { display: none; }
 
 @media (max-width: 899px) {
   .sheet-editor.has-side .sheet-body.doc-workspace { right: 0; }

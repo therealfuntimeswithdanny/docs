@@ -14,29 +14,40 @@
 </head>
 <body class="landing">
   <header class="landing__nav">
-    <a class="landing__brand" href="/"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> AT Drive: Docs</a>
+    <a class="landing__brand" href="/"><i class="fa-solid fa-hard-drive" aria-hidden="true"></i> AT Drive</a>
     <nav aria-label="Site">
       <details class="landing__tools">
-        <summary>Tools <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></summary>
+        <summary>AT Suite<i class="fa-solid fa-chevron-down" aria-hidden="true"></i></summary>
         <ul class="landing__tools-menu">
-          <li><a href="/docs" aria-current="page"><i class="fa-solid fa-file-lines" aria-hidden="true"></i><span><strong>AT Docs</strong><small>Write and export documents</small></span></a></li>
+          <li><a href="/docs"><i class="fa-solid fa-file-lines" aria-hidden="true"></i><span><strong>AT Docs</strong><small>Write and export documents</small></span></a></li>
           <li><a href="/sheets"><i class="fa-solid fa-table-cells" aria-hidden="true"></i><span><strong>AT Sheets</strong> <span class="beta-tag beta-tag--alpha">Alpha</span><small>Formulas, CSV and Excel</small></span></a></li>
           <li><a href="/forms"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i><span><strong>AT Forms</strong> <span class="beta-tag">Beta</span><small>Collect answers privately</small></span></a></li>
         </ul>
       </details>
-      <a href="/legal/privacy" aria-current="page">Privacy</a>
-      <a href="https://github.com/therealfuntimeswithdanny/docs">GitHub</a>
-      <a class="button button--primary" href="/app">Open AT Drive: Docs</a>
+      <a href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener">Feedback</a>
+      <a href="https://github.com/therealfuntimeswithdanny/docs">Source</a>
+      <a class="button button--primary" href="/app">Login</a>
     </nav>
   </header>
 
   <main class="legal">
     <h1>Privacy policy</h1>
-    <p class="legal__updated">Last updated December 23, 2026</p>
+    <p class="legal__updated">Last updated December 24, 2026</p>
 
-    <p class="legal__summary">AT Drive: Docs is a document editor at docs.coffeencode.cc. The short version: your documents are saved to a private space on your own AT Protocol account (your PDS), not on our servers. Our server delivers the app and stores nothing about what you write, except a preview image of any document or template you choose to share publicly. About you, it keeps only what's needed if you use Google or GitHub to sign in (see below). We don't use analytics, ads or tracking. Posts embedded from X, Facebook or YouTube, which may track you, load only if you click them.</p>
+    <p class="legal__summary">AT Drive: Docs is a document editor at docs.coffeencode.cc. The short version: your documents are saved to a private space on your own AT Protocol account (your PDS), not on our servers. Our server delivers the app and stores nothing about what you write, except a preview image of any document or template you choose to share publicly. About you, it keeps only what's needed if you use Google or GitHub to sign in (see below). We use Cloudflare Web Analytics to count page views and see how fast pages load. We don't use ads. Posts embedded from X, Facebook or YouTube, which may track you, load only if you click them.</p>
 
-    <h2>What AT Drive: Docs stores, and where</h2>
+    <nav class="legal__contents" aria-label="On this page">
+      <ul>
+        <li><a href="#what-at-drive-docs-stores-and-where">What AT Drive: Docs stores, and where</a></li>
+        <li><a href="#other-services-your-browser-talks-to">Other services your browser talks to</a></li>
+        <li><a href="#cookies-and-logs">Cookies and logs</a></li>
+        <li><a href="#analytics">Analytics</a></li>
+        <li><a href="#removing-your-data">Removing your data</a></li>
+        <li><a href="#open-source">Open source</a></li>
+      </ul>
+    </nav>
+
+    <h2 id="what-at-drive-docs-stores-and-where">What AT Drive: Docs stores, and where</h2>
     <h3>On your PDS</h3>
     <p>When you first sign in, AT Drive: Docs creates a private space on your account using <a href="https://atproto.com/guides/spaces">atproto Spaces</a>. It stores these there:</p>
     <ul>
@@ -80,10 +91,10 @@
     <p>If you <strong>create a Coffee &amp; Code account</strong> this way, the handle, password and display name you choose pass through our server to the account server (account.coffeencode.cc), which also gets your email address. We don't keep your password. While you fill in the form, your Google or GitHub details are held for up to 15 minutes. To limit abuse of sign-up and invite codes, we keep a scrambled form of your IP address with a count, for up to two hours.</p>
     <p>The one exception is shared documents and published templates. When a shared link is opened or unfurled (for example in a Bluesky post), our server reads the public record from your PDS to add its title and first two lines (or a template's description) to the page's link preview. It also uses Cloudflare Browser Run to take a screenshot of the shared page, and stores that image in Cloudflare R2 so it doesn't have to be taken again. A new image replaces the old one when the document changes, and the image is deleted when you stop sharing or delete the document. Templates work the same way.</p>
 
-    <h2>Other services your browser talks to</h2>
+    <h2 id="other-services-your-browser-talks-to">Other services your browser talks to</h2>
     <p>Using AT Drive: Docs means your browser makes requests to these services. Each one receives your IP address and the usual browser details, and handles them under its own privacy policy.</p>
     <ul>
-      <li><strong>Cloudflare</strong> hosts docs.coffeencode.cc and the Font Awesome icons (from cdnjs.cloudflare.com).</li>
+      <li><strong>Cloudflare</strong> hosts docs.coffeencode.cc and the Font Awesome icons (from cdnjs.cloudflare.com). It also provides our <a href="#analytics">analytics</a>.</li>
       <li><strong>Google Fonts</strong> serves the Merriweather Sans and Lato typefaces, and any Google font used in a spreadsheet or a form (also to people you share it with, and people who answer the form) or previewed when you search for one or open a form's Design panel.</li>
       <li><strong>Google and GitHub</strong>, only if you choose their buttons, and <strong>Coffee &amp; Code's invite service</strong> (invite-code.coffeencode.cc), which our server asks for a code when you create an account.</li>
       <li><strong>Your PDS</strong>, wherever it's hosted, handles sign-in and stores your documents.</li>
@@ -99,13 +110,16 @@
       <li><strong>Websites you embed or link to.</strong> If you add a website embed, or an image by its web address, your browser loads it from that site.</li>
     </ul>
 
-    <h2>Cookies and logs</h2>
-    <p>AT Drive: Docs sets cookies only while you sign in with Google or GitHub, create an account that way, or link one. They expire within 15 minutes. It doesn't use analytics, advertising or tracking of any kind. Embedded posts and websites come from other services, which may (see above). We don't keep logs of your activity. Cloudflare, as our host, processes the requests that reach the site (including IP addresses) to deliver it and protect it from abuse, as described in <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>.</p>
+    <h2 id="cookies-and-logs">Cookies and logs</h2>
+    <p>AT Drive: Docs sets cookies only while you sign in with Google or GitHub, create an account that way, or link one. They expire within 15 minutes. It doesn't use advertising. Embedded posts and websites come from other services, which may (see above). We don't keep our own logs of your activity. Cloudflare, as our host, processes the requests that reach the site (including IP addresses) to deliver it and protect it from abuse, as described in <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>.</p>
 
-    <h2>Removing your data</h2>
+    <h2 id="analytics">Analytics</h2>
+    <p>We use <a href="https://developers.cloudflare.com/web-analytics/">Cloudflare Web Analytics</a> to see which pages are visited and how fast they load. It runs on the whole site, including the app, shared links and forms. Your browser loads its script from static.cloudflareinsights.com and reports the address path of the page, where you came from, your country, browser, operating system and device type, and how long the page took to load. A path can contain a file's ID and, for shared links and forms, the owner's account ID (DID). The text of your documents, spreadsheets and forms is not part of the report. Cloudflare says it does not log the part of an address after <code>?</code>. Many ad blockers stop it.</p>
+
+    <h2 id="removing-your-data">Removing your data</h2>
     <p>Delete a document from the document list and AT Drive: Docs removes it and its saved versions from your space, and its public copy if you shared it. Because everything lives on your own account, you stay in control of it: moving or deleting your account with your PDS host takes your AT Drive: Docs data with it. The exception is the record linking a Google or GitHub account to yours, described above.</p>
 
-    <h2>Open source</h2>
+    <h2 id="open-source">Open source</h2>
     <p>AT Drive: Docs is <a href="https://github.com/therealfuntimeswithdanny/docs">open source</a>, so you can check exactly what it stores and where it sends requests.</p>
   </main>
 

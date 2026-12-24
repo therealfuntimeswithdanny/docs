@@ -471,7 +471,7 @@ export async function make(name, scheme, film, stills) {
     await page.setContent('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:wght@700&family=Merriweather+Sans:wght@600&display=block"><p style="font: 600 58px Merriweather Sans">.</p><p style="font: 700 30px Lato">.</p>');
     await page.evaluate(() => Promise.all([document.fonts.load('600 58px "Merriweather Sans"'), document.fonts.load('700 30px Lato')]));
     const widest = await page.evaluate(`(() => { const { draw, widest } = (${stage})(${JSON.stringify({ film: plain, scheme, size: SIZE })}); window.draw = draw; return widest; })()`);
-    // Any wider and the pause button would cover it on a phone.
+    // Keeps captions clear of the edges.
     if (widest.width > 1120) throw new Error(`“${widest.text}” is ${Math.round(widest.width)} wide; a caption can be 1120`);
     const draw = async (time, file) => writeFile(file, Buffer.from(await page.evaluate((at) => window.draw(at), time), 'base64'));
     const poster = join(root, `public/screenshots/docs-${name}-${scheme}.png`);

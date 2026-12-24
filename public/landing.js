@@ -30,9 +30,9 @@ for (const menu of menus) {
 }
 
 // A short silent video that explains itself. It plays while it's on screen,
-// over and over, and a button stops it. Someone who asked for less motion, or
-// to save data, sees a still picture with a play button instead, and so does
-// anyone whose browser won't start it. Nothing is loaded until it's to play.
+// over and over. Someone who asked for less motion, or to save data, sees a
+// still picture with a play button instead, and so does anyone whose browser
+// won't start it. Nothing is loaded until it's to play.
 const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const darkScheme = matchMedia('(prefers-color-scheme: dark)');
 
@@ -47,7 +47,9 @@ for (const box of document.querySelectorAll('[data-video]')) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'landing__video-button';
+  button.setAttribute('aria-label', 'Play video');
   const icon = document.createElement('i');
+  icon.className = 'fa-solid fa-play';
   icon.setAttribute('aria-hidden', 'true');
   button.append(icon);
 
@@ -58,12 +60,8 @@ for (const box of document.querySelectorAll('[data-video]')) {
   const wanted = () => chosen ?? !(lessMotion.matches || navigator.connection?.saveData);
   const source = () => (darkScheme.matches ? box.dataset.dark : box.dataset.light);
 
-  const show = () => {
-    const playing = wanted();
-    button.setAttribute('aria-label', playing ? 'Pause video' : 'Play video');
-    icon.className = `fa-solid ${playing ? 'fa-pause' : 'fa-play'}`;
-    box.classList.toggle('is-waiting', !playing && !box.classList.contains('has-played'));
-  };
+  // The button is only for starting it.
+  const show = () => { button.hidden = wanted(); };
   const update = () => {
     show();
     if (!wanted() || !onScreen) { video.pause(); return; }
@@ -75,8 +73,8 @@ for (const box of document.querySelectorAll('[data-video]')) {
       show();
     });
   };
-  video.addEventListener('playing', () => { box.classList.add('has-played'); show(); });
-  button.addEventListener('click', () => { chosen = !wanted(); onScreen = true; update(); });
+  video.addEventListener('playing', () => { box.classList.add('has-played'); });
+  button.addEventListener('click', () => { chosen = true; onScreen = true; update(); });
   lessMotion.addEventListener('change', update);
   darkScheme.addEventListener('change', () => {
     // The other video has yet to load, so the picture shows until it has.

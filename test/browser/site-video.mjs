@@ -63,7 +63,6 @@ const moves = async (page) => {
   return (await video(page)).currentTime > before;
 };
 const see = (page) => page.locator('[data-video]').evaluate((box) => box.scrollIntoView({ block: 'center', behavior: 'instant' }));
-const label = (page) => page.getAttribute('.landing__video-button', 'aria-label');
 
 for (const path of ['/forms', '/']) {
   await step(`on ${path}`, async () => {
@@ -76,17 +75,7 @@ for (const path of ['/forms', '/']) {
     ok(/logic-light\.mp4\?v=\w{10}$/.test(currentSrc) && duration > 15 && duration < 25 && loop, 'the light one, about 20 seconds, over and over', JSON.stringify([currentSrc, duration, loop]));
     ok(sent.some(({ status, range }) => range && status === 206) && sent.every(({ status }) => status === 206 || status === 200), 'sent in parts', JSON.stringify(sent));
     await shot(page, `v1-site${path === '/' ? '-home' : '-forms'}`);
-    ok((await label(page)) === 'Pause video', 'with a pause button');
-    await page.focus('.landing__video-button');
-    await page.keyboard.press('Enter');
-    ok((await video(page)).paused && (await label(page)) === 'Play video', 'which works from the keyboard');
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await page.waitForTimeout(300);
-    await see(page);
-    await page.waitForTimeout(400);
-    ok((await video(page)).paused, 'once paused it stays paused');
-    await page.click('.landing__video-button');
-    ok(await moves(page), 'until it is played again');
+    ok(await page.locator('.landing__video-button').isHidden(), 'with no button over it');
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.waitForFunction(() => document.querySelector('[data-video] video').paused);
     await see(page);
@@ -106,13 +95,14 @@ await step('less motion', async () => {
   const page = await visit('/forms', { reducedMotion: 'reduce' });
   await see(page);
   await page.waitForTimeout(500);
-  ok(!sent.length && (await label(page)) === 'Play video' && await page.locator('[data-video] img').evaluate((image) => image.naturalWidth > 1000), 'a still picture, with nothing loaded');
+  ok(!sent.length && await page.getAttribute('.landing__video-button', 'aria-label') === 'Play video' && await page.locator('[data-video] img').evaluate((image) => image.naturalWidth > 1000), 'a still picture, with nothing loaded');
   const [box, button] = await Promise.all(['[data-video]', '.landing__video-button'].map((selector) => page.locator(selector).boundingBox()));
   ok(Math.abs(box.x + box.width / 2 - button.x - button.width / 2) < 2 && button.width >= 60, 'and a big play button in the middle');
   await shot(page, 'v3-still');
-  await page.click('.landing__video-button');
-  ok(await moves(page), 'which plays it');
-  ok((await page.locator('.landing__video-button').boundingBox()).width < 60, 'and gets out of the way');
+  await page.focus('.landing__video-button');
+  await page.keyboard.press('Enter');
+  ok(await moves(page), 'which plays it, from the keyboard too');
+  ok(await page.locator('.landing__video-button').isHidden(), 'and then goes away');
 });
 
 await step('on a phone', async () => {
@@ -123,9 +113,8 @@ await step('on a phone', async () => {
   await page.waitForTimeout(500);
   await shot(page, 'v4-phone');
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing runs off the side');
-  const [box, button] = await Promise.all(['[data-video]', '.landing__video-button'].map((selector) => page.locator(selector).boundingBox()));
-  // The longest caption ends 1040 of 1280 across.
-  ok(Math.abs(box.width / box.height - 1.6) < 0.02 && button.x > box.x + box.width * (1040 / 1280), 'the whole video shows, with its button clear of the captions', JSON.stringify([box, button]));
+  const box = await page.locator('[data-video]').boundingBox();
+  ok(Math.abs(box.width / box.height - 1.6) < 0.02 && await page.locator('.landing__video-button').isHidden(), 'the whole video shows, with nothing over it', JSON.stringify(box));
 });
 
 await step('without scripts', async () => {
@@ -190,9 +179,8 @@ await step('/docs on a phone', async () => {
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing runs off the side');
   await center(page, 3);
   ok(await plays(page, 3), 'it plays');
-  const [box, button] = await Promise.all(['[data-video]', '.landing__video-button'].map((selector) => page.locator(selector).nth(3).boundingBox()));
-  // A caption is at most 1120 wide, in the middle of 1600 (film.mjs checks).
-  ok(Math.abs(box.width / box.height - 1.6) < 0.02 && button.x > box.x + box.width * (1360 / 1600), 'with its button clear of the captions', JSON.stringify([box, button]));
+  const box = await page.locator('[data-video]').nth(3).boundingBox();
+  ok(Math.abs(box.width / box.height - 1.6) < 0.02 && await page.locator('.landing__video-button').nth(3).isHidden(), 'with nothing over it', JSON.stringify(box));
   await shot(page, 'v5-docs-phone');
 });
 server.close();

@@ -237,13 +237,21 @@ export class FormSpaces {
   // The signed-in person's own responses to a form, from their own repo.
   async ownResponses(authority: string, rkey: string): Promise<FormResponse[]> {
     const space = this.responses(authority, rkey);
+    const found: FormResponse[] = [];
+    const seen = new Set<string>();
+    let cursor: string | undefined;
     try {
-      const response = await space.listRecords({ collection: RESPONSE_COLLECTION as Nsid, limit: 100 } as Parameters<typeof space.listRecords>[0]);
-      const body = response.body as { records?: Array<{ rkey?: string; uri?: string; value?: unknown }> };
-      return (body.records || []).flatMap((record) => {
-        const key = typeof record.rkey === 'string' ? record.rkey : typeof record.uri === 'string' ? record.uri.split('/').pop() : undefined;
-        return key && record.value && typeof record.value === 'object' ? [responseFrom(this.did, key, record.value as Record<string, unknown>)] : [];
-      });
+      do {
+        const response = await space.listRecords({ collection: RESPONSE_COLLECTION as Nsid, limit: 100, ...(cursor ? { cursor } : {}) } as Parameters<typeof space.listRecords>[0]);
+        const body = response.body as { records?: Array<{ rkey?: string; uri?: string; value?: unknown }>; cursor?: string };
+        for (const record of body.records || []) {
+          const key = typeof record.rkey === 'string' ? record.rkey : typeof record.uri === 'string' ? record.uri.split('/').pop() : undefined;
+          if (key && record.value && typeof record.value === 'object') found.push(responseFrom(this.did, key, record.value as Record<string, unknown>));
+        }
+        cursor = body.cursor && !seen.has(body.cursor) && body.records?.length ? body.cursor : undefined;
+        if (cursor) seen.add(cursor);
+      } while (cursor);
+      return found;
     } catch (error) {
       // Nothing written yet.
       if (isNotFound(error) || /RepoNotFound|SpaceNotFound/i.test(errorText(error))) return [];

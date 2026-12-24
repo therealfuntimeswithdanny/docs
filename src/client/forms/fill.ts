@@ -4,7 +4,7 @@ import { endingBody, endingHeading } from './endingView.ts';
 import { type Ending, LOGIC_MAX, type LinkValue, type Outcome } from './logic.ts';
 import { celebrate, showFooter, showHeader } from './lookView.ts';
 import {
-  answerError, fileAccept, fileKindOf, fileKindsText, isQuestion, type Answer, type AnswerFile, type FormItem, type FormSettings,
+  answerError, fileAccept, fileKindOf, fileKindsText, fittingAnswer, isQuestion, offeredOptions, type Answer, type AnswerFile, type FormItem, type FormSettings,
 } from './model.ts';
 import { itemName, nextFrom, outcomeOf, pageName, planOf, scoreName, scoreText, targetText, walk, whenText } from './walk.ts';
 
@@ -37,6 +37,8 @@ export type FillOptions = {
   unsavedNote?: string;
   // Told when such an ending is shown.
   onUnsent?: () => void;
+  // Told whenever an answer changes. Chosen files are in the answers as Files.
+  onChange?: (answers: Map<string, Answer>) => void;
   // Trying the form out: this is said on its endings, and nothing is sent.
   tryOut?: string;
   // Says what happens next and why, for the form's owner.
@@ -60,10 +62,20 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
   const links = new Map((options.linkValues || []).map(({ name, value }) => [name, value]));
   const answers = new Map<string, Answer>();
   const files = new Map<string, PendingFile[]>();
-  for (const [id, answer] of options.initial || []) {
+  for (const [id, given] of options.initial || []) {
+    const item = items.find((entry) => entry.id === id);
+    const answer = item && fittingAnswer(item, given);
+    if (!answer) continue;
     answers.set(id, { ...answer, values: answer.values ? [...answer.values] : undefined });
-    if (answer.files) files.set(id, [...answer.files]);
+    // A file chosen and not sent comes back as the File itself.
+    if (given.files) files.set(id, given.files.map((f) => (f.file instanceof File ? f.file : f)));
   }
+  const report = () => {
+    if (!options.onChange) return;
+    const all = new Map(answers);
+    for (const [id, list] of files) all.set(id, { question: id, files: list.map((f) => (f instanceof File ? { file: f, name: f.name } : f)) });
+    options.onChange(all);
+  };
   const requiredCount = items.filter((item) => isQuestion(item) && item.required).length + plan.rules.filter((rule) => rule.then === 'require').length;
   const errors = new Map<string, string>();
 
@@ -117,7 +129,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     wrap.className = 'form-fill__input';
     const id = `q-${item.id}`;
     const a = answers.get(item.id);
-    const changed = () => { if (reacts) update(); recheck(item, card); };
+    const changed = () => { if (reacts) update(); recheck(item, card); report(); };
     switch (item.type) {
       case 'short':
       case 'paragraph': {
@@ -147,7 +159,8 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
         group.className = 'form-options';
         group.setAttribute('role', multi ? 'group' : 'radiogroup');
         group.setAttribute('aria-labelledby', `${id}-title`);
-        (item.options || []).forEach((option, index) => {
+        offeredOptions(item).forEach((option) => {
+          const index = (item.options || []).indexOf(option);
           const label = document.createElement('label');
           label.className = 'form-option';
           label.innerHTML = `<input type="${multi ? 'checkbox' : 'radio'}" name="${esc(id)}" value="${index}"><span>${esc(option)}</span>`;
@@ -205,7 +218,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
         const select = document.createElement('select');
         select.id = id;
         select.className = 'form-field form-field--select';
-        select.innerHTML = `<option value="">Choose</option>${(item.options || []).map((o, i) => `<option value="${i}">${esc(o)}</option>`).join('')}`;
+        select.innerHTML = `<option value="">Choose</option>${offeredOptions(item).map((o) => `<option value="${(item.options || []).indexOf(o)}">${esc(o)}</option>`).join('')}`;
         const current = (item.options || []).indexOf(a?.value ?? '');
         select.value = current >= 0 ? String(current) : '';
         select.addEventListener('change', () => {
@@ -414,6 +427,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
       answers.clear();
       files.clear();
       errors.clear();
+      report();
       at = follow();
       page = at.path[0];
       render();

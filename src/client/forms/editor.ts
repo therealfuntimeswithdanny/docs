@@ -24,7 +24,7 @@ import type { LogicPanel } from './logicPanel.ts';
 import type { FormLook } from './look.ts';
 import { applyLook, showFooter, showHeader } from './lookView.ts';
 import {
-  addOption, DEFAULT_SETTINGS, FILE_KINDS, hasOptions, isHidden, isQuestion, itemsFrom, MAX_FILES, MAX_ITEMS, MAX_OPTIONS, MAX_SUBMIT_LABEL, MAX_THANKS_HEADING, newItem, newItemId, questionsRecord, QUESTION_TYPES,
+  addOption, DEFAULT_SETTINGS, FILE_KINDS, hasClosed, hasOptions, isHidden, isQuestion, itemsFrom, MAX_FILES, MAX_ITEMS, MAX_OPTIONS, MAX_SUBMIT_LABEL, MAX_THANKS_HEADING, newItem, newItemId, optionProblems, questionsRecord, QUESTION_TYPES,
   removeOption, settingsFrom, storedItems, typeLabel, type FileKind, type FormItem, type FormSettings, type ItemType, type QuestionType,
 } from './model.ts';
 import { picturesOf } from './pictures.ts';
@@ -92,6 +92,11 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
           <button type="button" class="doc-bar__avatar" data-form-account aria-label="Account">${avatarUrl ? `<img src="${esc(avatarUrl)}" alt="">` : '<i class="fa-solid fa-circle-user" aria-hidden="true"></i>'}</button>
         </div>
       </header>
+      <div class="form-conflict" data-form-conflict role="alert" hidden>
+        <p data-conflict-text></p>
+        <button type="button" class="button button--primary" data-conflict-load>Load the latest</button>
+        <button type="button" class="button" data-conflict-keep>Save mine over it</button>
+      </div>
       <main class="form-main">
         <div class="form-gate" data-form-gate hidden><p data-form-gate-message></p><a class="button" href="${FORMS_PATH}">Back to your forms</a></div>
         <section class="form-panel" data-form-panel="questions" role="tabpanel">
@@ -121,6 +126,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
             <h2 class="form-settings__heading">Responses</h2>
             <label class="form-switch"><input type="checkbox" data-setting="accepting"><span class="form-switch__text"><strong>Accepting responses</strong><small>When this is off, the form shows the message below instead of its questions.</small></span></label>
             <label class="form-settings__field" data-closed-message-field><span>Message for respondents when the form is closed</span><textarea class="form-field form-field--area" rows="2" data-setting-text="closedMessage"></textarea></label>
+            <label class="form-settings__field" data-closes-field><span>Stop taking responses at <small>optional, in your time zone</small></span><input type="datetime-local" class="form-field" data-closes-at></label>
+            <p class="form-settings__closes" data-closes-note role="status" hidden></p>
             <label class="form-switch"><input type="checkbox" data-setting="limitOne"><span class="form-switch__text"><strong>Limit to 1 response</strong><small>Each account can answer once. Turn off to let people send more than one response.</small></span></label>
             <label class="form-switch"><input type="checkbox" data-setting="allowEdit"><span class="form-switch__text"><strong>Allow response editing</strong><small>People can change their answers after sending them, while the form is open.</small></span></label>
           </div>
@@ -137,7 +144,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
               <li><strong>Questions:</strong> anyone you send the link to, once they sign in with an atproto account. The questions live in a space of their own on your PDS; they are never public records, so nobody can find them without the link.</li>
               <li><strong>Answers:</strong> each person's answers are saved to their own PDS, in this form's response space. Only you can read them, and nobody can change anyone else's.</li>
               <li><strong>Who answered:</strong> people sign in to answer, so you see each respondent's handle.</li>
-              <li><strong>Closing the form</strong> and the one-response limit are applied by AT Forms when people open the form.</li>
+              <li><strong>Closing the form</strong> (by hand or at a set time) and the one-response limit are applied by AT Forms when people open and send the form.</li>
             </ul>
           </div>
         </section>
@@ -237,6 +244,37 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   let savedVersion = 0;
   let saving: Promise<void> = Promise.resolve();
   let timer: number | undefined;
+  // The form as this tab last read or wrote it, and every time it has tried to
+  // write it. A save that finds anything else was made somewhere else, and is
+  // never written over without asking.
+  let base: Record<string, unknown> | undefined;
+  const written = new Set<string>();
+  let conflict = false;
+  let failures = 0;
+  let retry: number | undefined;
+  const CHANGED_ELSEWHERE = 'This form was changed in another tab or on another device.';
+  // What other pages change on a form: taken over, unless it was changed here too.
+  const OUTSIDE = ['sheet', 'folder', 'tags', 'hiddenResponses'] as const;
+  const same = (a: unknown, b: unknown) => JSON.stringify(a?.valueOf?.() ?? null) === JSON.stringify(b?.valueOf?.() ?? null);
+  const listOr = (value: unknown) => (Array.isArray(value) ? value as string[] : []);
+  const outsideValue = (key: (typeof OUTSIDE)[number], source: Record<string, unknown>) =>
+    (key === 'tags' || key === 'hiddenResponses' ? listOr(source[key]) : source[key]);
+  const checkElsewhere = async () => {
+    if (isTemplate || !base) return;
+    const remote = await store.getForm(rkey);
+    if (!remote || (remote.updatedAt !== base.updatedAt && !written.has(String(remote.updatedAt)))) {
+      conflict = true;
+      showConflict(!remote);
+      throw new Error(remote ? CHANGED_ELSEWHERE : 'This form was deleted somewhere else.');
+    }
+    for (const key of OUTSIDE) {
+      const theirs = outsideValue(key, remote);
+      const known = outsideValue(key, base);
+      if (same(theirs, known) || !same(outsideValue(key, state as unknown as Record<string, unknown>), known)) continue;
+      (state as unknown as Record<string, unknown>)[key] = theirs;
+      if (key === 'folder' || key === 'tags') renderOrganize();
+    }
+  };
   const backupKey = isTemplate ? templateBackupKey(store.did, rkey) : `docs:form-backup:${store.did}:${rkey}`;
   const markDirty = () => {
     if (!loaded) return;
@@ -245,12 +283,22 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     setStatus('Unsaved changes');
     try { localStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), record: record(new Date().toISOString()) })); } catch { /* full */ }
     window.clearTimeout(timer);
-    timer = window.setTimeout(() => void save(), SAVE_DELAY_MS);
+    timer = window.setTimeout(saveQuietly, SAVE_DELAY_MS);
   };
+  // The status line says why a save failed.
+  const saveQuietly = () => { void save().catch(() => {}); };
   const save = (): Promise<void> => {
     window.clearTimeout(timer);
+    window.clearTimeout(retry);
     saving = saving.catch(() => {}).then(async () => {
       if (state.deleted || version === savedVersion) return;
+      if (conflict) throw new Error(CHANGED_ELSEWHERE);
+      try {
+        await checkElsewhere();
+      } catch (error) {
+        failed(error);
+        throw error;
+      }
       const target = version;
       const now = new Date().toISOString();
       const next = record(now);
@@ -260,22 +308,43 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       }
       setStatus('Saving…');
       try {
+        written.add(now);
         await (isTemplate ? store.putTemplate('form', rkey, next) : store.putForm(rkey, next));
+        base = next;
         state.exists = true;
         state.createdAt ||= now;
         if (state.published) await store.formSpaces().putQuestions(rkey, questionsRecord(state, now));
         savedVersion = Math.max(savedVersion, target);
+        failures = 0;
         try { localStorage.removeItem(backupKey); } catch { /* best effort */ }
         setStatus(version === savedVersion ? (state.published ? 'Saved · Live' : 'Saved') : 'Unsaved changes');
       } catch (error) {
-        setStatus(`Not saved: ${errorMessage(error)}`);
+        failed(error);
         throw error;
       }
     });
     return saving;
   };
+  // A save that didn't work is tried again, further apart each time.
+  function failed(error: unknown) {
+    setStatus(`Not saved: ${errorMessage(error)}`);
+    if (conflict) return;
+    retry = window.setTimeout(saveQuietly, [5_000, 20_000, 60_000][Math.min(failures, 2)]);
+    failures += 1;
+  }
+  window.addEventListener('online', () => { if (version !== savedVersion) saveQuietly(); });
+
+  let leaving = false;
+  function showConflict(deleted: boolean) {
+    const box = $('[data-form-conflict]');
+    box.hidden = false;
+    box.querySelector('[data-conflict-text]')!.textContent = deleted
+      ? 'This form was deleted somewhere else. Your changes here haven’t been saved.'
+      : `${CHANGED_ELSEWHERE} Your changes here haven’t been saved.`;
+    box.querySelector<HTMLElement>('[data-conflict-keep]')!.hidden = deleted;
+  }
   window.addEventListener('beforeunload', (event) => {
-    if (version !== savedVersion && !state.deleted) { void save(); event.preventDefault(); }
+    if (version !== savedVersion && !state.deleted && !leaving) { saveQuietly(); event.preventDefault(); }
   });
 
   // Saves everything, or throws saying why not. (save() itself only shows it
@@ -286,6 +355,21 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     if (version !== savedVersion) await save();
     if (version !== savedVersion) throw new Error(statusEl.textContent || 'The form could not be saved.');
   };
+
+  $('[data-conflict-load]').addEventListener('click', () => {
+    leaving = true;
+    try { localStorage.removeItem(backupKey); } catch { /* best effort */ }
+    window.location.reload();
+  });
+  $('[data-conflict-keep]').addEventListener('click', () => {
+    void store.getForm(rkey).then((remote) => {
+      if (!remote) { showConflict(true); return; }
+      base = remote;
+      conflict = false;
+      $('[data-form-conflict]').hidden = true;
+      saveQuietly();
+    }, (error) => setStatus(`Not saved: ${errorMessage(error)}`));
+  });
 
   // --- Title, description ---
   const showPageTitle = () => { document.title = `${state.title.trim() || (isTemplate ? 'Untitled template' : 'Untitled form')} — AT Forms`; };
@@ -468,6 +552,9 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       add.querySelector('[data-add-other]')?.addEventListener('click', () => { item.other = true; renderItems(); markDirty(); });
       ul.append(add);
       body.append(ul);
+      const problem = document.createElement('div');
+      problem.dataset.optionProblem = '';
+      body.append(problem);
     } else if (item.type === 'short' || item.type === 'paragraph') {
       body.innerHTML = `
         <div class="form-edit-sample">${item.type === 'short' ? 'Short answer text' : 'Long answer text'}</div>
@@ -656,6 +743,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       const counted = (state.settings.scores ?? []).filter((score) => score.parts.some((part) => part.question === id || part.times === id));
       const button = li.querySelector<HTMLElement>('[data-item-logic]');
       if (button) button.hidden = !on;
+      const options = li.querySelector('[data-option-problem]');
+      if (options) options.innerHTML = optionProblems(state.items.find((item) => item.id === id)!).map(problemNote).join('');
       const note = li.querySelector('[data-item-problem]');
       if (note) note.innerHTML = cardProblems.has(id) ? problemNote(cardProblems.get(id)!) : '';
       const box = li.querySelector<HTMLElement>('[data-item-rules]')!;
@@ -818,8 +907,25 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const renderSettings = () => {
     root.querySelectorAll<HTMLInputElement>('[data-setting]').forEach((box) => { box.checked = Boolean(state.settings[box.dataset.setting as 'accepting']); });
     root.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('[data-setting-text]').forEach((area) => { area.value = String(state.settings[area.dataset.settingText as 'confirmation'] ?? ''); });
-    closedField.hidden = state.settings.accepting;
+    closedField.hidden = state.settings.accepting && !state.settings.closesAt;
+    const at = state.settings.closesAt;
+    // Not while it's being typed in.
+    if (document.activeElement !== closesInput) closesInput.value = at ? localInput(at) : '';
+    const note = $('[data-closes-note]');
+    note.hidden = !hasClosed(state.settings);
+    note.textContent = note.hidden ? '' : 'That time has passed, so the form is closed. Clear it, or pick a later one, to take responses again.';
   };
+  const closesInput = $<HTMLInputElement>('[data-closes-at]');
+  // A datetime-local input takes local time, without a zone.
+  const localInput = (iso: string) => new Date(Date.parse(iso) - new Date(iso).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  closesInput.addEventListener('change', () => {
+    const time = Date.parse(closesInput.value);
+    if (Number.isFinite(time)) state.settings.closesAt = new Date(time).toISOString();
+    else delete state.settings.closesAt;
+    renderSettings();
+    results?.refreshHeader();
+    markDirty();
+  });
   root.querySelectorAll<HTMLInputElement>('[data-setting]').forEach((box) => box.addEventListener('change', () => {
     (state.settings as Record<string, unknown>)[box.dataset.setting!] = box.checked;
     renderSettings();
@@ -845,7 +951,13 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
           record: () => record(new Date().toISOString()),
           setHidden: (hidden) => { state.hiddenResponses = hidden; markDirty(); },
           setSheet: (sheet) => { state.sheet = sheet; markDirty(); },
-          setAccepting: (accepting) => { state.settings.accepting = accepting; renderSettings(); markDirty(); },
+          setAccepting: (accepting) => {
+            state.settings.accepting = accepting;
+            // Opening again after the closing time means taking that off.
+            if (accepting && hasClosed(state.settings)) delete state.settings.closesAt;
+            renderSettings();
+            markDirty();
+          },
           onCount: showCount,
           onSend: () => openSend(),
           flush: save,
@@ -1065,10 +1177,13 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       const where = item ? `“${itemName(item)}”` : rule ? `${ruleText(rule, plan())}.` : score ? `Score “${scoreName(score)}”` : problem.page ? pageName(logicPages(state.items).find((page) => page.id === problem.page)!) : `Ending “${endingName(plan().endings, problem.ending!)}”`;
       return `<li>${esc(where)}<br><strong>${esc(problem.message)}</strong></li>`;
     });
+    for (const item of state.items) {
+      for (const problem of optionProblems(item)) problems.push(`<li>${esc(itemName(item))}<br><strong>${esc(problem)}</strong></li>`);
+    }
     box.hidden = !problems.length;
     const more = problems.length - 5;
-    box.innerHTML = problems.length ? `<p><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <strong>${problems.length === 1 ? 'One thing' : `${problems.length} things`} to check in this form's logic.</strong> People can still answer it; rules that don't work are skipped.</p>
-      <ul>${problems.slice(0, 5).join('')}${more > 0 ? `<li>and ${more} more</li>` : ''}</ul><button type="button" class="form-link-button" data-send-logic>Open Logic</button>` : '';
+    box.innerHTML = problems.length ? `<p><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <strong>${problems.length === 1 ? 'One thing' : `${problems.length} things`} to check in this form.</strong> People can still answer it; rules that don't work are skipped.</p>
+      <ul>${problems.slice(0, 5).join('')}${more > 0 ? `<li>and ${more} more</li>` : ''}</ul>${logicOn() && plan().problems.length ? '<button type="button" class="form-link-button" data-send-logic>Open Logic</button>' : ''}` : '';
     box.querySelector('[data-send-logic]')?.addEventListener('click', () => { dialog.close(); void openLogic(); });
   };
   const openSend = () => {
@@ -1175,6 +1290,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     state.brandKit = typeof value.brandKit === 'string' ? value.brandKit : undefined;
     if (typeof value.createdAt === 'string') state.createdAt = value.createdAt;
   };
+  // Whether a save from last time never finished.
+  let restored = false;
   try {
     setStatus('Opening your private space…');
     const [remote, folderRecords, tagRecords] = await Promise.all([
@@ -1191,8 +1308,12 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       const remoteAt = Date.parse(typeof remote.updatedAt === 'string' ? remote.updatedAt : '') || 0;
       // A newer local backup (from a save that didn't make it) wins, except
       // for what other pages change: the response list and the sheet link.
+      if (!isTemplate) base = remote;
       if (backup && backup.savedAt > remoteAt) hydrate({ ...backup.record, published: remote.published, hiddenResponses: remote.hiddenResponses, sheet: remote.sheet });
       else hydrate(remote);
+      // A backup is only dropped once a save has finished, so one left behind
+      // means the record or the questions people see may not have been written.
+      restored = Boolean(backup);
     } else if (backup) {
       hydrate(backup.record);
     } else if (isTemplate) {
@@ -1227,7 +1348,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   for (const part of [questionsPanel, $('[data-form-panel="settings"]'), designPanel, $('[data-preview-body]')]) spelling.watch(part);
   loaded = true;
   setStatus(state.exists ? (state.published ? 'Saved · Live' : 'Saved') : 'New form');
-  if (!state.exists) { version += 1; void save(); headingInput.focus(); }
+  if (!state.exists) { version += 1; saveQuietly(); headingInput.focus(); }
+  else if (restored) { version += 1; setStatus('Saving the changes from last time…'); saveQuietly(); }
   if (state.published) {
     // The response count, in the background.
     void store.formSpaces().listResponses(rkey).then(({ responses }) => {

@@ -7,7 +7,7 @@ import { featureOn } from '../features.ts';
 import { errorMessage, type DocsStore } from '../store.ts';
 import { createFormSheet, LinkedSheetMissing, loadProfiles, syncFormSheet, unmatchedNote, whoLabel, type Profile } from './linked.ts';
 import {
-  allFrom, answerText, isHidden, isQuestion, summarize, type AnswerFile, type FormItem, type FormResponse, type FormSettings, type OptionCount,
+  allFrom, answerText, hasClosed, isHidden, isOpen, isQuestion, summarize, type AnswerFile, type FormItem, type FormResponse, type FormSettings, type OptionCount,
 } from './model.ts';
 import { endingCounts, hasRoutes, linkCounts, NOT_SHOWN, outcomesIn, sawQuestion, scoreIn, scoreSummaries } from './outcomes.ts';
 import { sheetLinkFrom } from './sheetLink.ts';
@@ -90,8 +90,11 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
 
   const refreshHeader = () => {
     const s = ctx.state();
-    accepting.checked = s.settings.accepting;
-    $('[data-results-accepting-text]').textContent = s.settings.accepting ? 'Accepting responses' : 'Not accepting responses';
+    const open = isOpen(s.settings);
+    accepting.checked = open;
+    const at = s.settings.closesAt;
+    $('[data-results-accepting-text]').textContent = hasClosed(s.settings) ? `Not accepting responses: closed ${when(at!)}`
+      : !open ? 'Not accepting responses' : at ? `Accepting responses until ${when(at)}` : 'Accepting responses';
     accepting.closest('label')!.hidden = !s.published;
     const count = visible().length;
     $('[data-results-count]').textContent = loaded ? plural(count, 'response') : 'Responses';
@@ -256,7 +259,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
       const share = percent(option.count, summary.answered);
       row.title = `${option.label}: ${plural(option.count, 'response')} (${share}%)`;
       row.innerHTML = `
-        <span class="form-bars__label" role="rowheader">${option.other ? `<em>${esc(option.label)}</em>` : esc(option.label)}</span>
+        <span class="form-bars__label" role="rowheader">${option.other ? `<em>${esc(option.label)}</em>` : esc(option.label)}${option.former ? ' <em>(removed option)</em>' : ''}</span>
         <span class="form-bars__track" role="cell" aria-label="${option.count} (${share}%)">
           <span class="form-bars__bar" style="--bar-width:${(option.count / max) * 100}%"></span>
           <span class="form-bars__value">${option.count}</span>
@@ -384,11 +387,11 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
       refreshHeader();
     };
     pager.querySelector('[data-hide]')!.addEventListener('click', async () => {
-      if (!await confirmDialog('It won\'t show here or be added to a linked spreadsheet. It stays in the respondent\'s own repo, which only they can change.', { title: 'Remove this response?', confirmLabel: 'Remove', danger: true })) return;
+      if (!await confirmDialog('It won\'t show here or be added to a linked spreadsheet, until you restore it. It stays in the respondent\'s own repo, which only they can change.', { title: 'Remove this response?', confirmLabel: 'Remove', danger: true })) return;
       remove(response.key);
     });
     pager.querySelector('[data-hide-account]')!.addEventListener('click', async () => {
-      if (!await confirmDialog(`Everything ${who(response.did).handle} has sent, and anything they send to this form later, stays out of here and out of a linked spreadsheet. This can't be undone. Rows already in a spreadsheet stay there.`, { title: 'Remove all from this account?', confirmLabel: 'Remove all', danger: true })) return;
+      if (!await confirmDialog(`Everything ${who(response.did).handle} has sent, and anything they send to this form later, stays out of here and out of a linked spreadsheet, until you restore them. Rows already in a spreadsheet stay there.`, { title: 'Remove all from this account?', confirmLabel: 'Remove all', danger: true })) return;
       remove(allFrom(response.did));
     });
     body.append(pager);
@@ -431,6 +434,38 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
     }
   };
 
+  // What the owner removed, to bring back. Kept shut until asked for.
+  let removedOpen = false;
+  const removedList = () => {
+    const hidden = ctx.state().hidden;
+    const entries = hidden.flatMap((key) => {
+      if (key.endsWith(' *')) return [{ key, label: `Everything from ${who(key.slice(0, -2)).handle}` }];
+      const response = responses.find((r) => r.key === key);
+      // Deleted by its author since: there's nothing to bring back.
+      return response ? [{ key, label: `${who(response.did).handle}, sent ${when(response.createdAt)}` }] : [];
+    });
+    if (!entries.length) return;
+    const card = document.createElement('details');
+    card.className = 'form-card form-removed';
+    card.open = removedOpen;
+    card.addEventListener('toggle', () => { removedOpen = card.open; });
+    card.innerHTML = `<summary>Removed (${entries.length})</summary><ul></ul>`;
+    for (const { key, label } of entries) {
+      const item = document.createElement('li');
+      item.innerHTML = '<span></span><button type="button" class="button">Restore</button>';
+      item.querySelector('span')!.textContent = label;
+      item.querySelector('button')!.addEventListener('click', () => {
+        ctx.setHidden(ctx.state().hidden.filter((entry) => entry !== key));
+        ctx.onCount(visible().length);
+        render();
+        refreshHeader();
+        void ctx.flush().then(syncSheet, () => {});
+      });
+      card.querySelector('ul')!.append(item);
+    }
+    body.append(card);
+  };
+
   const render = () => {
     body.replaceChildren();
     if (!loaded) return;
@@ -444,9 +479,11 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
           <p><button type="button" class="button" data-results-send><i class="fa-solid fa-link" aria-hidden="true"></i> Get the link</button></p>
         </div>`;
       body.querySelector('[data-results-send]')!.addEventListener('click', ctx.onSend);
+      removedList();
       return;
     }
     if (view === 'summary') renderSummary(shown); else renderIndividual(shown);
+    removedList();
   };
 
   void load();

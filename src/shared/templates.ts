@@ -111,10 +111,11 @@ export function parseTemplateUri(kind: TemplateKind, uri: unknown): { did: strin
 function bodyOf(kind: TemplateKind, body: Rec, title: string, author?: string): Rec {
   if (kind === 'sheet') return workbookFrom(body) as unknown as Rec;
   if (kind === 'form') {
+    const { closesAt: _closes, ...settings } = settingsFrom(body.settings);
     return {
       description: str(body.description),
       items: storedItems(itemsFrom(body.items)),
-      settings: { ...settingsFrom(body.settings), accepting: true },
+      settings: { ...settings, accepting: true },
     };
   }
   return {

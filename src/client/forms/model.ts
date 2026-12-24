@@ -61,6 +61,8 @@ export type FormSettings = {
   scores?: Score[];
   // The names of the values the form's link can carry.
   linkValues?: string[];
+  // When the form stops taking responses by itself (an ISO time).
+  closesAt?: string;
 };
 
 export type AnswerFile = { file: unknown; name?: string };
@@ -213,6 +215,8 @@ export function settingsFrom(value: unknown): FormSettings {
   if (scores) optional.scores = scores;
   const linkValues = linkNamesFrom(raw.linkValues);
   if (linkValues) optional.linkValues = linkValues;
+  const closesAt = str(raw.closesAt, 40);
+  if (closesAt && Number.isFinite(Date.parse(closesAt))) optional.closesAt = closesAt;
   return {
     accepting: bool('accepting'),
     limitOne: bool('limitOne'),
@@ -221,6 +225,39 @@ export function settingsFrom(value: unknown): FormSettings {
     confirmation: typeof raw.confirmation === 'string' ? raw.confirmation.slice(0, 5000) : DEFAULT_SETTINGS.confirmation,
     ...optional,
   };
+}
+
+// Whether a form takes responses now. Like the Accepting switch, the closing
+// time is applied by AT Forms: no server enforces either.
+export const hasClosed = (settings: FormSettings, now = Date.now()) => Boolean(settings.closesAt) && Date.parse(settings.closesAt!) <= now;
+export const isOpen = (settings: FormSettings, now = Date.now()) => settings.accepting && !hasClosed(settings, now);
+
+// The options people can be offered: an empty one can't be answered with, and
+// two the same can't be told apart. Both happen while a form is being edited.
+export const offeredOptions = (item: FormItem) => [...new Set((item.options || []).filter((option) => option.trim()))];
+
+// What the editor says about a question's options.
+export function optionProblems(item: FormItem): string[] {
+  if (!hasOptions(item.type)) return [];
+  const filled = (item.options || []).filter((option) => option.trim());
+  return [
+    ...(filled.length < (item.options || []).length ? ['An option is empty, so people won’t see it.'] : []),
+    ...(new Set(filled).size < filled.length ? ['Two options are the same, so people see only one.'] : []),
+  ];
+}
+
+// An answer given earlier, without what the question no longer offers. Left in,
+// it can't be seen or unticked, but still stops the form from being sent.
+export function fittingAnswer(item: FormItem, answer: Answer): Answer | undefined {
+  if (!hasOptions(item.type)) return answer;
+  const offered = new Set(offeredOptions(item));
+  const out: Answer = { question: answer.question };
+  if (item.type === 'checkboxes') {
+    const values = answer.values?.filter((value) => offered.has(value));
+    if (values?.length) out.values = values;
+  } else if (answer.value && offered.has(answer.value)) out.value = answer.value;
+  if (item.other && answer.other !== undefined) out.other = answer.other;
+  return out.value !== undefined || out.values || out.other !== undefined ? out : undefined;
 }
 
 // Items as stored: empty optional fields are left out.
@@ -279,7 +316,10 @@ const isUrl = (text: string) => {
 // Why an answer can't be sent as it is, or undefined when it can.
 export function answerError(item: FormItem, answer: Answer | undefined): string | undefined {
   if (!isQuestion(item)) return undefined;
-  if (!isAnswered(item, answer)) return item.required ? 'This question is required.' : undefined;
+  if (!isAnswered(item, answer)) {
+    const answerable = !hasOptions(item.type) || item.other || offeredOptions(item).length > 0;
+    return item.required && answerable ? 'This question is required.' : undefined;
+  }
   const a = answer!;
   const value = a.value?.trim() ?? '';
   switch (item.type) {
@@ -411,7 +451,9 @@ export const fileKindsText = (kinds: FileKind[]) => {
 };
 
 // --- Summary ---
-export type OptionCount = { label: string; count: number; other?: boolean };
+// `former` is an answer to an option the question no longer has.
+export type OptionCount = { label: string; count: number; other?: boolean; former?: boolean };
+const MAX_FORMER = 50;
 export type QuestionSummary =
   | { kind: 'options'; answered: number; counts: OptionCount[]; others: string[] }
   | { kind: 'text'; answered: number; values: string[] }
@@ -424,13 +466,18 @@ export function summarize(item: FormItem, responses: FormResponse[]): QuestionSu
     const options = item.options || [];
     const counts = new Map(options.map((label) => [label, 0]));
     const others: string[] = [];
+    const former = new Map<string, number>();
     for (const { answer } of answers) {
       const picked = item.type === 'checkboxes' ? answer!.values || [] : answer!.value ? [answer!.value] : [];
-      for (const value of new Set(picked)) if (counts.has(value)) counts.set(value, counts.get(value)! + 1);
+      for (const value of new Set(picked)) {
+        if (counts.has(value)) counts.set(value, counts.get(value)! + 1);
+        else if (value && (former.has(value) || former.size < MAX_FORMER)) former.set(value, (former.get(value) || 0) + 1);
+      }
       const other = answer!.other?.trim();
       if (other && (item.type === 'checkboxes' || !answer!.value)) others.push(other);
     }
-    const list: OptionCount[] = options.map((label) => ({ label, count: counts.get(label)! }));
+    const list: OptionCount[] = [...counts].map(([label, count]) => ({ label, count }));
+    for (const [label, count] of former) list.push({ label, count, former: true });
     if (item.other || others.length) list.push({ label: 'Other', count: others.length, other: true });
     return { kind: 'options', answered: answers.length, counts: list, others };
   }
@@ -457,5 +504,10 @@ export const questionsRecord = (form: { title: string; description: string; item
 // responses or linked spreadsheet.
 export function copyOfForm(record: Record<string, unknown>, now: string, title: string): Record<string, unknown> {
   const { published: _p, hiddenResponses: _h, sheet: _s, ...rest } = record;
+  // A copy starts open: the original's closing time may already have passed.
+  if (rest.settings && typeof rest.settings === 'object') {
+    const { closesAt: _c, ...settings } = rest.settings as Record<string, unknown>;
+    rest.settings = settings;
+  }
   return { ...rest, title, createdAt: now, updatedAt: now };
 }

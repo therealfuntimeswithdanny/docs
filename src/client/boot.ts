@@ -1,3 +1,4 @@
+import { clearDrafts } from './forms/draft.ts';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { hasDriveAccess, initAuth, loadProfile, signOut } from './auth.ts';
 import { PDS_URL, RESPONDENT_SCOPE } from './config.ts';
@@ -148,7 +149,7 @@ async function showApp(page: PageId, session: OAuthSession) {
   // Settings decide the theme and which alpha and beta features show.
   const [profile] = await Promise.all([loadProfile(session.did), loadSettings(store)]);
   const accountLabel = profile.handle ? `@${profile.handle}` : session.did;
-  const onSignOut = () => { void signOut(session).then(() => window.location.assign('/')); };
+  const onSignOut = () => { clearDrafts(session.did); void signOut(session).then(() => window.location.assign('/')); };
   const common = { root, store, avatarUrl: profile.avatar, accountLabel, onSignOut };
 
   if (page === 'settings') {

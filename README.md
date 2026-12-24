@@ -92,7 +92,7 @@ Not yet: real-time collaboration, charts, and comments on spreadsheets.
   kinds and how many files (up to 10); the size limit is whatever the
   respondent's PDS allows.
 - Settings: accepting responses (with a message for when the form is closed),
-  a limit of one response per account, letting people edit their answers, a
+  a date and time to close by itself, a limit of one response per account, letting people edit their answers, a
   progress bar, numbered questions and the submit button's text. The heading,
   message and optional confetti people see after answering are at the end of
   the questions.
@@ -127,10 +127,11 @@ Not yet: real-time collaboration, charts, and comments on spreadsheets.
   with the same dictionary, and so are the answers people type, each with
   their own. The checker (about 7 MB) loads when someone goes to write an
   answer. It only knows English, so forms and answers in other languages are
-  left to the browser's own. Turn it off under **View**.
+  left to the browser's own. Turn it off under **File**.
 - Responses: a summary (bar charts for choice questions, lists of text
   answers and files), each response one at a time with the respondent's handle,
-  a CSV download, removing one response or everything from an account, a
+  a CSV download, removing one response or everything from an account (and
+  restoring it), a
   warning when some accounts couldn't be read,
   and an optional live-linked AT Sheet ("Form responses 1" tab) that adds new
   and changed responses whenever the form's responses or the sheet are opened. The sheet can be sorted and rearranged: rows and
@@ -138,6 +139,12 @@ Not yet: real-time collaboration, charts, and comments on spreadsheets.
   you delete stay deleted.
   A form with logic also shows the ending and pages each person reached, and
   tells a question that was skipped from one that was never shown.
+- Not losing work: answers typed and not sent are kept in the respondent's
+  browser for 30 days, and come back after a reload or signing in again (chosen
+  files have to be added again). Sending checks the form again, so one that
+  closed or changed in the meantime says so instead of taking the answers. In
+  the editor a failed save is retried, and a form changed in another tab or on
+  another device is never written over without asking.
 
 ## How storage works
 
@@ -283,8 +290,9 @@ respondent's PDS, referenced from their response.
 
 Things the protocol doesn't enforce, which the app does instead:
 
-- **Closing a form and the one-response limit** are checked by AT Forms when
-  someone opens the form. A determined respondent with their own client could
+- **Closing a form (by hand or at its closing time) and the one-response limit**
+  are checked by AT Forms when someone opens the form and again when they send
+  it, by their device's clock. A determined respondent with their own client could
   still write to the response space.
 - **Removing a response** hides it (the form records it in `hiddenResponses`),
   since the owner can't delete records in someone else's repo. Respondents can

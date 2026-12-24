@@ -6,10 +6,11 @@ import { wireLogin } from '../login.ts';
 import { pageTemplate, pageText } from '../pageText.ts';
 import { createTid, errorMessage } from '../store.ts';
 import { type Answered, endingBody, endingHeading, hasExtras } from './endingView.ts';
+import { clearDraft, draftKey, readDraft, saveDraft } from './draft.ts';
 import { mountFill, paragraphs, type FillResult } from './fill.ts';
 import { DEFAULT_ENDING, type Ending, endingsOf, linkValuesIn } from './logic.ts';
 import { applyLook, celebrate, showFooter, showHeader, showTabIcon } from './lookView.ts';
-import { itemsFrom, settingsFrom, storedAnswers, type Answer, type AnswerFile, type FormResponse } from './model.ts';
+import { isOpen, itemsFrom, settingsFrom, storedAnswers, storedItems, type Answer, type AnswerFile, type FormResponse } from './model.ts';
 import { FormNotFoundError, FormSpaces, ResponseExistsError, uploadBlob } from './spaces.ts';
 import { answerSpelling } from './spelling.ts';
 
@@ -34,6 +35,13 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
 
   document.title = 'AT Forms';
   const spaces = new FormSpaces(session);
+  const linkReports = (scope: ParentNode) => {
+    for (const link of scope.querySelectorAll<HTMLAnchorElement>('[data-report]')) {
+      const url = new URL(link.href);
+      url.searchParams.set('form', `${did}/${rkey}`);
+      link.href = url.href;
+    }
+  };
 
   const banner = (profile: { handle?: string; avatar?: string }) => {
     const box = pageTemplate('respond-banner').firstElementChild as HTMLElement;
@@ -79,21 +87,36 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   let unsent = false;
   window.addEventListener('beforeunload', (event) => { if (unsent) event.preventDefault(); });
 
-  const title = typeof questions.title === 'string' && questions.title.trim() ? questions.title.trim() : pageText('untitled');
-  const description = typeof questions.description === 'string' ? questions.description : '';
-  const items = itemsFrom(questions.items);
-  const settings = settingsFrom(questions.settings);
+  const formFrom = (record: Record<string, unknown>) => {
+    const items = itemsFrom(record.items);
+    const settings = settingsFrom(record.settings);
+    return {
+      title: typeof record.title === 'string' && record.title.trim() ? record.title.trim() : pageText('untitled'),
+      description: typeof record.description === 'string' ? record.description : '',
+      items,
+      settings,
+      // What an answer has to fit: the questions and where they lead.
+      shape: JSON.stringify([storedItems(items), settings.logic, settings.endings, settings.scores, settings.linkValues]),
+    };
+  };
+  let form = formFrom(questions);
+  let { title, description, items, settings } = form;
+  const use = (next: typeof form) => { form = next; ({ title, description, items, settings } = next); };
   const imageUrl = (blob: unknown) => spaces.imageUrl(did, rkey, blob);
   const spelling = answerSpelling(session, { title, description, items });
   // This page is only the form, so all of it takes the form's look.
   applyLook(document.body, settings.look, imageUrl);
   void showTabIcon(settings.look, imageUrl);
   document.title = pageText('title-suffix', { title });
-  own.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+  const newestFirst = (list: FormResponse[]) => list.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+  newestFirst(own);
+  const when = (value: string) => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
   // The ending someone reached, as the form has it now.
-  const endings = endingsOf(settings);
-  const endingOf = (response: FormResponse) => endings.find((ending) => ending.id === response.outcome?.ending) ?? endings[0];
+  const endingOf = (response: FormResponse) => {
+    const endings = endingsOf(settings);
+    return endings.find((ending) => ending.id === response.outcome?.ending) ?? endings[0];
+  };
   const answered = (response: FormResponse): Answered => ({ items, answers: response.answers, seen: response.outcome?.seen, scores: response.outcome?.scores, settings });
   // For someone coming back: the ending they reached, so a link on it isn't lost.
   const endingAgain = (response: FormResponse): Node[] => {
@@ -115,6 +138,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     wrap.prepend(banner(profile));
     showHeader(main.querySelector<HTMLElement>('.form-card--head')!, settings.look, imageUrl);
     showFooter(main.querySelector<HTMLElement>('[data-message-foot]')!, settings.look);
+    linkReports(main);
     main.querySelector('[data-message-title]')!.textContent = title;
     main.querySelector('[data-message-heading]')!.textContent = heading;
     const box = main.querySelector('[data-message-body]')!;
@@ -139,20 +163,59 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     return [...kept, ...carried.filter(({ name }) => !kept.some((value) => value.name === name))];
   };
 
-  // The form itself, filled in with `existing` when editing a response.
-  const showForm = (existing?: FormResponse) => {
+  const keyFor = (existing?: FormResponse) => draftKey(session.did, did, rkey, existing?.rkey);
+  let saveTimer: number | undefined;
+  let pending: (() => void) | undefined;
+  const flushDraft = () => { window.clearTimeout(saveTimer); pending?.(); pending = undefined; };
+  const dropDraft = (existing?: FormResponse) => { window.clearTimeout(saveTimer); pending = undefined; clearDraft(keyFor(existing)); };
+  window.addEventListener('pagehide', flushDraft);
+
+  const notice = (text: string, action?: { label: string; run: () => void }) => {
+    const line = document.createElement('p');
+    line.className = 'form-notice';
+    line.setAttribute('role', 'status');
+    line.textContent = `${text} `;
+    if (action) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'form-link-button';
+      button.textContent = action.label;
+      button.addEventListener('click', action.run);
+      line.append(button);
+    }
+    return line;
+  };
+
+  // The form itself, filled in with `existing` when editing a response. Answers
+  // typed before and not sent come back over it. `carry` keeps what's on the
+  // page when the form has to be shown again.
+  const showForm = (existing?: FormResponse, carry?: { answers: Map<string, Answer>; note: string }) => {
+    flushDraft();
     main.replaceChildren();
-    unsent = false;
     const box = document.createElement('div');
-    for (const type of ['input', 'change']) box.addEventListener(type, () => { unsent = true; });
     main.append(box);
+    let draft = carry ? undefined : readDraft(keyFor(existing));
+    // Sent from somewhere else since: the response is newer than the draft.
+    if (draft && existing && draft.savedAt <= (Date.parse(existing.updatedAt) || 0)) draft = undefined;
+    let initial = carry?.answers ?? existing?.answers;
+    if (draft) {
+      initial = new Map(draft.answers);
+      for (const [id, answer] of existing?.answers || []) if (answer.files) initial.set(id, { question: id, files: answer.files });
+    }
+    unsent = Boolean(draft || carry);
     mountFill(box, {
       title,
       description,
       items,
       settings,
       imageUrl,
-      initial: existing?.answers,
+      initial,
+      onChange: (answers) => {
+        unsent = true;
+        window.clearTimeout(saveTimer);
+        pending = () => saveDraft(keyFor(existing), answers);
+        saveTimer = window.setTimeout(flushDraft, 300);
+      },
       linkValues: linkValuesFor(existing),
       banner: banner(profile),
       submitLabel: existing ? pageText('save-changes') : settings.submitLabel || pageText('submit'),
@@ -161,6 +224,24 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
       onUnsent: () => { unsent = false; },
       onSubmit: async (result, setStatus) => {
         void spelling.flush();
+        flushDraft();
+        setStatus(pageText('sending'));
+        // The page may have been open a long time: the form can have closed or
+        // changed since. If it can't be read just now, sending goes ahead.
+        let latest: typeof form | undefined;
+        try {
+          latest = formFrom(await spaces.getQuestions(did, rkey));
+        } catch (error) {
+          if (error instanceof FormNotFoundError) throw error;
+        }
+        if (latest && !isOpen(latest.settings)) { use(latest); showClosed(true); return; }
+        if (latest && latest.shape !== form.shape) {
+          use(latest);
+          const given = new Map(result.answers);
+          for (const [id, list] of result.files) given.set(id, { question: id, files: list.map((f) => (f instanceof File ? { file: f, name: f.name } : f)) });
+          showForm(existing, { answers: given, note: pageText('changed-note') });
+          return;
+        }
         const responseRkey = existing?.rkey ?? (settings.limitOne ? 'self' : createTid());
         const now = new Date().toISOString();
         const answers = await withUploads(result, setStatus);
@@ -178,17 +259,29 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
         } catch (error) {
           if (!(error instanceof ResponseExistsError)) throw error;
           // Answered elsewhere since this page opened: show that answer instead.
-          own = await spaces.ownResponses(did, rkey);
+          own = newestFirst(await spaces.ownResponses(did, rkey));
           showAnswered(own.find((r) => r.rkey === responseRkey) ?? own[0]);
           return;
         }
         const saved: FormResponse = { did: session.did, rkey: responseRkey, key: '', createdAt: existing?.createdAt || now, updatedAt: now, answers, ...extra };
         own = [saved, ...own.filter((r) => r.rkey !== responseRkey)];
+        dropDraft(existing);
         showDone(saved, result.ending);
         if (result.ending.confetti) celebrate(settings.look);
       },
     });
+    const top = box.querySelector('[data-fill-banner]')!;
+    if (settings.closesAt) top.append(notice(pageText('closes-on', { when: when(settings.closesAt) })));
+    if (carry) top.append(notice(carry.note));
+    if (draft) {
+      top.append(notice(pageText(draft.lostFiles ? 'draft-back-files' : 'draft-back'), {
+        label: pageText('draft-discard'),
+        run: () => { dropDraft(existing); unsent = false; showForm(existing); },
+      }));
+    }
+    if (!existing && !settings.limitOne && own.length) top.append(notice(pageText('answered-before'), { label: pageText('see-earlier'), run: showEarlier }));
     box.querySelector('.form-fill')!.append(pageTemplate('respond-foot'));
+    linkReports(box);
     spelling.watch(box);
     window.scrollTo(0, 0);
   };
@@ -223,15 +316,16 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
         return;
       }
       own = own.filter((r) => r.rkey !== response.rkey);
-      if (settings.accepting) showForm();
+      dropDraft(response);
+      if (isOpen(settings)) showForm();
       else messageCard(pageText('deleted-heading'), pageText('deleted-closed'));
     },
   });
 
   const showDone = (response: FormResponse, ending: Ending) => {
     const actions: Array<{ label: string; primary?: boolean; run: () => void | Promise<void> }> = [];
-    if (settings.allowEdit && settings.accepting) actions.push({ label: pageText('edit-action'), run: () => showForm(response) });
-    if (!settings.limitOne && settings.accepting) actions.push({ label: pageText('another-action'), primary: true, run: () => showForm() });
+    if (settings.allowEdit && isOpen(settings)) actions.push({ label: pageText('edit-action'), run: () => showForm(response) });
+    if (!settings.limitOne && isOpen(settings)) actions.push({ label: pageText('another-action'), primary: true, run: () => showForm() });
     actions.push(deleteAction(response));
     messageCard(endingHeading(ending), [endingBody(ending, imageUrl, answered(response))], actions);
   };
@@ -241,9 +335,41 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     pageText(settings.allowEdit ? 'already-edit' : 'already-once'),
     settings.allowEdit ? [{ label: pageText('edit-action'), primary: true, run: () => showForm(latest) }, deleteAction(latest)] : [deleteAction(latest)], endingAgain(latest));
 
+  // Someone who has answered more than once can get at each answer.
+  const showEarlier = () => {
+    flushDraft();
+    const list = document.createElement('ul');
+    list.className = 'form-earlier';
+    for (const response of own) {
+      const item = document.createElement('li');
+      const label = document.createElement('span');
+      label.textContent = pageText('sent-on', { when: when(response.createdAt) });
+      item.append(label);
+      const actions = [...(settings.allowEdit && isOpen(settings) ? [{ label: pageText('edit-short'), run: () => showForm(response) }] : []), { label: pageText('delete-short'), run: deleteAction(response).run }];
+      for (const action of actions) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'button';
+        button.textContent = action.label;
+        button.addEventListener('click', () => { void action.run(); });
+        item.append(button);
+      }
+      list.append(item);
+    }
+    messageCard(pageText('earlier-heading'), [list], isOpen(settings) ? [{ label: pageText('back-to-form'), primary: true, run: () => showForm() }] : []);
+  };
+
+  // `justNow`: it closed while they were answering.
+  const showClosed = (justNow = false) => {
+    const mine = own[0];
+    const actions = !mine ? [] : !settings.limitOne && own.length > 1 ? [{ label: pageText('see-earlier'), run: showEarlier }] : [deleteAction(mine)];
+    messageCard(pageText('closed-heading'), settings.closedMessage || pageText('closed-default'), actions,
+      [...(justNow ? [notice(pageText('closed-unsent'))] : []), ...(mine ? endingAgain(mine) : [])]);
+  };
+
   const latest = own[0];
-  if (!settings.accepting) {
-    messageCard(pageText('closed-heading'), settings.closedMessage || pageText('closed-default'), latest ? [deleteAction(latest)] : [], latest ? endingAgain(latest) : []);
+  if (!isOpen(settings)) {
+    showClosed();
     return;
   }
   if (latest && settings.limitOne) {

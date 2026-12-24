@@ -1725,3 +1725,17 @@ body.has-look::before, body.has-look::after, .form-panel.has-watermark::after, .
   .form-design > .doc-side__header { background: var(--paper); position: sticky; top: -8px; z-index: 1; }
   .form-editor:has(> .form-design:not([hidden])) .form-main { padding-bottom: calc(52vh + 40px); }
 }
+
+/* Notices above a form being answered, and the list of earlier answers. */
+.form-notice { margin: 8px 0 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); font-size: 14px; }
+.form-earlier { list-style: none; margin: 12px 0; padding: 0; }
+.form-earlier li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.form-earlier li span { flex: 1; min-width: 160px; }
+
+.form-conflict { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--paper); }
+.form-conflict[hidden] { display: none; }
+.form-conflict p { margin: 0; }
+.form-settings__closes { font-size: 13px; }
+.form-removed summary { cursor: pointer; font-weight: 600; }
+.form-removed ul { list-style: none; margin: 12px 0 0; padding: 0; }
+.form-removed li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }

@@ -594,7 +594,7 @@ export const STORIES = {
     next.wait(1.3);
     await next.move('#form-design [data-kit]', { over: 0.8 });
     await next.click({ settle: 1500, fade: 0.35 });
-    const still = next.clock + 0.5;
+    const still = next.clock + 1;
     say('One click, and it’s yours', next.clock + 0.3);
     next.wait(2.6);
     await other.close();

@@ -21,9 +21,12 @@ const ASSETS = {
   },
 };
 const sent = [];
+let visits = 0;
 const server = createServer(async (request, response) => {
+  // One the last page asked for may only be answered once the next is open.
+  const during = visits;
   const answer = await app.fetch(new Request(`http://site${request.url}`, { headers: request.headers }), { ASSETS });
-  if (request.url.startsWith('/videos/')) sent.push({ url: request.url, status: answer.status, range: request.headers.range });
+  if (during === visits && request.url.startsWith('/videos/')) sent.push({ url: request.url, status: answer.status, range: request.headers.range });
   response.writeHead(answer.status, Object.fromEntries(answer.headers));
   response.end(Buffer.from(await answer.arrayBuffer()));
 });
@@ -31,6 +34,7 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const site = `http://127.0.0.1:${server.address().port}`;
 
 const visit = async (path, options = {}) => {
+  visits += 1;
   sent.length = 0;
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light', ...options });
   // The smaller copies of pictures are made from the live site, so these are
@@ -92,7 +96,6 @@ for (const [path, at, name] of [['/forms', 0, 'forms-tour'], ['/', 0, 'docs-tour
     ok(await moves(page, at), 'in dark, it is the dark one');
     await shot(page, `v2-site-${picture}-dark`);
     ok(!page.problems.length, 'no errors', page.problems.join());
-    // Its last requests would count as the next page's.
     await page.context().close();
   });
 }
@@ -177,7 +180,6 @@ for (const { path, count, last, groups } of PAGES) await step(`every video on ${
     ok(top >= 0 && top < 200, `the menu jumps to ${name}`, String(top));
   }
   ok(!page.problems.length, 'no errors', page.problems.join());
-  // Its last requests would count as the next page's.
   await page.context().close();
 });
 

@@ -35,7 +35,7 @@ await step('someone else answers', async () => {
   await says('Ta');
   ok(mine()[0]?.value.answers[0].value === 'Bob', 'their answer is saved to their own repo', JSON.stringify(mine()));
   const report = await bob.getAttribute('[data-report]', 'href');
-  ok(report.includes('3n5glpjjl7kkn') && decodeURIComponent(report).endsWith(`form=${ALICE}/${FORM}`), 'Report says which form', report);
+  ok(report.includes('3n5gm65hedsee') && decodeURIComponent(report).endsWith(`form=${ALICE}/${FORM}`), 'Report says which form', report);
 });
 
 await step('unsent answers come back', async () => {

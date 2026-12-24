@@ -597,6 +597,7 @@ body.is-shared { --doc-canvas: var(--canvas); background: var(--doc-canvas); }
   .shared-canvas.has-comments { gap: 16px; }
   .comments { padding: 0 16px 12px; }
   .signin__form { flex-direction: column; }
+  .signin__form .button { justify-content: center; }
 }
 /* Fingers need bigger targets than a mouse, and iOS zooms into any field with
    text under 16px, so fields get 16px on touch screens. */

@@ -56,55 +56,290 @@
       <p class="landing__fine">Part of <a href="/">AT Drive</a>. Free and open source. Sign in with Bluesky or any PDS.</p>
       <p class="landing__fine landing__alpha"><i class="fa-solid fa-flask" aria-hidden="true"></i> AT Sheets is in alpha: it may change or lose work. Turn it on in <a href="/app/settings">Settings</a>.</p>
       <figure class="landing__shot">
-        <picture>
-              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-editor-dark.png%3Fv%3D16bda8afa0" media="(prefers-color-scheme: dark)">
-              <source srcset="/screenshots/sheets-editor-dark.png" media="(prefers-color-scheme: dark)">
-              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-editor-light.png%3Fv%3D2e655e591d">
-              <img src="/screenshots/sheets-editor-light.png" width="1280" height="800" alt="AT Sheets: a garden budget with formatted headers, currency columns, a SUM total and a formula bar.">
-            </picture>
+        <div class="landing__video" data-video data-light="/videos/sheets-tour-light.mp4?v=4a3b9491b3" data-dark="/videos/sheets-tour-dark.mp4?v=3f90fa986a">
+          <picture>
+            <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-tour-dark.png%3Fv%3D8afc573c94" media="(prefers-color-scheme: dark)">
+            <source srcset="/screenshots/sheets-video-tour-dark.png" media="(prefers-color-scheme: dark)">
+            <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-tour-light.png%3Fv%3D5323a5e0f5">
+            <img src="/screenshots/sheets-video-tour-light.png" width="1600" height="1000" alt="A silent video. Someone names a blank spreadsheet “Cleanup budget” and types in the first item. The rest of the list appears, and they add up the costs with =SUM, which gives $524.00. They make the headings bold and white on teal. Last, they open the Share window, where the spreadsheet is still private.">
+          </picture>
+        </div>
       </figure>
     </section>
 
     <section class="landing__section" id="features" aria-labelledby="sheets-features-title">
       <h2 id="sheets-features-title">A spreadsheet that lives on your account</h2>
-      <p class="landing__section-note">A closer look at AT Sheets.</p>
-      <article class="landing__showcase landing__showcase--flip reveal" id="templates">
-        <div class="landing__showcase-text">
-          <p class="landing__kicker"><i class="fa-solid fa-shapes" aria-hidden="true"></i> Templates <span class="beta-tag beta-tag--alpha">Alpha</span></p>
-          <h3>The formulas are already there</h3>
-          <p>Start from a monthly budget, an expense tracker, a to-do schedule or an invoice, or save any sheet as a private template. You choose whether to keep its numbers or clear them. Publish a template and share its link, so others can make their own sheets from it. In alpha: turn it on in <a href="/app/settings">Settings</a>.</p>
-        </div>
-        <picture class="landing__showcase-shot">
-          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-templates-dark.png%3Fv%3D63e65494bd" media="(prefers-color-scheme: dark)">
-          <source srcset="/screenshots/sheets-templates-dark.png" media="(prefers-color-scheme: dark)">
-          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-templates-light.png%3Fv%3D0d219427bd">
-          <img src="/screenshots/sheets-templates-light.png" width="1100" height="720" loading="lazy" alt="The Sheets tab with a row of templates above the spreadsheets: “Garden season budget”, and starters for a monthly budget, an expense tracker, a schedule and an invoice, each with a small preview of its cells.">
-        </picture>
-      </article>
+      <p class="landing__section-note">A closer look at AT Sheets, one feature at a time.</p>
+      <nav class="landing__jump" aria-label="Features">
+        <a href="#calculate">Calculate</a>
+        <a href="#format">Format</a>
+        <a href="#share">Share</a>
+      </nav>
 
-      <article class="landing__showcase reveal">
-        <div class="landing__showcase-text">
-          <p class="landing__kicker"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Version history</p>
-          <h3>Look back at any earlier version</h3>
-          <p>AT Sheets saves a version about every minute while you work. Name the ones that matter, view any of them as a read-only sheet, and restore one with a click.</p>
-        </div>
-        <picture class="landing__showcase-shot">
-          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-history-dark.png%3Fv%3Dc74aa132a0" media="(prefers-color-scheme: dark)">
-          <source srcset="/screenshots/sheets-history-dark.png" media="(prefers-color-scheme: dark)">
-          <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-history-light.png%3Fv%3Dedb0067425">
-          <img src="/screenshots/sheets-history-light.png" width="1100" height="720" loading="lazy" alt="The version history panel beside a spreadsheet, with a named version “Sent to the council” and autosaved ones.">
-        </picture>
-      </article>
+      <section class="landing__group" id="calculate" aria-labelledby="calculate-title">
+        <h2 class="landing__group-title" id="calculate-title">Calculate</h2>
+        <article class="landing__showcase reveal" id="formulas">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-square-root-variable" aria-hidden="true"></i> Formulas</p>
+            <h3>Point at the numbers you mean</h3>
+            <p>Type = and click the cells to use, or drag over a whole range. AT Sheets suggests functions as you type, and everything that uses a number updates when it changes. Select some cells to see their sum, average and count. The Help menu lists every keyboard shortcut.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/sheets-formulas-light.mp4?v=53df52f4a9" data-dark="/videos/sheets-formulas-dark.mp4?v=2703ada781">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-formulas-dark.png%3Fv%3D718cc12bb9" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/sheets-video-formulas-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-formulas-light.png%3Fv%3D7861520730">
+              <img src="/screenshots/sheets-video-formulas-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. In a budget, someone types =, clicks the quantity and the price, and gets the cost. They pick SUM from a list of suggestions and drag over the costs for a total of $524.00. They change 40 pairs of gloves to 60, and the total becomes $574.00. Then they select two costs, and the bar at the bottom shows their sum.">
+            </picture>
+          </div>
+        </article>
 
-      <div class="landing__grid">
-        <article class="reveal"><i class="fa-solid fa-square-root-variable" aria-hidden="true"></i><h3>A real formula engine</h3><p>About 95 functions, references across sheets, error values and cycle detection. Formulas follow along when you insert, delete, sort, paste or fill.</p></article>
-        <article class="reveal"><i class="fa-solid fa-table-cells" aria-hidden="true"></i><h3>A grid that keeps up</h3><p>Smooth scrolling through big sheets, with number formats, column widths, frozen panes and multiple tabs.</p></article>
-        <article class="reveal"><i class="fa-solid fa-file-csv" aria-hidden="true"></i><h3>CSV and Excel</h3><p>Bring in CSV, TSV or .xlsx files, and download your sheet as CSV or Excel whenever you like.</p></article>
-        <article class="reveal"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><h3>Version history</h3><p>Every sheet keeps earlier versions, so you can look back and restore one.</p></article>
-        <article class="reveal"><i class="fa-solid fa-link" aria-hidden="true"></i><h3>Share a read-only link</h3><p>Turn on a public link for any sheet, with a link preview when you post it.</p></article>
-        <article class="reveal"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i><h3>Folders and tags</h3><p>Sheets sit beside your documents and share the same folders and colored tags, all saved in your private space.</p></article>
-      </div>
-      <p class="landing__section-note landing__section-note--after"><a class="button button--primary button--large" href="/app/sheets">Open AT Sheets <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></p>
+        <article class="landing__showcase landing__showcase--flip reveal" id="functions">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-calculator" aria-hidden="true"></i> Functions</p>
+            <h3>Look things up and add them up</h3>
+            <p>There are about 95 functions, for math, text, dates, conditions and lookups. Search the list to find one, with a line on what each does. If a formula can’t work, its cell shows an error, and pointing at it says why.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/sheets-functions-light.mp4?v=e4092f8594" data-dark="/videos/sheets-functions-dark.mp4?v=ed61f7e104">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-functions-dark.png%3Fv%3Ddb6fcc10d2" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/sheets-video-functions-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-functions-light.png%3Fv%3D92b2b28b52">
+              <img src="/screenshots/sheets-video-functions-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Someone searches the list of functions for “look” and picks XLOOKUP. It finds the price of gloves in a price list, and they fill it down for the other items. Then a SUMIF formula adds up the cost of each kind: supplies, tools, transport and food.">
+            </picture>
+          </div>
+        </article>
+
+        <article class="landing__showcase reveal" id="filling">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-fill" aria-hidden="true"></i> Filling down</p>
+            <h3>Write it once, use it on every row</h3>
+            <p>Fill a formula down or across, and each copy points at its own row or column. When you insert, delete, sort or paste, the formulas follow along. You can also paste only the values, or show every formula in place of its result.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/sheets-filling-light.mp4?v=5555630e4b" data-dark="/videos/sheets-filling-dark.mp4?v=0472e21e7f">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-filling-dark.png%3Fv%3D451ffdffa6" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/sheets-video-filling-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-filling-light.png%3Fv%3D03256bd482">
+              <img src="/screenshots/sheets-video-filling-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Someone writes a formula for the first cost, selects the rows below it and fills it down. They show every formula, and each one uses its own row. They add a row for posters in the middle, and the total includes it.">
+            </picture>
+          </div>
+        </article>
+
+        <article class="landing__showcase landing__showcase--flip reveal" id="tabs">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Tabs</p>
+            <h3>Keep the parts together</h3>
+            <p>A spreadsheet can have several tabs, and a formula in one can use cells from another. Add, rename, duplicate and move them from the bar at the bottom.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/sheets-tabs-light.mp4?v=28ff3ffcad" data-dark="/videos/sheets-tabs-dark.mp4?v=93564e1d10">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-tabs-dark.png%3Fv%3D890acb5a5e" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/sheets-video-tabs-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-tabs-light.png%3Fv%3Dd73f0aa0c9">
+              <img src="/screenshots/sheets-video-tabs-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. A budget has a second tab that lists donations. In the first tab, someone types =SUM(Donations!D2:D8) and sees that $94.00 is still to find. They add a tab called “Helpers”, then open the menu on another tab.">
+            </picture>
+          </div>
+        </article>
+
+        <article class="landing__showcase reveal" id="sorting">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-arrow-down-wide-short" aria-hidden="true"></i> Sorting</p>
+            <h3>Put any column in order</h3>
+            <p>Sort by the column you’re in, from the toolbar, the Data menu or a right-click. Rows stay whole, and frozen headings stay on top.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/sheets-sorting-light.mp4?v=132a8acec7" data-dark="/videos/sheets-sorting-dark.mp4?v=6a8d75cb5f">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-sorting-dark.png%3Fv%3D125e3258e7" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/sheets-video-sorting-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-sorting-light.png%3Fv%3D49763b5d9d">
+              <img src="/screenshots/sheets-video-sorting-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. A list of donations is sorted by amount, with the biggest gift first. Someone sorts it by name from the Data menu, then by date from the right-click menu. The headings stay on top.">
+            </picture>
+          </div>
+        </article>
+
+        <article class="landing__showcase landing__showcase--flip reveal" id="find">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Find and replace</p>
+            <h3>Change a word everywhere</h3>
+            <p>Every match is highlighted as you type, and you can step through them, replace one or replace them all. Match case if it matters, and undo if you change your mind.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/sheets-find-light.mp4?v=d880ae0c9d" data-dark="/videos/sheets-find-dark.mp4?v=1238fb08ea">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-find-dark.png%3Fv%3D0a0c500094" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/sheets-video-find-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-find-light.png%3Fv%3Dc4fd79dfea">
+              <img src="/screenshots/sheets-video-find-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. In a list of helpers, someone searches for “Early” and six cells are highlighted. They step through a few, type “Sunrise” as the replacement and press All. Every one changes at once.">
+            </picture>
+          </div>
+        </article>
+
+        <article class="landing__showcase reveal" id="answers">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Form answers <span class="beta-tag">Beta</span></p>
+            <h3>Work with answers as they come in</h3>
+            <p>Link a form in <a href="/forms#sheet">AT Forms</a> to a spreadsheet, and each response becomes a row. New answers are added when you open either one, and formulas beside them keep counting. This needs AT Forms, which you can turn on in <a href="/app/settings">Settings</a>.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/sheets-answers-light.mp4?v=e618c7c114" data-dark="/videos/sheets-answers-dark.mp4?v=3e9632189f">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-answers-dark.png%3Fv%3D488b013161" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/sheets-video-answers-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-answers-light.png%3Fv%3D2d7c62affd">
+              <img src="/screenshots/sheets-video-answers-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. A spreadsheet has a row for each person who signed up with a form. Beside the rows, someone writes a COUNTIF formula that counts the people in each shift. Opened again later, the spreadsheet has three more rows, and the counts have gone up.">
+            </picture>
+          </div>
+        </article>
+      </section>
+
+      <section class="landing__group" id="format" aria-labelledby="format-title">
+        <h2 class="landing__group-title" id="format-title">Format</h2>
+        <article class="landing__showcase reveal" id="numbers">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-dollar-sign" aria-hidden="true"></i> Number formats</p>
+            <h3>Money, percents and dates</h3>
+            <p>Show numbers as currency or percents with as many decimal places as you want. Type a date like 5/3/2027 and AT Sheets knows it’s one, so you can sort by it and use it in formulas. ⌘; or Ctrl+; types today’s date.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/sheets-numbers-light.mp4?v=622c05e077" data-dark="/videos/sheets-numbers-dark.mp4?v=c06f8a9ba3">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-numbers-dark.png%3Fv%3D142135ec8c" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/sheets-video-numbers-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-numbers-light.png%3Fv%3D24d18605d5">
+              <img src="/screenshots/sheets-video-numbers-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Someone selects plain numbers and turns them into dollars. They turn long decimals into percents, with fewer and fewer decimal places. Then they type 5/3/2027 in a column of dates, and it becomes 2027-05-03 like the others.">
+            </picture>
+          </div>
+        </article>
+
+        <article class="landing__showcase landing__showcase--flip reveal" id="style">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-palette" aria-hidden="true"></i> Fonts and colors</p>
+            <h3>Make it easy to read</h3>
+            <p>Pick from over 1,900 Google fonts, and set the size, color, fill and alignment of any cell. If you change your mind, clear the formatting and keep what’s in the cells.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/sheets-style-light.mp4?v=28c50c379b" data-dark="/videos/sheets-style-dark.mp4?v=7815231265">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-style-dark.png%3Fv%3D8af4e036b3" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/sheets-video-style-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-style-light.png%3Fv%3De32bf19a3d">
+              <img src="/screenshots/sheets-video-style-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Someone searches Google Fonts for “hand” and gives a budget’s title the font Patrick Hand in a bigger size. They make the headings bold and white on teal, then give the total row a pale teal fill.">
+            </picture>
+          </div>
+        </article>
+
+        <article class="landing__showcase reveal" id="merging">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-table-cells-large" aria-hidden="true"></i> Merged cells <span class="beta-tag">Beta</span></p>
+            <h3>One label for many cells</h3>
+            <p>Merge cells across for a title, or down for a group of rows. Excel files keep their merged cells when you import and export them. In beta: turn it on in <a href="/app/settings">Settings</a>.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/sheets-merging-light.mp4?v=be0edb3af4" data-dark="/videos/sheets-merging-dark.mp4?v=8238ac3982">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-merging-dark.png%3Fv%3Da4214f4e4a" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/sheets-video-merging-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-merging-light.png%3Fv%3D10edd402c6">
+              <img src="/screenshots/sheets-video-merging-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Someone merges five cells for the title “What the cleanup costs” and centers it. They merge the cells beside each group of rows, so Supplies, Tools and Food each have one label. Then they download it as an Excel file.">
+            </picture>
+          </div>
+        </article>
+
+        <article class="landing__showcase landing__showcase--flip reveal" id="big">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-snowflake" aria-hidden="true"></i> Big sheets</p>
+            <h3>Keep your place in a long list</h3>
+            <p>Freeze rows at the top or columns at the side so they stay put while you scroll. Drag a column to the width you need, or type the width as a number. Type a cell’s name to jump to it.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/sheets-big-light.mp4?v=e063c3a475" data-dark="/videos/sheets-big-dark.mp4?v=b1fe43a61b">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-big-dark.png%3Fv%3D91323216d6" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/sheets-video-big-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-big-light.png%3Fv%3D8b792b82d5">
+              <img src="/screenshots/sheets-video-big-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. In a log of 199 bags of litter, someone scrolls down and the headings disappear. They freeze the first row, and now the headings stay. They drag a column wider to show whole names, then type A200 to jump to the last bag.">
+            </picture>
+          </div>
+        </article>
+
+        <article class="landing__showcase reveal" id="templates">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-shapes" aria-hidden="true"></i> Templates <span class="beta-tag beta-tag--alpha">Alpha</span></p>
+            <h3>The formulas are already there</h3>
+            <p>Start from a monthly budget, an expense tracker, a to-do schedule or an invoice, or save any sheet as a private template. You choose whether to keep its numbers or clear them. Publish a template and share its link, so others can make their own sheets from it. Turn templates on in <a href="/app/settings">Settings</a>.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/sheets-templates-light.mp4?v=8b2db28f50" data-dark="/videos/sheets-templates-dark.mp4?v=a0886f15e7">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-templates-dark.png%3Fv%3D433ff6de9d" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/sheets-video-templates-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-templates-light.png%3Fv%3D992791dd81">
+              <img src="/screenshots/sheets-video-templates-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Someone picks the Invoice template and fills in its blanks, going from one to the next with Tab. They bill 30 cleanup kits at $12.00 each, and the invoice adds up to $360.00 by itself. Then they open the File menu and choose Save as template.">
+            </picture>
+          </div>
+        </article>
+      </section>
+
+      <section class="landing__group" id="share" aria-labelledby="share-title">
+        <h2 class="landing__group-title" id="share-title">Share</h2>
+        <article class="landing__showcase reveal" id="sharing">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> Sharing</p>
+            <h3>Share a read-only link</h3>
+            <p>Spreadsheets are private until you turn on a link. People can look at every tab and every formula, but not change anything, and they can download it or make a copy of their own. The link shows a preview when you post it. Sharing makes the spreadsheet a public record that anyone can find and copy. You can turn it off again, but copies others made may remain.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/sheets-sharing-light.mp4?v=43cdc56a0e" data-dark="/videos/sheets-sharing-dark.mp4?v=8de15f7ec9">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-sharing-dark.png%3Fv%3D26e1a96930" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/sheets-video-sharing-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-sharing-light.png%3Fv%3D4692a0e6ff">
+              <img src="/screenshots/sheets-video-sharing-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Someone shares a budget, reads that it will be public, and copies the link. Another window opens the shared budget, which can only be viewed. A visitor clicks the total to see its formula, looks at the second tab and presses Make a copy to get their own.">
+            </picture>
+          </div>
+        </article>
+
+        <article class="landing__showcase landing__showcase--flip reveal" id="files">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-file-excel" aria-hidden="true"></i> CSV and Excel</p>
+            <h3>Bring your files, and take them with you</h3>
+            <p>Import .xlsx, CSV and TSV files. Excel files bring their formulas, colors, number formats and tabs. Download the whole spreadsheet as Excel, or one tab as CSV, whenever you like.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/sheets-files-light.mp4?v=42ccf0655e" data-dark="/videos/sheets-files-dark.mp4?v=a563af3d30">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-files-dark.png%3Fv%3D289c1194d4" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/sheets-video-files-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-files-light.png%3Fv%3D24cdfda80e">
+              <img src="/screenshots/sheets-video-files-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Someone imports an Excel file into a blank spreadsheet. The budget appears with its colors, tabs and formulas. Then they download it as an Excel file and as a CSV file.">
+            </picture>
+          </div>
+        </article>
+
+        <article class="landing__showcase reveal" id="history">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Version history</p>
+            <h3>Look back at any earlier version</h3>
+            <p>AT Sheets saves a version about every minute while you work. Name the ones that matter, view any of them, and restore one with a click. What you had before is kept too.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/sheets-history-light.mp4?v=d28c1b3bd3" data-dark="/videos/sheets-history-dark.mp4?v=787c1d7ced">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-history-dark.png%3Fv%3Dcba65c1f29" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/sheets-video-history-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-history-light.png%3Fv%3Da014ede96c">
+              <img src="/screenshots/sheets-video-history-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. A budget has lost most of its rows. Someone opens the version history, picks a version named “Sent to Sam” and sees the whole budget again. They press Restore this version, and the rows are back.">
+            </picture>
+          </div>
+        </article>
+
+        <article class="landing__showcase landing__showcase--flip reveal" id="folders">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i> Folders and tags</p>
+            <h3>Keep it with everything else</h3>
+            <p>Spreadsheets share the same folders and colored tags as your documents and forms. Filter by a tag to see just what you need. All of it is saved in your private space.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/sheets-folders-light.mp4?v=8a0ad26834" data-dark="/videos/sheets-folders-dark.mp4?v=b45bf5eeed">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-folders-dark.png%3Fv%3D418bee66eb" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/sheets-video-folders-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fsheets-video-folders-light.png%3Fv%3Dd5fa169b11">
+              <img src="/screenshots/sheets-video-folders-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. In a list of spreadsheets, someone moves “Cleanup budget” to the folder Coast cleanup. They make a tag called Coast and add the tag Money. Then they filter by Money, and only the three spreadsheets with that tag are left.">
+            </picture>
+          </div>
+        </article>
+      </section>
     </section>
 
     <section class="landing__section landing__also" aria-labelledby="also-title">

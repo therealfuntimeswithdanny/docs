@@ -442,17 +442,16 @@ export const STORIES = {
     await take.click({ act: async () => { const { x, y } = take.where(); await home.mouse.click(x, y); await home.waitForURL(/\/app\/forms\/[^/]+$/); await home.waitForSelector('.form-item'); await steady(home, CARET); }, settle: 800, fade: 0.3 });
     take.away(0.01);
     // It opens with the first blank chosen.
-    say('Fill in the blanks', take.clock);
+    say('Fill in the blanks with {tab}', take.clock);
     take.wait(0.4);
     await take.look('.fill-bar', { width: 880, y: -3.6, over: 0.8 });
-    const next = '.fill-bar [data-fill-next]';
-    await take.move(next, { over: 0.6 });
+    take.wait(0.3);
     await take.type('Supper after the cleanup', { each: 0.03 });
-    take.wait(0.15);
-    await take.click({ settle: 150 });
+    take.wait(0.25);
+    await take.press('Tab', { settle: 150, after: 0.3 });
     await take.type('Saturday at 18:00', { each: 0.03 });
-    take.wait(0.15);
-    await tap(take, next, { over: 0.2 }, { settle: 150 });
+    take.wait(0.25);
+    await take.press('Tab', { settle: 150, after: 0.3 });
     const still = take.clock - 0.1;
     await take.type('The old boathouse', { each: 0.03 });
     take.wait(0.5);

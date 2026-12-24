@@ -159,7 +159,7 @@ a { color: var(--accent); }
 .landing__group > :last-child { margin-bottom: 56px; }
 .landing__group:last-child > :last-child { margin-bottom: 0; }
 /* The video is the wide side whichever side it's on. */
-@media (min-width: 821px) { .landing__group .landing__showcase--flip { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); } }
+@media (min-width: 821px) { .landing__showcase--flip { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); } }
 
 /* The Tools menu in the site nav: a native <details>. */
 .landing__tools { position: relative; }

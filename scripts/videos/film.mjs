@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { browser, origin } from '../../test/browser/harness.mjs';
 
-// The look the videos on /docs and /forms share: the app is a window on its own
+// The look the videos on /docs, /forms and /sheets share: the app is a window on its own
 // color, the camera goes in on what's happening, and a caption under it says
 // what that is. A page as narrow as a phone is drawn as one, tapped rather than
 // clicked.
@@ -39,6 +39,12 @@ const SETS = {
     video: 'forms-', still: 'forms-video-', ripple: '114, 72, 185', dim: '30, 14, 62',
     light: { back: '#7248b9', shape: '#7f56c5', words: '#ffffff', key: '#ffffff', keyEdge: '#cdb8f0', keyWords: '#52308f', edge: 'rgba(48, 20, 98, .24)', shade: 'rgba(38, 14, 84, .5)' },
     dark: { back: '#35215f', shape: '#3f2a6e', words: '#f1e9ff', key: '#f1e9ff', keyEdge: '#b596e6', keyWords: '#35215f', edge: 'rgba(255, 255, 255, .16)', shade: 'rgba(0, 0, 0, .55)' },
+  },
+  // And ones called sheets-<name>.
+  sheets: {
+    video: 'sheets-', still: 'sheets-video-', ripple: '24, 128, 56', dim: '4, 40, 18',
+    light: { back: '#188038', shape: '#239046', words: '#ffffff', key: '#ffffff', keyEdge: '#a8dab5', keyWords: '#0d652d', edge: 'rgba(4, 56, 22, .26)', shade: 'rgba(3, 48, 18, .5)' },
+    dark: { back: '#12402a', shape: '#184d33', words: '#e6f7ea', key: '#e6f7ea', keyEdge: '#8fcfa3', keyWords: '#12402a', edge: 'rgba(255, 255, 255, .16)', shade: 'rgba(0, 0, 0, .55)' },
   },
 };
 

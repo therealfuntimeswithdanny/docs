@@ -68,7 +68,7 @@ const moves = async (page, at = 0) => {
 };
 const see = (page, at = 0) => page.locator('[data-video]').nth(at).evaluate((box) => box.scrollIntoView({ block: 'center', behavior: 'instant' }));
 
-for (const [path, at, name] of [['/forms', 0, 'forms-tour'], ['/', 0, 'docs-tour'], ['/', 1, 'forms-tour']]) {
+for (const [path, at, name] of [['/forms', 0, 'forms-tour'], ['/', 0, 'docs-tour'], ['/', 1, 'sheets-tour'], ['/', 2, 'forms-tour']]) {
   await step(`${name} on ${path}`, async () => {
     const page = await visit(path);
     const parts = () => sent.filter(({ url }) => url.startsWith(`/videos/${name}-`));
@@ -131,13 +131,14 @@ await step('without scripts', async () => {
   ok(await page.locator('[data-video] img').first().isVisible() && !(await page.locator('.landing__video-button').count()), 'there is the picture');
 });
 
-// /docs and /forms have one for each feature, in groups with a menu. The hard
+// /docs, /forms and /sheets have one for each feature, in groups with a menu. The hard
 // ones may take longer.
 const PAGES = [
   { path: '/docs', count: 12, last: 'docs-finding', groups: [['Write', 'write'], ['Share', 'share'], ['Stay organized', 'organize']] },
   { path: '/forms', count: 16, last: 'forms-sheet', groups: [['Build', 'build'], ['Brand', 'brand'], ['Collect', 'collect']] },
+  { path: '/sheets', count: 17, last: 'sheets-folders', groups: [['Calculate', 'calculate'], ['Format', 'format'], ['Share', 'share']] },
 ];
-const LONGER = ['forms-logic', 'forms-scores'];
+const LONGER = ['forms-logic', 'forms-scores', 'sheets-functions'];
 const boxes = (page) => page.locator('[data-video]').evaluateAll((all) => all.map((box) => {
   const video = box.querySelector('video');
   return { light: box.dataset.light, dark: box.dataset.dark, loaded: Boolean(video?.currentSrc), playing: Boolean(video && !video.paused), duration: video?.duration, still: box.querySelector('img').getAttribute('src') };

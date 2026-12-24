@@ -18,6 +18,7 @@
     "og-images": "node scripts/og-images.mjs",
     "docs-videos": "node scripts/site-videos.mjs docs",
     "forms-videos": "node scripts/site-videos.mjs forms",
+    "sheets-videos": "node scripts/site-videos.mjs sheets",
     "image-urls": "node scripts/image-urls.mjs",
     "google-fonts": "node scripts/google-fonts.mjs",
     "fontawesome-hashes": "node scripts/fontawesome-hashes.mjs"

@@ -33,7 +33,7 @@ await build({
 // the All files page, demo-docs.html, demo-sheets.html and demo-forms.html the
 // tabs with a Templates row, and demo-form.html and demo-settings.html a form
 // and Settings.
-for (const [file, id, shellName] of [['app.html', 'all', 'demo.html'], ['app/docs.html', 'docs', 'demo-docs.html'], ['app/sheets.html', 'sheets', 'demo-sheets.html'], ['app/forms.html', 'forms', 'demo-forms.html'],
+for (const [file, id, shellName] of [['app/all.html', 'all', 'demo.html'], ['app/docs.html', 'docs', 'demo-docs.html'], ['app/sheets.html', 'sheets', 'demo-sheets.html'], ['app/forms.html', 'forms', 'demo-forms.html'],
   ['app/form.html', 'form', 'demo-form.html'], ['app/settings.html', 'settings', 'demo-settings.html']]) {
   const appHtml = await readFile(join(root, 'dist', file), 'utf8');
   const shell = appHtml.replace(`/assets/pages/${id}.js`, '/assets/demo.js');

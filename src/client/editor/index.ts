@@ -31,7 +31,9 @@ import {
   setParagraphFormat, tableColumnAlign, tableToggle, toggle, type BlockKind,
 } from './commands.ts';
 import { COPIED_AUTOSAVES, copyVersions } from './copyVersions.ts';
-import { documentToDocx, documentToHtmlPage, documentToMarkdown, download, fileName } from './export.ts';
+import { hydrateIcons, iconPng } from '../icons/kit.ts';
+import { canInsertIcon, iconControlsPlugin, iconSuggestPlugin, openIconPicker } from './icons.ts';
+import { documentToDocx, documentToHtmlPage, documentToMarkdown, download, drawIcons, fileName } from './export.ts';
 import { historyPlugins, redoCommand, restoreHistory, serializeHistory, undoCommand } from './history.ts';
 import { docFromLeaflet, docTitle, leafletBlocksFromDoc } from './leaflet.ts';
 import { editorMarkup } from './markup.ts';
@@ -86,6 +88,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   // Social embeds are a beta feature. The switch only gates adding them (the
   // Embed menu, "/" items and pasted links); ones in a document always show.
   const embedsOn = featureOn('socialEmbeds');
+  // Icons are a beta feature too: the switch gates adding them.
+  const iconsOn = featureOn('icons');
+  page.querySelector<HTMLElement>('[data-action="icon"]')!.hidden = !iconsOn;
   const shareButton = page.querySelector<HTMLElement>('.doc-bar__share[data-action="share"]');
   if (shareButton) shareButton.hidden = !sharingOn;
   const templatesOn = !isTemplate && featureOn('templates');
@@ -431,7 +436,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       }))),
       new Promise((resolve) => window.setTimeout(resolve, 4000)),
     ]);
-    void ready.then(() => window.print());
+    void Promise.all([ready, hydrateIcons(printEl)]).then(() => window.print());
   };
 
   // --- Folder and tags ---
@@ -542,15 +547,15 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     downloadPdf: printDocument,
     downloadDocx: () => void runExport('Word document', async () => {
       const document = serializeDocument();
-      download(await documentToDocx(document, blobUrlForCid), fileName(String(document.title), 'docx'));
+      download(await documentToDocx(document, blobUrlForCid, iconPng), fileName(String(document.title), 'docx'));
     }),
     downloadMarkdown: () => void runExport('Markdown file', async () => {
       const document = serializeDocument();
-      download(new Blob([documentToMarkdown(document)], { type: 'text/markdown;charset=utf-8' }), fileName(String(document.title), 'md'));
+      download(new Blob([documentToMarkdown(document, await drawIcons(document, iconPng))], { type: 'text/markdown;charset=utf-8' }), fileName(String(document.title), 'md'));
     }),
     downloadHtml: () => void runExport('web page', async () => {
       const document = serializeDocument();
-      download(new Blob([await documentToHtmlPage(document, blobUrlForCid)], { type: 'text/html;charset=utf-8' }), fileName(String(document.title), 'html'));
+      download(new Blob([await documentToHtmlPage(document, blobUrlForCid, iconPng)], { type: 'text/html;charset=utf-8' }), fileName(String(document.title), 'html'));
     }),
     rename: () => { barTitle?.focus(); barTitle?.select(); },
     delete: () => void deleteDocument(),
@@ -580,6 +585,10 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     button: () => insertAtom('button'),
     bskyPost: () => insertAtom('bsky_post'),
     math: () => insertAtom('math'),
+    icon: () => {
+      if (canInsertIcon(view)) openIconPicker(view);
+      else setStatus('Click in a line of text to add an icon there.');
+    },
     xPost: () => insertAtom('embed', { service: 'x' }),
     facebookPost: () => insertAtom('embed', { service: 'facebook' }),
     youtubeVideo: () => insertAtom('embed', { service: 'youtube' }),
@@ -628,7 +637,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     }
   };
   const handlers = { run, state: menuState };
-  const menus = embedsOn ? withEmbedMenu(MENUS) : MENUS;
+  const offered = iconsOn ? MENUS : withoutMenuItem(MENUS, 'icon');
+  const menus = embedsOn ? withEmbedMenu(offered) : offered;
   const withTemplates = templatesOn ? menus : withoutMenuItem(menus, 'saveAsTemplate');
   buildMenubar(menubar, handlers, isTemplate ? templateMenus(menus, { versions: true }) : sharingOn ? withTemplates : withoutMenuItem(withTemplates, 'share'));
 
@@ -658,6 +668,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
         item(SERVICES.mastodon.label, 'toot fediverse embed social', SERVICES.mastodon.icon, 'mastodonPost'),
       ] : []),
       item('Math', 'tex equation formula sum', 'fa-solid fa-square-root-variable', 'math'),
+      ...(iconsOn ? [item('Icon', 'font awesome symbol emoji', 'fa-brands fa-font-awesome', 'icon')] : []),
     ];
   };
 
@@ -683,6 +694,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       commentsPlugin(),
       slashMenuPlugin(slashItems),
       mentionPlugin(),
+      ...(iconsOn ? [iconSuggestPlugin()] : []),
+      iconControlsPlugin(),
       fillPlugin(),
       ...editorKeymap(extraKeys),
       markdownInputRules(),
@@ -751,7 +764,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     if (!outlineOpen) return;
     const items: Array<{ text: string; level: number; pos: number }> = [];
     view.state.doc.forEach((node, offset) => {
-      if (node.type === schema.nodes.heading && node.textContent.trim()) items.push({ text: node.textContent.trim(), level: node.attrs.level, pos: offset });
+      // Without the ":name:" of any icons in the heading.
+      const text = node.type === schema.nodes.heading ? node.textBetween(0, node.content.size, '', ' ').trim() : '';
+      if (text) items.push({ text, level: node.attrs.level, pos: offset });
     });
     const cursor = view.state.selection.from;
     const activeIndex = items.reduce((found, item, index) => (item.pos <= cursor ? index : found), -1);

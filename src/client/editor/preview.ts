@@ -1,4 +1,6 @@
 import { draftEscapeHtml as esc } from '../html.ts';
+import { ICON_FEATURE, iconElementAttrs, iconFrom, type IconAttrs } from '../../shared/icons.ts';
+import { hydrateIcons } from '../icons/kit.ts';
 import type { Facet } from './leaflet.ts';
 import { LEAFLET_FACET, lineHeightFrom } from './leafletFormat.ts';
 import { hydrateEmbeds, socialEmbedHtml } from './socialEmbed.ts';
@@ -25,6 +27,7 @@ export function richTextToHtml(plaintext: string, facets?: unknown): string {
   }
   const order = [...boundaries].sort((a, b) => a - b);
   let html = '';
+  const drawn = new Set<Facet>();
   for (let index = 0; index + 1 < order.length; index += 1) {
     const start = order[index];
     const end = order[index + 1];
@@ -32,14 +35,24 @@ export function richTextToHtml(plaintext: string, facets?: unknown): string {
     const active = new Set<string>();
     let link: string | undefined;
     let mentionDid: string | undefined;
+    let icon: { facet: Facet; attrs: IconAttrs } | undefined;
     for (const facet of valid) {
       if (facet.index.byteStart <= start && facet.index.byteEnd >= end) {
         for (const feature of facet.features) {
           active.add(feature.$type);
+          if (feature.$type === ICON_FEATURE) {
+            const attrs = iconFrom(feature);
+            if (attrs) icon = { facet, attrs };
+          }
           if (feature.$type === `${LEAFLET_FACET}#link` && typeof feature.uri === 'string') link = feature.uri;
           if (feature.$type === `${LEAFLET_FACET}#didMention` && typeof feature.did === 'string') mentionDid = feature.did;
         }
       }
+    }
+    if (icon) {
+      if (drawn.has(icon.facet)) continue;
+      drawn.add(icon.facet);
+      segment = `<span ${Object.entries(iconElementAttrs(icon.attrs)).map(([key, value]) => `${key}="${esc(value)}"`).join(' ')}></span>`;
     }
     if (active.has(`${LEAFLET_FACET}#bold`)) segment = `<strong>${segment}</strong>`;
     if (active.has(`${LEAFLET_FACET}#italic`)) segment = `<em>${segment}</em>`;
@@ -178,6 +191,7 @@ export function documentToHtml(document: Record<string, unknown>, extras: { cove
 }
 
 export function hydratePreviewImages(root: HTMLElement, blobUrl: (cid: string, element: HTMLImageElement | HTMLVideoElement) => Promise<string | undefined>) {
+  void hydrateIcons(root);
   root.querySelectorAll<HTMLImageElement | HTMLVideoElement>('img[data-blob-cid], video[data-blob-cid]').forEach((img) => {
     const cid = img.dataset.blobCid || '';
     if (!cid) return;

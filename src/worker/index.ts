@@ -29,7 +29,9 @@ const securityHeaders = (headers: Headers) => {
   if (headers.get('Content-Type')?.includes('text/html')) {
     headers.set('Content-Security-Policy', [
       "default-src 'self'",
-      "script-src 'self' 'wasm-unsafe-eval'",
+      // The Font Awesome kit, for icons in documents: its loader, and the
+      // files it then runs inline, each allowed only by its fingerprint.
+      `script-src 'self' 'wasm-unsafe-eval' https://kit.fontawesome.com ${config.fontAwesome.scriptHashes.map((hash) => `'${hash}'`).join(' ')}`,
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com",
       "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com",
       "img-src 'self' blob: data: https:",

@@ -18,7 +18,8 @@
     "og-images": "node scripts/og-images.mjs",
     "logic-video": "node scripts/logic-video.mjs",
     "image-urls": "node scripts/image-urls.mjs",
-    "google-fonts": "node scripts/google-fonts.mjs"
+    "google-fonts": "node scripts/google-fonts.mjs",
+    "fontawesome-hashes": "node scripts/fontawesome-hashes.mjs"
   },
   "dependencies": {
     "@atproto/lex": "^0.8.3",

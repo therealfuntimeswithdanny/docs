@@ -1,6 +1,8 @@
 import { postUrl, SERVICES, socialEmbedFromBlock } from '../../shared/embeds.ts';
 import type { ILevelsOptions, INumberingOptions } from 'docx';
 import { draftEscapeHtml as esc } from '../html.ts';
+import { ICON_FEATURE, iconFrom, iconFromElement, iconLabel, type IconAttrs } from '../../shared/icons.ts';
+import type { IconImage } from '../icons/kit.ts';
 import type { Facet } from './leaflet.ts';
 import { LEAFLET_FACET, lineHeightFrom, type LineHeight } from './leafletFormat.ts';
 import { blockToHtml } from './preview.ts';
@@ -22,7 +24,12 @@ export type Segment = {
   code?: boolean;
   highlight?: boolean;
   link?: string;
+  icon?: IconAttrs;
 };
+
+// Draws an icon for a download (see icons/kit.ts). Without one, or if the icon
+// can't be drawn, downloads show its ":name:".
+export type DrawIcon = (icon: IconAttrs) => Promise<IconImage | undefined>;
 
 // Splits Leaflet rich text into runs that share the same formatting.
 export function richTextSegments(plaintext: string, facets?: unknown): Segment[] {
@@ -42,10 +49,12 @@ export function richTextSegments(plaintext: string, facets?: unknown): Segment[]
   }
   const order = [...boundaries].sort((a, b) => a - b);
   const segments: Segment[] = [];
+  const emitted = new Set<Facet>();
   for (let index = 0; index + 1 < order.length; index += 1) {
     const start = order[index];
     const end = order[index + 1];
     const segment: Segment = { text: decoder.decode(bytes.slice(start, end)) };
+    let iconFacet: Facet | undefined;
     for (const facet of valid) {
       if (facet.index.byteStart > start || facet.index.byteEnd < end) continue;
       for (const feature of facet.features) {
@@ -58,9 +67,14 @@ export function richTextSegments(plaintext: string, facets?: unknown): Segment[]
           case `${LEAFLET_FACET}#highlight`: segment.highlight = true; break;
           case `${LEAFLET_FACET}#link`: if (typeof feature.uri === 'string') segment.link = feature.uri; break;
           case `${LEAFLET_FACET}#didMention`: if (typeof feature.did === 'string') segment.link = `https://bsky.app/profile/${feature.did}`; break;
+          case ICON_FEATURE: segment.icon = iconFrom(feature); if (segment.icon) iconFacet = facet; break;
           default: break;
         }
       }
+    }
+    if (iconFacet) {
+      if (emitted.has(iconFacet)) continue;
+      emitted.add(iconFacet);
     }
     if (segment.text) segments.push(segment);
   }
@@ -102,8 +116,33 @@ export function download(blob: Blob, name: string) {
 
 const escapeMarkdown = (text: string) => text.replace(/([\\`*_[\]#<>|~])/g, '\\$1');
 
-export function richTextToMarkdown(plaintext: string, facets?: unknown): string {
+// Each icon in a document that could be drawn, by its attributes.
+export type IconImages = Map<string, IconImage>;
+const iconKey = (icon: IconAttrs) => JSON.stringify(icon);
+export async function drawIcons(document: unknown, draw?: DrawIcon): Promise<IconImages> {
+  const found = new Map<string, IconAttrs>();
+  const walk = (value: unknown) => {
+    if (!value || typeof value !== 'object') return;
+    const icon = (value as Block).$type === ICON_FEATURE ? iconFrom(value) : undefined;
+    if (icon) found.set(iconKey(icon), icon);
+    for (const child of Object.values(value)) walk(child);
+  };
+  if (draw) walk(document);
+  const images: IconImages = new Map();
+  await Promise.all([...found].map(async ([key, icon]) => {
+    const image = await draw!(icon);
+    if (image) images.set(key, image);
+  }));
+  return images;
+}
+
+export function richTextToMarkdown(plaintext: string, facets?: unknown, icons?: IconImages): string {
   return richTextSegments(plaintext, facets).map((segment) => {
+    const image = segment.icon && icons?.get(iconKey(segment.icon));
+    if (image) {
+      const picture = `![${iconLabel(segment.icon!)}](${image.dataUrl})`;
+      return segment.link && /^(https?:|mailto:)/i.test(segment.link) ? `[${picture}](${segment.link.replace(/\)/g, '%29')})` : picture;
+    }
     if (segment.code) return `\`${segment.text.replace(/`/g, '​`')}\``;
     // Markdown emphasis can't start or end with whitespace: keep it outside.
     const lead = segment.text.match(/^\s*/)?.[0] || '';
@@ -121,34 +160,34 @@ export function richTextToMarkdown(plaintext: string, facets?: unknown): string 
   }).join('');
 }
 
-const listToMarkdown = (items: unknown, ordered: boolean, depth: number, start = 1): string[] => {
+const listToMarkdown = (items: unknown, ordered: boolean, depth: number, start = 1, icons?: IconImages): string[] => {
   const lines: string[] = [];
   (Array.isArray(items) ? items : []).forEach((raw, index) => {
     const item = raw as { content?: Block; children?: unknown };
     const content = item?.content || {};
     const marker = ordered ? `${start + index}.` : '-';
-    lines.push(`${'   '.repeat(depth)}${marker} ${richTextToMarkdown(str(content.plaintext), content.facets)}`);
-    if (Array.isArray(item?.children) && item.children.length) lines.push(...listToMarkdown(item.children, ordered, depth + 1));
+    lines.push(`${'   '.repeat(depth)}${marker} ${richTextToMarkdown(str(content.plaintext), content.facets, icons)}`);
+    if (Array.isArray(item?.children) && item.children.length) lines.push(...listToMarkdown(item.children, ordered, depth + 1, 1, icons));
   });
   return lines;
 };
 
-export function blockToMarkdown(block: Block): string {
+export function blockToMarkdown(block: Block, icons?: IconImages): string {
   const type = str(block.$type).replace('pub.leaflet.blocks.', '');
   switch (type) {
-    case 'text': return richTextToMarkdown(str(block.plaintext), block.facets);
+    case 'text': return richTextToMarkdown(str(block.plaintext), block.facets, icons);
     case 'header': {
       const level = Math.min(6, Math.max(1, Number(block.level) || 2));
-      return `${'#'.repeat(level)} ${richTextToMarkdown(str(block.plaintext), block.facets)}`;
+      return `${'#'.repeat(level)} ${richTextToMarkdown(str(block.plaintext), block.facets, icons)}`;
     }
-    case 'blockquote': return richTextToMarkdown(str(block.plaintext), block.facets).split('\n').map((line) => `> ${line}`).join('\n');
+    case 'blockquote': return richTextToMarkdown(str(block.plaintext), block.facets, icons).split('\n').map((line) => `> ${line}`).join('\n');
     case 'code': {
       const code = str(block.plaintext);
       const fence = code.includes('```') ? '~~~' : '```';
       return `${fence}${str(block.language)}\n${code}\n${fence}`;
     }
-    case 'unorderedList': return listToMarkdown(block.children, false, 0).join('\n');
-    case 'orderedList': return listToMarkdown(block.children, true, 0, Number.isInteger(block.startIndex) ? Number(block.startIndex) : 1).join('\n');
+    case 'unorderedList': return listToMarkdown(block.children, false, 0, 1, icons).join('\n');
+    case 'orderedList': return listToMarkdown(block.children, true, 0, Number.isInteger(block.startIndex) ? Number(block.startIndex) : 1, icons).join('\n');
     case 'horizontalRule': return '---';
     case 'image': return `![${escapeMarkdown(str(block.alt))}](image)`;
     // Videos live on the author's PDS; Markdown can only note one was here.
@@ -170,7 +209,7 @@ export function blockToMarkdown(block: Block): string {
       if (!rows.length) return '';
       const width = Math.max(...rows.map((row) => row.cells?.length || 0), 1);
       const alignments = Array.isArray(block.columnAlignments) ? block.columnAlignments as string[] : [];
-      const cell = (value?: { plaintext?: unknown; facets?: unknown }) => richTextToMarkdown(str(value?.plaintext), value?.facets).replace(/\n/g, '<br>').replace(/\|/g, '\\|');
+      const cell = (value?: { plaintext?: unknown; facets?: unknown }) => richTextToMarkdown(str(value?.plaintext), value?.facets, icons).replace(/\n/g, '<br>').replace(/\|/g, '\\|');
       const line = (row: { cells?: Array<{ plaintext?: unknown; facets?: unknown }> } | undefined) => `| ${Array.from({ length: width }, (_, i) => cell(row?.cells?.[i])).join(' | ')} |`;
       const rule = `| ${Array.from({ length: width }, (_, i) => (alignments[i] === 'center' ? ':---:' : alignments[i] === 'right' ? '---:' : '---')).join(' | ')} |`;
       const header = block.headerRow ? rows[0] : undefined;
@@ -181,11 +220,11 @@ export function blockToMarkdown(block: Block): string {
   }
 }
 
-export function documentToMarkdown(document: LeafletDoc): string {
+export function documentToMarkdown(document: LeafletDoc, icons?: IconImages): string {
   const title = str(document.title);
   const parts = title ? [`# ${escapeMarkdown(title)}`] : [];
   for (const { block } of blocksOf(document)) {
-    const markdown = blockToMarkdown(block);
+    const markdown = blockToMarkdown(block, icons);
     if (markdown) parts.push(markdown);
   }
   return `${parts.join('\n\n')}\n`;
@@ -206,7 +245,7 @@ const imageBytes = async (cid: string, blobUrl: (cid: string) => Promise<string 
   try { return await (await fetch(url)).blob(); } catch { return undefined; }
 };
 
-export async function documentToHtmlPage(document: LeafletDoc, blobUrl: (cid: string) => Promise<string | undefined>): Promise<string> {
+export async function documentToHtmlPage(document: LeafletDoc, blobUrl: (cid: string) => Promise<string | undefined>, draw?: DrawIcon): Promise<string> {
   const title = str(document.title) || 'Untitled document';
   const container = window.document.createElement('div');
   container.innerHTML = blocksOf(document).map(({ block, alignment, indent, lineHeight }) => blockToHtml(block, alignment, { indent, lineHeight })).join('');
@@ -224,6 +263,19 @@ export async function documentToHtmlPage(document: LeafletDoc, blobUrl: (cid: st
     figure.replaceWith(line);
   }
   for (const link of container.querySelectorAll('.social-embed__print')) link.remove();
+  // The page can't run the icon kit, so icons go in as pictures.
+  const icons = await drawIcons(document, draw);
+  for (const element of container.querySelectorAll<HTMLElement>('.doc-icon')) {
+    const icon = iconFromElement(element);
+    const image = icon && icons.get(iconKey(icon));
+    if (!image) { element.replaceWith(`:${icon?.name ?? 'icon'}:`); continue; }
+    const img = window.document.createElement('img');
+    img.src = image.dataUrl;
+    img.alt = iconLabel(icon);
+    img.className = 'doc-icon';
+    if (element.getAttribute('style')) img.setAttribute('style', `font-size:${icon.size}%`);
+    element.replaceWith(img);
+  }
   // Images are inlined so the page works offline and stays private.
   for (const img of container.querySelectorAll<HTMLImageElement>('img[data-blob-cid]')) {
     const blob = await imageBytes(img.dataset.blobCid || '', blobUrl);
@@ -252,6 +304,7 @@ td, th { border: 1px solid #ccc; padding: 6px 10px; text-align: left; vertical-a
 .prose-table--borderless td, .prose-table--borderless th { border-color: transparent; }
 .prose-table--striped tr:nth-child(even) td { background: #f6f6f6; }
 mark { background: #fff2a8; }
+img.doc-icon { height: 1em; vertical-align: -0.125em; }
 </style>
 </head>
 <body>
@@ -264,25 +317,33 @@ ${container.innerHTML}
 
 // --- Word (.docx) ---
 
-export async function documentToDocx(document: LeafletDoc, blobUrl: (cid: string) => Promise<string | undefined>): Promise<Blob> {
+export async function documentToDocx(document: LeafletDoc, blobUrl: (cid: string) => Promise<string | undefined>, draw?: DrawIcon): Promise<Blob> {
+  const icons = await drawIcons(document, draw);
   const docx = await import('docx');
   const {
     AlignmentType, BorderStyle, Document, ExternalHyperlink, HeadingLevel, ImageRun, LevelFormat, Packer,
     Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, WidthType,
   } = docx;
 
-  type Child = InstanceType<typeof TextRun> | InstanceType<typeof ExternalHyperlink>;
-  const runs = (plaintext: string, facets?: unknown, base: { font?: string } = {}): Child[] => richTextSegments(plaintext, facets).flatMap((segment): Child[] => {
+  type Child = InstanceType<typeof TextRun> | InstanceType<typeof ExternalHyperlink> | InstanceType<typeof ImageRun>;
+  // `textPx` is the size of the text around an icon, so it matches.
+  const runs = (plaintext: string, facets?: unknown, base: { bold?: boolean; textPx?: number } = {}): Child[] => richTextSegments(plaintext, facets).flatMap((segment): Child[] => {
+    const image = segment.icon && icons.get(iconKey(segment.icon));
+    if (image) {
+      const height = Math.round((base.textPx ?? 15) * segment.icon!.size / 100);
+      const picture = new ImageRun({ type: 'png', data: image.data, transformation: { width: Math.round(height * image.width / image.height), height } });
+      return segment.link && /^(https?:|mailto:)/i.test(segment.link) ? [new ExternalHyperlink({ link: segment.link, children: [picture] })] : [picture];
+    }
     const lines = segment.text.split('\n');
     const make = (text: string, index: number) => new TextRun({
       text,
       break: index > 0 ? 1 : undefined,
-      bold: segment.bold,
+      bold: segment.bold || base.bold,
       italics: segment.italic,
       underline: segment.underline || segment.link ? {} : undefined,
       strike: segment.strike,
       highlight: segment.highlight ? 'yellow' : undefined,
-      font: segment.code ? 'Courier New' : base.font,
+      font: segment.code ? 'Courier New' : undefined,
       color: segment.link ? '1155CC' : undefined,
     });
     const textRuns = lines.map(make);
@@ -362,7 +423,7 @@ export async function documentToDocx(document: LeafletDoc, blobUrl: (cid: string
         }));
         break;
       case 'header':
-        children.push(new Paragraph({ alignment: align, heading: headingFor(Number(block.level) || 2), children: runs(str(block.plaintext), block.facets) }));
+        children.push(new Paragraph({ alignment: align, heading: headingFor(Number(block.level) || 2), children: runs(str(block.plaintext), block.facets, { textPx: [27, 21, 19][Math.min(2, Math.max(0, (Number(block.level) || 2) - 1))] }) }));
         break;
       case 'blockquote':
         children.push(new Paragraph({
@@ -448,9 +509,7 @@ export async function documentToDocx(document: LeafletDoc, blobUrl: (cid: string
                 shading: striped ? { type: ShadingType.CLEAR, color: 'auto', fill: 'F4F4F4' } : undefined,
                 children: [new Paragraph({
                   alignment: cellAlign,
-                  children: header
-                    ? richTextSegments(str(cell?.plaintext), cell?.facets).map((segment) => new TextRun({ text: segment.text, bold: true }))
-                    : runs(str(cell?.plaintext), cell?.facets),
+                  children: runs(str(cell?.plaintext), cell?.facets, { bold: header }),
                 })],
               });
             }),

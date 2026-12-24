@@ -2,8 +2,8 @@ import { pageAsset, pageFor } from '../shared/pages.ts';
 
 // Maps a request path to the static asset that answers it. Every page of the
 // app is its own HTML file (see shared/pages.ts):
-// /                     the landing page (index.html)
-// /app                  all files (app.html)
+// /                     the landing page (landing/index.html)
+// /app                  all files (app/all.html)
 // /app/docs, /app/settings, /app/document/{rkey}, …  that page's file
 // anything else in /app goes back to /app
 // /d/{rkey}             old document links, moved to /app/document/{rkey}

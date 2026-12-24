@@ -21,7 +21,7 @@ type Main = { $type: "cc.coffeencode.docs.settings";
   /**
    * Alpha and beta features this person has turned on. Features that have shipped to everyone, or are switched off, ignore it.
    */
-  "features"?:("docSharing" | "sheets" | "forms" | "cellMerging" | "socialEmbeds" | "templates" | "formLogic" | l.UnknownString)[];
+  "features"?:("docSharing" | "sheets" | "forms" | "cellMerging" | "socialEmbeds" | "templates" | "formLogic" | "icons" | l.UnknownString)[];
 
   /**
    * Whether the Templates row above the document list is closed. Missing means it is open.
@@ -41,7 +41,7 @@ type Main = { $type: "cc.coffeencode.docs.settings";
 export type { Main };
 
 /** A person's AT Drive settings, in their private AT Drive space: their theme, which Templates rows are closed, and the alpha and beta features they have turned on. */
-const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"theme":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["system","light","dark"]}>()),"features":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string<{"maxLength":100,"knownValues":["docSharing","sheets","forms","cellMerging","socialEmbeds","templates","formLogic"]}>({"maxLength":100}), {"maxLength":100})),"hideTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideSheetTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideFormTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"})}));
+const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"theme":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["system","light","dark"]}>()),"features":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string<{"maxLength":100,"knownValues":["docSharing","sheets","forms","cellMerging","socialEmbeds","templates","formLogic","icons"]}>({"maxLength":100}), {"maxLength":100})),"hideTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideSheetTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideFormTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"})}));
 
 export { main };
 

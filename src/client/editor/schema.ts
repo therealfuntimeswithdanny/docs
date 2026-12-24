@@ -1,5 +1,6 @@
 import { Schema, type DOMOutputSpec, type NodeSpec, type MarkSpec, type Node as PMNode } from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
+import { iconElementAttrs, iconFromElement, iconText } from '../../shared/icons.ts';
 import { lineHeightFrom, type LineHeight } from './leafletFormat.ts';
 
 // The document model. One ProseMirror document holds the title and every
@@ -225,6 +226,17 @@ const nodes: Record<string, NodeSpec> = {
     selectable: false,
     toDOM: () => ['br'],
     parseDOM: [{ tag: 'br' }],
+  },
+  // A Font Awesome icon; see shared/icons.ts.
+  icon: {
+    inline: true,
+    group: 'inline',
+    atom: true,
+    selectable: true,
+    attrs: { name: {}, style: { default: 'solid' }, color: { default: '' }, size: { default: 100 }, rotate: { default: 0 }, flip: { default: '' } },
+    leafText: (node) => iconText(node.attrs as { name: string }),
+    toDOM: (node) => ['span', iconElementAttrs(node.attrs as Parameters<typeof iconElementAttrs>[0])],
+    parseDOM: [{ tag: 'span[data-icon]', getAttrs: (dom) => iconFromElement(dom as Element) ?? false }],
   },
   mention: {
     inline: true,

@@ -70,6 +70,7 @@ export const editorMarkup = `
       <button type="button" data-action="button" title="Button" aria-label="Button"><i class="fa-solid fa-square-check" aria-hidden="true"></i></button>
       <button type="button" data-action="bskyPost" title="Bluesky post" aria-label="Bluesky post"><i class="fa-brands fa-bluesky" aria-hidden="true"></i></button>
       <button type="button" data-action="math" title="Math" aria-label="Math"><i class="fa-solid fa-square-root-variable" aria-hidden="true"></i></button>
+      <button type="button" data-action="icon" title="Icon" aria-label="Insert icon" hidden><i class="fa-brands fa-font-awesome" aria-hidden="true"></i></button>
       <span class="doc-toolbar__sep" aria-hidden="true"></span>
       <button type="button" data-action="clear" data-shortcut="Mod+\\" title="Clear formatting" aria-label="Clear formatting"><i class="fa-solid fa-text-slash" aria-hidden="true"></i></button>
       <button type="button" data-action="spellcheck" aria-pressed="true" title="Spelling and grammar" aria-label="Spelling and grammar"><i class="fa-solid fa-spell-check" aria-hidden="true"></i></button>

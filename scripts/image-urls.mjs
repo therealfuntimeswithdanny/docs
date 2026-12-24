@@ -28,7 +28,7 @@ const versionOf = async (path) => {
 };
 const imrsUrl = async (path) => `${IMRS}${encodeURIComponent(`${origin}${path}?v=${await versionOf(path)}`)}`;
 
-const pages = ['index.html', 'docs.html', 'sheets.html', 'forms.html', 'legal/privacy.html', '404.html'];
+const pages = ['landing/index.html', 'landing/docs.html', 'landing/sheets.html', 'landing/forms.html', 'legal/privacy.html', '404.html'];
 let changed = 0;
 for (const page of pages) {
   const file = join(root, 'public', page);

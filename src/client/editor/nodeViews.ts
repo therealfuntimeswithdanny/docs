@@ -1,3 +1,4 @@
+import { iconNodeView } from './icons.ts';
 import type { Node as PMNode } from 'prosemirror-model';
 import { NodeSelection } from 'prosemirror-state';
 import type { EditorView, NodeView, NodeViewConstructor } from 'prosemirror-view';
@@ -556,6 +557,7 @@ export const nodeViews = (ctx: EditorContext): Record<string, NodeViewConstructo
     link_card: make(LinkCardView),
     button: make(ButtonView),
     bsky_post: make(BskyPostView),
+    icon: (node) => iconNodeView(node),
     math: make(MathView),
     unsupported: make(UnsupportedView),
   };

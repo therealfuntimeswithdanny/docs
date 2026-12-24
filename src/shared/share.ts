@@ -2,6 +2,8 @@
 // repo, read at /app/document/{did}/{rkey}. The Worker uses this to write the
 // link preview tags; the browser uses it to show the document.
 
+import { ICON_FEATURE } from './icons.ts';
+
 export const SHARE_COLLECTION = 'cc.coffeencode.docs.share';
 export const SHARED_ROUTE = /^\/app\/document\/(did:[a-z0-9]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~:-]{1,512})\/?$/;
 
@@ -32,9 +34,21 @@ export const hiddenCommentsOf = (value: unknown): string[] => (Array.isArray(val
 type Block = Record<string, unknown>;
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
 
+// A block's text without the ":name:" its icons are stored as.
+function withoutIcons(plaintext: string, facets: unknown): string {
+  const ranges = (Array.isArray(facets) ? facets : [])
+    .filter((facet) => facet?.features?.some((feature: { $type?: unknown }) => feature?.$type === ICON_FEATURE))
+    .map((facet) => facet.index as { byteStart: number; byteEnd: number })
+    .sort((a, b) => b.byteStart - a.byteStart);
+  if (!ranges.length) return plaintext;
+  let bytes = [...new TextEncoder().encode(plaintext)];
+  for (const { byteStart, byteEnd } of ranges) bytes = [...bytes.slice(0, byteStart), ...bytes.slice(byteEnd)];
+  return new TextDecoder().decode(new Uint8Array(bytes));
+}
+
 // The plain text lines of a block, in reading order.
 function blockLines(block: Block): string[] {
-  if (typeof block.plaintext === 'string') return [block.plaintext];
+  if (typeof block.plaintext === 'string') return [withoutIcons(block.plaintext, block.facets)];
   if (Array.isArray(block.children)) {
     return block.children.flatMap((item) => {
       const entry = item as { content?: Block; children?: unknown };

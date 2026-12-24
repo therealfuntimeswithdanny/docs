@@ -12,7 +12,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const ASSETS = {
   fetch: async (request) => {
     const { pathname } = new URL(request.url);
-    for (const file of [pathname, `${pathname}.html`, `${pathname}index.html`]) {
+    for (const file of [pathname, `landing${pathname}.html`, `landing${pathname}index.html`]) {
       if (!TYPES[extname(file)]) continue;
       const body = await readFile(join(PUBLIC, file)).catch(() => undefined);
       if (body) return new Response(body, { headers: { 'Content-Type': TYPES[extname(file)] } });

@@ -2,6 +2,7 @@ import {
   embedUrl, postUrl, SERVICES, socialEmbedFrom, socialEmbedFromBlock, videoRatio,
 } from '../../shared/embeds.ts';
 import { Mark, type Node as PMNode } from 'prosemirror-model';
+import { ICON_FEATURE, iconFeature, iconFrom, iconText, type IconAttrs } from '../../shared/icons.ts';
 import { APP_ORIGIN } from '../config.ts';
 import { LEAFLET_FACET, lineHeightFrom } from './leafletFormat.ts';
 import { schema, type Alignment } from './schema.ts';
@@ -83,8 +84,8 @@ export function richTextFromInline(node: PMNode): { plaintext: string; facets: F
       }
     } else if (child.type.name === 'hard_break') {
       text = '\n';
-    } else if (child.type.name === 'mention') {
-      text = `@${child.attrs.handle || child.attrs.did}`;
+    } else if (child.type.name === 'mention' || child.type.name === 'icon') {
+      text = child.type.name === 'icon' ? iconText(child.attrs as IconAttrs) : `@${child.attrs.handle || child.attrs.did}`;
       for (const mark of child.marks) {
         const feature = featureForMark(mark);
         if (feature) features.push(feature);
@@ -97,6 +98,9 @@ export function richTextFromInline(node: PMNode): { plaintext: string; facets: F
       if (!open.has(key)) open.set(key, { feature, start });
     }
     plaintext += text;
+    if (child.type.name === 'icon') {
+      facets.push({ index: { byteStart: start, byteEnd: byteLength(plaintext) }, features: [iconFeature(child.attrs as IconAttrs)] });
+    }
     if (child.type.name === 'mention' && DID_PATTERN.test(child.attrs.did)) {
       facets.push({
         index: { byteStart: start, byteEnd: byteLength(plaintext) },
@@ -132,7 +136,8 @@ export function inlineFromRichText(plaintext: unknown, rawFacets: unknown): PMNo
   }
   const order = [...boundaries].sort((a, b) => a - b);
   const out: PMNode[] = [];
-  const emittedMentions = new Set<Facet>();
+  // Mentions and icons: one node each, however many runs their text is cut into.
+  const emitted = new Set<Facet>();
   for (let index = 0; index + 1 < order.length; index += 1) {
     const start = order[index];
     const end = order[index + 1];
@@ -140,11 +145,15 @@ export function inlineFromRichText(plaintext: unknown, rawFacets: unknown): PMNo
     const covering = facets.filter((facet) => facet.index.byteStart <= start && facet.index.byteEnd >= end);
     const marks: Mark[] = [];
     let mention: { facet: Facet; did: string } | undefined;
+    let icon: { facet: Facet; attrs: IconAttrs } | undefined;
     for (const facet of covering) {
       for (const feature of facet.features) {
         if (!feature || typeof feature.$type !== 'string') continue;
         const name = feature.$type.split('#')[1] || '';
-        if (name === 'link' && typeof feature.uri === 'string' && feature.uri) {
+        if (feature.$type === ICON_FEATURE) {
+          const attrs = iconFrom(feature);
+          if (attrs) icon = { facet, attrs };
+        } else if (name === 'link' && typeof feature.uri === 'string' && feature.uri) {
           marks.push(schema.marks.link.create({ href: feature.uri }));
         } else if (name === 'didMention' && typeof feature.did === 'string' && DID_PATTERN.test(feature.did)) {
           mention = { facet, did: feature.did };
@@ -153,9 +162,14 @@ export function inlineFromRichText(plaintext: unknown, rawFacets: unknown): PMNo
         }
       }
     }
+    if (icon) {
+      if (!emitted.has(icon.facet)) out.push(schema.nodes.icon.create(icon.attrs, null, Mark.setFrom(marks)));
+      emitted.add(icon.facet);
+      continue;
+    }
     if (mention) {
-      if (emittedMentions.has(mention.facet)) continue;
-      emittedMentions.add(mention.facet);
+      if (emitted.has(mention.facet)) continue;
+      emitted.add(mention.facet);
       const label = decoder.decode(bytes.slice(mention.facet.index.byteStart, mention.facet.index.byteEnd));
       out.push(schema.nodes.mention.create({ did: mention.did, handle: label.replace(/^@/, '') }, null, Mark.setFrom(marks)));
       continue;

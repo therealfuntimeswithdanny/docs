@@ -78,6 +78,7 @@ export const MENUS: Menu[] = [
     { id: 'button', label: 'Button', icon: 'fa-solid fa-square-check' },
     { id: 'bskyPost', label: 'Bluesky post', icon: 'fa-brands fa-bluesky' },
     { id: 'math', label: 'Math', icon: 'fa-solid fa-square-root-variable' },
+    { id: 'icon', label: 'Icon…', icon: 'fa-brands fa-font-awesome' },
   ] },
   { id: 'format', label: 'Format', items: [
     { id: 'bold', label: 'Bold', shortcut: 'Mod+B', icon: 'fa-solid fa-bold' },
@@ -293,6 +294,7 @@ export const SHORTCUTS: Array<[string, string]> = [
   ['Version history', 'Mod+Alt+Shift+H'],
   ['Block menu', '/'],
   ['Mention someone', '@'],
+  ['Add an icon (when Icons is on)', ':name'],
   ['Next / previous table cell', 'Tab / Shift+Tab'],
   ['Keyboard shortcuts', 'Mod+/'],
 ];

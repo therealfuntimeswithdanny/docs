@@ -2,8 +2,7 @@ import { SHARED_ROUTE } from './share.ts';
 import { SHARED_SHEET_ROUTE } from './sheetShare.ts';
 import { type TemplateKind, templateRoute } from './templates.ts';
 
-// The app's pages. Each one is its own hand-edited HTML file (public/app.html,
-// or public/app/{id}.html) that loads its own script (/assets/pages/{id}.js,
+// The app's pages. Each one is its own hand-edited HTML file (public/app/{id}.html) that loads its own script (/assets/pages/{id}.js,
 // which scripts/build.mjs writes from the page's id). The URLs are unchanged: the Worker
 // maps a request path to the page's file (see worker/routes.ts), and a page
 // that stands for many paths (an editor, a folder) reads its record key from
@@ -29,7 +28,7 @@ export const PAGES: Page[] = [
   { id: 'sheets', title: 'AT Drive: Sheets', bodyClass: 'app-shell' },
   { id: 'forms', title: 'AT Forms', bodyClass: 'app-shell' },
   { id: 'settings', title: 'Settings – AT Drive: Docs', bodyClass: 'app-shell' },
-  { id: 'login', title: 'Sign in – AT Drive: Docs', bodyClass: 'app-shell' },
+  { id: 'login', title: 'Sign in – AT Drive', bodyClass: 'app-shell' },
   { id: 'signup', title: 'Create your account – AT Drive', bodyClass: 'app-shell' },
   { id: 'document', title: 'AT Drive: Docs', bodyClass: 'app-shell is-editor' },
   { id: 'sheet', title: 'AT Drive: Sheets', bodyClass: 'app-shell is-editor is-sheet' },
@@ -48,9 +47,10 @@ export const PAGES: Page[] = [
   { id: 'shared-form-template', title: 'Template – AT Forms', bodyClass: 'app-shell is-respond is-form-template' },
 ];
 
-// Where a page's HTML is served: /app for the first page, /app/{id} for the rest.
-export const pageAsset = (id: PageId) => (id === 'all' ? '/app' : `/app/${id}`);
-export const pageFile = (id: PageId) => (id === 'all' ? 'app.html' : `app/${id}.html`);
+// The asset that holds a page's HTML, and its file under public/. The first
+// page is app/all.html, though its URL is /app.
+export const pageAsset = (id: PageId) => `/app/${id}`;
+export const pageFile = (id: PageId) => `app/${id}.html`;
 export const pageScript = (id: PageId) => `/assets/pages/${id}.js`;
 
 // The pages for each kind of template: your own, editing it, and a public one.

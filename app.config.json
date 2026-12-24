@@ -11,6 +11,15 @@
     "cellMerging": "beta",
     "socialEmbeds": "beta",
     "templates": "alpha",
-    "formLogic": "alpha"
+    "formLogic": "alpha",
+    "icons": "beta"
+  },
+  "fontAwesome": {
+    "kit": "https://kit.fontawesome.com/8f1701cd51.js",
+    "version": "7.3.1",
+    "scriptHashes": [
+      "sha256-U8wlvgw0OvxSJXpCTzuHalTGhjwlyQ56mLf5bBL3mQU=",
+      "sha256-eUSsXIzUT+4e3V/MOEFkSIuabPsFPDuT2uYCICM8oLI="
+    ]
   }
 }

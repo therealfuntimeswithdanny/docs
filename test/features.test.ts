@@ -1,15 +1,16 @@
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  DEFAULT_SETTINGS, isEnabled, settingsFrom, stagesFrom, togglable, withFeature,
+  DEFAULT_SETTINGS, isEnabled, settingsFrom, FEATURES, stagesFrom, togglable, withFeature,
 } from '../src/shared/features.ts';
 import { themeCss } from '../scripts/theme-css.mjs';
 
 const stages = stagesFrom({ docSharing: 'beta', sheets: 'alpha', forms: 'beta', cellMerging: 'beta', socialEmbeds: 'beta', templates: 'alpha', formLogic: 'alpha' });
 
 test('stages default to off for missing or unknown values', () => {
-  assert.deepEqual(stagesFrom({ docSharing: 'on', sheets: 'nonsense' }), { docSharing: 'on', sheets: 'off', forms: 'off', cellMerging: 'off', socialEmbeds: 'off', templates: 'off', formLogic: 'off' });
-  assert.deepEqual(stagesFrom(undefined), { docSharing: 'off', sheets: 'off', forms: 'off', cellMerging: 'off', socialEmbeds: 'off', templates: 'off', formLogic: 'off' });
+  assert.deepEqual(stagesFrom({ docSharing: 'on', sheets: 'nonsense' }), { docSharing: 'on', sheets: 'off', forms: 'off', cellMerging: 'off', socialEmbeds: 'off', templates: 'off', formLogic: 'off', icons: 'off' });
+  assert.deepEqual(stagesFrom(undefined), { docSharing: 'off', sheets: 'off', forms: 'off', cellMerging: 'off', socialEmbeds: 'off', templates: 'off', formLogic: 'off', icons: 'off' });
 });
 
 test('alpha and beta features start off and follow the person\'s choice', () => {
@@ -68,4 +69,9 @@ test('one-line dark blocks are rewritten too', () => {
   const out = themeCss('@media (prefers-color-scheme: dark) { .x.is-on { color: green; } }');
   assert.ok(out.includes(':where(:root:not([data-theme="light"])) .x.is-on { color: green; }'));
   assert.ok(out.includes(':where(:root[data-theme="dark"]) .x.is-on'));
+});
+
+test('every feature has its card on the Settings page', () => {
+  const html = readFileSync(new URL('../public/app/settings.html', import.meta.url), 'utf8');
+  for (const { id } of FEATURES) assert.ok(html.includes(`data-feature-card="${id}"`), id);
 });

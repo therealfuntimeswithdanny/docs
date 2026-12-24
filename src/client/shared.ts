@@ -2,6 +2,7 @@ import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { loadProfile } from './auth.ts';
 import { mapBlobs } from './blobs.ts';
 import { documentToHtml, hydratePreviewImages } from './editor/preview.ts';
+import { hydrateIcons, iconPng } from './icons/kit.ts';
 import { hydrateEmbeds } from './editor/socialEmbed.ts';
 import { fillAvatars, pageText, showPart } from './pageText.ts';
 import { whenReady } from './whenReady.ts';
@@ -93,7 +94,7 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
     showPart(root, 'og');
     root.querySelector('[data-shared-og-body]')!.innerHTML = body;
     hydratePreviewImages(root, displayUrl);
-    await whenReady(root);
+    await Promise.all([whenReady(root), hydrateIcons(root)]);
     root.setAttribute('data-shared-ready', '');
     return;
   }
@@ -137,9 +138,9 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
       const exportsModule = await import('./editor/export.ts');
       const document = { ...shared.document, title: shared.title };
       if (kind === 'docx') {
-        exportsModule.download(await exportsModule.documentToDocx(document, blobUrl), exportsModule.fileName(shared.title, 'docx'));
+        exportsModule.download(await exportsModule.documentToDocx(document, blobUrl, iconPng), exportsModule.fileName(shared.title, 'docx'));
       } else {
-        exportsModule.download(new Blob([exportsModule.documentToMarkdown(document)], { type: 'text/markdown;charset=utf-8' }), exportsModule.fileName(shared.title, 'md'));
+        exportsModule.download(new Blob([exportsModule.documentToMarkdown(document, await exportsModule.drawIcons(document, iconPng))], { type: 'text/markdown;charset=utf-8' }), exportsModule.fileName(shared.title, 'md'));
       }
       setStatus('');
     } catch (error) {

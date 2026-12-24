@@ -68,7 +68,7 @@ test('the Worker and the browser agree on OAuth client metadata', async () => {
 test('the landing page sits at the root and the app under /app', async () => {
   const { routeFor } = await import('../src/worker/routes.ts');
   assert.equal(routeFor('/'), undefined);
-  assert.deepEqual(routeFor('/app'), { asset: '/app' });
+  assert.deepEqual(routeFor('/app'), { asset: '/app/all' });
   assert.deepEqual(routeFor('/app/document/3abc'), { asset: '/app/document' });
   assert.deepEqual(routeFor('/app/login'), { asset: '/app/login' });
   assert.deepEqual(routeFor('/d/3abc'), { redirect: '/app/document/3abc' });

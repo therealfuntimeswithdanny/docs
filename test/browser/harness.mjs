@@ -8,6 +8,12 @@ import { join, extname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+// What a PDS does for someone reading another account's space: it proves each
+// record with a key shared with whoever asked (see @atproto/space).
+import { P256Keypair } from '@atproto/crypto';
+import { cidForLex } from '@atproto/lex-cbor';
+import { jsonToLex } from '@atproto/lex-json';
+import { createRecordMacHeaders, decapsulate, parseMacRequest, RECORD_MAC_PROFILE } from '@atproto/space';
 import { PAGES, pageAsset, pageFor } from '../../src/shared/pages.ts';
 import { themeCssPlugin } from '../../scripts/theme-css.mjs';
 const HERE = import.meta.dirname,
@@ -172,6 +178,26 @@ const xrpc = (as, nsid, q, body, raw, type) => {
       return [400, { error: 'Unknown', message: nsid }];
   }
 };
+const kemKeys = new Map([ALICE, BOB].map((did) => [did, P256Keypair.create()]));
+const didDocument = async (did) => {
+  const key = await kemKeys.get(did);
+  return {
+    id: did,
+    service: [{ id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: 'https://pds.example' }],
+    ...(key ? { verificationMethod: [{ id: `${did}#atproto_kem`, type: 'Multikey', controller: did, publicKeyMultibase: key.did().slice('did:key:'.length) }] } : {}),
+  };
+};
+// A record read by someone else comes with its address, its real CID and the
+// headers that prove both.
+const proved = async (url, accept, out) => {
+  const repo = url.searchParams.get('repo');
+  const request = parseMacRequest(accept, RECORD_MAC_PROFILE);
+  const uri = `${url.searchParams.get('space')}/${repo}/${url.searchParams.get('collection')}/${url.searchParams.get('rkey')}`;
+  const cid = await cidForLex(jsonToLex(out.value));
+  const sharedSecret = decapsulate(await kemKeys.get(repo), request.keyShare);
+  const { headers } = createRecordMacHeaders(uri, cid, { ...request, sharedSecret });
+  return { headers: { ...headers, 'access-control-expose-headers': Object.keys(headers).join(', ') }, body: { ...out, uri, cid: cid.toString() } };
+};
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -257,11 +283,7 @@ export async function open(as, { spelling = false, ...opts } = {}) {
         return r ? route.fulfill(r) : route.abort();
       }
       external.push(u.href);
-      if (u.host === 'plc.directory')
-        return route.fulfill({
-          headers: cors,
-          json: { id: decodeURIComponent(u.pathname.slice(1)), service: [{ id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: 'https://pds.example' }] },
-        });
+      if (u.host === 'plc.directory') return route.fulfill({ headers: cors, json: await didDocument(decodeURIComponent(u.pathname.slice(1))) });
       if (u.host === 'pds.example') {
         if (u.pathname.endsWith('getBlob'))
           return db.blobGone
@@ -269,6 +291,13 @@ export async function open(as, { spelling = false, ...opts } = {}) {
             : route.fulfill({ headers: { ...cors, 'content-type': 'image/png' }, body: db.blobs?.get(u.searchParams.get('cid')) ?? PNG });
         // Someone else's repo in a space, by its owner's name.
         const [status, out] = xrpc(u.searchParams.get('repo') ?? '', u.pathname.slice(6), u.searchParams, route.request().postDataJSON());
+        // The browser asks first whether it may send the header.
+        if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { ...cors, 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
+        const accept = route.request().headers()['accept-signature'];
+        if (status === 200 && accept && u.pathname.endsWith('space.getRecord')) {
+          const { headers, body } = await proved(u, accept, out);
+          return route.fulfill({ status, headers: { ...cors, ...headers }, json: body });
+        }
         return route.fulfill({ status, headers: cors, json: out });
       }
       const kept = u.host === 'cdn.coffeencode.cc' && [...(db.blobs ?? [])].find(([cid]) => u.pathname.includes(cid));

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <meta name="description" content="AT Drive: Docs: write documents that stay private, stored in a private space on your own AT Protocol account.">
+  <meta name="description" content="AT Drive: documents, spreadsheets and forms in a private space on your Atmosphere account.">
   <title>AT Forms</title>
   <link rel="icon" href="/favicons/forms.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -25,7 +25,7 @@
         <div data-login-variant="respond" data-title="AT Forms">
           <a href="/" class="signin__home" aria-label="AT Drive: Docs home"><i class="fa-solid fa-clipboard-list signin__logo" aria-hidden="true"></i></a>
           <h1>Sign in to answer this form</h1>
-          <p class="signin__lede">Only people with this link can see this form. Sign in with your Bluesky handle or any AT Protocol account to answer it.</p>
+          <p class="signin__lede">Only people with this link can see this form. Sign in with your Atmosphere account to answer it. If you use Bluesky, that's your Bluesky handle.</p>
         </div>
         <form class="signin__form" data-signin autocomplete="off">
           <label class="visually-hidden" for="signin-handle">Your handle</label>
@@ -40,7 +40,7 @@
         <div class="signin__alt" data-alt-signin hidden>
           <p class="signin__or">or</p>
           <div class="signin__alt-row">
-            <button type="button" class="button" data-create-account hidden><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Create account</button>
+            <button type="button" class="button" data-create-account hidden><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Create an Atmosphere account</button>
             <a class="button signin__provider" data-provider="github" aria-label="Continue with GitHub" title="Continue with GitHub" hidden><i class="fa-brands fa-github" aria-hidden="true"></i></a>
             <a class="button signin__provider" data-provider="google" aria-label="Continue with Google" title="Continue with Google" hidden><i class="fa-brands fa-google" aria-hidden="true"></i></a>
           </div>
@@ -52,7 +52,7 @@
         </div>
         <p class="signin__error" data-signin-error role="alert"></p>
         <p class="signin__error" data-login-notice="forms-only" role="alert" hidden>You signed in only to answer a form. To open AT Drive, sign in again and approve its permissions.</p>
-        <p class="signin__note"><i class="fa-solid fa-lock" aria-hidden="true"></i> <span data-login-variant="respond">AT Forms only asks to read this form, save your answer to your own PDS, where only the form's owner can read it, and add words to your spelling dictionary, which is public.</span> <a href="/legal/privacy">Privacy policy</a></p>
+        <p class="signin__note"><i class="fa-solid fa-lock" aria-hidden="true"></i> <span data-login-variant="respond">AT Forms only asks to read this form, save your answer to your own account, where only the form's owner can read it, and add words to your spelling dictionary, which is public.</span> <a href="/legal/privacy">Privacy policy</a></p>
       </div>
     </main>
   </div>
@@ -101,7 +101,7 @@
     <span data-text="uploading-many">Uploading file {done} of {total}…</span>
     <span data-text="delete-action">Delete my response</span>
     <span data-text="delete-title">Delete your response?</span>
-    <span data-text="delete-body">It is removed from your PDS, and the form's owner will no longer see it.</span>
+    <span data-text="delete-body">It is removed from your account, and the form's owner will no longer see it.</span>
     <span data-text="delete-confirm">Delete</span>
     <span data-text="delete-failed">Couldn't delete your response</span>
     <span data-text="deleted-heading">Response deleted</span>

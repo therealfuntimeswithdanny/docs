@@ -57,7 +57,7 @@ export async function showFailure(store: DocsStore, error: unknown, title: strin
   if (!(error instanceof PermissionError)) { await alertDialog(errorMessage(error), { title }); return; }
   await offerSignIn(store, signedInForLatest(store.did)
     // They've just done that, so it may not be enough.
-    ? 'Your PDS says AT Drive isn\'t allowed to do this, even though you\'ve approved its latest permissions. Signing in again may fix it. If it doesn\'t, try again later.'
+    ? 'Your account\'s host says AT Drive isn\'t allowed to do this, even though you\'ve approved its latest permissions. Signing in again may fix it. If it doesn\'t, try again later.'
     : 'AT Drive isn\'t allowed to do this yet. Sign in again to approve its new permissions. You\'ll come right back here.', title, save);
 }
 
@@ -166,7 +166,7 @@ const PUBLIC_PARTS: Record<TemplateKind, string> = {
 };
 export const confirmPublish = (kind: TemplateKind, title: string) => confirmDialog(
   `Anyone will be able to see this template and make ${nouns(kind)} from it: ${PUBLIC_PARTS[kind]}. `
-  + 'It is saved as a public record on your PDS, so other apps and search engines can find it too.\n\n'
+  + 'It is saved as a public record on your account, so other apps and search engines can find it too.\n\n'
   + 'You can unpublish it later, but copies people have made will remain. Changes you make to the template stay private until you update the public one.',
   { title: `Publish “${title}”?`, confirmLabel: 'Publish as template' },
 );

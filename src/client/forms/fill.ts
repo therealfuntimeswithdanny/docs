@@ -257,7 +257,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
         add.innerHTML = '<i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Add file';
         const hint = document.createElement('p');
         hint.className = 'form-fill__hint';
-        hint.textContent = `${max === 1 ? 'One file' : `Up to ${max} files`}: ${fileKindsText(kinds)}. Each file can be as large as your PDS allows.`;
+        hint.textContent = `${max === 1 ? 'One file' : `Up to ${max} files`}: ${fileKindsText(kinds)}. Each file can be as large as your account's host allows.`;
         const render = () => {
           const chosen = files.get(item.id) || [];
           list.replaceChildren(...chosen.map((file, index) => {

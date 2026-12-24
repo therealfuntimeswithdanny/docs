@@ -1208,7 +1208,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       const record = sheetRecord(now);
       const size = new TextEncoder().encode(JSON.stringify(record)).length;
       if (size > RECORD_BYTE_BUDGET) {
-        throw new Error(`This spreadsheet is too large to save (${Math.round(size / 1024)} KB; your PDS takes about ${Math.round(RECORD_BYTE_BUDGET / 1024)} KB). Remove some cells or formatting, or split it into two spreadsheets. Your changes are kept in this browser for now.`);
+        throw new Error(`This spreadsheet is too large to save (${Math.round(size / 1024)} KB; your account takes about ${Math.round(RECORD_BYTE_BUDGET / 1024)} KB). Remove some cells or formatting, or split it into two spreadsheets. Your changes are kept in this browser for now.`);
       }
       // New form responses are added from elsewhere, and saving over them
       // would lose them.
@@ -1930,10 +1930,10 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
           ? '<i class="fa-solid fa-circle-question" aria-hidden="true"></i> Sharing unknown'
           : '<i class="fa-solid fa-lock" aria-hidden="true"></i> Private';
       visibility.title = shared
-        ? 'Anyone with the link can see this spreadsheet. Its public copy is a record on your PDS.'
+        ? 'Anyone with the link can see this spreadsheet. Its public copy is a record on your account.'
         : shared === undefined
           ? 'Couldn\'t check whether this spreadsheet is shared. Saving checks again; open Share to see.'
-          : 'Only you can read this spreadsheet. It is stored in a private space on your own PDS.';
+          : 'Only you can read this spreadsheet. It is stored in a private space on your account.';
       visibility.classList.toggle('is-shared', shared === true);
     },
   });

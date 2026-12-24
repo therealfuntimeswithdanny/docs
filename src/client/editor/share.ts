@@ -54,9 +54,9 @@ export const shareDialogFor = (kind: DialogKind) => `
       <section class="share-confirm" data-share-confirm hidden aria-labelledby="share-confirm-title">
         <span class="share-confirm__icon" aria-hidden="true"><i class="fa-solid fa-earth-americas"></i></span>
         <h1 id="share-confirm-title">Make this ${kind === 'sheet' ? 'spreadsheet' : 'document'} public?</h1>
-        <p>Sharing creates a <strong>public record</strong> (<code>${kind === 'sheet' ? SHEET_SHARE_COLLECTION : SHARE_COLLECTION}</code>) on your PDS. <strong>Anyone with the link can read it.</strong></p>
+        <p>Sharing creates a <strong>public record</strong> (<code>${kind === 'sheet' ? SHEET_SHARE_COLLECTION : SHARE_COLLECTION}</code>) on your account. <strong>Anyone with the link can read it.</strong></p>
         <ul class="share-confirm__list">
-          <li>Public records on the AT Protocol aren't hidden. Apps and services that index your account can find and copy it, not only people you send the link to.</li>
+          <li>Public records aren't hidden. Apps and services that index your account can find and copy it, not only people you send the link to.</li>
           <li>While sharing is on, your edits are published as you save.</li>
           <li>Turning sharing off deletes the record, but copies others already made may remain.</li>
           <li>Your version history stays private.</li>
@@ -125,7 +125,7 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
     access.value = isShared ? 'link' : 'restricted';
     access.disabled = busy || shared === undefined;
     hint.textContent = shared === undefined ? (loadError ? `Couldn't check whether this ${noun} is shared: ${loadError}` : 'Checking…')
-      : isShared ? `Anyone on the internet with the link can ${allowComments ? 'comment' : 'view'}. It is a public record on your PDS.`
+      : isShared ? `Anyone on the internet with the link can ${allowComments ? 'comment' : 'view'}. It is a public record on your account.`
         : `Only you can open this ${noun}.`;
     icon.innerHTML = `<i class="fa-solid ${isShared ? 'fa-earth-americas' : 'fa-lock'}"></i>`;
     icon.classList.toggle('is-public', isShared);

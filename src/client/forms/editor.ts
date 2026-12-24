@@ -141,8 +141,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
           <div class="form-card form-settings__about">
             <h2 class="form-settings__heading"><i class="fa-solid fa-lock" aria-hidden="true"></i> Who can see what</h2>
             <ul>
-              <li><strong>Questions:</strong> anyone you send the link to, once they sign in with an atproto account. The questions live in a space of their own on your PDS; they are never public records, so nobody can find them without the link.</li>
-              <li><strong>Answers:</strong> each person's answers are saved to their own PDS, in this form's response space. Only you can read them, and nobody can change anyone else's.</li>
+              <li><strong>Questions:</strong> anyone you send the link to, once they sign in with an Atmosphere account. The questions are kept in their own space on your account. They are never public records, so nobody can find them without the link.</li>
+              <li><strong>Answers:</strong> each person's answers are saved to their own account, in this form's response space. Only you can read them, and nobody can change anyone else's.</li>
               <li><strong>Who answered:</strong> people sign in to answer, so you see each respondent's handle.</li>
               <li><strong>Closing the form</strong> (by hand or at a set time) and the one-response limit are applied by AT Forms when people open and send the form.</li>
             </ul>
@@ -156,7 +156,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
           <h1 id="form-send-title">Send form</h1>
           <div class="form-send__problems" data-send-problems hidden></div>
           <div data-send-unpublished>
-            <p>Sending makes a link to this form. Anyone you give the link to can sign in with Bluesky or any AT Protocol account and answer it.</p>
+            <p>Sending makes a link to this form. Anyone you give the link to can sign in with an Atmosphere account, such as their Bluesky account, and answer it.</p>
             <ul class="form-send__points">
               <li><i class="fa-solid fa-link" aria-hidden="true"></i> Only people with the link can see the questions.</li>
               <li><i class="fa-solid fa-lock" aria-hidden="true"></i> Only you can read the answers.</li>
@@ -600,7 +600,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         <div class="form-edit-rules form-edit-rules--files">
           <fieldset><legend>Allowed files</legend>${FILE_KINDS.map((k) => `<label><input type="checkbox" value="${k.kind}"> ${k.label}</label>`).join('')}</fieldset>
           <label>Maximum number of files <select data-max-files>${Array.from({ length: MAX_FILES }, (_v, i) => `<option value="${i + 1}">${i + 1}</option>`).join('')}</select></label>
-          <p class="form-edit-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Files are uploaded to each respondent's own PDS, so the largest file size is whatever their PDS allows.</p>
+          <p class="form-edit-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Files are uploaded to the account of the person answering, so the largest file size is whatever their account's host allows.</p>
         </div>`;
       body.querySelectorAll<HTMLInputElement>('fieldset input').forEach((box) => {
         box.checked = files.types.includes(box.value as FileKind);
@@ -1228,7 +1228,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     const button = event.currentTarget as HTMLButtonElement;
     button.disabled = true;
     sendStatus.classList.remove('is-error');
-    sendStatus.textContent = 'Making the form\'s spaces on your PDS…';
+    sendStatus.textContent = 'Making the form\'s spaces on your account…';
     try {
       // Save first, so the questions people see are the latest.
       if (!state.exists) version += 1;

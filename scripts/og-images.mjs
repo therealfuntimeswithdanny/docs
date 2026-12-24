@@ -17,10 +17,10 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const shot = async (name) => `data:image/png;base64,${(await readFile(join(root, 'public/screenshots', `${name}-light.png`))).toString('base64')}`;
 
 const cards = [
-  { file: 'home', title: 'Your personal drive for the AT&nbsp;Protocol', line: 'Docs, Sheets and Forms in a private space on your own PDS.', url: 'docs.coffeencode.cc', shots: ['editor', 'sheets-editor', 'forms-editor'] },
-  { file: 'docs', title: 'AT Docs', line: 'A private word processor, saved to your own PDS.', url: 'docs.coffeencode.cc/docs', shots: ['editor'] },
-  { file: 'sheets', title: 'AT Sheets', beta: true, line: 'Spreadsheets with formulas, saved to your own PDS.', url: 'docs.coffeencode.cc/sheets', shots: ['sheets-editor'] },
-  { file: 'forms', title: 'AT Forms', beta: true, line: 'Collect answers that stay with the people who gave them.', url: 'docs.coffeencode.cc/forms', shots: ['forms-editor'] },
+  { file: 'home', title: 'Docs, sheets and forms', line: 'In a private space on your Atmosphere account.', url: 'docs.coffeencode.cc', shots: ['editor', 'sheets-editor', 'forms-editor'] },
+  { file: 'docs', title: 'AT Docs', line: 'Write documents in your own private space.', url: 'docs.coffeencode.cc/docs', shots: ['editor'] },
+  { file: 'sheets', title: 'AT Sheets', stage: 'Alpha', line: 'Spreadsheets in your own private space.', url: 'docs.coffeencode.cc/sheets', shots: ['sheets-editor'] },
+  { file: 'forms', title: 'AT Forms', stage: 'Beta', line: 'Forms and surveys with private answers.', url: 'docs.coffeencode.cc/forms', shots: ['forms-editor'] },
 ];
 
 const html = async (card) => {
@@ -53,7 +53,7 @@ const html = async (card) => {
   <div class="copy">
     <div class="brand"><i class="fa-solid fa-hard-drive"></i> AT Drive</div>
     <div>
-      <h1>${card.title}${card.beta ? '<span class="beta">BETA</span>' : ''}</h1>
+      <h1>${card.title}${card.stage ? `<span class="beta">${card.stage.toUpperCase()}</span>` : ''}</h1>
       <p class="line">${card.line}</p>
     </div>
     <div class="url">${card.url}</div>

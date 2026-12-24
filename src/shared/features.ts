@@ -21,7 +21,7 @@ export const FEATURES: Feature[] = [
     id: 'docSharing',
     name: 'Sharing in AT Docs',
     icon: 'fa-solid fa-user-plus',
-    description: 'Share a document with a link, so anyone can read it, download it or, if you allow it, comment. A shared copy is public on your PDS.',
+    description: 'Share a document with a link, so anyone can read it, download it or, if you allow it, comment. A shared copy is public on your account.',
   },
   {
     id: 'sheets',
@@ -33,7 +33,7 @@ export const FEATURES: Feature[] = [
     id: 'forms',
     name: 'AT Forms',
     icon: 'fa-solid fa-clipboard-list',
-    description: 'Make forms and surveys, collect answers from anyone with an AT Protocol account, and see the results.',
+    description: 'Make forms and surveys, collect answers from anyone with an Atmosphere account, and see the results.',
   },
   {
     id: 'cellMerging',

@@ -1293,10 +1293,10 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
           ? '<i class="fa-solid fa-circle-question" aria-hidden="true"></i> Sharing unknown'
           : '<i class="fa-solid fa-lock" aria-hidden="true"></i> Private';
       visibility.title = shared
-        ? 'Anyone with the link can read this document. Its public copy is a record on your PDS.'
+        ? 'Anyone with the link can read this document. Its public copy is a record on your account.'
         : shared === undefined
           ? 'Couldn\'t check whether this document is shared. Saving checks again; open Share to see.'
-          : 'Only you can read this document. It is stored in a private space on your own PDS.';
+          : 'Only you can read this document. It is stored in a private space on your account.';
       visibility.classList.toggle('is-shared', shared === true);
     },
   });

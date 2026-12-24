@@ -61,6 +61,8 @@ a { color: var(--accent); }
 .signin__or { color: var(--muted); font-size: 14px; margin: 0 0 14px; }
 .signin__alt-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .signin__provider { font-size: 18px; justify-content: center; min-width: 52px; }
+/* On a phone the long button takes its own line, so the icons stay side by side. */
+@media (max-width: 480px) { .signin__alt-row [data-create-account] { flex-basis: 100%; justify-content: center; } }
 .signin__invite { margin-top: 18px; }
 .signin__code { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .signin__code code { font-size: 17px; overflow-wrap: anywhere; user-select: all; }

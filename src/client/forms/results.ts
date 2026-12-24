@@ -387,7 +387,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
       refreshHeader();
     };
     pager.querySelector('[data-hide]')!.addEventListener('click', async () => {
-      if (!await confirmDialog('It won\'t show here or be added to a linked spreadsheet, until you restore it. It stays in the respondent\'s own repo, which only they can change.', { title: 'Remove this response?', confirmLabel: 'Remove', danger: true })) return;
+      if (!await confirmDialog('It won\'t show here or be added to a linked spreadsheet, until you restore it. It stays on the account of the person who answered, and only they can change it there.', { title: 'Remove this response?', confirmLabel: 'Remove', danger: true })) return;
       remove(response.key);
     });
     pager.querySelector('[data-hide-account]')!.addEventListener('click', async () => {

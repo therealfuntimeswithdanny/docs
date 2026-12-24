@@ -18,7 +18,7 @@ export const sheetMarkup = `
         <button type="button" class="doc-bar__folder" data-action="moveToFolder" data-doc-folder aria-haspopup="dialog" title="Move to folder" aria-label="Move to folder"><i class="fa-regular fa-folder" aria-hidden="true"></i><span data-doc-folder-name hidden></span></button>
         <span class="doc-bar__tags" data-doc-tags></span>
         <button type="button" class="doc-bar__tag-add" data-action="tags" data-doc-tag-button aria-haspopup="dialog" title="Tags" aria-label="Tags"><i class="fa-solid fa-tag" aria-hidden="true"></i></button>
-        <span class="doc-bar__private" data-doc-visibility title="Only you can read this spreadsheet. It is stored in a private space on your own PDS."><i class="fa-solid fa-lock" aria-hidden="true"></i> Private</span>
+        <span class="doc-bar__private" data-doc-visibility title="Only you can read this spreadsheet. It is stored in a private space on your account."><i class="fa-solid fa-lock" aria-hidden="true"></i> Private</span>
         <span class="doc-bar__status" data-doc-status role="status" aria-live="polite">Loading…</span>
       </div>
       <nav class="doc-menubar" data-doc-menubar aria-label="Spreadsheet menus"></nav>

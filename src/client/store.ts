@@ -374,14 +374,14 @@ export class DocsStore {
     });
     if (response.ok) {
       const result = await response.json() as { blob?: unknown };
-      if (!result.blob) throw new Error('Your PDS did not return the uploaded file.');
+      if (!result.blob) throw new Error("Your account's host didn't return the uploaded file.");
       return result.blob;
     }
     if (response.status === 401 || response.status === 403) {
       throw new PermissionError('AT Drive: Docs doesn\'t have permission to upload this kind of file yet. Sign out, then sign in again and approve the permissions.');
     }
     const payload = await response.json().catch(() => null) as { error?: string; message?: string } | null;
-    if (response.status === 413) throw new Error('That file is larger than your PDS accepts.');
+    if (response.status === 413) throw new Error("That file is larger than your account's host accepts.");
     throw new Error([payload?.error, payload?.message].filter(Boolean).join(': ') || `Upload failed (${response.status}).`);
   }
 

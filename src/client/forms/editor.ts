@@ -1044,24 +1044,41 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     saved: () => (state.published ? 'Saved · Live' : 'Saved'),
   });
 
-  // Filling in the blanks of a template: the button goes to the next one, in
-  // any title, description or option. Tab moves between fields, as always.
+  // Filling in the blanks of a template, in any title, description or option.
+  // While it's on, Tab in a blank goes to the next one. In any other field Tab
+  // moves to the next field, as always.
+  type Field = HTMLInputElement | HTMLTextAreaElement;
   let filling = false;
-  const blankSpots = () => [...$('[data-form-panel="questions"]').querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[type="text"], textarea')]
+  // The field with the blank chosen last, which may be typed over by now.
+  let fillingAt: Field | undefined;
+  const blankSpots = () => [...questionsPanel.querySelectorAll<Field>('input[type="text"], textarea')]
     .flatMap((field) => findBlanks(field.value).map((blank) => ({ field, ...blank })));
-  const goToBlank = () => {
+  const stopFill = () => { filling = false; fillingAt = undefined; forgetFill(); showFill(); };
+  const goToBlank = (back = false) => {
     showTab('questions');
-    const here = document.activeElement as HTMLInputElement | null;
+    const here = document.activeElement as Field | null;
     const spot = nextBlank(blankSpots(), ({ field, from, to }) => {
       if (field !== here) return !here || here.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING ? 1 : -1;
       return to <= (field.selectionStart ?? 0) ? -1 : from >= (field.selectionEnd ?? 0) ? 1 : 0;
-    });
+    }, back);
     filling = true;
     spot?.field.focus();
     spot?.field.setSelectionRange(spot.from, spot.to);
+    fillingAt = spot?.field;
     showFill();
   };
-  const fillBar = createFillBar($('.form-editor'), { next: goToBlank, stop: () => { filling = false; forgetFill(); showFill(); } });
+  const fillBar = createFillBar($('.form-editor'), { hint: 'Tab for the next, Esc to stop', next: () => goToBlank(), stop: stopFill });
+  document.addEventListener('focusin', (event) => { if (event.target !== fillingAt) fillingAt = undefined; });
+  questionsPanel.addEventListener('keydown', (event) => {
+    if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'Escape' && filling) { event.preventDefault(); stopFill(); return; }
+    const field = event.target as Field;
+    if (event.key !== 'Tab' || !(field === fillingAt || (filling && blankSpots().some((spot) => spot.field === field)))) return;
+    // Out of the last one, this Tab only finishes: going on would select the
+    // next field, and typing would replace what's in it.
+    event.preventDefault();
+    if (blankSpots().length) goToBlank(event.shiftKey); else stopFill();
+  });
   function showFill() {
     const left = filling ? blankSpots().length : 0;
     if (filling && !left) { filling = false; forgetFill(); }

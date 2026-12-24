@@ -7,6 +7,7 @@ const C = 'cc.coffeencode.docs.',
   SET = C + 'settings',
   SH = C + 'sheet',
   ST = C + 'sheetTemplate',
+  FT = 'cc.coffeencode.drive.formTemplate',
   now = '2026-12-20T10:00:00.000Z';
 const blk = (t) => ({ block: { $type: 'pub.leaflet.blocks.text', plaintext: t } });
 const rec = (title, ...lines) => ({
@@ -264,6 +265,61 @@ await step('form', async () => {
   await shot(p, 'i4-form');
   await p.click('[data-fill-stop]');
   ok(await p.locator('.fill-bar').isHidden(), 'stopped');
+});
+await step('Tab in a form', async () => {
+  db.space.set(key(ALICE, FT, '3f1'), {
+    $type: FT,
+    createdAt: now,
+    updatedAt: now,
+    title: 'Supper',
+    form: {
+      description: '[Event]\n[Place]',
+      items: [
+        { id: 'q1', type: 'short', title: 'Your name' },
+        { id: 'q2', type: 'choice', title: 'Which dish?', options: ['[A dish]', 'Bread'] },
+        { id: 'q3', type: 'short', title: 'Anything else?' },
+      ],
+      settings: {},
+    },
+  });
+  await p.goto(origin + '/app/form-templates/3f1');
+  await p.click('[data-template-action=use]');
+  await p.waitForURL('**/app/forms/*');
+  await p.waitForSelector('.fill-bar:not([hidden])');
+  const chosen = () => p.evaluate(() => { const e = document.activeElement; return e.value?.slice(e.selectionStart, e.selectionEnd); });
+  const titles = () => p.locator('[data-item] [data-field="title"]').evaluateAll((all) => all.map((one) => one.value).join('|'));
+  ok((await chosen()) === '[Event]', 'starts at the first blank', await chosen());
+  await p.keyboard.type('Supper after the cleanup');
+  await p.keyboard.press('Tab');
+  ok((await chosen()) === '[Place]', 'Tab goes on in the same box', await chosen());
+  await p.keyboard.type('The boathouse');
+  await p.keyboard.press('Tab');
+  ok((await chosen()) === '[A dish]', 'and past the titles, to an option', await chosen());
+  await p.keyboard.press('Shift+Tab');
+  ok((await chosen()) === '[A dish]', 'Shift+Tab goes round to the only one left', await chosen());
+  await p.keyboard.type('Soup');
+  ok(await p.locator('.fill-bar').isHidden(), 'the bar goes when none are left');
+  await p.keyboard.press('Tab');
+  await p.keyboard.type('!');
+  const first = p.locator('[data-item="q2"] .form-edit-option input').first();
+  ok((await first.inputValue()) === 'Soup!', 'the last Tab stays in the box', await first.inputValue());
+  ok((await titles()) === 'Your name|Which dish?|Anything else?', 'no title was typed over', await titles());
+  await p.keyboard.press('Tab');
+  ok(!(await first.evaluate((e) => e === document.activeElement)), 'then Tab moves to the next field again');
+});
+await step('Esc and other fields in a form', async () => {
+  await p.goto(origin + '/app/form-templates/3f1');
+  await p.click('[data-template-action=use]');
+  await p.waitForURL('**/app/forms/*');
+  await p.waitForSelector('.fill-bar:not([hidden])');
+  await p.click('[data-item="q1"] [data-field="title"]');
+  await p.keyboard.press('Tab');
+  const at = () => p.evaluate(() => { const e = document.activeElement; return `${e.closest('[data-item]')?.dataset.item} ${e.value?.slice(e.selectionStart, e.selectionEnd)}`; });
+  ok(!/\[/.test(await at()), 'away from a blank, Tab goes to the next field', await at());
+  await p.click('[data-fill-next]');
+  ok(/\[/.test(await at()), 'the button goes on from there', await at());
+  await p.keyboard.press('Escape');
+  ok(await p.locator('.fill-bar').isHidden(), 'Esc stops');
 });
 await step('phone', async () => {
   const m = await open(ALICE, { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });

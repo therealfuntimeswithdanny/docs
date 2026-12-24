@@ -52,42 +52,48 @@ const visit = async (path, options = {}) => {
   await page.goto(site + path);
   return page;
 };
-const video = (page) => page.evaluate(() => {
-  const { paused, currentTime, currentSrc, duration, loop } = document.querySelector('[data-video] video');
+const video = (page, at = 0) => page.evaluate((index) => {
+  const { paused, currentTime, currentSrc, duration, loop } = document.querySelectorAll('[data-video] video')[index];
   return { paused, currentTime, currentSrc, duration, loop };
-});
-const moves = async (page) => {
-  await page.waitForFunction(() => document.querySelector('[data-video] video').currentTime > 0.2);
-  const before = (await video(page)).currentTime;
+}, at);
+const moves = async (page, at = 0) => {
+  await page.waitForFunction((index) => document.querySelectorAll('[data-video] video')[index].currentTime > 0.2, at);
+  const before = (await video(page, at)).currentTime;
   await page.waitForTimeout(400);
-  return (await video(page)).currentTime > before;
+  return (await video(page, at)).currentTime > before;
 };
-const see = (page) => page.locator('[data-video]').evaluate((box) => box.scrollIntoView({ block: 'center', behavior: 'instant' }));
+const see = (page, at = 0) => page.locator('[data-video]').nth(at).evaluate((box) => box.scrollIntoView({ block: 'center', behavior: 'instant' }));
 
-for (const path of ['/forms', '/']) {
-  await step(`on ${path}`, async () => {
+for (const [path, at, name, least, most] of [['/forms', 0, 'logic', 15, 25], ['/', 0, 'docs-tour', 10, 15], ['/', 1, 'logic', 15, 25]]) {
+  await step(`${name} on ${path}`, async () => {
     const page = await visit(path);
+    const parts = () => sent.filter(({ url }) => url.startsWith(`/videos/${name}-`));
     await page.waitForTimeout(400);
-    ok(!sent.length && (await video(page)).paused, 'nothing loads until it is on screen', JSON.stringify(sent));
-    await see(page);
-    ok(await moves(page), 'then it plays by itself');
-    const { currentSrc, duration, loop } = await video(page);
-    ok(/logic-light\.mp4\?v=\w{10}$/.test(currentSrc) && duration > 15 && duration < 25 && loop, 'the light one, about 20 seconds, over and over', JSON.stringify([currentSrc, duration, loop]));
-    ok(sent.some(({ status, range }) => range && status === 206) && sent.every(({ status }) => status === 206 || status === 200), 'sent in parts', JSON.stringify(sent));
-    await shot(page, `v1-site${path === '/' ? '-home' : '-forms'}`);
-    ok(await page.locator('.landing__video-button').isHidden(), 'with no button over it');
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await page.waitForFunction(() => document.querySelector('[data-video] video').paused);
-    await see(page);
-    ok(await moves(page), 'it stops off screen, and goes on when it is back');
-    await page.evaluate(() => { const v = document.querySelector('[data-video] video'); v.currentTime = v.duration - 0.3; });
-    await page.waitForFunction(() => document.querySelector('[data-video] video').currentTime < 5);
-    ok(!(await video(page)).paused, 'it starts over at the end');
+    // The one at the top of the homepage may be on screen from the start.
+    const waiting = await page.locator('[data-video]').nth(at).evaluate((box) => box.getBoundingClientRect().top >= innerHeight);
+    ok(waiting ? !parts().length && (await video(page, at)).paused : path === '/' && at === 0, 'nothing loads until it is on screen', JSON.stringify(sent));
+    await see(page, at);
+    ok(await moves(page, at), 'then it plays by itself');
+    const { currentSrc, duration, loop } = await video(page, at);
+    ok(new RegExp(`/${name}-light\\.mp4\\?v=\\w{10}$`).test(currentSrc) && duration > least && duration < most && loop, `the light one, ${least} to ${most} seconds, over and over`, JSON.stringify([currentSrc, duration, loop]));
+    ok(parts().some(({ status, range }) => range && status === 206) && sent.every(({ status }) => status === 206 || status === 200), 'sent in parts', JSON.stringify(sent));
+    const picture = `${path === '/' ? 'home' : 'forms'}-${name}`;
+    await shot(page, `v1-site-${picture}`);
+    ok(await page.locator('.landing__video-button').nth(at).isHidden(), 'with no button over it');
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForFunction((index) => document.querySelectorAll('[data-video] video')[index].paused, at);
+    await see(page, at);
+    ok(await moves(page, at), 'it stops off screen, and goes on when it is back');
+    await page.evaluate((index) => { const v = document.querySelectorAll('[data-video] video')[index]; v.currentTime = v.duration - 0.3; }, at);
+    await page.waitForFunction((index) => document.querySelectorAll('[data-video] video')[index].currentTime < 5, at);
+    ok(!(await video(page, at)).paused, 'it starts over at the end');
     await page.emulateMedia({ colorScheme: 'dark' });
-    await page.waitForFunction(() => /logic-dark/.test(document.querySelector('[data-video] video').currentSrc));
-    ok(await moves(page), 'in dark, it is the dark one');
-    await shot(page, `v2-site${path === '/' ? '-home' : '-forms'}-dark`);
+    await page.waitForFunction(([index, one]) => document.querySelectorAll('[data-video] video')[index].currentSrc.includes(`/${one}-dark`), [at, name]);
+    ok(await moves(page, at), 'in dark, it is the dark one');
+    await shot(page, `v2-site-${picture}-dark`);
     ok(!page.problems.length, 'no errors', page.problems.join());
+    // Its last requests would count as the next page's.
+    await page.context().close();
   });
 }
 

@@ -157,6 +157,39 @@ await step('changed somewhere else', async () => {
   ok(stored().title === 'Mine too' && stored().sheet?.rkey === '3lsheet', 'a sheet linked elsewhere is kept, with no warning', JSON.stringify(stored()));
 });
 
+await step('reloading instead of choosing', async () => {
+  reset();
+  await edit();
+  db.space.set(key(ALICE, D, FORM), form({ title: 'Theirs', updatedAt: '2026-12-21T10:00:00.000Z' }));
+  await alice.fill('[data-form-title]', 'Mine');
+  await alice.waitForSelector('[data-form-conflict]:not([hidden])');
+  alice.once('dialog', (d) => d.accept());
+  await edit();
+  await alice.fill('[data-form-heading]', 'Mine, still');
+  await alice.waitForTimeout(1500);
+  alice.once('dialog', (d) => d.accept());
+  await edit();
+  await alice.waitForSelector('[data-form-conflict]:not([hidden])');
+  ok(stored().title === 'Theirs' && await alice.inputValue('[data-form-title]') === 'Mine, still', 'still asks, and keeps both', stored().title);
+  await alice.click('[data-conflict-load]');
+  await alice.waitForFunction(() => document.querySelector('[data-form-title]')?.value === 'Theirs');
+  ok(stored().title === 'Theirs', 'and can load the other version');
+});
+
+await step('a limit turned on while the page was open', async () => {
+  reset({ settings: { ...settings, limitOne: false } });
+  await visit();
+  await bob.fill('#q-name', 'One');
+  await send();
+  await says('Ta');
+  await visit();
+  await bob.fill('#q-name', 'Two');
+  questions({ settings });
+  await send();
+  await says('responded');
+  ok(mine().length === 1, 'is applied when they send', JSON.stringify(mine()));
+});
+
 await step('a closing time, and restoring a response', async () => {
   reset();
   db.space.set(key(BOB, R, 'self'), { $type: R, createdAt: now, updatedAt: now, answers: [{ question: 'name', value: 'Bob' }] });

@@ -42,6 +42,14 @@ export function clearDraft(key: string) {
   try { localStorage.removeItem(key); } catch { /* best effort */ }
 }
 
+// Old drafts of any form, so none outlives its time just because that form was
+// never opened again.
+export function sweepDrafts(now = Date.now()) {
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith(PREFIX)) readDraft(key, now);
+  } catch { /* best effort */ }
+}
+
 // Everything one account typed in this browser, when it signs out of AT Drive.
 export function clearDrafts(account: string) {
   try {

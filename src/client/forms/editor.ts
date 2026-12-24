@@ -249,6 +249,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   // never written over without asking.
   let base: Record<string, unknown> | undefined;
   const written = new Set<string>();
+  // The stored version this tab's changes were made to, kept with the backup.
+  let basedOn: string | undefined;
   let conflict = false;
   let failures = 0;
   let retry: number | undefined;
@@ -281,10 +283,15 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     version += 1;
     showFill();
     setStatus('Unsaved changes');
-    try { localStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), record: record(new Date().toISOString()) })); } catch { /* full */ }
+    keepBackup();
     window.clearTimeout(timer);
     timer = window.setTimeout(saveQuietly, SAVE_DELAY_MS);
   };
+  // What isn't saved yet, what it was changed from, and the saves tried since:
+  // enough to tell, next time, whether anyone else has written in between.
+  function keepBackup() {
+    try { localStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), record: record(new Date().toISOString()), from: basedOn, tried: [...written].slice(-20) })); } catch { /* full */ }
+  }
   // The status line says why a save failed.
   const saveQuietly = () => { void save().catch(() => {}); };
   const save = (): Promise<void> => {
@@ -309,8 +316,10 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       setStatus('Saving…');
       try {
         written.add(now);
+        keepBackup();
         await (isTemplate ? store.putTemplate('form', rkey, next) : store.putForm(rkey, next));
         base = next;
+        basedOn = now;
         state.exists = true;
         state.createdAt ||= now;
         if (state.published) await store.formSpaces().putQuestions(rkey, questionsRecord(state, now));
@@ -365,7 +374,10 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     void store.getForm(rkey).then((remote) => {
       if (!remote) { showConflict(true); return; }
       base = remote;
+      basedOn = String(remote.updatedAt);
       conflict = false;
+      // Count it as unsaved, so there is something to write.
+      version += 1;
       $('[data-form-conflict]').hidden = true;
       saveQuietly();
     }, (error) => setStatus(`Not saved: ${errorMessage(error)}`));
@@ -1080,7 +1092,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     }
   };
   if (isTemplate) {
-    for (const element of [folderButton, tagButton, $('[data-form-tags]'), $('[data-form-send]'), $('[data-form-tab="responses"]'), $('[data-setting="accepting"]').closest('label')!]) element.hidden = true;
+    for (const element of [folderButton, tagButton, $('[data-form-tags]'), $('[data-form-send]'), $('[data-form-tab="responses"]'), $('[data-setting="accepting"]').closest('label')!, $('[data-closes-field]')]) element.hidden = true;
     const done = $('[data-form-template-done]');
     done.hidden = false;
     done.addEventListener('click', () => void leaveTemplate());
@@ -1292,6 +1304,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   };
   // Whether a save from last time never finished.
   let restored = false;
+  let clash = false;
   try {
     setStatus('Opening your private space…');
     const [remote, folderRecords, tagRecords] = await Promise.all([
@@ -1301,19 +1314,26 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     ]);
     for (const folder of folderRecords.map(folderFrom)) folders.set(folder.rkey, folder);
     for (const tag of tagRecords.map(tagFrom)) tags.set(tag.rkey, tag);
-    let backup: { savedAt: number; record: Record<string, unknown> } | undefined;
+    let backup: { savedAt: number; record: Record<string, unknown>; from?: string; tried?: string[] } | undefined;
     try { backup = JSON.parse(localStorage.getItem(backupKey) || 'null') || undefined; } catch { backup = undefined; }
     if (remote) {
       state.exists = true;
       const remoteAt = Date.parse(typeof remote.updatedAt === 'string' ? remote.updatedAt : '') || 0;
       // A newer local backup (from a save that didn't make it) wins, except
       // for what other pages change: the response list and the sheet link.
-      if (!isTemplate) base = remote;
-      if (backup && backup.savedAt > remoteAt) hydrate({ ...backup.record, published: remote.published, hiddenResponses: remote.hiddenResponses, sheet: remote.sheet });
-      else hydrate(remote);
+      if (!isTemplate) { base = remote; basedOn = String(remote.updatedAt); }
       // A backup is only dropped once a save has finished, so one left behind
       // means the record or the questions people see may not have been written.
-      restored = Boolean(backup);
+      // It is only written by itself over a version it knows about.
+      const known = backup && (isTemplate ? backup.savedAt > remoteAt
+        : backup.from === remote.updatedAt || Boolean(backup.tried?.includes(String(remote.updatedAt))));
+      // Changed by someone else since: both are kept until the owner chooses.
+      // (A backup from before this was noted is only asked about if it's newer.)
+      clash = Boolean(backup && !known && !isTemplate && (backup.from || backup.tried?.length || backup.savedAt > remoteAt));
+      if (backup && (clash || backup.savedAt > remoteAt)) hydrate({ ...backup.record, published: remote.published, hiddenResponses: remote.hiddenResponses, sheet: remote.sheet });
+      else hydrate(remote);
+      if (clash) basedOn = backup!.from;
+      restored = Boolean(known);
     } else if (backup) {
       hydrate(backup.record);
     } else if (isTemplate) {
@@ -1349,6 +1369,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   loaded = true;
   setStatus(state.exists ? (state.published ? 'Saved · Live' : 'Saved') : 'New form');
   if (!state.exists) { version += 1; saveQuietly(); headingInput.focus(); }
+  else if (clash) { conflict = true; version += 1; showConflict(false); setStatus(`Not saved: ${CHANGED_ELSEWHERE}`); }
   else if (restored) { version += 1; setStatus('Saving the changes from last time…'); saveQuietly(); }
   if (state.published) {
     // The response count, in the background.

@@ -6,7 +6,7 @@ import { wireLogin } from '../login.ts';
 import { pageTemplate, pageText } from '../pageText.ts';
 import { createTid, errorMessage } from '../store.ts';
 import { type Answered, endingBody, endingHeading, hasExtras } from './endingView.ts';
-import { clearDraft, draftKey, readDraft, saveDraft } from './draft.ts';
+import { clearDraft, draftKey, readDraft, saveDraft, sweepDrafts } from './draft.ts';
 import { mountFill, paragraphs, type FillResult } from './fill.ts';
 import { DEFAULT_ENDING, type Ending, endingsOf, linkValuesIn } from './logic.ts';
 import { applyLook, celebrate, showFooter, showHeader, showTabIcon } from './lookView.ts';
@@ -24,6 +24,7 @@ export type RespondOptions = { root: HTMLElement; did: string; rkey: string; ses
 
 export async function mountRespond({ root, did, rkey, session, message = '' }: RespondOptions) {
   document.body.classList.add('is-respond');
+  sweepDrafts();
   // The page's own HTML holds the sign-in card, the loading line and every
   // message (public/app/respond.html); this shows the part that's needed.
   const main = root.querySelector<HTMLElement>('[data-respond-main]')!;
@@ -242,7 +243,10 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
           showForm(existing, { answers: given, note: pageText('changed-note') });
           return;
         }
-        const responseRkey = existing?.rkey ?? (settings.limitOne ? 'self' : createTid());
+        // What the owner allows may have changed too.
+        const allowed = latest?.settings ?? settings;
+        if (latest && (existing ? !allowed.allowEdit : allowed.limitOne && own.length > 0)) { use(latest); showAnswered(own[0]); return; }
+        const responseRkey = existing?.rkey ?? (allowed.limitOne ? 'self' : createTid());
         const now = new Date().toISOString();
         const answers = await withUploads(result, setStatus);
         setStatus(pageText('sending'));

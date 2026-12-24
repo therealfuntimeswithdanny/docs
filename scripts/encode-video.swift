@@ -1,5 +1,5 @@
 // Turns numbered PNGs into an H.264 MP4 with macOS's own encoder, so making the
-// site's video needs nothing installed (scripts/logic-video.mjs runs this).
+// site's videos needs nothing installed (scripts/videos/film.mjs runs this).
 //
 //   swift scripts/encode-video.swift <folder of 00000.png …> <frames a second> <bits a second> <out.mp4>
 

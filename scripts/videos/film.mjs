@@ -5,8 +5,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { browser, origin } from '../../test/browser/harness.mjs';
 
-// The look the videos on /docs share: the app is a window on AT Docs blue, the
-// camera goes in on what's happening, and a caption under it says what that is.
+// The look the videos on /docs and /forms share: the app is a window on its own
+// color, the camera goes in on what's happening, and a caption under it says
+// what that is. A page as narrow as a phone is drawn as one, tapped rather than
+// clicked.
 //
 // A Take is one page of the real app, photographed each time something
 // changes, with the moves of the cursor and the camera written down beside the
@@ -18,9 +20,27 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 export const FPS = 60;
 export const SIZE = { width: 1600, height: 1000 };
 export const WINDOW = { width: 1120, height: 640 };
+export const PHONE = { width: 330, height: 532 };
 const BITS = 1_500_000;
+// In seconds. A film can ask for longer, up to MOST.
 const LENGTH = [10, 15];
+const MOST = 20;
 const MOST_BYTES = 5_000_000;
+
+// What differs between the sets: where the files go, and the colors.
+const SETS = {
+  docs: {
+    video: 'docs-', still: 'docs-', ripple: '26, 115, 232', dim: '8, 24, 60',
+    light: { back: '#1a73e8', shape: '#2b7eeb', words: '#ffffff', key: '#ffffff', keyEdge: '#a9c9f7', keyWords: '#174ea6', edge: 'rgba(12, 52, 120, .22)', shade: 'rgba(6, 34, 88, .5)' },
+    dark: { back: '#12305f', shape: '#173a71', words: '#e6efff', key: '#e6efff', keyEdge: '#8fb1e8', keyWords: '#12305f', edge: 'rgba(255, 255, 255, .16)', shade: 'rgba(0, 0, 0, .55)' },
+  },
+  // scripts/screenshots.mjs has pictures called forms-<name> already.
+  forms: {
+    video: 'forms-', still: 'forms-video-', ripple: '114, 72, 185', dim: '30, 14, 62',
+    light: { back: '#7248b9', shape: '#7f56c5', words: '#ffffff', key: '#ffffff', keyEdge: '#cdb8f0', keyWords: '#52308f', edge: 'rgba(48, 20, 98, .24)', shade: 'rgba(38, 14, 84, .5)' },
+    dark: { back: '#35215f', shape: '#3f2a6e', words: '#f1e9ff', key: '#f1e9ff', keyEdge: '#b596e6', keyWords: '#35215f', edge: 'rgba(255, 255, 255, .16)', shade: 'rgba(0, 0, 0, .55)' },
+  },
+};
 
 // Always the same "random" numbers, so a video comes out the same each time.
 const numbers = (seed) => () => {
@@ -213,15 +233,13 @@ export function captions() {
 
 // --- Drawing ---
 // Runs in a page of its own: returns a function that draws any moment.
-function stage({ film, scheme, size }) {
+function stage({ film, scheme, size, set }) {
   const canvas = document.createElement('canvas');
   Object.assign(canvas, size);
   document.body.append(canvas);
   const paint = canvas.getContext('2d', { alpha: false });
   paint.imageSmoothingQuality = 'high';
-  const colors = scheme === 'dark'
-    ? { back: '#12305f', shape: '#173a71', words: '#e6efff', key: '#e6efff', keyEdge: '#8fb1e8', keyWords: '#12305f', edge: 'rgba(255, 255, 255, .16)', shade: 'rgba(0, 0, 0, .55)' }
-    : { back: '#1a73e8', shape: '#2b7eeb', words: '#ffffff', key: '#ffffff', keyEdge: '#a9c9f7', keyWords: '#174ea6', edge: 'rgba(12, 52, 120, .22)', shade: 'rgba(6, 34, 88, .5)' };
+  const colors = set[scheme];
   const FONT = '600 58px "Merriweather Sans"';
   // Where the window sits, and how much bigger it gets as the camera goes in.
   const HOME = { width: 1384, top: 46 };
@@ -236,7 +254,7 @@ function stage({ film, scheme, size }) {
     if (kept.has(id)) { const known = kept.get(id); kept.delete(id); kept.set(id, known); return known; }
     const bitmap = fetch(`/film/${id}`).then((response) => response.blob()).then((blob) => createImageBitmap(blob));
     kept.set(id, bitmap);
-    for (const [old, known] of [...kept].slice(0, -5)) { kept.delete(old); void known.then((b) => b.close()); }
+    for (const [old, known] of [...kept].slice(0, -8)) { kept.delete(old); void known.then((b) => b.close()); }
     return bitmap;
   };
   const cursorAt = (take, time) => {
@@ -261,29 +279,44 @@ function stage({ film, scheme, size }) {
   };
   const arrow = new Path2D('M0 0 L0 19 L4.6 14.8 L7.6 21.6 L10.8 20.2 L7.9 13.6 L14 13.6 Z');
 
-  // One window: the page, its cursor, and what it downloaded.
+  // A phone is as tall as the window, with its frame.
+  const HIGH = (HOME.width * 640) / 1120;
+  const FRAME = 13;
+  const isPhone = (take) => take.size.height > take.size.width;
+  // One window: the page and its cursor. `shift` is how far it is from the middle.
   const drawTake = async (take, time, shift = 0, dim = 0) => {
+    const phone = isPhone(take);
     const view = cameraAt(take, time);
     const near = 1 - (view.width / take.size.width);
-    const width = HOME.width * (1 + GROW * clamp(near * 1.8));
+    const home = phone ? ((HIGH - FRAME * 2) * take.size.width) / take.size.height : HOME.width;
+    const width = home * (1 + (phone ? 0 : GROW * clamp(near * 1.8)));
     const height = (width * take.size.height) / take.size.width;
-    const full = (HOME.width * take.size.height) / take.size.width;
+    const full = (home * take.size.height) / take.size.width;
     const x = (size.width - width) / 2 + shift;
-    const y = HOME.top + (full - height) / 2;
+    const y = HOME.top + (phone ? FRAME : 0) + (full - height) / 2;
     const scale = width / view.width;
+    const corner = phone ? 38 : 22;
     const last = Math.max(0, take.pictures.findLastIndex(({ at }) => at <= time));
     const current = take.pictures[last];
     const n = current.fade ? clamp((time - current.at) / current.fade) : 1;
     const [under, over] = await Promise.all([n < 1 && last > 0 ? load(take.pictures[last - 1].id) : undefined, load(current.id)]);
     paint.save();
     paint.beginPath();
-    paint.roundRect(x, y, width, height, 22);
+    if (phone) paint.roundRect(x - FRAME, y - FRAME, width + FRAME * 2, height + FRAME * 2, corner + FRAME);
+    else paint.roundRect(x, y, width, height, corner);
     paint.shadowColor = colors.shade;
     paint.shadowBlur = 60;
     paint.shadowOffsetY = 22;
-    paint.fillStyle = scheme === 'dark' ? '#1e1f20' : '#fff';
+    paint.fillStyle = phone ? '#16121f' : scheme === 'dark' ? '#1e1f20' : '#fff';
     paint.fill();
     paint.shadowColor = 'transparent';
+    if (phone) {
+      paint.lineWidth = 2;
+      paint.strokeStyle = 'rgba(255, 255, 255, .22)';
+      paint.stroke();
+      paint.beginPath();
+      paint.roundRect(x, y, width, height, corner);
+    }
     paint.clip();
     paint.translate(x - view.x * scale, y - view.y * scale);
     paint.scale(scale, scale);
@@ -298,7 +331,7 @@ function stage({ film, scheme, size }) {
       if (age < 0 || age > 1) continue;
       paint.beginPath();
       paint.arc(spot.x, spot.y, (7 + 24 * settle(age)) / scale ** 0.45, 0, Math.PI * 2);
-      paint.fillStyle = `rgba(26, 115, 232, ${0.42 * (1 - age)})`;
+      paint.fillStyle = `rgba(${set.ripple}, ${0.42 * (1 - age)})`;
       paint.fill();
     }
     const away = take.hidden.reduce((most, { from, to = Infinity }) => Math.max(most, Math.min(clamp((time - from) / 0.15), clamp((to - time) / 0.15 + 1))), 0);
@@ -307,25 +340,37 @@ function stage({ film, scheme, size }) {
       paint.save();
       paint.globalAlpha = 1 - away;
       paint.translate(spot.x, spot.y);
-      // The cursor grows less than the page does.
-      const grow = (1.75 / scale ** 0.5) * (pressed ? 0.86 : 1);
-      paint.scale(grow, grow);
-      paint.shadowColor = 'rgba(0, 0, 0, .35)';
-      paint.shadowBlur = 5;
-      paint.shadowOffsetY = 2;
-      paint.fillStyle = '#111';
-      paint.fill(arrow);
-      paint.shadowColor = 'transparent';
-      paint.lineWidth = 1.6;
-      paint.lineJoin = 'round';
-      paint.strokeStyle = '#fff';
-      paint.stroke(arrow);
-      paint.restore();
+      if (phone) {
+        // A fingertip.
+        paint.beginPath();
+        paint.arc(0, 0, pressed ? 11 : 13, 0, Math.PI * 2);
+        paint.fillStyle = `rgba(24, 16, 40, ${pressed ? 0.5 : 0.32})`;
+        paint.fill();
+        paint.lineWidth = 2;
+        paint.strokeStyle = 'rgba(255, 255, 255, .9)';
+        paint.stroke();
+        paint.restore();
+      } else {
+        // The cursor grows less than the page does.
+        const grow = (1.75 / scale ** 0.5) * (pressed ? 0.86 : 1);
+        paint.scale(grow, grow);
+        paint.shadowColor = 'rgba(0, 0, 0, .35)';
+        paint.shadowBlur = 5;
+        paint.shadowOffsetY = 2;
+        paint.fillStyle = '#111';
+        paint.fill(arrow);
+        paint.shadowColor = 'transparent';
+        paint.lineWidth = 1.6;
+        paint.lineJoin = 'round';
+        paint.strokeStyle = '#fff';
+        paint.stroke(arrow);
+        paint.restore();
+      }
     }
     paint.restore();
     paint.beginPath();
-    paint.roundRect(x, y, width, height, 22);
-    if (dim) { paint.fillStyle = `rgba(8, 24, 60, ${dim})`; paint.fill(); }
+    paint.roundRect(x, y, width, height, corner);
+    if (dim) { paint.fillStyle = `rgba(${set.dim}, ${dim})`; paint.fill(); }
     paint.lineWidth = 2;
     paint.strokeStyle = colors.edge;
     paint.stroke();
@@ -421,12 +466,19 @@ function stage({ film, scheme, size }) {
     paint.beginPath();
     paint.moveTo(1010, -80); paint.lineTo(1420, -80); paint.lineTo(1700, 200); paint.lineTo(1700, 1100); paint.lineTo(1010, 1100);
     paint.fill();
-    const at = Math.max(0, film.takes.findLastIndex(({ from }) => from <= time));
-    const take = film.takes[at];
-    // One window slides over the other.
-    const n = at ? ease(clamp((time - take.from) / 0.7)) : 1;
-    if (n < 1) await drawTake(film.takes[at - 1], time, -n * 260, n * 0.35);
-    await drawTake(take, time, (1 - n) * (size.width + 40));
+    const at = Math.max(0, film.scenes.findLastIndex(([{ from }]) => from <= time));
+    const scene = film.scenes[at];
+    const before = film.scenes[at - 1];
+    const drawScene = async (takes, shift, dim) => {
+      // Two people, side by side.
+      const apart = takes.length > 1 ? 570 : 0;
+      for (const [index, take] of takes.entries()) await drawTake(take, time, shift + (index - (takes.length - 1) / 2) * apart, dim);
+    };
+    // One window slides over the other, or pushes it away if it wouldn't cover it.
+    const n = at ? ease(clamp((time - scene[0].from) / 0.7)) : 1;
+    const covers = before && ![...before, ...scene].some(isPhone);
+    if (n < 1) await drawScene(before, covers ? -n * 260 : -n * (size.width + 40), covers ? n * 0.35 : 0);
+    await drawScene(scene, (1 - n) * (size.width + 40));
     drawFiles(time);
     drawWords(time);
   };
@@ -450,37 +502,40 @@ function stage({ film, scheme, size }) {
   return { draw, widest: widest() };
 }
 
-// Draws a film: { takes, words, length, still, files? }. With `stills`, only
-// those seconds, as PNGs to look at, or 'poster' for its still alone.
-export async function make(name, scheme, film, stills) {
+// Draws a film: { takes, words, length, still, files?, most? }. One of its takes
+// can be a pair of them, shown side by side. With `stills`, only those seconds,
+// as PNGs to look at, or 'poster' for its still alone.
+export async function make(kind, name, scheme, { takes, ...film }, stills) {
+  const set = SETS[kind];
   const pictures = [];
   const plain = {
     ...film,
-    takes: film.takes.map(({ size, from, cursor, camera, clicks, hidden, pictures: taken }) => ({
+    scenes: takes.map((scene) => [scene].flat().map(({ size, from, cursor, camera, clicks, hidden, pictures: taken }) => ({
       size, from, cursor, camera, clicks, hidden,
       pictures: taken.map(({ at, fade, bytes }) => ({ at, fade, id: pictures.push(bytes) - 1 })),
-    })),
+    }))),
   };
   console.log(`${name} ${scheme}: ${film.length.toFixed(1)} seconds, ${pictures.length} pictures of the app`);
-  if (film.length < LENGTH[0] || film.length > LENGTH[1]) throw new Error(`${name} is ${film.length.toFixed(1)} seconds long, not ${LENGTH.join(' to ')}`);
-  const work = await mkdtemp(join(tmpdir(), 'docs-video-'));
+  const most = Math.min(film.most ?? LENGTH[1], MOST);
+  if (film.length < LENGTH[0] || film.length > most) throw new Error(`${name} is ${film.length.toFixed(1)} seconds long, not ${LENGTH[0]} to ${most}`);
+  const work = await mkdtemp(join(tmpdir(), 'site-video-'));
   const page = await browser.newPage({ viewport: SIZE });
   try {
     await page.route('**/film/*', (route) => route.fulfill({ contentType: 'image/png', body: pictures[Number(route.request().url().split('/').pop())] }));
     await page.goto(`${origin}/app/login`);
     await page.setContent('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:wght@700&family=Merriweather+Sans:wght@600&display=block"><p style="font: 600 58px Merriweather Sans">.</p><p style="font: 700 30px Lato">.</p>');
     await page.evaluate(() => Promise.all([document.fonts.load('600 58px "Merriweather Sans"'), document.fonts.load('700 30px Lato')]));
-    const widest = await page.evaluate(`(() => { const { draw, widest } = (${stage})(${JSON.stringify({ film: plain, scheme, size: SIZE })}); window.draw = draw; return widest; })()`);
+    const widest = await page.evaluate(`(() => { const { draw, widest } = (${stage})(${JSON.stringify({ film: plain, scheme, size: SIZE, set })}); window.draw = draw; return widest; })()`);
     // Keeps captions clear of the edges.
     if (widest.width > 1120) throw new Error(`“${widest.text}” is ${Math.round(widest.width)} wide; a caption can be 1120`);
     const draw = async (time, file) => writeFile(file, Buffer.from(await page.evaluate((at) => window.draw(at), time), 'base64'));
-    const poster = join(root, `public/screenshots/docs-${name}-${scheme}.png`);
+    const poster = join(root, `public/screenshots/${set.still}${name}-${scheme}.png`);
     if (stills === 'poster') { await draw(film.still, poster); return; }
     if (stills) {
       const out = join(root, 'test/browser/.out/videos');
       await mkdir(out, { recursive: true });
       const times = stills === 'all' ? Array.from({ length: Math.ceil(film.length / 0.75) }, (_, i) => i * 0.75) : stills;
-      for (const time of times) await draw(time, join(out, `${name}-${scheme}-${time.toFixed(2).padStart(5, '0')}.png`));
+      for (const time of times) await draw(time, join(out, `${set.video}${name}-${scheme}-${time.toFixed(2).padStart(5, '0')}.png`));
       return;
     }
     const frames = join(work, 'frames');
@@ -493,7 +548,7 @@ export async function make(name, scheme, film, stills) {
     const { size } = await stat(made);
     if (size > MOST_BYTES) throw new Error(`${name} is ${(size / 1e6).toFixed(1)} MB`);
     await mkdir(join(root, 'public/videos'), { recursive: true });
-    await copyFile(made, join(root, `public/videos/docs-${name}-${scheme}.mp4`));
+    await copyFile(made, join(root, `public/videos/${set.video}${name}-${scheme}.mp4`));
     await copyFile(join(frames, `${String(Math.round(film.still * FPS)).padStart(5, '0')}.png`), poster);
     console.log(`${name} ${scheme}: ${(size / 1e6).toFixed(1)} MB`);
   } finally {

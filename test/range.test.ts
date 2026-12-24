@@ -26,12 +26,12 @@ test('the part of a file a range asks for', () => {
 });
 
 test('a video comes whole, or in part when asked', async () => {
-  const whole = await get('/videos/logic-light.mp4');
+  const whole = await get('/videos/forms-logic-light.mp4');
   assert.equal(whole.status, 200);
   assert.equal(whole.headers.get('Accept-Ranges'), 'bytes');
   assert.equal((await bytes(whole)).length, 10);
   // How Safari starts.
-  const part = await get('/videos/logic-light.mp4?v=1', { Range: 'bytes=0-1' });
+  const part = await get('/videos/forms-logic-light.mp4?v=1', { Range: 'bytes=0-1' });
   assert.equal(part.status, 206);
   assert.equal(part.headers.get('Content-Range'), 'bytes 0-1/10');
   assert.equal(part.headers.get('Content-Length'), '2');

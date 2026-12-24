@@ -40,7 +40,7 @@ export const PICTURES = {
     <g stroke="#fff" stroke-width="5" opacity=".55" stroke-linecap="round"><path d="M80 560h110M930 480h130M540 622h170M150 622h70"/></g>`),
 };
 
-const face = (ground, skin, hair, top, style) => svg(96, 96, `<rect width="96" height="96" fill="${ground}"/>
+export const face = (ground, skin, hair, top, style) => svg(96, 96, `<rect width="96" height="96" fill="${ground}"/>
   <path d="M12 100c2-24 16-34 36-34s34 10 36 34Z" fill="${top}"/><rect x="40" y="54" width="16" height="18" rx="8" fill="${skin}"/>
   ${style === 'long' ? `<path d="M24 44c0-20 10-30 24-30s24 10 24 30c0 14 2 24 4 30H20c2-6 4-16 4-30Z" fill="${hair}"/>` : ''}
   <ellipse cx="48" cy="42" rx="17" ry="20" fill="${skin}"/>

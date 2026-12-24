@@ -64,18 +64,18 @@ const moves = async (page, at = 0) => {
 };
 const see = (page, at = 0) => page.locator('[data-video]').nth(at).evaluate((box) => box.scrollIntoView({ block: 'center', behavior: 'instant' }));
 
-for (const [path, at, name, least, most] of [['/forms', 0, 'logic', 15, 25], ['/', 0, 'docs-tour', 10, 15], ['/', 1, 'logic', 15, 25]]) {
+for (const [path, at, name] of [['/forms', 0, 'forms-tour'], ['/', 0, 'docs-tour'], ['/', 1, 'forms-tour']]) {
   await step(`${name} on ${path}`, async () => {
     const page = await visit(path);
     const parts = () => sent.filter(({ url }) => url.startsWith(`/videos/${name}-`));
     await page.waitForTimeout(400);
-    // The one at the top of the homepage may be on screen from the start.
+    // The first one on a page may be on screen from the start.
     const waiting = await page.locator('[data-video]').nth(at).evaluate((box) => box.getBoundingClientRect().top >= innerHeight);
-    ok(waiting ? !parts().length && (await video(page, at)).paused : path === '/' && at === 0, 'nothing loads until it is on screen', JSON.stringify(sent));
+    ok(waiting ? !parts().length && (await video(page, at)).paused : at === 0, 'nothing loads until it is on screen', JSON.stringify(sent));
     await see(page, at);
     ok(await moves(page, at), 'then it plays by itself');
     const { currentSrc, duration, loop } = await video(page, at);
-    ok(new RegExp(`/${name}-light\\.mp4\\?v=\\w{10}$`).test(currentSrc) && duration > least && duration < most && loop, `the light one, ${least} to ${most} seconds, over and over`, JSON.stringify([currentSrc, duration, loop]));
+    ok(new RegExp(`/${name}-light\\.mp4\\?v=\\w{10}$`).test(currentSrc) && duration >= 9.9 && duration <= 15.1 && loop, 'the light one, 10 to 15 seconds, over and over', JSON.stringify([currentSrc, duration, loop]));
     ok(parts().some(({ status, range }) => range && status === 206) && sent.every(({ status }) => status === 206 || status === 200), 'sent in parts', JSON.stringify(sent));
     const picture = `${path === '/' ? 'home' : 'forms'}-${name}`;
     await shot(page, `v1-site-${picture}`);
@@ -101,33 +101,40 @@ await step('less motion', async () => {
   const page = await visit('/forms', { reducedMotion: 'reduce' });
   await see(page);
   await page.waitForTimeout(500);
-  ok(!sent.length && await page.getAttribute('.landing__video-button', 'aria-label') === 'Play video' && await page.locator('[data-video] img').evaluate((image) => image.naturalWidth > 1000), 'a still picture, with nothing loaded');
-  const [box, button] = await Promise.all(['[data-video]', '.landing__video-button'].map((selector) => page.locator(selector).boundingBox()));
+  ok(!sent.length && await page.getAttribute('.landing__video-button', 'aria-label') === 'Play video' && await page.locator('[data-video] img').first().evaluate((image) => image.naturalWidth > 1000), 'a still picture, with nothing loaded');
+  const [box, button] = await Promise.all(['[data-video]', '.landing__video-button'].map((selector) => page.locator(selector).first().boundingBox()));
   ok(Math.abs(box.x + box.width / 2 - button.x - button.width / 2) < 2 && button.width >= 60, 'and a big play button in the middle');
   await shot(page, 'v3-still');
   await page.focus('.landing__video-button');
   await page.keyboard.press('Enter');
   ok(await moves(page), 'which plays it, from the keyboard too');
-  ok(await page.locator('.landing__video-button').isHidden(), 'and then goes away');
+  ok(await page.locator('.landing__video-button').first().isHidden(), 'and then goes away');
 });
 
 await step('on a phone', async () => {
   const page = await visit('/forms', { viewport: { width: 375, height: 760 } });
   await see(page);
   ok(await moves(page), 'it plays');
-  await page.evaluate(() => { document.querySelector('[data-video] video').currentTime = 14; });
+  await page.evaluate(() => { document.querySelector('[data-video] video').currentTime = 8; });
   await page.waitForTimeout(500);
   await shot(page, 'v4-phone');
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing runs off the side');
-  const box = await page.locator('[data-video]').boundingBox();
-  ok(Math.abs(box.width / box.height - 1.6) < 0.02 && await page.locator('.landing__video-button').isHidden(), 'the whole video shows, with nothing over it', JSON.stringify(box));
+  const box = await page.locator('[data-video]').first().boundingBox();
+  ok(Math.abs(box.width / box.height - 1.6) < 0.02 && await page.locator('.landing__video-button').first().isHidden(), 'the whole video shows, with nothing over it', JSON.stringify(box));
 });
 
 await step('without scripts', async () => {
   const page = await visit('/forms', { javaScriptEnabled: false });
-  ok(await page.locator('[data-video] img').isVisible() && !(await page.locator('.landing__video-button').count()), 'there is the picture');
+  ok(await page.locator('[data-video] img').first().isVisible() && !(await page.locator('.landing__video-button').count()), 'there is the picture');
 });
-// /docs has one for each feature.
+
+// /docs and /forms have one for each feature, in groups with a menu. The hard
+// ones may take longer.
+const PAGES = [
+  { path: '/docs', count: 12, last: 'docs-finding', groups: [['Write', 'write'], ['Share', 'share'], ['Stay organized', 'organize']] },
+  { path: '/forms', count: 16, last: 'forms-sheet', groups: [['Build', 'build'], ['Brand', 'brand'], ['Collect', 'collect']] },
+];
+const LONGER = ['forms-logic', 'forms-scores'];
 const boxes = (page) => page.locator('[data-video]').evaluateAll((all) => all.map((box) => {
   const video = box.querySelector('video');
   return { light: box.dataset.light, dark: box.dataset.dark, loaded: Boolean(video?.currentSrc), playing: Boolean(video && !video.paused), duration: video?.duration, still: box.querySelector('img').getAttribute('src') };
@@ -135,10 +142,10 @@ const boxes = (page) => page.locator('[data-video]').evaluateAll((all) => all.ma
 const center = (page, index) => page.locator('[data-video]').nth(index).evaluate((box) => box.scrollIntoView({ block: 'center', behavior: 'instant' }));
 const plays = (page, index) => page.waitForFunction((at) => document.querySelectorAll('[data-video] video')[at].currentTime > 0.2, index).then(() => true, () => false);
 
-await step('every video on /docs', async () => {
-  const page = await visit('/docs');
+for (const { path, count, last, groups } of PAGES) await step(`every video on ${path}`, async () => {
+  const page = await visit(path);
   const all = await boxes(page);
-  ok(all.length === 12, 'there are 12', String(all.length));
+  ok(all.length === count && new Set(all.map(({ light }) => light)).size === count, `there are ${count}`, String(all.length));
   const wrong = [];
   for (const { light, dark, still } of all) {
     for (const file of [light, dark]) {
@@ -155,14 +162,16 @@ await step('every video on /docs', async () => {
     const played = await plays(page, index);
     const now = await boxes(page);
     const { duration } = now[index];
-    ok(played && duration >= 9.9 && duration <= 15.1, `${all[index].light.split(/[?/]/)[2]} plays, 10 to 15 seconds`, String(duration));
+    const name = all[index].light.split(/[?/]/)[2];
+    const most = LONGER.some((one) => name.startsWith(one)) ? 20 : 15;
+    ok(played && duration >= 9.9 && duration <= most + 0.1, `${name} plays, 10 to ${most} seconds`, String(duration));
     ok(now.filter(({ playing }) => playing).length <= 2 && now.slice(index + 2).every(({ loaded }) => !loaded), 'with the ones off screen stopped', JSON.stringify(now.map(({ playing, loaded }) => [playing, loaded])));
   }
   ok(sent.every(({ status }) => status === 206 || status === 200), 'all of them are there', JSON.stringify(sent.filter(({ status }) => status >= 400)));
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.waitForFunction(() => /docs-finding-dark/.test([...document.querySelectorAll('[data-video] video')].at(-1).currentSrc));
+  await page.waitForFunction((one) => [...document.querySelectorAll('[data-video] video')].at(-1).currentSrc.includes(`/${one}-dark`), last);
   ok(await plays(page, all.length - 1), 'and in dark, the dark ones');
-  for (const [name, id] of [['Write', 'write'], ['Share', 'share'], ['Stay organized', 'organize']]) {
+  for (const [name, id] of groups) {
     await page.locator('.landing__jump a', { hasText: name }).click();
     const top = await page.locator(`#${id}-title`).evaluate((heading) => heading.getBoundingClientRect().top);
     ok(top >= 0 && top < 200, `the menu jumps to ${name}`, String(top));
@@ -172,22 +181,22 @@ await step('every video on /docs', async () => {
   await page.context().close();
 });
 
-await step('/docs with less motion', async () => {
-  const page = await visit('/docs', { reducedMotion: 'reduce' });
-  for (const index of [0, 5, 11]) await center(page, index);
+for (const { path, count } of PAGES) await step(`${path} with less motion`, async () => {
+  const page = await visit(path, { reducedMotion: 'reduce' });
+  for (const index of [0, 5, count - 1]) await center(page, index);
   await page.waitForTimeout(400);
-  ok(!sent.length && await page.locator('.landing__video-button[aria-label="Play video"]').count() === 12, 'stills with play buttons, and nothing loaded', JSON.stringify(sent));
+  ok(!sent.length && await page.locator('.landing__video-button[aria-label="Play video"]').count() === count, 'stills with play buttons, and nothing loaded', JSON.stringify(sent));
   ok(await page.locator('[data-video] img').last().evaluate((image) => image.complete && image.naturalWidth >= 1600), 'the stills are there');
 });
 
-await step('/docs on a phone', async () => {
-  const page = await visit('/docs', { viewport: { width: 375, height: 760 } });
+for (const { path } of PAGES) await step(`${path} on a phone`, async () => {
+  const page = await visit(path, { viewport: { width: 375, height: 760 } });
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing runs off the side');
   await center(page, 3);
   ok(await plays(page, 3), 'it plays');
   const box = await page.locator('[data-video]').nth(3).boundingBox();
   ok(Math.abs(box.width / box.height - 1.6) < 0.02 && await page.locator('.landing__video-button').nth(3).isHidden(), 'with nothing over it', JSON.stringify(box));
-  await shot(page, 'v5-docs-phone');
+  await shot(page, `v5-${path.slice(1)}-phone`);
 });
 server.close();
 await finish();

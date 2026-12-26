@@ -174,7 +174,7 @@ await step('answering, through a sign-in', async () => {
   await r.keyboard.press('Enter');
   await r.waitForSelector('[data-fill-form]');
   const scope = await r.evaluate(() => localStorage.getItem('fake-asked'));
-  ok(new URL(r.url()).searchParams.get('source') === 'news/letter' && scope !== 'everything' && !/docs/.test(scope), 'signing in keeps the value, and asks only for what answering needs', `${r.url()} ${scope}`);
+  ok(new URL(r.url()).searchParams.get('source') === 'news/letter' && scope !== 'everything' && !/cc\.coffeencode\.docs\./.test(scope), 'signing in keeps the value, and asks only for what answering needs', `${r.url()} ${scope}`);
   ok(await r.locator('#q-note').isHidden(), 'and the rule about it works');
   await r.check('.form-option:has-text("Adult") input');
   await r.fill('#q-many', '2');

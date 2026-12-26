@@ -6,6 +6,7 @@ import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { type Dictionary, dictionaryFrom, type LoadedDictionary, type RepoCall, RepoDictionary } from './dictionary.ts';
 import * as docsSpace from './lexicons/cc/coffeencode/docs/space.ts';
 import { FormSpaces } from './forms/spaces.ts';
+import { eraseLog } from './forms/formLogClient.ts';
 import { cdnBlobUrl, isPublicBlob } from '../shared/cdn.ts';
 import { previewImagePath, SHARE_COLLECTION } from '../shared/share.ts';
 import { SHEET_SHARE_COLLECTION, sheetPreviewImagePath } from '../shared/sheetShare.ts';
@@ -272,7 +273,17 @@ export class DocsStore {
   // working. Responses stay in their authors' repos; a linked spreadsheet stays.
   async deleteForm(rkey: string) {
     const record = await this.getForm(rkey);
-    if (record?.published) await this.formSpaces().deleteSpaces(rkey);
+    if (record?.published) {
+      // Copies of its responses go too. Only a form that has hidden scores has
+      // to have that work before it's deleted.
+      try {
+        await eraseLog(this.session, rkey);
+      } catch (error) {
+        const settings = record.settings as { hideScores?: unknown; hadLog?: unknown } | undefined;
+        if (settings?.hideScores || settings?.hadLog) throw error;
+      }
+      await this.formSpaces().deleteSpaces(rkey);
+    }
     await this.remove(FORM_COLLECTION, rkey);
   }
   private spaces: FormSpaces | undefined;

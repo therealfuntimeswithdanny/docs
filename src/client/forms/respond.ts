@@ -8,11 +8,14 @@ import { createTid, errorMessage } from '../store.ts';
 import { type Answered, endingBody, endingHeading, hasExtras } from './endingView.ts';
 import { clearDraft, draftKey, readDraft, saveDraft, sweepDrafts } from './draft.ts';
 import { mountFill, paragraphs, type FillResult } from './fill.ts';
+import { logAvailable, logResponse, logToken, serverNow } from './formLogClient.ts';
+import { endingFor, hidesScores, isReleased } from './hidden.ts';
 import { DEFAULT_ENDING, type Ending, endingsOf, linkValuesIn } from './logic.ts';
 import { applyLook, celebrate, showFooter, showHeader, showTabIcon } from './lookView.ts';
 import { isOpen, itemsFrom, settingsFrom, storedAnswers, storedItems, type Answer, type AnswerFile, type FormResponse } from './model.ts';
-import { FormNotFoundError, FormSpaces, ResponseExistsError, uploadBlob } from './spaces.ts';
+import { FormNotFoundError, FormSpaces, RESPONSE_COLLECTION, ResponseExistsError, uploadBlob } from './spaces.ts';
 import { answerSpelling } from './spelling.ts';
+import { LOG_SEND } from '../../shared/formLog.ts';
 
 // The page people answer a form on: /app/forms/{did}/{rkey}. Answering needs
 // an atproto account, but only these permissions: read the form's questions,
@@ -59,6 +62,8 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     return box;
   };
 
+  // Set once the form is read: whether responses to it are copied.
+  let keeping = false;
   let questions: Record<string, unknown>;
   let own: FormResponse[];
   let profile: { handle?: string; avatar?: string };
@@ -70,6 +75,11 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
       spaces.ownResponses(did, rkey),
       loadProfile(session.did),
     ]);
+    // Asked before they answer, not after: a sign-in without the permission
+    // has to be replaced, and chosen files wouldn't survive that.
+    const opening = settingsFrom(questions.settings);
+    keeping = await logAvailable();
+    if (keeping && hidesScores(opening) && isOpen(opening)) await logToken(session, LOG_SEND);
   } catch (error) {
     const missing = error instanceof FormNotFoundError;
     main.replaceChildren(pageTemplate('respond-error'));
@@ -113,10 +123,39 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   newestFirst(own);
   const when = (value: string) => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
+  // Whether a form that hides scores has closed, by the server's clock.
+  let released = false;
+  const checkReleased = async () => {
+    if (!hidesScores(settings)) return;
+    const now = await serverNow();
+    released = now !== undefined && isReleased(settings, now);
+  };
+  await checkReleased();
+  // Logs a response of a form that hides its scores. It's already sent, so a
+  // failure is only noted, and tried again the next time they come.
+  let unlogged = false;
+  // Which responses still need their copy, kept in this browser. Nothing sent
+  // without the notice is ever copied.
+  const pendingKey = (responseRkey: string) => `docs:form-unlogged:${session.did}:${did}/${rkey}/${responseRkey}`;
+  const log = async (responseRkey: string, record: unknown) => {
+    if (!keeping || !hidesScores(settings)) return;
+    try {
+      await logResponse(session, did, rkey, responseRkey, record);
+      unlogged = false;
+      try { localStorage.removeItem(pendingKey(responseRkey)); } catch { /* best effort */ }
+    } catch {
+      unlogged = true;
+      try { localStorage.setItem(pendingKey(responseRkey), '1'); } catch { /* best effort */ }
+    }
+  };
+  const isPending = (responseRkey: string) => { try { return Boolean(localStorage.getItem(pendingKey(responseRkey))); } catch { return false; } };
+  if (isOpen(settings) && !released) for (const response of own) if (isPending(response.rkey)) await log(response.rkey, response.record);
+
   // The ending someone reached, as the form has it now.
+  const shownEnding = (ending: Ending) => endingFor(settings, ending, released);
   const endingOf = (response: FormResponse) => {
     const endings = endingsOf(settings);
-    return endings.find((ending) => ending.id === response.outcome?.ending) ?? endings[0];
+    return shownEnding(endings.find((ending) => ending.id === response.outcome?.ending) ?? endings[0]);
   };
   const answered = (response: FormResponse): Answered => ({ items, answers: response.answers, seen: response.outcome?.seen, scores: response.outcome?.scores, settings });
   // For someone coming back: the ending they reached, so a link on it isn't lost.
@@ -145,7 +184,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     const box = main.querySelector('[data-message-body]')!;
     if (typeof body === 'string') box.innerHTML = paragraphs(body); else box.append(...body);
     const row = main.querySelector('.form-message__actions')!;
-    row.after(...more);
+    row.after(...more, ...(unlogged ? [notice(pageText('log-pending'))] : []));
     for (const action of actions) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -235,7 +274,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
         } catch (error) {
           if (error instanceof FormNotFoundError) throw error;
         }
-        if (latest && !isOpen(latest.settings)) { use(latest); showClosed(true); return; }
+        if (latest && !isOpen(latest.settings)) { use(latest); await checkReleased(); showClosed(true); return; }
         if (latest && latest.shape !== form.shape) {
           use(latest);
           const given = new Map(result.answers);
@@ -243,6 +282,17 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
           showForm(existing, { answers: given, note: pageText('changed-note') });
           return;
         }
+        // Hiding scores may have been switched on since the page opened: they
+        // see the notice about the copy before anything is sent.
+        const toldAlready = hidesScores(settings);
+        if (latest) use(latest);
+        if (!toldAlready && hidesScores(settings)) {
+          const given = new Map(result.answers);
+          for (const [id, list] of result.files) given.set(id, { question: id, files: list.map((f) => (f instanceof File ? { file: f, name: f.name } : f)) });
+          showForm(existing, { answers: given, note: pageText('changed-note') });
+          return;
+        }
+        if (keeping && hidesScores(settings)) await logToken(session, LOG_SEND);
         // What the owner allows may have changed too.
         const allowed = latest?.settings ?? settings;
         if (latest && (existing ? !allowed.allowEdit : allowed.limitOne && own.length > 0)) { use(latest); showAnswered(own[0]); return; }
@@ -267,14 +317,17 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
           showAnswered(own.find((r) => r.rkey === responseRkey) ?? own[0]);
           return;
         }
-        const saved: FormResponse = { did: session.did, rkey: responseRkey, key: '', createdAt: existing?.createdAt || now, updatedAt: now, answers, ...extra };
+        const stored = { ...record, $type: RESPONSE_COLLECTION };
+        await log(responseRkey, stored);
+        const saved: FormResponse = { did: session.did, rkey: responseRkey, key: '', createdAt: existing?.createdAt || now, updatedAt: now, answers, record: stored, ...extra };
         own = [saved, ...own.filter((r) => r.rkey !== responseRkey)];
         dropDraft(existing);
         showDone(saved, result.ending);
-        if (result.ending.confetti) celebrate(settings.look);
+        if (shownEnding(result.ending).confetti) celebrate(settings.look);
       },
     });
     const top = box.querySelector('[data-fill-banner]')!;
+    if (hidesScores(settings)) top.append(notice(pageText(keeping ? 'log-notice' : 'hidden-notice')));
     if (settings.closesAt) top.append(notice(pageText('closes-on', { when: when(settings.closesAt) })));
     if (carry) top.append(notice(carry.note));
     if (draft) {
@@ -312,7 +365,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   const deleteAction = (response: FormResponse) => ({
     label: pageText('delete-action'),
     run: async () => {
-      if (!await confirmDialog(pageText('delete-body'), { title: pageText('delete-title'), confirmLabel: pageText('delete-confirm'), danger: true })) return;
+      if (!await confirmDialog(pageText(keeping && hidesScores(settings) ? 'delete-body-kept' : 'delete-body'), { title: pageText('delete-title'), confirmLabel: pageText('delete-confirm'), danger: true })) return;
       try {
         await spaces.deleteResponse(did, rkey, response.rkey);
       } catch (error) {
@@ -326,7 +379,8 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     },
   });
 
-  const showDone = (response: FormResponse, ending: Ending) => {
+  const showDone = (response: FormResponse, reached: Ending) => {
+    const ending = shownEnding(reached);
     const actions: Array<{ label: string; primary?: boolean; run: () => void | Promise<void> }> = [];
     if (settings.allowEdit && isOpen(settings)) actions.push({ label: pageText('edit-action'), run: () => showForm(response) });
     if (!settings.limitOne && isOpen(settings)) actions.push({ label: pageText('another-action'), primary: true, run: () => showForm() });

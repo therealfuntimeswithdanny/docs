@@ -1,10 +1,11 @@
 import { confirmDialog } from '../dialog.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
 import { endingBody, endingHeading } from './endingView.ts';
+import { endingFor, hidesScores, keptUnsaved } from './hidden.ts';
 import { type Ending, LOGIC_MAX, type LinkValue, type Outcome } from './logic.ts';
 import { celebrate, showFooter, showHeader } from './lookView.ts';
 import {
-  answerError, fileAccept, fileKindOf, fileKindsText, fittingAnswer, isQuestion, offeredOptions, type Answer, type AnswerFile, type FormItem, type FormSettings,
+  answerError, fileAccept, fileKindOf, fileKindsText, fittingAnswer, isQuestion, offeredOptions, DEFAULT_SETTINGS, type Answer, type AnswerFile, type FormItem, type FormSettings,
 } from './model.ts';
 import { itemName, nextFrom, outcomeOf, pageName, planOf, scoreName, scoreText, targetText, walk, whenText } from './walk.ts';
 
@@ -57,6 +58,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
   const { items, settings } = options;
   const plan = planOf({ items, settings });
   const { pages, branches } = plan;
+  const hideScores = hidesScores(settings);
   // Whether an answer can change anything else on the page.
   const reacts = branches || plan.scores.some(({ parts }) => parts.length > 0);
   const links = new Map((options.linkValues || []).map(({ name, value }) => [name, value]));
@@ -352,7 +354,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
       card.hidden = !visible;
       if (!visible) { errors.delete(item.id); if (isQuestion(item)) showError(item, card); }
       if (item.type === 'score') {
-        const text = scoreOf(item.score);
+        const text = hideScores ? undefined : scoreOf(item.score);
         card.hidden ||= text === undefined;
         const output = card.querySelector('[data-fill-score]')!;
         // Only when it changes, or it's read out again for every letter typed.
@@ -362,7 +364,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
       card.querySelector<HTMLElement>('[data-fill-required]')!.hidden = !at.required.has(item.id);
       card.querySelector('[data-fill-number]')!.textContent = settings?.numbers && visible ? `${at.seen.indexOf(item.id) + 1}. ` : '';
     }
-    const sends = next.to === undefined && !at.ending.unsaved;
+    const sends = next.to === undefined && !keptUnsaved(settings, at.ending);
     form.querySelector('[data-fill-next]')!.textContent = sends ? options.submitLabel || settings?.submitLabel || 'Submit' : 'Next';
     form.querySelector<HTMLElement>('[data-fill-links]')!.hidden = !links.size || !sends;
     const why = form.querySelector<HTMLElement>('[data-fill-why]');
@@ -514,10 +516,11 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
       answers: only(answers), files: only(files), ending: at.ending,
       ...(reacts ? { outcome: outcomeOf(plan, at) } : {}), linkValues: [...links].map(([name, value]) => ({ name, value })),
     };
-    if (options.tryOut || at.ending.unsaved || !options.onSubmit) {
+    const unsaved = keptUnsaved(settings, at.ending);
+    if (options.tryOut || unsaved || !options.onSubmit) {
       for (const [id, list] of result.files) result.answers.set(id, { question: id, files: list.map((file) => (file instanceof File ? { file, name: file.name } : file)) });
-      showEnding(result);
-      if (at.ending.unsaved) options.onUnsent?.();
+      showEnding({ ...result, ending: endingFor(settings ?? DEFAULT_SETTINGS, at.ending) });
+      if (unsaved) options.onUnsent?.();
       return;
     }
     const button = form.querySelector<HTMLButtonElement>('[data-fill-next]')!;

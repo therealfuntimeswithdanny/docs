@@ -496,6 +496,37 @@ gallery yet. Images are copied to the account of whoever uses or saves a
 template. The preview image is `/og/template/{did}/{rkey}.png` (or
 `/og/sheet-template/…`, `/og/form-template/…`).
 
+## Hiding scores
+
+A form with scores can **hide them until it closes** (Form → Settings), so a
+quiz can't be answered again once someone learns what was wrong. Respondents see
+no score, and if a score picks the ending, everyone gets the usual one. The
+switch is in beta: turn on **Hidden scores in AT Forms** in Settings.
+
+Because each response is in the respondent's own account, where they can edit or
+delete it, AT Forms also logs a copy of what was sent, with its CID and the time,
+in a Cloudflare D1 database (`src/worker/formLog.ts`). The respondent signs the
+request with their account (atproto service auth), and only the form's owner can
+read it. Responses marks any that were changed, deleted or sent late, shows what
+was sent, and works the scores out again from the answers. Deleting the form
+erases its copies.
+
+It isn't exam-proof: the points are in the published form, so someone using
+browser developer tools can read them.
+
+To turn the log on, create the database once, uncomment the `d1_databases` block
+in `wrangler.toml` with the id it prints, and apply the migration:
+
+```sh
+npx wrangler d1 create docs-forms
+npx wrangler d1 migrations apply docs-forms --remote
+```
+
+Without the database, scores are still hidden, and Responses says that changes
+can't be checked. The two `rpc:` permissions this needs are part of signing in,
+so anyone signed in from before has to sign in again to answer, or check, a form
+that hides scores.
+
 ## Development
 
 You need Node 24 or later.

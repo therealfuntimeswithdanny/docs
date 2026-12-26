@@ -63,6 +63,13 @@ export type FormSettings = {
   linkValues?: string[];
   // When the form stops taking responses by itself (an ISO time).
   closesAt?: string;
+  // Scores are kept from respondents until the form closes, and what they send
+  // is logged, so changes made afterwards show (see hidden.ts).
+  hideScores?: boolean;
+  // Set once scores have been hidden, so deleting the form erases its copies.
+  hadLog?: boolean;
+  // When the owner switched accepting off (an ISO time).
+  closedAt?: string;
 };
 
 export type AnswerFile = { file: unknown; name?: string };
@@ -81,7 +88,15 @@ export type FormResponse = {
   outcome?: Outcome;
   // What the link they used carried.
   linkValues?: LinkValue[];
+  // The record as stored, to compare with the log.
+  record?: unknown;
+  // For a form that hides its scores: how it compares with the log (hidden.ts).
+  check?: Check;
+  sends?: number;
+  scoreUnchecked?: boolean;
 };
+
+export type Check = 'verified' | 'changed' | 'deleted' | 'late' | 'unlogged';
 
 export const QUESTION_TYPES: Array<{ type: QuestionType; label: string; icon: string }> = [
   { type: 'short', label: 'Short answer', icon: 'fa-solid fa-grip-lines' },
@@ -204,7 +219,7 @@ export function settingsFrom(value: unknown): FormSettings {
   const thanksHeading = str(raw.thanksHeading, MAX_THANKS_HEADING).trim();
   if (submitLabel) optional.submitLabel = submitLabel;
   if (thanksHeading) optional.thanksHeading = thanksHeading;
-  for (const key of ['progressBar', 'numbers', 'celebrate'] as const) if (raw[key] === true) optional[key] = true;
+  for (const key of ['progressBar', 'numbers', 'celebrate', 'hideScores', 'hadLog'] as const) if (raw[key] === true) optional[key] = true;
   const look = lookFrom(raw.look);
   if (look) optional.look = look;
   const logic = logicFrom(raw.logic);
@@ -217,6 +232,8 @@ export function settingsFrom(value: unknown): FormSettings {
   if (linkValues) optional.linkValues = linkValues;
   const closesAt = str(raw.closesAt, 40);
   if (closesAt && Number.isFinite(Date.parse(closesAt))) optional.closesAt = closesAt;
+  const closedAt = str(raw.closedAt, 40);
+  if (closedAt && Number.isFinite(Date.parse(closedAt))) optional.closedAt = closedAt;
   return {
     accepting: bool('accepting'),
     limitOne: bool('limitOne'),

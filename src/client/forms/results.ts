@@ -5,6 +5,8 @@ import { draftEscapeHtml as esc } from '../html.ts';
 import { sheetPath } from '../routes.ts';
 import { featureOn } from '../features.ts';
 import { errorMessage, type DocsStore } from '../store.ts';
+import { checkedResponses } from './formLogClient.ts';
+import { checkLabel } from './hidden.ts';
 import { createFormSheet, LinkedSheetMissing, loadProfiles, syncFormSheet, unmatchedNote, whoLabel, type Profile } from './linked.ts';
 import {
   allFrom, answerText, hasClosed, isHidden, isOpen, isQuestion, summarize, type AnswerFile, type FormItem, type FormResponse, type FormSettings, type OptionCount,
@@ -78,6 +80,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
   let responses: FormResponse[] = [];
   // Accounts whose responses couldn't be read this time.
   let failed: string[] = [];
+  let unchecked: string | undefined;
   let profiles = new Map<string, Profile>();
   let index = 0;
   let loading = false;
@@ -100,8 +103,14 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
     $('[data-results-count]').textContent = loaded ? plural(count, 'response') : 'Responses';
     const unread = failed.filter((did) => !s.hidden.includes(allFrom(did))).length;
     const warning = $('[data-results-warning]');
-    warning.hidden = !unread;
-    warning.textContent = unread ? `Responses from ${plural(unread, 'account')} couldn't be read, so they're missing here. Check again in a moment; an account that was closed or suspended stays missing.` : '';
+    const flagged = visible().filter((r) => r.check === 'changed' || r.check === 'deleted' || r.check === 'late').length;
+    const warnings = [
+      ...(unread ? [`Responses from ${plural(unread, 'account')} couldn't be read, so they're missing here. Check again in a moment; an account that was closed or suspended stays missing.`] : []),
+      ...(unchecked ? [unchecked] : []),
+      ...(flagged ? [`${plural(flagged, 'response')} to check: not matching the copy, deleted or sent late. See Individual.`] : []),
+    ];
+    warning.hidden = !warnings.length;
+    warning.textContent = warnings.join(' ');
     $('[data-results-csv]').hidden = !loaded || !count;
     renderSheetButton();
   };
@@ -145,6 +154,8 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
     button.disabled = true;
     status.textContent = 'Making a spreadsheet…';
     try {
+      // Never filled with answers that might have been changed.
+      if (unchecked) throw new Error(unchecked);
       await ctx.flush();
       const result = await createFormSheet(store, rkey, ctx.record(), responses);
       ctx.setSheet(result.link);
@@ -187,14 +198,15 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
     loading = true;
     status.textContent = loaded ? 'Checking for new responses…' : 'Reading responses…';
     try {
-      ({ responses, failed } = await spaces.listResponses(rkey));
+      ({ responses, failed, unchecked } = await checkedResponses(spaces, rkey, ctx.record()));
       profiles = await loadProfiles(responses.map((r) => r.did));
       loaded = true;
       status.textContent = '';
       ctx.onCount(visible().length);
       index = Math.min(index, Math.max(0, visible().length - 1));
       render();
-      void syncSheet();
+      // Never filled with answers that might have been changed.
+      if (!unchecked) void syncSheet();
     } catch (error) {
       status.textContent = `Responses couldn't load: ${errorMessage(error)}`;
     } finally {
@@ -409,7 +421,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
     head.innerHTML = `
       ${person.avatar ? `<img src="${esc(person.avatar)}" alt="">` : '<i class="fa-solid fa-circle-user" aria-hidden="true"></i>'}
       <span><strong>${esc(person.name)}</strong>${person.name !== person.handle ? ` <span class="form-person__handle">${esc(person.handle)}</span>` : ''}<br>
-      <small>Submitted ${esc(when(response.createdAt))}${edited ? ` · edited ${esc(when(response.updatedAt))}` : ''}</small>${hasRoutes(settings, [response]) ? `<br><small data-results-path>${esc(outcomes.path(response))} · ${esc(outcomes.ending(response))}</small>` : ''}${extras.length ? `<br><small data-results-extras>${extras.map(([name, value]) => `${esc(name)}: ${esc(value)}`).join(' · ')}</small>` : ''}</span>`;
+      <small>Submitted ${esc(when(response.createdAt))}${edited ? ` · edited ${esc(when(response.updatedAt))}` : ''}</small>${response.check ? `<br><small data-results-check>${esc(checkLabel(response.check, isOpen(settings)))}${(response.sends ?? 0) > 1 ? ` · sent ${response.sends} times` : ''}${response.scoreUnchecked ? ' · score not rechecked: the options have changed' : ''}</small>` : ''}${hasRoutes(settings, [response]) ? `<br><small data-results-path>${esc(outcomes.path(response))} · ${esc(outcomes.ending(response))}</small>` : ''}${extras.length ? `<br><small data-results-extras>${extras.map(([name, value]) => `${esc(name)}: ${esc(value)}`).join(' · ')}</small>` : ''}</span>`;
     body.append(head);
 
     for (const item of items) {

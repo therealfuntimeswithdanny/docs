@@ -2,7 +2,7 @@ import { confirmDialog, confirmSignOut, toast } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
 import { APP_NAME } from '../config.ts';
 import { buildMenubar, type Menu, templateMenus, withoutMenuItem } from '../editor/chrome.ts';
-import { featureOn } from '../features.ts';
+import { featureOn, stageTag } from '../features.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
 import {
   createFolder, createTag, docFolder, docTags, folderAncestors, folderFrom, nextTagColor, showFolderPicker, showTagPicker, tagChip, tagFrom,
@@ -16,6 +16,8 @@ import { findBlanks, nextBlank } from '../../shared/blanks.ts';
 import { editedTemplateRecord, type Template, templateFrom, templatePath } from '../../shared/templates.ts';
 import { blobCid } from './blobRef.ts';
 import { defaultEndingCard, type EndingsEditor, mountEndings } from './endingsEditor.ts';
+import { checkedResponses, serverNow } from './formLogClient.ts';
+import { hidesScores } from './hidden.ts';
 import { mountFill } from './fill.ts';
 import { onKitUpdate } from './kitForms.ts';
 import { applyKit, kitFrom } from './kits.ts';
@@ -130,6 +132,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
             <p class="form-settings__closes" data-closes-note role="status" hidden></p>
             <label class="form-switch"><input type="checkbox" data-setting="limitOne"><span class="form-switch__text"><strong>Limit to 1 response</strong><small>Each account can answer once. Turn off to let people send more than one response.</small></span></label>
             <label class="form-switch"><input type="checkbox" data-setting="allowEdit"><span class="form-switch__text"><strong>Allow response editing</strong><small>People can change their answers after sending them, while the form is open.</small></span></label>
+            <label class="form-switch" data-hide-scores hidden><input type="checkbox" data-setting="hideScores"><span class="form-switch__text"><strong>Hide scores until the form closes</strong> ${stageTag('hiddenScores')}<small>People see no score, and if a score picks the ending everyone gets the usual one, so change any wording that promises a score. AT Forms keeps a copy of each response on its server, so you can tell if one was changed. Not exam-proof: someone using browser developer tools can read the points.</small></span></label>
           </div>
           <div class="form-card">
             <h2 class="form-settings__heading">Presentation</h2>
@@ -142,7 +145,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
             <h2 class="form-settings__heading"><i class="fa-solid fa-lock" aria-hidden="true"></i> Who can see what</h2>
             <ul>
               <li><strong>Questions:</strong> anyone you send the link to, once they sign in with an Atmosphere account. The questions are kept in their own space on your account. They are never public records, so nobody can find them without the link.</li>
-              <li><strong>Answers:</strong> each person's answers are saved to their own account, in this form's response space. Only you can read them, and nobody can change anyone else's.</li>
+              <li><strong>Answers:</strong> each person's answers are saved to their own account, in this form's response space. Only you can read them there, and nobody can change anyone else's.<span data-log-privacy hidden> Because this form hides scores, the AT Docs server also keeps a copy of each response until you delete the form.</span></li>
               <li><strong>Who answered:</strong> people sign in to answer, so you see each respondent's handle.</li>
               <li><strong>Closing the form</strong> (by hand or at a set time) and the one-response limit are applied by AT Forms when people open and send the form.</li>
             </ul>
@@ -615,7 +618,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       maxFiles.value = String(files.max);
       maxFiles.addEventListener('change', () => { files.max = Number(maxFiles.value); markDirty(); });
     } else if (item.type === 'score') {
-      body.innerHTML = '<label class="form-item__score">Shows <select data-score-pick></select></label><p class="form-send__note">It changes as people answer.</p><div data-item-problem></div>';
+      body.innerHTML = '<label class="form-item__score">Shows <select data-score-pick></select></label><p class="form-send__note">It changes as people answer, unless scores are hidden (see Settings).</p><div data-item-problem></div>';
       const pick = body.querySelector('select')!;
       fillScorePick(pick, item);
       pick.addEventListener('change', () => { item.score = pick.value; itemsChanged(); });
@@ -814,7 +817,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         changed: (scores) => {
           logicChanged();
           // Endings and score items offer the scores by name.
-          if (scores) { endings?.render(); renderScoreItems(); }
+          if (scores) { endings?.render(); renderScoreItems(); renderSettings(); }
           markDirty();
         },
         newEnding: () => endings?.add(),
@@ -920,6 +923,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     root.querySelectorAll<HTMLInputElement>('[data-setting]').forEach((box) => { box.checked = Boolean(state.settings[box.dataset.setting as 'accepting']); });
     root.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('[data-setting-text]').forEach((area) => { area.value = String(state.settings[area.dataset.settingText as 'confirmation'] ?? ''); });
     closedField.hidden = state.settings.accepting && !state.settings.closesAt;
+    $('[data-hide-scores]').hidden = !state.settings.scores || !(featureOn('hiddenScores') || state.settings.hideScores);
+    $('[data-log-privacy]').hidden = !hidesScores(state.settings);
     const at = state.settings.closesAt;
     // Not while it's being typed in.
     if (document.activeElement !== closesInput) closesInput.value = at ? localInput(at) : '';
@@ -927,19 +932,40 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     note.hidden = !hasClosed(state.settings);
     note.textContent = note.hidden ? '' : 'That time has passed, so the form is closed. Clear it, or pick a later one, to take responses again.';
   };
+  // When it was switched off is what responses are checked against.
+  const noteClosing = (accepting: boolean) => {
+    if (accepting) {
+      if ((state.settings.closedAt || hasClosed(state.settings)) && hidesScores(state.settings)) toast('People may already have seen their scores.');
+      delete state.settings.closedAt;
+      return;
+    }
+    const at = new Date().toISOString();
+    state.settings.closedAt = at;
+    void serverNow().then((time) => {
+      if (time === undefined || state.settings.closedAt !== at) return;
+      // The server says only the second: the end of it, so an answer sent
+      // just before closing doesn't count as late.
+      state.settings.closedAt = new Date(time + 999).toISOString();
+      markDirty();
+    });
+  };
   const closesInput = $<HTMLInputElement>('[data-closes-at]');
   // A datetime-local input takes local time, without a zone.
   const localInput = (iso: string) => new Date(Date.parse(iso) - new Date(iso).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
   closesInput.addEventListener('change', () => {
     const time = Date.parse(closesInput.value);
+    const wasClosed = hasClosed(state.settings);
     if (Number.isFinite(time)) state.settings.closesAt = new Date(time).toISOString();
     else delete state.settings.closesAt;
+    if (wasClosed && !hasClosed(state.settings) && hidesScores(state.settings)) toast('People may already have seen their scores.');
     renderSettings();
     results?.refreshHeader();
     markDirty();
   });
   root.querySelectorAll<HTMLInputElement>('[data-setting]').forEach((box) => box.addEventListener('change', () => {
     (state.settings as Record<string, unknown>)[box.dataset.setting!] = box.checked;
+    if (box.dataset.setting === 'accepting') noteClosing(box.checked);
+    if (box.dataset.setting === 'hideScores' && box.checked) state.settings.hadLog = true;
     renderSettings();
     results?.refreshHeader();
     markDirty();
@@ -965,6 +991,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
           setSheet: (sheet) => { state.sheet = sheet; markDirty(); },
           setAccepting: (accepting) => {
             state.settings.accepting = accepting;
+            noteClosing(accepting);
             // Opening again after the closing time means taking that off.
             if (accepting && hasClosed(state.settings)) delete state.settings.closesAt;
             renderSettings();
@@ -1390,7 +1417,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   else if (restored) { version += 1; setStatus('Saving the changes from last time…'); saveQuietly(); }
   if (state.published) {
     // The response count, in the background.
-    void store.formSpaces().listResponses(rkey).then(({ responses }) => {
+    void checkedResponses(store.formSpaces(), rkey, { items: storedItems(state.items), settings: state.settings }).then(({ responses }) => {
       const hidden = new Set(state.hiddenResponses);
       showCount(responses.filter((r) => !isHidden(hidden, r)).length);
     }, () => {});

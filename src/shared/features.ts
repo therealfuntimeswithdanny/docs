@@ -10,7 +10,7 @@
 // and opening a shared link work for everyone, whatever the owner has chosen.
 
 export type Stage = 'off' | 'alpha' | 'beta' | 'on';
-export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'icons';
+export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'icons';
 export type Theme = 'system' | 'light' | 'dark';
 
 export type Feature = { id: FeatureId; name: string; icon: string; description: string };
@@ -58,6 +58,12 @@ export const FEATURES: Feature[] = [
     name: 'Logic in AT Forms',
     icon: 'fa-solid fa-code-branch',
     description: 'Send people to different pages and endings depending on what they answer, and show, hide or require questions. Needs AT Forms turned on. Forms that already use logic keep working if you turn this off.',
+  },
+  {
+    id: 'hiddenScores',
+    name: 'Hidden scores in AT Forms',
+    icon: 'fa-solid fa-eye-slash',
+    description: 'Keep scores from respondents until a form closes, and see whether responses were changed afterwards. Needs AT Forms and Logic in AT Forms turned on. Forms already hiding scores keep doing so if you turn this off.',
   },
   {
     id: 'icons',

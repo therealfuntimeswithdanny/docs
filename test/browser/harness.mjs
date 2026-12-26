@@ -94,7 +94,7 @@ const putWithBlobs = (records, k, record) => {
 const QUESTIONS = 'cc.coffeencode.drive.formQuestions';
 const formOf = (space) => String(space ?? '').split('/').pop();
 const spaceOwner = (space) => String(space ?? '').split('/')[1];
-export const db = { blobs: undefined, space: new Map(), questions: new Map(), repo: new Map(), fail: new Set(), uploads: 0, log: [], blobGone: false };
+export const db = { blobs: undefined, space: new Map(), questions: new Map(), repo: new Map(), fail: new Set(), uploads: 0, log: [], sent: [], blobGone: false };
 const key = (did, c, r) => `${did}|${c}|${r}`;
 export const priv = (did, c) => [...db.space].filter(([k]) => k.startsWith(`${did}|${c}|`)).map(([k, v]) => ({ rkey: k.split('|')[2], value: v }));
 export const pub = (did, c) => [...db.repo].filter(([k]) => k.startsWith(`${did}|${c}|`)).map(([k, v]) => ({ rkey: k.split('|')[2], value: v }));
@@ -105,6 +105,9 @@ const xrpc = (as, nsid, q, body, raw, type) => {
   if (db.fail.has(`${nsid} ${c}`)) return [403, { error: 'InsufficientScope', message: 'missing scope' }];
   const uri = `at://${as}/${c}/${r}`;
   switch (nsid) {
+    // Not signed: the pretend log below takes its word for who is asking.
+    case 'com.atproto.server.getServiceAuth':
+      return [200, { token: `${as}|${q.get('lxm')}` }];
     case 'com.atproto.space.listSpaces':
       return [200, { spaces: [{ space: `at:space/${as}/cc.coffeencode.docs.space/self` }] }];
     // A form's own spaces. Everyone's records are kept together here, whatever
@@ -221,6 +224,25 @@ const server = createServer(async (req, res) => {
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(out));
     return;
+  }
+  // The Worker's log of responses to forms that hide their scores, in db.sent.
+  if (url.pathname.startsWith('/api/form-log/')) {
+    const [owner, form] = url.pathname.split('/').slice(3).map(decodeURIComponent);
+    const [who] = String(req.headers.authorization).replace('Bearer ', '').split('|');
+    const json = (status, out) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(out));
+    };
+    if (db.fail.has('log')) return json(500, {});
+    if (req.method === 'POST') {
+      const { response, record } = JSON.parse(raw.toString());
+      const cid = String(await cidForLex(jsonToLex(record)));
+      const last = db.sent.filter((e) => e.owner === owner && e.form === form && e.respondent === who && e.response === response).at(-1);
+      if (last?.cid !== cid) db.sent.push({ id: db.sent.length + 1, owner, form, respondent: who, response, cid, record: JSON.stringify(record), at: Date.now() });
+      return json(200, { cid });
+    }
+    if (who !== owner) return json(401, {});
+    return json(200, { entries: db.sent.filter((e) => e.owner === owner && e.form === form && e.id > Number(url.searchParams.get('after') || 0)) });
   }
   const page = pageFor(decodeURIComponent(url.pathname));
   const file = page ? pageAsset(page) + '.html' : url.pathname.replace('/assets/harper_', '/harper_');

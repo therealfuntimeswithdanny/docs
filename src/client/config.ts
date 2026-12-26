@@ -1,4 +1,5 @@
 import config from '../../app.config.json' with { type: 'json' };
+import { LOG_SEND } from '../shared/formLog.ts';
 import { oauthScope } from '../shared/metadata.ts';
 import { SHARED_DICTIONARY_COLLECTION } from './dictionary.ts';
 
@@ -12,10 +13,12 @@ export const PDS_URL: string = config.pds;
 // The scope a sign-in requests, including the authFull permission set.
 export const OAUTH_SCOPE: string = oauthScope(config.scope);
 // What signing in only to answer a form asks for: read a form's questions,
-// write your own answer, upload files with it, and add words to your spelling
+// write your own answer, upload files with it, show the server who you are when
+// a form hides its scores, and add words to your spelling
 // dictionary (reading it needs no permission: it's public). Nothing else of yours.
 export const RESPONDENT_SCOPE: string = config.scope.split(' ')
-  .filter((part) => part === 'atproto' || /^blob:/.test(part) || part.startsWith(`repo:${SHARED_DICTIONARY_COLLECTION}?`) || /^space:cc\.coffeencode\.drive\.(formSpace|formResponseSpace)\?authority=\*/.test(part))
+  .filter((part) => part === 'atproto' || /^blob:/.test(part) || part.startsWith(`repo:${SHARED_DICTIONARY_COLLECTION}?`) || /^space:cc\.coffeencode\.drive\.(formSpace|formResponseSpace)\?authority=\*/.test(part)
+    || part.startsWith(`rpc:${LOG_SEND}?`))
   .join(' ');
 // The part of the scope only a full AT Drive sign-in grants.
 export const DRIVE_SPACE_SCOPE = 'space:cc.coffeencode.docs.space';

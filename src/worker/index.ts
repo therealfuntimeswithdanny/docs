@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
 import { clientMetadata } from '../shared/metadata.ts';
 import { auth } from './auth/index.ts';
+import { formLog, type FormLogEnv } from './formLog.ts';
 import type { AuthEnv } from './auth/util.ts';
 import { withRanges } from './range.ts';
 import { routeFor } from './routes.ts';
@@ -11,13 +12,14 @@ import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
 import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, templateRoute } from '../shared/templates.ts';
 
 // The Worker only serves the app: static assets (with security headers), the
-// OAuth client metadata document, and each page's HTML file (see routes.ts). It stores
-// nothing about anyone's documents; those live in each person's own PDS. It also
+// OAuth client metadata document, and each page's HTML file (see routes.ts). Documents
+// live in each person's own PDS; the one thing kept here from them is a copy of
+// responses to forms that hide their scores (see formLog.ts). It also
 // creates accounts and remembers Google and GitHub links (see auth/).
 // Shared documents and published templates are public records it reads to write link previews, and
 // their preview images are kept in R2 (see share.ts).
 
-type Env = ShareEnv & AuthEnv;
+type Env = ShareEnv & AuthEnv & FormLogEnv;
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -58,6 +60,7 @@ app.get('/oauth-client-metadata.json', (c) => c.json(clientMetadata(config), 200
 app.get('/healthz', (c) => c.text('ok'));
 
 app.route('/', auth);
+app.route('/', formLog);
 
 app.get('/og/:did/:file', (c) => {
   const did = c.req.param('did');

@@ -176,7 +176,7 @@ export class FormSpaces {
         const body = response.body as { records?: Array<{ rkey?: string; uri?: string; value?: unknown }>; cursor?: string };
         for (const record of body.records || []) {
           const key = typeof record.rkey === 'string' ? record.rkey : typeof record.uri === 'string' ? record.uri.split('/').pop() : undefined;
-          if (key && record.value && typeof record.value === 'object') found.push(responseFrom(repo, key, record.value as Record<string, unknown>));
+          if (key && record.value && typeof record.value === 'object') found.push({ ...responseFrom(repo, key, record.value as Record<string, unknown>), record: record.value });
         }
         cursor = body.cursor && !seen.has(body.cursor) && body.records?.length ? body.cursor : undefined;
         if (cursor) seen.add(cursor);
@@ -246,7 +246,7 @@ export class FormSpaces {
         const body = response.body as { records?: Array<{ rkey?: string; uri?: string; value?: unknown }>; cursor?: string };
         for (const record of body.records || []) {
           const key = typeof record.rkey === 'string' ? record.rkey : typeof record.uri === 'string' ? record.uri.split('/').pop() : undefined;
-          if (key && record.value && typeof record.value === 'object') found.push(responseFrom(this.did, key, record.value as Record<string, unknown>));
+          if (key && record.value && typeof record.value === 'object') found.push({ ...responseFrom(this.did, key, record.value as Record<string, unknown>), record: record.value });
         }
         cursor = body.cursor && !seen.has(body.cursor) && body.records?.length ? body.cursor : undefined;
         if (cursor) seen.add(cursor);

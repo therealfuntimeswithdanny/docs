@@ -40,6 +40,17 @@ id = "8b6ab82cf08c47f5bc25cb40b0cfeeee"
 binding = "LINKS"
 id = "1f5d662df18341c4839265d22dc46e47"
 
+# Copies of responses to forms that hide their scores (src/worker/formLog.ts).
+# Off until the database exists. To turn it on:
+#   npx wrangler d1 create docs-forms
+#   put the id it prints below, uncomment these lines, then
+#   npx wrangler d1 migrations apply docs-forms --remote
+# [[d1_databases]]
+# binding = "FORM_LOG"
+# database_name = "docs-forms"
+# database_id = ""
+# migrations_dir = "migrations"
+
 [previews.browser]
 binding = "BROWSER"
 

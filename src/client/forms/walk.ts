@@ -41,6 +41,8 @@ export type Plan = {
   after: Map<string, Target>;
   goRules: Map<number, Rule[]>;
   itemRules: Map<string, Rule[]>;
+  // Nobody answering sees a score.
+  hideScores?: boolean;
   // Every score, with only the parts that work.
   scores: Score[];
   links: string[];
@@ -213,6 +215,7 @@ export function planOf(form: { items: FormItem[]; settings?: FormSettings }): Pl
   const endings = form.settings ? endingsOf(form.settings) : [{ id: DEFAULT_ENDING }];
   const plan: Plan = {
     items: form.items, pages, endings, rules: [], problems: [], branches: false, after: new Map(), goRules: new Map(), itemRules: new Map(), scores: [], links: form.settings?.linkValues || [],
+    hideScores: Boolean(form.settings?.hideScores && form.settings.scores?.length),
   };
   const logic = form.settings?.logic;
   const pageAt = new Map(pages.map((page, index) => [page.id, index]));
@@ -269,6 +272,9 @@ export function planOf(form: { items: FormItem[]; settings?: FormSettings }): Pl
     const message = ruleProblem(rule);
     if (message) { plan.problems.push({ message, rule: rule.id }); continue; }
     plan.rules.push(rule);
+    if (plan.hideScores && rule.then !== 'ending' && !(rule.then === 'go' && rule.ending !== undefined) && rule.when.some(({ score }) => score)) {
+      plan.problems.push({ message: 'It goes by a score, so what people see next can give their score away.', rule: rule.id });
+    }
     if (rule.then === 'go') {
       const page = lastAsked(questionsAsked(rule, plan.scores));
       plan.goRules.set(page, [...(plan.goRules.get(page) || []), rule]);
@@ -447,7 +453,7 @@ export function walk(plan: Plan, answers: Answers, today = localDate(), links: R
       if (item.required || plan.itemRules.get(item.id)?.some((rule) => rule.then === 'require' && applies(rule))) result.required.add(item.id);
     }
     // A score they don't have shows nothing.
-    const shows = (item: FormItem) => result.visible.has(item.id) && (item.type !== 'score' || scoreNow().some(({ id }) => id === item.score));
+    const shows = (item: FormItem) => result.visible.has(item.id) && (item.type !== 'score' || !plan.hideScores && scoreNow().some(({ id }) => id === item.score));
     if (!page.items.length || page.items.some(shows)) result.path.push(index);
     // Rules that waited for a page jumped over on the way here go by what's
     // known now, if they still lead on.

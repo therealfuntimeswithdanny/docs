@@ -101,9 +101,9 @@ export async function syncSheetForForm(store: DocsStore, sheetRkey: string, shee
   const form = await store.getForm(formRkey);
   const link = sheetLinkFrom(form?.sheet);
   if (!form || !form.published || link?.rkey !== sheetRkey) return sheet;
-  const { responses, failed, unchecked } = await checkedResponses(store.formSpaces(), formRkey, form);
+  const { responses, failed, unchecked, unsafe } = await checkedResponses(store.formSpaces(), formRkey, form);
   // Never filled with answers that might have been changed.
-  if (unchecked) { toast(unchecked); return sheet; }
+  if (unsafe) { toast(unchecked!); return sheet; }
   const result = await syncFormSheet(store, form, responses, failed);
   if (!result) return sheet;
   await store.patchForm(formRkey, { sheet: result.link });

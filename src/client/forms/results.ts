@@ -81,6 +81,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
   // Accounts whose responses couldn't be read this time.
   let failed: string[] = [];
   let unchecked: string | undefined;
+  let unsafe: boolean | undefined;
   let profiles = new Map<string, Profile>();
   let index = 0;
   let loading = false;
@@ -155,7 +156,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
     status.textContent = 'Making a spreadsheet…';
     try {
       // Never filled with answers that might have been changed.
-      if (unchecked) throw new Error(unchecked);
+      if (unsafe) throw new Error(unchecked);
       await ctx.flush();
       const result = await createFormSheet(store, rkey, ctx.record(), responses);
       ctx.setSheet(result.link);
@@ -198,7 +199,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
     loading = true;
     status.textContent = loaded ? 'Checking for new responses…' : 'Reading responses…';
     try {
-      ({ responses, failed, unchecked } = await checkedResponses(spaces, rkey, ctx.record()));
+      ({ responses, failed, unchecked, unsafe } = await checkedResponses(spaces, rkey, ctx.record()));
       profiles = await loadProfiles(responses.map((r) => r.did));
       loaded = true;
       status.textContent = '';
@@ -206,7 +207,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
       index = Math.min(index, Math.max(0, visible().length - 1));
       render();
       // Never filled with answers that might have been changed.
-      if (!unchecked) void syncSheet();
+      if (!unsafe) void syncSheet();
     } catch (error) {
       status.textContent = `Responses couldn't load: ${errorMessage(error)}`;
     } finally {

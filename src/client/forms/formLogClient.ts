@@ -73,6 +73,8 @@ export async function serverNow(): Promise<number | undefined> {
 export type CheckedResponses = ResponseList & {
   // Why the responses couldn't be checked, for a form that hides its scores.
   unchecked?: string;
+  // There's a log, or may be, and it wasn't read: don't write these anywhere.
+  unsafe?: boolean;
 };
 
 // A form's responses, compared with the log if it hides its scores.
@@ -86,6 +88,6 @@ export async function checkedResponses(spaces: FormSpaces, rkey: string, form: R
     const responses: FormResponse[] = await reconcile(itemsFrom(form.items), settings, list.responses, log, list.failed, await serverNow());
     return { ...list, responses };
   } catch (error) {
-    return { ...list, unchecked: `Responses couldn't be checked against the log: ${error instanceof Error ? error.message : String(error)}` };
+    return { ...list, unsafe: true, unchecked: `Responses couldn't be checked against the log: ${error instanceof Error ? error.message : String(error)}` };
   }
 }

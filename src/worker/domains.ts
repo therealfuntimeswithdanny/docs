@@ -247,7 +247,7 @@ domains.put('/api/domains/:did/items/:kind/:rkey', async (c) => {
   const did = c.get('did');
   const { kind, rkey } = c.req.param();
   if (!isItemKind(kind) || !RKEY.test(rkey)) return c.json({ error: 'InvalidRequest' }, 400);
-  const body = await c.req.json().catch(() => null) as { hostname?: unknown; slug?: unknown } | null;
+  const body = await c.req.json().catch(() => null) as { hostname?: unknown; slug?: unknown; replace?: unknown } | null;
   if (typeof body?.hostname !== 'string') return c.json({ error: 'InvalidRequest' }, 400);
   const typed = typeof body.slug === 'string' ? body.slug.trim() : '';
   const slug = typed ? normalizeSlug(typed) : undefined;
@@ -256,7 +256,12 @@ domains.put('/api/domains/:did/items/:kind/:rkey', async (c) => {
   if (!row || row.status === 'pending') return c.json({ error: 'NotVerified' }, 403);
   if (slug) {
     const taken = await db.prepare('SELECT kind, rkey FROM domain_items WHERE hostname = ? AND slug = ?').bind(row.hostname, slug).first<ItemRow>();
-    if (taken && (taken.kind !== kind || taken.rkey !== rkey)) return c.json({ error: 'SlugTaken' }, 409);
+    if (taken && (taken.kind !== kind || taken.rkey !== rkey)) {
+      // All of a hostname's files are its owner's, so they may move an address
+      // from one to another (say from a file they've since deleted).
+      if (body.replace !== true) return c.json({ error: 'SlugTaken' }, 409);
+      await db.prepare('UPDATE domain_items SET slug = NULL WHERE hostname = ? AND slug = ?').bind(row.hostname, slug).run();
+    }
   }
   await db.prepare(
     `INSERT INTO domain_items (did, kind, rkey, hostname, slug) VALUES (?, ?, ?, ?, ?)

@@ -71,6 +71,8 @@ app.use('*', async (c, next) => {
   const origin = env.APP_ORIGIN || config.origin;
   if (role === 'target') return elsewhere(origin);
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return c.text('Method not allowed', 405);
+  // Cloudflare proves a domain for its certificate on these paths.
+  if (/^\/\.well-known\/(acme-challenge|pki-validation|cf-custom-hostname-challenge)\//.test(url.pathname)) return fetch(c.req.raw);
   if (url.pathname.startsWith('/.well-known/')) return c.text('Not found', 404);
   if (CUSTOM_ASSETS.test(url.pathname)) return asset(env, c.req.raw, c.req.raw);
   const target = await customTarget(env, url);

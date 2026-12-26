@@ -558,11 +558,14 @@ zone**, which also holds the PDS, handles and other services.
    in `wrangler.toml`.
 4. `npm run publish-lexicons`. People sign in again to approve the new
    permission the first time they use custom domains.
-5. Deploy. Then, in the dashboard, list the zone's existing Worker routes, and
+5. Deploy. Check in the Font Awesome kit's settings that it isn't limited to
+   certain domains, or icons won't load on custom ones. Then, in the dashboard, list the zone's existing Worker routes, and
    add a route with **no Worker** for one unimportant subdomain that is a
    Workers custom domain. Check it still works: Cloudflare's docs don't say how
    such a route treats custom domains. If it does, add no-Worker routes for
-   `*.coffeencode.cc/*` and `coffeencode.cc/*`.
+   `*.coffeencode.cc/*` and `coffeencode.cc/*`. If it breaks, remove the route
+   and add neither the exclusions nor `*/*`: either rely on the Worker passing
+   other hosts on, or use a separate zone for custom domains.
 6. In `wrangler.toml`, change `routes` as its comment shows and deploy that
    change by itself. Then check the PDS, a handle, the CDN and this app. To roll
    back, remove the `*/*` route.

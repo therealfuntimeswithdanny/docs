@@ -79,4 +79,25 @@ await step('read on the domain', async () => {
   ok(signin.startsWith('https://docs.coffeencode.cc/app/login?redirectUrl='), 'signing in goes to the app', signin);
 });
 
+await step('send dialog', async () => {
+  db.space.set(key(ALICE, `${N}settings`, 'self'), { $type: `${N}settings`, theme: 'light', features: ['customDomains', 'forms', 'formLogic'], updatedAt: now });
+  db.space.set(key(ALICE, 'cc.coffeencode.drive.form', '3lform'), {
+    $type: 'cc.coffeencode.drive.form', createdAt: now, updatedAt: now, title: 'Survey', published: true,
+    items: [{ id: 'q1', type: 'short', title: 'Name' }], settings: { linkValues: ['ref'] },
+  });
+  list.items = [{ kind: 'form', rkey: '3lform', hostname: 'docs.alice.example', slug: 'survey' }];
+  const page = await open(ALICE);
+  await page.route('**/api/domains/**', api);
+  await page.goto(`${origin}/app/forms/3lform`);
+  await page.click('[data-form-send]');
+  await page.waitForFunction(() => document.querySelector('[data-send-link]').value.startsWith('https://docs.alice.example/survey'));
+  await page.fill('[data-send-values] input', 'poster');
+  const link = await page.inputValue('[data-send-link]');
+  ok(link === 'https://docs.alice.example/survey?ref=poster', 'the link uses the domain and keeps its values', link);
+  ok((await page.getAttribute('[data-send-open]', 'href')) === link, 'and so does Open');
+  await page.click('[data-send-qr-toggle]');
+  await page.waitForSelector('[data-send-qr-code] svg', { state: 'visible' });
+  ok(true, 'with a QR code');
+});
+
 await finish();

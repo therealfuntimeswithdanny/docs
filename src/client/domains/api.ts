@@ -35,9 +35,12 @@ async function call<T>(session: OAuthSession, method: string, path: string, body
   });
   if (response.status === 503) return undefined;
   const result = await response.json().catch(() => null) as (T & { error?: string }) | null;
+  if (result?.error === 'SlugTaken') throw new SlugTakenError(MESSAGES.SlugTaken);
   if (!response.ok || !result) throw new Error(MESSAGES[result?.error ?? ''] ?? `The server didn't accept it (${response.status}).`);
   return result;
 }
+
+export class SlugTakenError extends Error {}
 
 async function required<T>(result: Promise<T | undefined>): Promise<T> {
   const value = await result;
@@ -49,7 +52,7 @@ export const listDomains = (session: OAuthSession) => call<DomainList>(session, 
 export const addDomain = (session: OAuthSession, hostname: string) => required(call<Domain>(session, 'POST', domainsPath(session.did), { hostname }));
 export const checkDomain = (session: OAuthSession, hostname: string) => required(call<Domain>(session, 'POST', domainsPath(session.did, hostname, 'check')));
 export const removeDomain = (session: OAuthSession, hostname: string) => required(call(session, 'DELETE', domainsPath(session.did, hostname)));
-export const putDomainItem = (session: OAuthSession, kind: ItemKind, rkey: string, hostname: string, slug: string) =>
-  required(call<DomainItem>(session, 'PUT', domainsPath(session.did, 'items', kind, rkey), { hostname, slug }));
+export const putDomainItem = (session: OAuthSession, kind: ItemKind, rkey: string, hostname: string, slug: string, replace = false) =>
+  required(call<DomainItem>(session, 'PUT', domainsPath(session.did, 'items', kind, rkey), { hostname, slug, replace }));
 export const deleteDomainItem = (session: OAuthSession, kind: ItemKind, rkey: string) =>
   required(call(session, 'DELETE', domainsPath(session.did, 'items', kind, rkey)));

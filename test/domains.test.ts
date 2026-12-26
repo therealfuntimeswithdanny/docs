@@ -122,6 +122,9 @@ test('a domain serves only what its proved owner puts on it', async () => {
   assert.equal((await as(ALICE, 'PUT', '@/items/document/3labc', { hostname: 'my.example', slug: 'survey' })).status, 409);
   assert.equal((await as(ALICE, 'PUT', '@/items/document/3labc', { hostname: 'my.example', slug: 'form/x' })).status, 400);
   assert.equal((await as(ALICE, 'PUT', '@/items/document/3labc', { hostname: 'my.example' })).status, 200);
+  assert.equal((await as(ALICE, 'PUT', '@/items/sheet/3lsheet', { hostname: 'my.example', slug: 'numbers' })).status, 200);
+  assert.equal((await as(ALICE, 'PUT', '@/items/sheet/3lother', { hostname: 'my.example', slug: 'numbers', replace: true })).status, 200, 'an address can be moved');
+  assert.equal(((await at('https://my.example/numbers')) as { rkey: string }).rkey, '3lother');
 
   const form = { redirect: `${config.origin}/app/forms/${ALICE}/3lform?ref=x` };
   for (const path of ['survey', 'Survey/', 'form/survey', 'form/3lform']) assert.deepEqual(await at(`https://my.example/${path}?ref=x`), form, path);

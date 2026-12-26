@@ -6,7 +6,8 @@ import { customUrl, type DomainItem, type DomainList, type ItemKind } from '../.
 import { draftEscapeHtml as esc } from '../html.ts';
 import { errorMessage } from '../store.ts';
 import { SETTINGS_PATH } from '../routes.ts';
-import { deleteDomainItem, listDomains, putDomainItem } from './api.ts';
+import { confirmDialog } from '../dialog.ts';
+import { deleteDomainItem, listDomains, putDomainItem, SlugTakenError } from './api.ts';
 
 type PickerOptions = { session: OAuthSession; kind: ItemKind; rkey: string; box: HTMLElement; onChange: () => void };
 
@@ -52,7 +53,12 @@ export function createDomainPicker({ session, kind, rkey, box, onChange }: Picke
     save.disabled = true;
     note('Saving…');
     try {
-      if (select.value) item = await putDomainItem(session, kind, rkey, select.value, slug.value);
+      if (select.value) {
+        item = await putDomainItem(session, kind, rkey, select.value, slug.value).catch(async (error) => {
+          if (!(error instanceof SlugTakenError) || !await confirmDialog('That address is used by another of your files. Use it here instead?')) throw error;
+          return putDomainItem(session, kind, rkey, select.value, slug.value, true);
+        });
+      }
       else { await deleteDomainItem(session, kind, rkey); item = undefined; }
       render();
       note(!item ? 'Not on a custom domain.' : active() ? `Served at ${customUrl(item)}` : 'Saved. It will work once the domain is ready (check it in Settings).');

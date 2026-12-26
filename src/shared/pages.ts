@@ -9,7 +9,7 @@ import { type TemplateKind, templateRoute } from './templates.ts';
 // the URL.
 
 export type PageId =
-  | 'all' | 'docs' | 'folders' | 'sheets' | 'forms' | 'settings' | 'login' | 'signup'
+  | 'all' | 'docs' | 'folders' | 'sheets' | 'forms' | 'settings' | 'login' | 'signup' | 'new'
   | 'document' | 'sheet' | 'form' | 'respond' | 'shared-document' | 'shared-sheet'
   | 'template' | 'template-edit' | 'shared-template'
   | 'sheet-template' | 'sheet-template-edit' | 'shared-sheet-template'
@@ -30,6 +30,7 @@ export const PAGES: Page[] = [
   { id: 'settings', title: 'Settings – AT Drive: Docs', bodyClass: 'app-shell' },
   { id: 'login', title: 'Sign in – AT Drive', bodyClass: 'app-shell' },
   { id: 'signup', title: 'Create your account – AT Drive', bodyClass: 'app-shell' },
+  { id: 'new', title: 'New – AT Drive', bodyClass: 'app-shell' },
   { id: 'document', title: 'AT Drive: Docs', bodyClass: 'app-shell is-editor' },
   { id: 'sheet', title: 'AT Drive: Sheets', bodyClass: 'app-shell is-editor is-sheet' },
   { id: 'form', title: 'AT Forms', bodyClass: 'app-shell is-form' },
@@ -77,6 +78,7 @@ export function pageFor(pathname: string): PageId | undefined {
   if (/^\/app\/settings\/?$/.test(pathname)) return 'settings';
   if (/^\/app\/login\/?$/.test(pathname)) return 'login';
   if (/^\/app\/signup\/?$/.test(pathname)) return 'signup';
+  if (/^\/new\/?$/.test(pathname)) return 'new';
   if (/^\/app\/document\/[^/]+\/?$/.test(pathname)) return 'document';
   if (/^\/app\/sheets\/[^/]+\/?$/.test(pathname)) return 'sheet';
   if (/^\/app\/forms\/[^/]+\/?$/.test(pathname)) return 'form';

@@ -3,17 +3,21 @@
 // record key from the address inside the page that stands for many paths.
 export const APP_PATH = '/app';
 export const LOGIN_PATH = '/app/login';
+// The New page: pick a document, spreadsheet or form to start (not under /app).
+export const NEW_PATH = '/new';
 export const documentPath = (rkey: string) => `${APP_PATH}/document/${encodeURIComponent(rkey)}`;
 export const DOCUMENT_ROUTE = /^\/app\/document\/([^/]+)\/?$/;
 
 // Settings: /app/settings (account, theme, alpha and beta features).
 export const SETTINGS_PATH = `${APP_PATH}/settings`;
 
-// Only paths inside the app (and not this page) are allowed as a return
+// Only paths inside the app, and /new (not the sign-in page), are allowed as a return
 // address, so a crafted ?next= can't send anyone off-site.
 export function safeNext(value: string | null | undefined): string {
-  if (!value || !value.startsWith(`${APP_PATH}/`)) return APP_PATH;
+  if (!value) return APP_PATH;
   const path = value.split(/[?#]/)[0];
+  if (path === NEW_PATH) return value;
+  if (!value.startsWith(`${APP_PATH}/`)) return APP_PATH;
   return path === LOGIN_PATH || path === `${LOGIN_PATH}/` ? APP_PATH : value;
 }
 

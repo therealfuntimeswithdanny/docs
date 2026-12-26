@@ -101,7 +101,7 @@ export type Destination = { next: string; authType: 'full' | 'forms' };
 
 export function destination(next: unknown, authType: unknown): Destination {
   return {
-    next: typeof next === 'string' && next.length < 500 && (next === '/app' || next.startsWith('/app/')) ? next : '/app',
+    next: typeof next === 'string' && next.length < 500 && (next === '/app' || next.startsWith('/app/') || next === '/new') ? next : '/app',
     authType: authType === 'forms' ? 'forms' : 'full',
   };
 }

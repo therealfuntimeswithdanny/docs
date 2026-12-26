@@ -152,6 +152,11 @@ async function showApp(page: PageId, session: OAuthSession) {
   const onSignOut = () => { clearDrafts(session.did); void signOut(session).then(() => window.location.assign('/')); };
   const common = { root, store, avatarUrl: profile.avatar, accountLabel, onSignOut };
 
+  if (page === 'new') {
+    const { mountNewPage } = await import('./newPage.ts');
+    mountNewPage(common);
+    return;
+  }
   if (page === 'settings') {
     const { mountSettings } = await import('./settings.ts');
     // Only Coffee & Code accounts can have Google or GitHub linked to them.

@@ -32,6 +32,8 @@ const cases: Array<[string, PageId]> = [
   ['/app/settings', 'settings'],
   ['/app/login', 'login'],
   ['/app/signup', 'signup'],
+  ['/new', 'new'],
+  ['/new/', 'new'],
 ];
 
 test('every path of the app maps to its own page', () => {
@@ -48,6 +50,8 @@ test('unknown paths under /app go back to /app; other paths are not the app', ()
   assert.equal(routeFor('/'), undefined);
   assert.equal(routeFor('/docs'), undefined);
   assert.equal(routeFor('/appendix'), undefined);
+  assert.equal(routeFor('/new/extra'), undefined);
+  assert.equal(routeFor('/news'), undefined);
 });
 
 test('old /d/ links move to /app/document', () => {
@@ -70,4 +74,13 @@ test('each page is a plain HTML file that loads its own script', async () => {
     assert.ok(html.includes(`<title>${title}</title>`), `${id} title`);
     assert.ok(html.includes(`<body class="${bodyClass}">`), `${id} body class`);
   }
+});
+
+test('sign-in can return to /new, but not to the sign-in page or another site', async () => {
+  const { safeNext } = await import('../src/client/routes.ts');
+  assert.equal(safeNext('/new'), '/new');
+  assert.equal(safeNext('/new?x=1'), '/new?x=1');
+  assert.equal(safeNext('/newer'), '/app');
+  assert.equal(safeNext('https://evil.example/new'), '/app');
+  assert.equal(safeNext('//evil.example/new'), '/app');
 });

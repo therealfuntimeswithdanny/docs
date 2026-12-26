@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="AT Drive: documents, spreadsheets and forms in a private space on your Atmosphere account.">
+  <title>New – AT Drive</title>
+  <link rel="icon" href="/favicons/drive.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;1,400&family=Merriweather+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/pages/new.js"></script>
+</head>
+<body class="app-shell">
+  <div id="app">
+    <div class="home">
+      <header class="home__bar">
+        <a class="home__brand" href="/app"><i class="fa-solid fa-hard-drive" aria-hidden="true"></i> <span>AT Drive</span></a>
+        <span class="menu-wrap">
+          <button type="button" class="home__account" data-new-account aria-label="Account"><i class="fa-solid fa-circle-user" aria-hidden="true"></i></button>
+          <ul class="menu-wrap__menu account-menu" role="menu" hidden>
+            <li class="account-menu__who" role="none" data-account-who hidden></li>
+            <li role="none"><a role="menuitem" href="/app/settings"><i class="fa-solid fa-gear" aria-hidden="true"></i> Settings</a></li>
+            <li role="none"><button type="button" role="menuitem" data-account-logout><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Log out</button></li>
+          </ul>
+        </span>
+      </header>
+      <main class="new-page">
+        <p class="new-page__back"><a href="/app"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> All files</a></p>
+        <h1>New</h1>
+        <p class="new-page__lede">Choose what to make. Press its number, or click it.</p>
+        <ul class="new-page__choices">
+          <li><button type="button" class="new-page__choice" data-new-kind="document" data-new-key="1" aria-keyshortcuts="1">
+            <kbd aria-hidden="true">1</kbd><i class="fa-solid fa-file-lines" aria-hidden="true"></i>
+            <span class="new-page__name">Document</span>
+            <span class="new-page__hint">Pages of text, with headings, lists, images and tables.</span>
+          </button></li>
+          <li data-feature="sheets" hidden><button type="button" class="new-page__choice" data-new-kind="sheet" data-new-key="2" aria-keyshortcuts="2">
+            <kbd aria-hidden="true">2</kbd><i class="fa-solid fa-table" aria-hidden="true"></i>
+            <span class="new-page__name">Spreadsheet</span>
+            <span class="new-page__hint">Rows and columns of numbers, text and formulas.</span>
+          </button></li>
+          <li data-feature="forms" hidden><button type="button" class="new-page__choice" data-new-kind="form" data-new-key="3" aria-keyshortcuts="3">
+            <kbd aria-hidden="true">3</kbd><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i>
+            <span class="new-page__name">Form</span>
+            <span class="new-page__hint">Questions people answer in their browser.</span>
+          </button></li>
+        </ul>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

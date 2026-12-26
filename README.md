@@ -514,8 +514,9 @@ erases its copies.
 It isn't exam-proof: the points are in the published form, so someone using
 browser developer tools can read them.
 
-To turn the log on, create the database once, uncomment the `d1_databases` block
-in `wrangler.toml` with the id it prints, and apply the migration:
+The database is `docs-forms`, bound as `FORM_LOG` in `wrangler.toml`. To run
+your own copy of the app, create one, put the id it prints in that file, and
+apply the migrations:
 
 ```sh
 npx wrangler d1 create docs-forms

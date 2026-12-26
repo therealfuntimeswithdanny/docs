@@ -29,7 +29,7 @@ await rm(path('dist'), { recursive: true, force: true });
 await mkdir(path('dist/assets'), { recursive: true });
 await cp(path('public'), path('dist'), { recursive: true });
 // The public site's pages are kept together in public/landing/ and served from
-// the root: /, /docs, /sheets and /forms.
+// the root: /, /docs, /sheets, /forms and /pricing.
 await cp(path('public/landing'), path('dist'), { recursive: true });
 await rm(path('dist/landing'), { recursive: true });
 await copyFile(path('node_modules/harper.js/dist/harper_wasm_slim_bg.wasm'), path('dist/assets/harper_wasm_slim_bg.wasm'));

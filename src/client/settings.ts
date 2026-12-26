@@ -93,7 +93,7 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
       const name = FEATURES.find((f) => f.id === id)!.name;
       const turnOn = button.getAttribute('aria-checked') !== 'true';
       button.setAttribute('aria-checked', String(turnOn));
-      void save(withFeature(currentSettings(), id, turnOn), () => { say(turnOn ? 'On' : 'Off', { name }); showKits(); }, () => {
+      void save(withFeature(currentSettings(), id, turnOn), () => { say(turnOn ? 'On' : 'Off', { name }); showKits(); showDomains(); }, () => {
         button.setAttribute('aria-checked', String(!turnOn));
       });
     });
@@ -110,9 +110,20 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
   };
   showKits();
 
+  // Custom domains, while that feature is on.
+  const domains = root.querySelector<HTMLElement>('[data-settings-domains]')!;
+  let domainsShown = false;
+  const showDomains = () => {
+    domains.hidden = !featureOn('customDomains');
+    if (domains.hidden || domainsShown) return;
+    domainsShown = true;
+    void import('./domains/settings.ts').then(({ mountDomainList }) => mountDomainList(domains, store.oauthSession));
+  };
+  showDomains();
+
   void wireLinks(root, linkDid);
 
-  // Arriving from a switched-off feature's page: point at its switch.
+  // Arriving from a switched-off feature's page, or a Share dialog: point there.
   const target = window.location.hash ? root.querySelector<HTMLElement>(window.location.hash.replace(/[^#\w-]/g, '')) : null;
   if (target) {
     target.classList.add('is-target');

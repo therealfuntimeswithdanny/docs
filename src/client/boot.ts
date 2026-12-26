@@ -14,6 +14,7 @@ import { createTid, DocsStore, errorMessage, isRecordKey } from './store.ts';
 import { featureOn, loadSettings } from './features.ts';
 import type { FeatureId } from '../shared/features.ts';
 import { type PageId, TEMPLATE_PAGES } from '../shared/pages.ts';
+import type { DomainPage } from '../shared/domains.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
 import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
 import { TEMPLATE_KIND_IDS, templateRoute } from '../shared/templates.ts';
@@ -241,7 +242,29 @@ async function showApp(page: PageId, session: OAuthSession) {
   });
 }
 
+// A file served on its owner's own domain. There's no signing in there (that
+// only works on the app's own address), and the path doesn't say whose file it
+// is: the Worker does, in the page.
+async function showOnDomain({ kind, did, rkey, app }: DomainPage) {
+  if (kind === 'sheet') {
+    const { mountSharedSheet } = await import('./sheets/shared.ts');
+    await mountSharedSheet({ root, did, rkey });
+  } else {
+    const { mountShared } = await import('./shared.ts');
+    await mountShared({ root, did, rkey });
+  }
+  // The page's links to the rest of the app lead back to it.
+  document.querySelectorAll<HTMLAnchorElement>('a[href^="/"]:not([href^="//"])').forEach((link) => {
+    link.href = `${app}${link.getAttribute('href')}`;
+  });
+}
+
 export async function boot(page: PageId) {
+  const domain = document.getElementById('docs-domain');
+  if (domain) {
+    await showOnDomain(JSON.parse(domain.textContent!) as DomainPage);
+    return;
+  }
   // The link preview screenshot never signs in.
   if (isShared(page) && new URLSearchParams(window.location.search).get('view') === 'og') {
     await showShared(page);

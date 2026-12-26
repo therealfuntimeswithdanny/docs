@@ -10,7 +10,7 @@
 // and opening a shared link work for everyone, whatever the owner has chosen.
 
 export type Stage = 'off' | 'alpha' | 'beta' | 'on';
-export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'icons';
+export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'icons' | 'customDomains';
 export type Theme = 'system' | 'light' | 'dark';
 
 export type Feature = { id: FeatureId; name: string; icon: string; description: string };
@@ -70,6 +70,12 @@ export const FEATURES: Feature[] = [
     name: 'Icons in AT Docs',
     icon: 'fa-brands fa-font-awesome',
     description: 'Put Font Awesome icons in your text, from the toolbar or by typing :name:. Searching, and opening a document with icons, contacts Font Awesome.',
+  },
+  {
+    id: 'customDomains',
+    name: 'Custom domains',
+    icon: 'fa-solid fa-globe',
+    description: 'Serve shared documents, spreadsheets and forms from your own domain. Domains you\'ve added keep working if you turn this off.',
   },
 ];
 

@@ -1,0 +1,82 @@
+// Custom domains: adding one in Settings, putting a shared document on it from
+// the Share dialog, and reading it on that domain.
+
+import { ALICE, db, finish, key, ok, open, origin, shot, step } from './harness.mjs';
+
+const N = 'cc.coffeencode.docs.';
+const now = '2026-12-20T10:00:00.000Z';
+const doc = { title: 'On my domain', pages: [{ blocks: [{ block: { $type: 'pub.leaflet.blocks.text', plaintext: 'Hello from my own address.' } }] }] };
+db.space.set(key(ALICE, `${N}settings`, 'self'), { $type: `${N}settings`, theme: 'light', features: ['customDomains', 'docSharing'], updatedAt: now });
+db.space.set(key(ALICE, `${N}document`, '3labc'), { $type: `${N}document`, createdAt: now, updatedAt: now, title: doc.title, document: doc });
+db.repo.set(key(ALICE, `${N}share`, '3labc'), { $type: `${N}share`, createdAt: now, updatedAt: now, title: doc.title, document: doc });
+
+// The Worker's domains API, pretend.
+const list = { domains: [{ hostname: 'docs.alice.example', status: 'active', createdAt: 1 }], items: [] };
+const sent = [];
+const api = async (route) => {
+  const request = route.request();
+  const path = new URL(request.url()).pathname.split('/').map(decodeURIComponent).slice(4);
+  if (request.method() === 'GET') return route.fulfill({ json: list });
+  if (request.method() === 'PUT') {
+    const [, kind, rkey] = path;
+    const { hostname, slug } = request.postDataJSON();
+    const item = { kind, rkey, hostname, ...(slug ? { slug } : {}) };
+    sent.push(item);
+    list.items = [item];
+    return route.fulfill({ json: item });
+  }
+  if (request.method() === 'POST' && !path.length) {
+    const added = { hostname: request.postDataJSON().hostname, status: 'pending', createdAt: 2 };
+    list.domains.push(added);
+    return route.fulfill({ json: added });
+  }
+  return route.fulfill({ json: list.domains.at(-1) });
+};
+
+await step('settings', async () => {
+  const page = await open(ALICE);
+  await page.route('**/api/domains/**', api);
+  await page.goto(`${origin}/app/settings`);
+  await page.waitForSelector('.settings-domain');
+  await page.fill('[data-domains-add] input', 'alice.example');
+  await page.click('[data-domains-add] button');
+  await page.waitForSelector('.settings-domain[data-status="pending"]');
+  const card = page.locator('.settings-domain[data-status="pending"]');
+  ok((await card.innerText()).includes('_atdrive.alice.example') && (await card.innerText()).includes(`did=${ALICE}`), 'the TXT record to add is shown');
+  ok(await card.locator('[data-domain-root]').isVisible(), 'a root domain is warned about');
+  await shot(page, 'domains-settings');
+});
+
+await step('share dialog', async () => {
+  const page = await open(ALICE);
+  await page.route('**/api/domains/**', api);
+  await page.goto(`${origin}/app/document/3labc`);
+  await page.waitForSelector('.ProseMirror');
+  await page.click('[data-action="share"], .doc-bar__share');
+  await page.waitForSelector('[data-domain-row]:not([hidden])');
+  await page.selectOption('[data-domain-select]', 'docs.alice.example');
+  await page.fill('[data-domain-slug]', 'hello');
+  await page.click('[data-domain-save]');
+  await page.waitForFunction(() => document.querySelector('[data-domain-note]').textContent.includes('https://docs.alice.example/hello'));
+  ok(sent[0]?.kind === 'document' && sent[0].rkey === '3labc', 'the document is put on the domain', sent);
+  ok((await page.getAttribute('[data-share-copy]', 'title')) === 'https://docs.alice.example/hello', 'Copy link gives the domain address');
+  await shot(page, 'domains-share');
+});
+
+await step('read on the domain', async () => {
+  const page = await open('');
+  // What the Worker serves: the shared page, told whose file it is.
+  await page.route(`${origin}/hello`, async (route) => {
+    const html = await (await page.request.get(`${origin}/app/document/${ALICE}/3labc`)).text();
+    const marker = JSON.stringify({ kind: 'document', did: ALICE, rkey: '3labc', app: 'https://docs.coffeencode.cc' });
+    await route.fulfill({ contentType: 'text/html', body: html.replace('</head>', `<script type="application/json" id="docs-domain">${marker}</script></head>`) });
+  });
+  await page.goto(`${origin}/hello`);
+  await page.waitForSelector('[data-shared-ready]');
+  ok((await page.locator('[data-shared-article]').innerText()).includes('Hello from my own address.'), 'the document is shown at the slug');
+  ok(new URL(page.url()).pathname === '/hello', 'and stays there', page.url());
+  const signin = await page.getAttribute('[data-shared-action="signin"]', 'href');
+  ok(signin.startsWith('https://docs.coffeencode.cc/app/login?redirectUrl='), 'signing in goes to the app', signin);
+});
+
+await finish();

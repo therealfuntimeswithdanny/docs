@@ -1790,3 +1790,20 @@ body.has-look::before, body.has-look::after, .form-panel.has-watermark::after, .
 .new-page__choice i { color: var(--accent); font-size: 22px; grid-row: span 2; text-align: center; width: 28px; }
 .new-page__name { font: 700 17px var(--ui-font); }
 .new-page__hint { color: var(--muted); font-size: 14px; }
+
+/* Custom domains: the Share and Send dialogs, and Settings. */
+.domain-pick__row { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
+.domain-pick__select, .domain-pick__slug { background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); color: var(--ink); font: 14px var(--ui-font); min-width: 0; padding: 6px 8px; }
+.domain-pick__select { max-width: 100%; }
+.domain-pick__slug { flex: 1 1 120px; }
+.domain-pick__none { color: var(--muted); font-size: 13px; margin: 0; }
+.domain-pick .share-dialog__status { margin-top: 6px; overflow-wrap: anywhere; }
+.settings-domains { display: grid; gap: 10px; list-style: none; margin: 0 0 12px; padding: 0; }
+.settings-domain { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 12px; }
+.settings-domain__head { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; }
+.settings-domain__head strong { overflow-wrap: anywhere; }
+.settings-domain__count { color: var(--muted); font-size: 13px; margin-right: auto; }
+.settings-domain dl { display: grid; gap: 6px 12px; grid-template-columns: auto minmax(0, 1fr); margin: 0; }
+.settings-domain dd { margin: 0; overflow-wrap: anywhere; }
+.settings-domains__add { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-domains__add input { flex: 1 1 220px; }

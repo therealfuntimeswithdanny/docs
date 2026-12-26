@@ -287,5 +287,4 @@ body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .lan
 .pricing__plan li > i { color: var(--muted); flex: none; font-size: 13px; width: 14px; }
 .pricing__same { font-weight: 700; margin: 0 auto; max-width: 640px; padding: 32px 24px 0; text-align: center; text-wrap: balance; }
 .pricing__note { color: var(--muted); font-size: 14px; margin: 0 auto; max-width: 1120px; padding: 12px 24px 96px; text-align: center; }
-.beta-tag--planned { background: var(--paper-deep); border-color: var(--line-strong); color: var(--muted); }
 @media (max-width: 860px) { .pricing { grid-template-columns: minmax(0, 1fr); max-width: 480px; } .pricing__who { min-height: 0; } }

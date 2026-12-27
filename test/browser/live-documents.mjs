@@ -20,11 +20,14 @@ await step('without approval there is nothing new', async () => {
   await bob.goto(`${origin}/app/document/3lbobbobbobbo`);
   await editorOn(bob);
   await bob.waitForTimeout(600);
-  ok(!await bob.locator('.doc-bar__share[data-action=share]').isVisible(), 'and without public links either, there is no Share button');
+  await share(bob);
+  await bob.waitForTimeout(600);
+  ok(!await bob.locator('[data-share-people]').isVisible() && await bob.locator('[data-share-access]').isVisible(), 'and anyone can share by link, with nothing turned on');
+  await bob.keyboard.press('Escape');
 });
 
 await step('someone approved turns it on in Settings', async () => {
-  db.space.set(key(ALICE, SETTINGS, 'self'), { ...db.space.get(key(ALICE, SETTINGS, 'self')), features: ['docSharing'] });
+  db.space.set(key(ALICE, SETTINGS, 'self'), { ...db.space.get(key(ALICE, SETTINGS, 'self')), features: [] });
   await live.worker.call(ALICE, 'PUT', `/api/live-admin/creators/${ALICE}`);
   await alice.goto(at.own);
   await editorOn(alice);

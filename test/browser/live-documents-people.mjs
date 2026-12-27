@@ -4,7 +4,7 @@ import { alice, approve, bob, carol, dialog, DOCS, has, typeAtEnd, until } from 
 import { ALICE, db, finish, key, live, ok, origin, priv, pub, shot, step } from './harness.mjs';
 import { add, all, at, DOC, editorOn, line, newest, old, pasteImage, REF, SETTINGS, slowUploads, setRole, share, SHARE, shareWithBob, spaces, reset, status, VERSION } from './live-documents-setup.mjs';
 
-await step('for someone approved who hasn\'t turned on public links', async () => {
+await step('an image still on its way up when it is shared', async () => {
   await approve();
   const settings = db.space.get(key(ALICE, SETTINGS, 'self'));
   db.space.set(key(ALICE, SETTINGS, 'self'), { ...settings, features: ['liveEditing'] });
@@ -12,11 +12,6 @@ await step('for someone approved who hasn\'t turned on public links', async () =
   await alice.goto(at.own);
   await editorOn(alice);
   await alice.waitForSelector('.doc-bar__share[data-action=share]:visible');
-  await share(alice);
-  await alice.waitForSelector('[data-share-add]');
-  ok(!await alice.locator('[data-share-access]').isVisible() && !await alice.locator('[data-share-copy]').isVisible(), 'the dialog is only about people');
-  await alice.keyboard.press('Escape');
-  // An image still on its way up goes along.
   const uploads = await slowUploads(alice);
   await pasteImage(alice);
   await uploads.started;

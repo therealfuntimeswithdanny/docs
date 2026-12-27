@@ -1,8 +1,8 @@
 // The bell: hearing that someone shared a document with you, added you to a
 // group, or answered about live editing hours.
 import { alice, at as inGroup, bob, carol, dialog, limit, makeGroup, until } from './live-setup.mjs';
-import { ALICE, BOB, CAROL, db, finish, key, live, ok, origin, shot, step } from './harness.mjs';
-import { add, at, editorOn, SETTINGS, setRole, share, shareWithBob, status } from './live-documents-setup.mjs';
+import { ALICE, BOB, CAROL, db, finish, key, live, ok, origin, priv, shot, step } from './harness.mjs';
+import { add, at, editorOn, REF, SETTINGS, setRole, share, shareWithBob, status } from './live-documents-setup.mjs';
 
 db.space.set(key(ALICE, SETTINGS, 'self'), { features: ['groups', 'liveEditing'], updatedAt: '2026-12-20T10:00:00.000Z' });
 const count = (page) => page.locator('.bell__count').textContent();
@@ -150,6 +150,20 @@ await step('live editing hours', async () => {
   const { x, width } = await bob.locator('.bell__panel').boundingBox();
   ok(x >= 0 && x + width <= 390, 'it fits on a phone', { x, width });
   await bob.setViewportSize({ width: 1280, height: 860 });
+});
+
+await step('deleting a shared document doesn\'t wait for the server', async () => {
+  const listed = () => priv(ALICE, REF).filter((ref) => ref.value.key === at.shared.split('/').pop()).length;
+  ok(listed() === 1, 'it is in her list');
+  await alice.route('**/api/notices/sent/**', () => { /* never answers */ });
+  await alice.goto(`${origin}/app`);
+  await alice.locator('.doc-list__item', { hasText: 'Beach plan' }).locator('[data-delete]').click();
+  await dialog(alice).getByRole('button', { name: 'Delete' }).click();
+  await until(() => !listed(), 'nothing is left in her list');
+  await alice.unroute('**/api/notices/sent/**');
+  await home(bob);
+  await openBell(bob);
+  await until(async () => await row(bob, 'Beach plan').count() === 0 && await row(bob, 'Loading').count() === 0, 'and whoever was told doesn\'t see it any more');
 });
 
 await step('a sign-in from before the permission', async () => {

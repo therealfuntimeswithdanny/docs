@@ -264,7 +264,7 @@ export async function mountGroup(options: GroupPageOptions) {
         mine
           ? button('Delete group', async () => {
             if (!await confirmDialog('Nobody can open the group or its files any more. Copies stay on members\' accounts. This cannot be undone.', { title: `Delete ${group.name}?`, confirmLabel: 'Delete', danger: true })) return;
-            await act('Deleting…', async () => { await members.prepare(); await forgetLive(space, await space.group()); await space.deleteGroup(); await takeBackNotice(store.oauthSession, key); await forgetRef(store, owner, key); window.location.assign(GROUPS_PATH); await new Promise(() => {}); });
+            await act('Deleting…', async () => { await members.prepare(); await forgetLive(space, await space.group()); await space.deleteGroup(); await forgetRef(store, owner, key); await takeBackNotice(store.oauthSession, key); window.location.assign(GROUPS_PATH); await new Promise(() => {}); });
           }, 'button--danger')
           : button('Remove from my list', () => act('Leaving…', async () => { await forgetRef(store, owner, key); window.location.assign(GROUPS_PATH); await new Promise(() => {}); })),
       ),

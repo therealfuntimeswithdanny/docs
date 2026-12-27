@@ -83,7 +83,6 @@ export async function deleteSharedDocument(store: DocsStore, ref: Pick<GroupRef,
   try {
     await forgetLive(space, await space.group());
     await space.deleteGroup();
-    await takeBackNotice(store.oauthSession, ref.key);
   } catch (error) {
     // Deleted before, from another device or cut short: only the entry is left.
     if (!(error instanceof GroupError && error.gone)) throw error;
@@ -91,4 +90,6 @@ export async function deleteSharedDocument(store: DocsStore, ref: Pick<GroupRef,
   // Another tab could have been writing the public copy until the space went.
   await unshare();
   await store.deleteGroupRef(ref.rkey);
+  // Last: whoever leaves the page now has nothing left over in their list.
+  await takeBackNotice(store.oauthSession, ref.key);
 }

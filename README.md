@@ -393,17 +393,40 @@ creator's `cc.coffeencode.drive.group/self` record holds its name and people.
 **Not yet tried against real accounts.** Before release, two accounts on
 different hosts should check adding, reading, editing and removing a member.
 
+### One document, shared with people
+
+Someone approved for live editing (below) can share a single document from its
+Share dialog, by handle, as editor or viewer. The people they add need no
+approval and no feature turned on. (`src/client/groups/shareDocument.ts`.)
+
+- A personal space can't have members, so adding the first person moves the
+  document and its versions into a `groupSpace` of its own, whose `group` record
+  names the `document`. From there it is a group with one file, and everything
+  above holds. The private copy is deleted last, so a failure leaves it as it was.
+- Its address is `/app/shared/{owner}/{key}`. The old one goes there.
+- Each person has a `groupRef` for it in their private space, with the folder and
+  tags they keep it in, so it's listed with their files. The owner's has the
+  document's own record key.
+- A public link keeps working. Only the owner's account can write the public
+  copy, so what others write reaches it while the owner has the document open,
+  or when they next open it.
+- With nobody else added, it doesn't connect to the live server.
+- If a device that had it open since before the move writes to the private copy,
+  that's kept as a document of its own when the owner opens the shared one.
+- Nobody is told they were added: the owner sends them the link.
+
 ### Live editing
 
-In some groups several people can edit a document at the same time. It runs on
-a Durable Object, which costs money, so it's only for groups whose creator has
-been approved, up to a number of hours a month. Everyone else's groups work as
-above and show nothing about it. Spreadsheets are edited one at a time.
+Several people can edit a document at the same time, in a group or in a document
+shared as above. It runs on a Durable Object, which costs money, so it's only
+for groups and documents whose creator has been approved, up to a number of
+hours a month. Everyone else's groups work as above and show nothing about it.
+Spreadsheets are edited one at a time.
 
 - `/app/live-admin` approves creators by handle, sets the monthly limit and
   shows what's been used. Only the account in the `LIVE_ADMIN_DID` secret can
   use it; changes count right away.
-- One `LiveGroup` object per group (`src/worker/liveGroup.ts`) puts changes in
+- One `LiveGroup` object per group or shared document (`src/worker/liveGroup.ts`) puts changes in
   order, passes them on and keeps them until a while after they're saved. It has
   no timers, so it sleeps between messages with everyone still connected.
 - It can't read them. Changes, cursors and save times are encrypted in the
@@ -424,8 +447,8 @@ above and show nothing about it. Spreadsheets are edited one at a time.
 
 To turn it on, after what Groups needs:
 
-1. `npm run publish-lexicons` (`group`, `groupLock` and `groupSpace` changed,
-   and `groupUpload` is new).
+1. `npm run publish-lexicons` (`group`, `groupLock`, `groupRef` and `groupSpace`
+   changed, and `groupUpload` is new).
 2. `npx wrangler d1 migrations apply docs-forms --remote`.
 3. `npx wrangler secret put LIVE_ADMIN_DID`, with your account's DID.
 4. `npm run deploy`. The first deploy has to be this: uploading a version
@@ -703,7 +726,9 @@ src/client/        browser app (every page starts in boot.ts)
                    page), logic.ts and walk.ts (rules and endings), results.ts, linked.ts and sheetLink.ts (the linked
                    sheet)
   groups/          groups: spaces.ts (a group's records), store.ts, lock.ts,
-                   pages.ts and file.ts (opening a file)
+                   pages.ts and file.ts (opening a file); shareDocument.ts,
+                   people.ts, peopleList.ts and refs.ts (sharing one document
+                   with people, and your list of them)
   live/            editing together: open.ts, session.ts (the connection and
                    who saves), doc.ts (merging changes), presence.ts,
                    follow.ts (viewers), admin.ts

@@ -1,4 +1,4 @@
-import { GROUP_FILE_ROUTE, GROUP_ROUTE, GROUPS_ROUTE } from './groups.ts';
+import { GROUP_FILE_ROUTE, GROUP_ROUTE, GROUPS_ROUTE, SHARED_DOCUMENT_ROUTE } from './groups.ts';
 import { SHARED_ROUTE } from './share.ts';
 import { SHARED_SHEET_ROUTE } from './sheetShare.ts';
 import { type TemplateKind, templateRoute } from './templates.ts';
@@ -78,6 +78,7 @@ export function pageFor(pathname: string): PageId | undefined {
   if (GROUP_ROUTE.test(pathname)) return 'group';
   const file = GROUP_FILE_ROUTE.exec(pathname);
   if (file) return file[3] === 'sheet' ? 'group-sheet' : 'group-document';
+  if (SHARED_DOCUMENT_ROUTE.test(pathname)) return 'group-document';
   if (SHARED_ROUTE.test(pathname)) return 'shared-document';
   if (SHARED_SHEET_ROUTE.test(pathname)) return 'shared-sheet';
   if (RESPOND.test(pathname)) return 'respond';

@@ -198,10 +198,16 @@ export class DocsStore {
 
   private async deleteVersions(document: string) {
     try {
-      for (const version of await this.listAllVersions()) {
-        if (version.value.document === document) await this.remove(VERSION_COLLECTION, version.rkey);
-      }
+      const own = (await this.listAllVersions()).filter((version) => version.value.document === document);
+      await eachOf(own, (version) => this.remove(VERSION_COLLECTION, version.rkey));
     } catch { /* orphaned versions are harmless */ }
+  }
+
+  // Once a document has moved into a space of its own (groups/shareDocument.ts).
+  // Unlike deleting it, its public copy stays.
+  async removeMovedDocument(rkey: string) {
+    await this.remove(DOCUMENT_COLLECTION, rkey);
+    await this.deleteVersions(rkey);
   }
 
   // Change some fields of a saved document (its folder or tags) without
@@ -314,6 +320,7 @@ export class DocsStore {
 
   // --- Groups you belong to (shared/groups.ts) ---
   listGroupRefs() { return this.listAll(GROUP_REF_COLLECTION); }
+  getGroupRef(rkey: string) { return this.get(GROUP_REF_COLLECTION, rkey); }
   putGroupRef(rkey: string, record: Record<string, unknown>) {
     return this.put({ ...record, $type: GROUP_REF_COLLECTION }, rkey);
   }
@@ -443,6 +450,19 @@ export class DocsStore {
   async imageUrl(cid: string): Promise<string | undefined> {
     return (await this.isPublicBlob(cid)) ? cdnBlobUrl(this.did, cid) : this.blobUrl(cid);
   }
+}
+
+// A few at a time, stopping at the first that fails.
+export async function eachOf<T>(items: T[], work: (item: T) => Promise<unknown>, atOnce = 4): Promise<void> {
+  let next = 0;
+  let failed = false;
+  await Promise.all(Array.from({ length: atOnce }, async () => {
+    while (next < items.length && !failed) {
+      const item = items[next];
+      next += 1;
+      try { await work(item); } catch (error) { failed = true; throw error; }
+    }
+  }));
 }
 
 export type ShareKind = 'document' | 'sheet' | TemplateShareKind;

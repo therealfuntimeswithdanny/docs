@@ -1,9 +1,10 @@
 import { INCLUDED_HOURS, LIVE_ADMIN_API } from '../../shared/live.ts';
 import { loadProfile } from '../auth.ts';
 import { confirmDialog } from '../dialog.ts';
+import { didOf } from '../groups/people.ts';
 import { button, el, type GroupPageOptions, wireHeader } from '../groups/ui.ts';
 import { errorMessage } from '../store.ts';
-import { liveCall, LivePermissionError } from './api.ts';
+import { forgetApproval, liveCall, LivePermissionError } from './api.ts';
 
 // Who has live editing and how much it may be used. Only for the one account
 // the server is set up with (LIVE_ADMIN_DID); to anyone else the page says
@@ -42,7 +43,7 @@ export async function mountLiveAdmin(options: GroupPageOptions) {
       el('span', { class: 'group-row__name' }, names[i].handle ? `@${names[i].handle}` : did),
       el('small', {}, `${hours(seconds)} hours this month`),
       button('Remove', () => act(async () => {
-        if (!await confirmDialog('Anyone editing in their groups gets 30 seconds to save. After that, one person edits at a time.', { title: `Turn live editing off for ${names[i].handle ? `@${names[i].handle}` : 'this person'}?`, confirmLabel: 'Turn off', danger: true })) return;
+        if (!await confirmDialog('Anyone editing with them, in their groups or in documents they shared, gets 30 seconds to save. After that, one person edits at a time.', { title: `Turn live editing off for ${names[i].handle ? `@${names[i].handle}` : 'this person'}?`, confirmLabel: 'Turn off', danger: true })) return;
         await call('DELETE', `/creators/${encodeURIComponent(did)}`);
       }), 'button--danger'),
     )), ...(admin.creators.length ? [] : [el('li', { class: 'group-empty' }, 'Nobody yet.')]));
@@ -68,12 +69,11 @@ export async function mountLiveAdmin(options: GroupPageOptions) {
     const name = handle.value.trim().replace(/^@/, '').toLowerCase();
     if (!name) return;
     void act(async () => {
-      const response = await fetch(`https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(name)}`);
-      const did = response.ok ? (await response.json() as { did?: string }).did : undefined;
-      if (!did) throw new Error(`No account found for @${name}.`);
+      const { did } = await didOf(name);
       await call('PUT', `/creators/${encodeURIComponent(did)}`);
+      if (did === store.did) forgetApproval(did);
       handle.value = '';
-    }, `Added @${name}. It starts the next time they open one of their groups.`);
+    }, `Added @${name}. They can share a document from its Share button now. In a group they made, it starts the next time they open the group.`);
   });
 
   try { await show(); status.textContent = ''; } catch (error) {

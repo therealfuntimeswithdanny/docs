@@ -24,18 +24,20 @@ export async function liveCall(session: OAuthSession, method: string, path: stri
   return fetch(path, { method, cache: 'no-store', headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 }
 
-// Whether your own groups have live editing. Most don't, and that's remembered
+// Whether you can edit your groups' and shared documents together with others. Most don't, and that's remembered
 // for a few minutes, so it isn't asked on every page.
-const NOT_KEY = 'docs:live-not-approved', NOT_MS = 5 * 60_000;
+// Kept for the browser, not the tab: files open in tabs of their own.
+const notKey = (did: string) => `docs:live-not-approved:${did}`;
+const NOT_MS = 5 * 60_000;
+export const forgetApproval = (did: string) => { try { localStorage.removeItem(notKey(did)); } catch { /* asked again in a few minutes */ } };
 export async function liveApproved(session: OAuthSession): Promise<boolean> {
   try {
-    const [did, at] = (sessionStorage.getItem(NOT_KEY) || '').split(' ');
-    if (did === session.did && Date.now() - Number(at) < NOT_MS) return false;
+    if (Date.now() - Number(localStorage.getItem(notKey(session.did)) || 0) < NOT_MS) return false;
   } catch { /* ask */ }
   try {
     const response = await liveCall(session, 'GET', LIVE_STATUS_PATH);
     const approved = response.ok && (await response.json() as { approved?: unknown }).approved === true;
-    if (!approved) { try { sessionStorage.setItem(NOT_KEY, `${session.did} ${Date.now()}`); } catch { /* asked again next time */ } }
+    if (!approved) { try { localStorage.setItem(notKey(session.did), String(Date.now())); } catch { /* asked again next time */ } }
     return approved;
   } catch { return false; }
 }
@@ -44,5 +46,5 @@ export async function liveApproved(session: OAuthSession): Promise<boolean> {
 export async function sendMembers(session: OAuthSession, key: string, members: Member[]): Promise<void> {
   const response = await liveCall(session, 'PUT', livePath(session.did, key), { members });
   // Without approval, or with live editing off, nobody can join anyway.
-  if (!response.ok && response.status !== 403 && response.status !== 503) throw new Error('The live editing server couldn\'t be told who is in this group. Try again in a moment.');
+  if (!response.ok && response.status !== 403 && response.status !== 503) throw new Error('The live editing server couldn\'t be told who can edit. Try again in a moment.');
 }

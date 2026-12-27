@@ -10,14 +10,23 @@ const WHY: Record<EndReason | 'broken', string> = {
   'group-deleted': 'This group was deleted.',
   broken: 'This page lost track of what the others are writing. Reload to carry on.',
 };
+// The same, for a document shared with people one by one.
+const SHARED: Partial<typeof WHY> = {
+  withdrawn: 'Editing together has been turned off for this document. From here, one person edits at a time.',
+  removed: 'This document isn\'t shared with you any more.',
+  role: 'You can now read this document, but not change it.',
+  deleted: 'This document was deleted.',
+  'group-deleted': 'This document was deleted.',
+};
 const GONE = new Set<string>(['removed', 'deleted', 'group-deleted']);
 
-export function endedNotice(page: HTMLElement, why: EndReason | 'broken', { unsaved, back, copy }: { unsaved: boolean; back: string; copy: () => Promise<void> }) {
+export function endedNotice(page: HTMLElement, why: EndReason | 'broken', { unsaved, back, copy, shared }: { unsaved: boolean; back: string; copy: () => Promise<void>; shared: boolean }) {
+  const said = (shared && SHARED[why]) || WHY[why];
   const box = document.createElement('div');
   box.className = 'live-ended';
   box.setAttribute('role', 'alert');
   const text = document.createElement('span');
-  text.textContent = unsaved ? `${WHY[why]} Your latest changes may not have been saved.` : WHY[why];
+  text.textContent = unsaved ? `${said} Your latest changes may not have been saved.` : said;
   box.append(text);
   const add = (label: string, run: () => void) => {
     const button = document.createElement('button');

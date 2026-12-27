@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "record",
-      "description": "A group this account belongs to, kept in its private space so it can be listed.",
+      "description": "A group this account belongs to, or a document shared with it or by it, kept in its private space so it can be listed.",
       "key": "any",
       "record": {
         "type": "object",
@@ -26,6 +26,25 @@
           "addedAt": {
             "type": "string",
             "format": "datetime"
+          },
+          "document": {
+            "type": "string",
+            "format": "record-key",
+            "description": "Set for a shared document: its record key in the space."
+          },
+          "folder": {
+            "type": "string",
+            "format": "record-key",
+            "description": "The cc.coffeencode.docs.folder this account keeps the shared document in."
+          },
+          "tags": {
+            "type": "array",
+            "maxLength": 100,
+            "items": {
+              "type": "string",
+              "format": "record-key"
+            },
+            "description": "The cc.coffeencode.docs.tag records this account put on the shared document."
           }
         }
       }

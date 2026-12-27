@@ -15,17 +15,22 @@ export const MAX_MEMBERS = 100;
 export type Role = 'editor' | 'viewer';
 export type Member = { did: string; role: Role };
 // `live`: the keys for editing documents together, if its creator has that.
-export type Group = { name: string; members: Member[]; createdAt: string; live?: { keys: LiveKey[] } };
+// `document`: this isn't a group people made, but one document shared with
+// people, in a space of its own. Its record key.
+export type Group = { name: string; members: Member[]; createdAt: string; live?: { keys: LiveKey[] }; document?: string };
 
 export const GROUPS_PATH = '/app/groups';
 export const GROUPS_ROUTE = /^\/app\/groups\/?$/;
 export const GROUP_ROUTE = /^\/app\/groups\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~-]{1,512})\/?$/;
 export const GROUP_FILE_ROUTE = /^\/app\/groups\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~-]{1,512})\/(document|sheet)\/([a-zA-Z0-9._~-]{1,512})\/?$/;
+export const SHARED_DOCUMENT_ROUTE = /^\/app\/shared\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~-]{1,512})\/?$/;
+export const sharedDocumentPath = (owner: string, key: string) => `/app/shared/${owner}/${key}`;
 export type GroupFileKind = 'document' | 'sheet';
 export const groupPath = (owner: string, key: string) => `${GROUPS_PATH}/${owner}/${key}`;
 export const groupFilePath = (owner: string, key: string, kind: GroupFileKind, rkey: string) => `${groupPath(owner, key)}/${kind}/${rkey}`;
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
+const isRecordKey = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9._~:-]{1,512}$/.test(value) && value !== '.' && value !== '..';
 const list = (value: unknown) => (Array.isArray(value) ? value as Record<string, unknown>[] : []);
 const time = (value: unknown) => Date.parse(text(value)) || 0;
 
@@ -33,10 +38,23 @@ export function groupFrom(value: unknown): Group {
   const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
   const keys = liveKeysFrom(raw.live);
   return {
+    ...(isRecordKey(raw.document) ? { document: raw.document } : {}),
     ...(keys.length ? { live: { keys } } : {}),
     name: text(raw.name).trim() || 'Untitled group',
     members: list(raw.members).flatMap((m) => (text(m?.did).startsWith('did:') ? [{ did: text(m.did), role: m.role === 'editor' ? 'editor' as const : 'viewer' as const }] : [])),
     createdAt: text(raw.createdAt),
+  };
+}
+
+// An entry in someone's list of groups and shared documents, in their private
+// space. For a shared document it also says where they keep it.
+export type GroupRef = { rkey: string; owner: string; key: string; name: string; document?: string; folder?: string; tags: string[]; addedAt: string };
+export function groupRefFrom({ rkey, value }: { rkey: string; value: Record<string, unknown> }): GroupRef {
+  return {
+    rkey, owner: text(value.owner), key: text(value.key), name: text(value.name), addedAt: text(value.addedAt),
+    ...(isRecordKey(value.document) ? { document: value.document } : {}),
+    ...(isRecordKey(value.folder) ? { folder: value.folder } : {}),
+    tags: Array.isArray(value.tags) ? value.tags.filter(isRecordKey) : [],
   };
 }
 

@@ -3,7 +3,7 @@ import { wireAccountMenu } from '../accountMenu.ts';
 import { APP_NAME } from '../config.ts';
 import { buildMenubar, isMac, keyLabel, showContextMenu, templateMenus, withoutMenuItem, type Menu, type MenuHandlers } from '../editor/chrome.ts';
 import { createShare } from '../editor/share.ts';
-import { GROUP_HIDDEN_ACTIONS, groupChrome, type GroupFile } from '../groups/chrome.ts';
+import { hiddenActions, groupChrome, type GroupFile } from '../groups/chrome.ts';
 import { createVersionHistory, VERSION_INTERVAL_MS } from '../editor/versions.ts';
 import { featureOn } from '../features.ts';
 import {
@@ -1797,7 +1797,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const menus = mergingOn ? MENUS : MENUS.map((menu) => ({ ...menu, items: menu.items.filter((item) => item === 'separator' || (item.id !== 'mergeCells' && item.id !== 'unmergeCells')) }))
     .map((menu) => ({ ...menu, items: menu.items.filter((item, i, all) => !(item === 'separator' && all[i - 1] === 'separator')) }));
   const ownMenus = templatesOn ? menus : withoutMenuItem(menus, 'saveAsTemplate');
-  const groupMenus = group ? GROUP_HIDDEN_ACTIONS.reduce((kept, id) => withoutMenuItem(kept, id), ownMenus) : ownMenus;
+  const groupMenus = group ? hiddenActions(group).reduce((kept, id) => withoutMenuItem(kept, id), ownMenus) : ownMenus;
   buildMenubar($('[data-doc-menubar]'), handlers, isTemplate ? templateMenus(menus) : groupMenus);
   toolbar.addEventListener('mousedown', (event) => { if ((event.target as HTMLElement).closest('button')) event.preventDefault(); });
   toolbar.addEventListener('click', (event) => {

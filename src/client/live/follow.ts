@@ -47,7 +47,7 @@ export function followLive({ where, people, show, over }: {
       const names = async () => {
         const known = await showPeople(people, live.people, where.session.did);
         const writing = known.filter((p) => p.role === 'editor').map((p) => p.name);
-        who = writing.length ? `${new Intl.ListFormat('en').format(writing)} ${writing.length === 1 ? 'is' : 'are'} editing. You can read along.` : 'You can read this file. Only editors can change it.';
+        who = writing.length ? `${new Intl.ListFormat('en').format(writing)} ${writing.length === 1 ? 'is' : 'are'} editing. You can read along.` : 'You can read this document. Only editors can change it.';
         queue();
       };
       live.attach({

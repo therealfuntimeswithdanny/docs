@@ -87,7 +87,7 @@ export class GroupStore extends DocsStore {
       const at = Math.max(asked, current ? writtenAt(current.value) + 1 : 0, deletedAt + 1, ...(this.isEditing(collection, rkey) ? [...this.shared].map((t) => t + 1) : []));
       written = { ...record, updatedAt: new Date(at).toISOString() };
     }
-    await this.keepBlobs(written);
+    await this.keepFiles(written);
     if (this.isEditing(collection, rkey)) await this.editing!.before?.(writtenAt(written));
     await this.group.put(collection, rkey, written);
     if (this.isEditing(collection, rkey)) { this.remember(written); this.editing!.after?.(writtenAt(written)); this.saved?.(); }
@@ -103,8 +103,10 @@ export class GroupStore extends DocsStore {
     for (const collection of CONTENT) {
       for (const { repo, rkey, value } of await this.group.records(collection)) {
         if (repo !== did) continue;
-        await this.keepBlobs(value);
-        await this.group.put(collection, rkey, value);
+        await this.keepFiles(value);
+        // The creator may have saved a newer one meanwhile, in another page.
+        const own = await this.group.getFrom(this.did, collection, rkey);
+        if (!own || writtenAt(own) < writtenAt(value)) await this.group.put(collection, rkey, value);
       }
     }
     // Their deletions too, or older copies would come back.
@@ -117,7 +119,7 @@ export class GroupStore extends DocsStore {
 
   // A record can only be saved with files your account holds, so ones someone
   // else added are copied across first. The same bytes keep the same address.
-  private async keepBlobs(record: Record<string, unknown>) {
+  async keepFiles(record: Record<string, unknown>) {
     for (const [cid, mimeType] of blobsIn(record)) {
       if (this.mine.has(cid)) continue;
       const found = await this.group.blob(cid);
@@ -125,6 +127,8 @@ export class GroupStore extends DocsStore {
       if (found) this.mine.add(cid);
     }
   }
+  // Files this account is known to have, for a record that came from its own space.
+  own(record: Record<string, unknown>) { for (const cid of blobsIn(record).keys()) this.mine.add(cid); }
   override async uploadBlob(file: File): Promise<unknown> {
     const blob = await super.uploadBlob(file);
     for (const cid of blobsIn(blob).keys()) this.mine.add(cid);

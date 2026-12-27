@@ -13,6 +13,7 @@ import {
 import { createTid, DocsStore, errorMessage, isRecordKey } from './store.ts';
 import { featureOn, loadSettings } from './features.ts';
 import type { FeatureId } from '../shared/features.ts';
+import { SHARED_DOCUMENT_ROUTE } from '../shared/groups.ts';
 import { type PageId, TEMPLATE_PAGES } from '../shared/pages.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
 import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
@@ -166,7 +167,8 @@ async function showApp(page: PageId, session: OAuthSession) {
     return;
   }
   // A feature that's switched off is hidden: its pages say where to turn it on.
-  const feature = PAGE_FEATURES[page]?.find((id) => !featureOn(id));
+  // A document shared with you opens whether or not you use groups.
+  const feature = SHARED_DOCUMENT_ROUTE.test(here()) ? undefined : PAGE_FEATURES[page]?.find((id) => !featureOn(id));
   if (feature) {
     const { mountFeatureOff } = await import('./settings.ts');
     mountFeatureOff(root, feature);

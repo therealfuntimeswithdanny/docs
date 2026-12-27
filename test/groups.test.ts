@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blobsIn, groupFrom, lockHolder, mergeRecords, type RepoRecord, roleOf, soloEditor } from '../src/shared/groups.ts';
+import { blobsIn, groupFrom, groupRefFrom, lockHolder, mergeRecords, type RepoRecord, roleOf, soloEditor } from '../src/shared/groups.ts';
 import { newKey } from '../src/shared/live.ts';
+import { fileRef, listRefs, movedTo, remember } from '../src/client/groups/refs.ts';
+import type { DocsStore } from '../src/client/store.ts';
 
 const OWNER = 'did:plc:owner', ED = 'did:plc:ed', VIEW = 'did:plc:view';
 const DOC = 'cc.coffeencode.docs.document';
@@ -64,4 +66,53 @@ test('a lock held for people editing together doesn\'t make the file one person\
   assert.equal(soloEditor(group, OWNER, [lock(ED)], OWNER, Date.parse(at(9)) + 1), undefined);
   // But someone editing alone still sees that the file is taken.
   assert.equal(lockHolder(group, OWNER, [lock(ED, 'session')], now)?.repo, ED);
+});
+
+test('a space for one shared document stays that when its people change', () => {
+  const read = groupFrom({ name: 'Plan', members: [], document: '3ldoc' });
+  assert.equal(read.document, '3ldoc');
+  assert.equal(groupFrom({ ...read, members: [{ did: ED, role: 'editor' }] }).document, '3ldoc');
+  assert.equal('document' in group, false);
+  assert.equal('document' in groupFrom({ name: 'Odd', members: [], document: '../x' }), false);
+});
+
+// Someone's list of groups and shared documents, in memory.
+const listOf = (did: string, held: Record<string, Record<string, unknown>> = {}) => {
+  const refs = new Map(Object.entries(held));
+  const store = {
+    did,
+    listGroupRefs: async () => [...refs].map(([rkey, value]) => ({ rkey, value })),
+    getGroupRef: async (rkey: string) => refs.get(rkey),
+    putGroupRef: async (rkey: string, value: Record<string, unknown>) => { refs.set(rkey, value); },
+  } as unknown as DocsStore;
+  return { refs, store };
+};
+
+test('opening something again keeps the folder and tags it is in', async () => {
+  const { refs, store } = listOf(ED);
+  const place = { owner: OWNER, key: '3lspace', name: 'Plan', document: '3ldoc' };
+  const ref = await remember(store, place);
+  assert.equal(ref.rkey, '3lspace');
+  await fileRef(store, ref.rkey, { folder: '3lfolder', tags: ['3ltag'] });
+  const renamed = await remember(store, { ...place, name: 'New plan' });
+  assert.deepEqual([refs.size, renamed.name, renamed.folder, renamed.tags, renamed.addedAt], [1, 'New plan', '3lfolder', ['3ltag'], ref.addedAt]);
+  assert.deepEqual(groupRefFrom({ rkey: ref.rkey, value: refs.get(ref.rkey)! }), renamed);
+});
+
+test('an entry is never taken over by something with the same key', async () => {
+  // Yours is under the document's own key, which its public link shows.
+  const mine = { owner: ED, key: '3lspace', name: 'Mine', document: '3ldoc', addedAt: at(1) };
+  const { refs, store } = listOf(ED, { '3ldoc': mine });
+  const theirs = await remember(store, { owner: 'did:plc:other', key: '3ldoc', name: 'Theirs', document: '3ldoc' });
+  assert.notEqual(theirs.rkey, '3ldoc');
+  assert.deepEqual(refs.get('3ldoc'), mine);
+  assert.equal((await listRefs(store)).length, 2);
+  assert.equal(await movedTo(store, '3ldoc'), `/app/shared/${ED}/3lspace`);
+});
+
+test('only your own entry says where one of your documents went', async () => {
+  const { store } = listOf(ED, { '3ldoc': { owner: OWNER, key: '3lspace', name: 'Theirs', document: '3ldoc' }, '3lgroup': { owner: ED, key: '3lgroup', name: 'Crew' } });
+  assert.equal(await movedTo(store, '3ldoc'), undefined);
+  assert.equal(await movedTo(store, '3lgroup'), undefined);
+  assert.equal(await movedTo(store, '3lnone'), undefined);
 });

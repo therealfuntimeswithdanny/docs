@@ -1,0 +1,122 @@
+// Sharing one of your own documents with people, and editing it together: from
+// the Share dialog, for someone who has live editing.
+import { alice, approve, bob, carol, dialog, DOCS, has, png, text, typeAtEnd, until } from './live-setup.mjs';
+import { ALICE, BOB, CAROL, db, finish, live, ok, origin, priv, pub, shot, step } from './harness.mjs';
+import { add, all, at, editorOn, newest, old, REF, share, SHARE, status, VERSION } from './live-documents-setup.mjs';
+
+await step('without approval there is nothing new', async () => {
+  await alice.goto(at.own);
+  await editorOn(alice);
+  await share(alice);
+  await alice.waitForTimeout(600);
+  ok(!await alice.locator('[data-share-people]').isVisible() && await alice.locator('[data-share-access]').isVisible(), 'the Share dialog is as it was');
+  await alice.keyboard.press('Escape');
+  await bob.goto(`${origin}/app/document/3lbobbobbobbo`);
+  await editorOn(bob);
+  await bob.waitForTimeout(600);
+  ok(!await bob.locator('.doc-bar__share[data-action=share]').isVisible(), 'and without public links either, there is no Share button');
+});
+
+await step('sharing it with someone by handle', async () => {
+  await approve();
+  await alice.goto(at.own);
+  await editorOn(alice);
+  await typeAtEnd(alice, ' Typed just before.');
+  await share(alice);
+  await alice.waitForSelector('[data-share-add]');
+  await add(alice, '@Bob.test', 'editor');
+  await alice.waitForURL(/\/app\/shared\/did:/, { timeout: 20000 });
+  at.shared = alice.url().split('?')[0];
+  await editorOn(alice);
+  await alice.waitForSelector('[data-share-dialog][open]');
+  await until(async () => await alice.locator('.share-people .share-person').count() === 1, 'the dialog goes on with who has it');
+  await shot(alice, 'live-share-people');
+  ok(await has(alice, 'Typed just before.'), 'with everything typed so far', await text(alice));
+  ok(!priv(ALICE, DOCS).length && !priv(ALICE, VERSION).length, 'it moved out of the private space', priv(ALICE, DOCS).length);
+  const [moved] = all();
+  ok(!moved.folder && !newest().includes('TAKEN OUT'), 'without the folder, or text taken out before', Object.keys(moved));
+  ok([...db.group.keys()].filter((k) => k.includes(`|${VERSION}|3lversionver`)).length === 3, 'with its versions');
+  ok(priv(ALICE, REF)[0]?.value.folder === '3lfolderfolde', 'the folder is kept in her list', priv(ALICE, REF)[0]);
+  await alice.keyboard.press('Escape');
+});
+
+await step('both write at once, and a viewer reads along', async () => {
+  await share(alice);
+  await alice.waitForSelector('[data-share-add]');
+  await add(alice, 'carol.test', 'viewer');
+  await until(async () => /can read it now/.test(await status(alice)), 'a viewer is added without leaving the page');
+  await alice.keyboard.press('Escape');
+  await Promise.all([bob.goto(at.shared), carol.goto(at.shared)]);
+  await editorOn(bob);
+  await Promise.all([typeAtEnd(alice, ' From Alice.'), typeAtEnd(bob, ' From Bob.')]);
+  await until(async () => await text(alice) === await text(bob) && await has(alice, 'From Alice.') && await has(alice, 'From Bob.'), 'both have both');
+  await until(async () => (await carol.locator('.group-file__page').innerText()).includes('From Bob.'), 'the viewer sees it');
+  ok(!await bob.locator('.doc-bar__share[data-action=share]').isVisible(), 'only its owner can share it');
+  await until(() => newest().includes('From Bob.') && newest().includes('From Alice.'), 'it is saved');
+});
+
+await step('it is in everyone\'s files', async () => {
+  await until(() => priv(BOB, REF).length === 1 && priv(CAROL, REF).length === 1, 'opening it put it in their lists');
+  const list = await alice.context().newPage();
+  await list.goto(`${origin}/app/docs`);
+  await until(async () => (await list.locator('.doc-list__item').allInnerTexts()).some((t) => t.includes('Beach plan') && t.includes('Shared by you') && t.includes('Coast')), 'Alice has it, in its folder');
+  await list.locator('[data-home-search]').fill('Bob');
+  await until(async () => await list.locator('.doc-list__item').count() === 1, 'and can search what others wrote');
+  await list.close();
+  const theirs = await bob.context().newPage();
+  await theirs.goto(`${origin}/app/docs`);
+  await until(async () => (await theirs.locator('.doc-list__item').allInnerTexts()).some((t) => t.includes('Beach plan') && t.includes('Shared by @alice.test')), 'Bob has it, with who shared it');
+  const item = theirs.locator('.doc-list__item', { hasText: 'Beach plan' });
+  await item.locator('[data-copy]').click();
+  await until(() => priv(BOB, DOCS).some((d) => d.value.title === 'Copy of Beach plan'), 'and can make a copy of their own');
+  ok(await item.first().locator('[data-delete]').getAttribute('title') !== null, 'and take it off the list');
+  await shot(theirs, 'live-shared-list');
+  await theirs.close();
+});
+
+await step('its old address still opens it', async () => {
+  const old = await alice.context().newPage();
+  await old.goto(at.own);
+  await old.waitForURL(at.shared, { timeout: 15000 });
+  await editorOn(old);
+  ok(await has(old, 'From Bob.'), 'as it is now');
+  await old.close();
+  ok(!priv(ALICE, DOCS).length, 'and no blank one is made');
+});
+
+await step('its public link keeps up with what others write', async () => {
+  db.blobs = new Map();
+  await share(alice);
+  await alice.locator('[data-share-access]').selectOption('link');
+  await alice.click('[data-share-confirm-button]');
+  await until(() => pub(ALICE, SHARE).length === 1, 'it can have one');
+  await alice.keyboard.press('Escape');
+  await bob.locator('.ProseMirror > p').last().click();
+  await bob.keyboard.press('End');
+  await bob.evaluate((data) => {
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([bytes], 'dot.png', { type: 'image/png' }));
+    document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
+  }, png);
+  // Whoever saves, only Alice's account can write the public copy.
+  await until(() => /\$link/.test(JSON.stringify(pub(ALICE, SHARE)[0]?.value.document)), 'with an image Bob added');
+  await alice.goto(`${origin}/app`);
+  await typeAtEnd(bob, ' While she was away.');
+  await until(() => newest().includes('While she was away.'), 'Bob saves it while she is away');
+  ok(!JSON.stringify(pub(ALICE, SHARE)).includes('While she was away.'), 'the public copy waits for her');
+  await alice.goto(at.shared);
+  await editorOn(alice);
+  await until(() => JSON.stringify(pub(ALICE, SHARE)).includes('While she was away.'), 'and catches up when she opens it');
+});
+
+await step('folder and tags are each person\'s own', async () => {
+  await alice.click('[data-doc-folder]');
+  await alice.getByText('No folder', { exact: false }).first().click();
+  await until(() => !priv(ALICE, REF)[0].value.folder, 'she takes it out of the folder');
+  ok(!newest().includes('3lfolderfolde') && !priv(BOB, REF)[0].value.folder, 'only in her list');
+});
+
+for (const page of [alice, bob, carol]) ok(!page.errors.length, 'no errors on the page', page.errors);
+await live.worker.stop();
+await finish();

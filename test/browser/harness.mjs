@@ -117,6 +117,11 @@ const groupXrpc = (as, nsid, q, body, space, c, r) => {
     case 'com.atproto.space.createSpace':
       db.members.set(space, new Map());
       return [200, { space }];
+    case 'com.atproto.space.deleteSpace':
+      if (as !== owner) return denied;
+      db.members.delete(space);
+      for (const k of [...db.group.keys()]) if (k.startsWith(`${space}|`)) db.group.delete(k);
+      return [200, {}];
     case 'com.atproto.space.getSpace':
       return [200, { space, policy: { $type: 'com.atproto.memberspace.policy', publicRead: false, publicWrite: false } }];
     case 'com.atproto.memberspace.putMembers':

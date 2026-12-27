@@ -1,4 +1,7 @@
+import type { GroupRef } from '../../shared/groups.ts';
 import type { Together } from '../live/open.ts';
+import type { DocsStore } from '../store.ts';
+import type { PeopleList } from './peopleList.ts';
 
 // What an editor leaves out while it has a group's file open: public links,
 // comments, folders, tags and copies are all about your own files.
@@ -13,15 +16,37 @@ export type GroupFile = {
   saveMine: (record: Record<string, unknown>) => Promise<string>;
   // Set when the document is edited together with others (documents only).
   live?: Together;
+  // Set when it isn't a group's file, but one document shared with people.
+  document?: SharedDocument;
 };
 
-export const GROUP_HIDDEN_ACTIONS = ['share', 'moveToFolder', 'tags', 'comments', 'makeCopy'];
+// Runs some work while the editor saves nothing, once it has saved what it has.
+export type Hold = (work: () => Promise<void>) => Promise<void>;
 
-export function groupChrome(page: HTMLElement, { back }: GroupFile) {
-  page.querySelectorAll<HTMLElement>('.doc-bar__folder, .doc-bar__tags, .doc-bar__tag-add, .doc-bar [data-action="share"], [data-doc-comments-button], [data-doc-visibility]')
-    .forEach((element) => { element.hidden = true; element.style.display = 'none'; });
+export type SharedDocument = {
+  // Your own space, with your folders, tags and public copies.
+  personal: DocsStore;
+  // You shared it, so you say who's in it, and it's yours to delete.
+  mine: boolean;
+  // Your list's entry for it: the folder and tags you keep it in.
+  entry: Promise<GroupRef | undefined>;
+  people: (hold: Hold) => PeopleList;
+  // Opened by adding someone, so the dialog goes on from there.
+  added: boolean;
+  // Copies files others added to your account, before a public copy names them.
+  keepFiles: (record: Record<string, unknown>) => Promise<void>;
+  remove: () => Promise<void>;
+};
+
+const GROUP_HIDDEN = ['share', 'moveToFolder', 'tags', 'comments', 'makeCopy'];
+export const hiddenActions = ({ document }: GroupFile) => (!document ? GROUP_HIDDEN : document.mine ? [] : ['share', 'comments', 'delete']);
+
+export function groupChrome(page: HTMLElement, { back, document: shared }: GroupFile) {
+  const hide = shared ? (shared.mine ? '' : '.doc-bar [data-action="share"], [data-doc-comments-button]')
+    : '.doc-bar__folder, .doc-bar__tags, .doc-bar__tag-add, .doc-bar [data-action="share"], [data-doc-comments-button], [data-doc-visibility]';
+  if (hide) page.querySelectorAll<HTMLElement>(hide).forEach((element) => { element.hidden = true; element.style.display = 'none'; });
   const home = page.querySelector<HTMLAnchorElement>('.doc-bar__home');
-  if (home) {
+  if (home && !shared) {
     home.href = back;
     home.title = 'Back to the group';
     home.setAttribute('aria-label', 'Back to the group');

@@ -2,9 +2,12 @@ import { loadProfile } from '../auth.ts';
 import { choiceDialog, confirmDialog, linkDialog, promptDialog, toast } from '../dialog.ts';
 import { featureOn } from '../features.ts';
 import { createTid, errorMessage, type DocsStore, type StoredRecord } from '../store.ts';
-import { blobsIn, canEdit, type Group, GROUP_FILE_ROUTE, GROUP_ROUTE, GROUPS_PATH, groupFilePath, type GroupFileKind, groupPath, MAX_MEMBERS, type MyRole, roleOf } from '../../shared/groups.ts';
+import { canEdit, type Group, GROUP_FILE_ROUTE, GROUP_ROUTE, GROUPS_PATH, groupFilePath, type GroupFileKind, groupPath, type MyRole, type Role, roleOf, sharedDocumentPath } from '../../shared/groups.ts';
 import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, type TemplateKind } from '../../shared/templates.ts';
-import { changeKey, forgetLive, prepareLive, tellLive } from '../live/manage.ts';
+import { forgetLive } from '../live/manage.ts';
+import { bringFiles } from './listed.ts';
+import { didOf, peopleIn } from './people.ts';
+import { forgetRef, listRefs, remember } from './refs.ts';
 import { GroupSpace, wrapGroup } from './spaces.ts';
 import { GroupStore } from './store.ts';
 import { button, el, type GroupPageOptions, icon, wireHeader } from './ui.ts';
@@ -33,17 +36,18 @@ export async function mountGroups(options: GroupPageOptions) {
     try {
       const key = createTid();
       await GroupSpace.create(store.oauthSession, key, name.slice(0, 80));
-      await store.putGroupRef(key, { owner: store.did, key, name, addedAt: new Date().toISOString() });
+      await remember(store, { owner: store.did, key, name });
       window.location.assign(groupPath(store.did, key));
     } catch (error) { status.textContent = errorMessage(wrapGroup(error)); }
   });
 
   try {
-    const refs = await store.listGroupRefs();
+    // Documents shared one by one are with your files (home.ts).
+    const refs = (await listRefs(store)).filter((ref) => !ref.document);
     status.textContent = refs.length ? '' : 'You\'re not in any groups yet. Make one, or open the link someone sent you.';
-    list.replaceChildren(...refs.map(({ value }) => el('li', { class: 'group-row' },
-      el('a', { href: groupPath(String(value.owner), String(value.key)) }, icon('fa-users'), ' ', String(value.name || 'Group')),
-      el('small', {}, value.owner === store.did ? 'You made this' : 'Member'),
+    list.replaceChildren(...refs.map((ref) => el('li', { class: 'group-row' },
+      el('a', { href: groupPath(ref.owner, ref.key) }, icon('fa-users'), ' ', ref.name || 'Group'),
+      el('small', {}, ref.owner === store.did ? 'You made this' : 'Member'),
     )));
   } catch (error) { status.textContent = errorMessage(error); }
 }
@@ -73,6 +77,7 @@ export async function mountGroup(options: GroupPageOptions) {
   let role: MyRole;
   try {
     group = await space.group();
+    if (group.document) { window.location.replace(sharedDocumentPath(owner, key)); return; }
     role = roleOf(group, owner, store.did);
     if (!role) throw new Error('You aren\'t in this group. Ask the person who made it to add you.');
   } catch (error) {
@@ -80,7 +85,7 @@ export async function mountGroup(options: GroupPageOptions) {
     status.textContent = errorMessage(wrapGroup(error));
     // A group that's gone, or one you were removed from, can leave your list.
     body.replaceChildren(button('Remove from my list', async () => {
-      await store.deleteGroupRef(key);
+      await forgetRef(store, owner, key);
       window.location.assign(GROUPS_PATH);
     }));
     return;
@@ -88,16 +93,9 @@ export async function mountGroup(options: GroupPageOptions) {
   heading.textContent = group.name;
   document.title = `${group.name} – AT Drive`;
   // Opening the link is how a member gets the group into their own list.
-  void store.putGroupRef(key, { owner, key, name: group.name, addedAt: new Date().toISOString() }).catch(() => {});
-  // Editing together, if you have it. Changes to people wait for it.
-  let preparing: Promise<void> = Promise.resolve();
-  if (role === 'owner') preparing = prepareLive(space).catch(() => { /* tried again next time */ });
-  // Tells the live editing server who is in the group once this change is made.
-  const tell = async (change: (members: Group['members']) => Group['members']) => {
-    await preparing;
-    group = await space.group();
-    return tellLive(space, group, change(group.members));
-  };
+  void remember(store, { owner, key, name: group.name }).catch(() => {});
+  const members = peopleIn(space, shared);
+  if (role === 'owner') void members.prepare();
 
   // Runs one thing at a time, says what went wrong, then redraws.
   let busy = false;
@@ -179,14 +177,6 @@ export async function mountGroup(options: GroupPageOptions) {
     ];
   }
 
-  // Files a record uses that someone else added are copied into your account.
-  async function copyToMine(record: Record<string, unknown>) {
-    for (const [cid, mimeType] of blobsIn(record)) {
-      const found = await space.blob(cid);
-      if (found) await store.uploadBlob(new File([found.bytes as BlobPart], 'file', { type: mimeType || found.type }));
-    }
-  }
-
   async function addFromMine(mine: Array<StoredRecord & { put: () => Promise<unknown> }>, what: string) {
     if (!mine.length) { toast(`You have no ${what} to add.`); return; }
     const shown = recent(mine);
@@ -199,7 +189,7 @@ export async function mountGroup(options: GroupPageOptions) {
   type Shelf = { rkey: string; value: Record<string, unknown>; detail: string; save: () => Promise<unknown>; drop: () => Promise<unknown> };
   const shelf = (items: Shelf[], empty: string) => listOf(items.map((item) => row(
     titleOf(item.value), item.detail,
-    button('Copy to mine', () => act('Copying…', async () => { await copyToMine(item.value); await item.save(); toast('Copied to your own.'); })),
+    button('Copy to mine', () => act('Copying…', async () => { await bringFiles(store, space, item.value); await item.save(); toast('Copied to your own.'); })),
     ...(canEdit(role) ? [button('Remove', async () => {
       if (await confirmDialog(`“${titleOf(item.value)}” is removed for everyone in the group. Copies people made stay.`, { title: 'Remove from the group?', confirmLabel: 'Remove', danger: true })) await act('Removing…', item.drop);
     }, 'button--danger')] : []),
@@ -236,13 +226,9 @@ export async function mountGroup(options: GroupPageOptions) {
     const role = await choiceDialog(`What can @${handle} do?`, [{ value: 'editor', label: 'Editor: change files' }, { value: 'viewer', label: 'Viewer: only read' }], { title: 'Role' });
     if (!role) return;
     await act('Adding…', async () => {
-      const response = await fetch(`https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(handle)}`);
-      const did = response.ok ? (await response.json() as { did?: string }).did : undefined;
-      if (!did) throw new Error(`No account found for @${handle}.`);
+      const { did } = await didOf(handle);
       if (did === owner) throw new Error('You\'re already in this group.');
-      if (group.members.length >= MAX_MEMBERS) throw new Error(`A group holds ${MAX_MEMBERS} people.`);
-      await space.putMember(did, role as 'editor' | 'viewer');
-      await tell((members) => members);
+      group = await members.add(did, role as Role);
       await linkDialog('Send them this link. They turn on Groups in Settings, then open it.', `${window.location.origin}${groupPath(owner, key)}`, { title: 'Added' });
     });
   }
@@ -256,26 +242,14 @@ export async function mountGroup(options: GroupPageOptions) {
       member.role === 'owner' ? 'Made this group' : member.role === 'editor' ? 'Editor' : 'Viewer',
       ...(mine && member.role !== 'owner' ? [
         button(member.role === 'editor' ? 'Make viewer' : 'Make editor', () => act('Saving…', async () => {
-          const role = member.role === 'editor' ? 'viewer' : 'editor';
-          // Out of any document they're editing before their copies are taken over.
-          if (role === 'viewer') {
-            await tell((members) => members.map((m) => (m.did === member.did ? { ...m, role } : m)));
-            await shared.adopt(member.did);
-          }
-          await space.putMember(member.did, role);
-          if (role === 'editor') await tell((members) => members);
-          group = await space.group();
+          group = await members.setRole(member.did, member.role === 'editor' ? 'viewer' : 'editor');
         })),
         button('Remove', async () => {
           if (!await confirmDialog('They can no longer open the group. What they saved is copied to your account first, so the group keeps it.', { title: 'Remove this person?', confirmLabel: 'Remove', danger: true })) return;
           await act('Removing…', async () => {
-            const without = (members: Group['members']) => members.filter((m) => m.did !== member.did);
-            const told = await tell(without);
-            if (member.role === 'editor') await shared.adopt(member.did);
-            await space.removeMember(member.did);
-            await changeKey(space);
-            group = await space.group();
-            if (!told && !await tell(without)) toast('They\'re removed, but if they have a document open they may still see changes to it. Open this page again in a minute to stop that.');
+            const done = await members.remove({ did: member.did, role: member.role as Role });
+            group = done.group;
+            if (!done.shut) toast('They\'re removed, but if they have a document open they may still see changes to it. Open this page again in a minute to stop that.');
           });
         }, 'button--danger'),
       ] : []),
@@ -287,9 +261,9 @@ export async function mountGroup(options: GroupPageOptions) {
         mine
           ? button('Delete group', async () => {
             if (!await confirmDialog('Nobody can open the group or its files any more. Copies stay on members\' accounts. This cannot be undone.', { title: `Delete ${group.name}?`, confirmLabel: 'Delete', danger: true })) return;
-            await act('Deleting…', async () => { await preparing; await forgetLive(space, await space.group()); await space.deleteGroup(); await store.deleteGroupRef(key); window.location.assign(GROUPS_PATH); await new Promise(() => {}); });
+            await act('Deleting…', async () => { await members.prepare(); await forgetLive(space, await space.group()); await space.deleteGroup(); await forgetRef(store, owner, key); window.location.assign(GROUPS_PATH); await new Promise(() => {}); });
           }, 'button--danger')
-          : button('Remove from my list', () => act('Leaving…', async () => { await store.deleteGroupRef(key); window.location.assign(GROUPS_PATH); await new Promise(() => {}); })),
+          : button('Remove from my list', () => act('Leaving…', async () => { await forgetRef(store, owner, key); window.location.assign(GROUPS_PATH); await new Promise(() => {}); })),
       ),
       listOf(rows, ''),
       el('p', { class: 'group-empty' }, 'Each file is stored on the account of whoever last saved it. If they delete it there, or delete their account, the group goes back to an older copy or loses the file.'),

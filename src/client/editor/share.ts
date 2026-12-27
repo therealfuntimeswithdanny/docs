@@ -1,4 +1,5 @@
 import { draftEscapeHtml as esc } from '../html.ts';
+import { mountPeople, type PeopleList } from '../groups/peopleList.ts';
 import { errorMessage, PermissionError, type DocsStore, type ShareKind } from '../store.ts';
 import { hiddenCommentsOf, SHARE_COLLECTION, sharedPath } from '../../shared/share.ts';
 import { SHEET_SHARE_COLLECTION, sharedSheetPath } from '../../shared/sheetShare.ts';
@@ -24,8 +25,9 @@ export const shareDialogFor = (kind: DialogKind) => `
           <span class="share-person__name"><strong data-share-account></strong> (you)</span>
           <span class="share-person__role">Owner</span>
         </div>
-        <h2 class="share-dialog__heading">General access</h2>
-        <div class="share-access" data-share-access-row>
+        <div data-share-people hidden></div>
+        <h2 class="share-dialog__heading" data-share-general>General access</h2>
+        <div class="share-access" data-share-access-row data-share-general>
           <span class="share-access__icon" data-share-icon aria-hidden="true"><i class="fa-solid fa-lock"></i></span>
           <div class="share-access__main">
             <select class="share-access__select" data-share-access aria-label="General access">
@@ -45,8 +47,8 @@ export const shareDialogFor = (kind: DialogKind) => `
         </div>
         <p class="share-dialog__status" data-share-status role="status" aria-live="polite"></p>
         <div class="share-dialog__footer">
-          <button type="button" class="button share-dialog__copy" data-share-copy><i class="fa-solid fa-link" aria-hidden="true"></i> Copy link</button>
-          <button type="button" class="button share-dialog__qr-toggle" data-share-qr-toggle aria-pressed="false" title="Show a QR code for the link"><i class="fa-solid fa-qrcode" aria-hidden="true"></i> QR code</button>
+          <button type="button" class="button share-dialog__copy" data-share-copy data-share-general><i class="fa-solid fa-link" aria-hidden="true"></i> Copy link</button>
+          <button type="button" class="button share-dialog__qr-toggle" data-share-qr-toggle data-share-general aria-pressed="false" title="Show a QR code for the link"><i class="fa-solid fa-qrcode" aria-hidden="true"></i> QR code</button>
           <span class="share-dialog__spacer"></span>
           <button type="button" class="button button--primary" data-dialog-close>Done</button>
         </div>
@@ -86,9 +88,15 @@ export type ShareOptions = {
   onSharedChange: (shared: boolean | undefined) => void;
   // Called when the Commenter role is turned on or off.
   onCommentsChange?: (allowed: boolean) => void;
+  // Whether it can be given a public link here. Without, only people are shown.
+  general?: boolean;
+  // Sharing with people one by one, where the owner has that (documents only).
+  people?: { list: PeopleList; mayAdd: () => Promise<boolean> };
+  // Before the public copy is written with this document.
+  beforePublish?: (document: Record<string, unknown>) => Promise<void>;
 };
 
-export function createShare({ kind = 'document', store, rkey, page, avatarUrl, accountLabel, title, currentDocument, flush, onSharedChange, onCommentsChange }: ShareOptions) {
+export function createShare({ kind = 'document', store, rkey, page, avatarUrl, accountLabel, title, currentDocument, flush, onSharedChange, onCommentsChange, general = true, people, beforePublish }: ShareOptions) {
   const noun = kind === 'sheet' ? 'spreadsheet' : 'document';
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => page.querySelector<T>(selector)!;
   const dialog = $<HTMLDialogElement>('[data-share-dialog]');
@@ -103,7 +111,11 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
   const qrToggle = $<HTMLButtonElement>('[data-share-qr-toggle]');
   const qrBox = $('[data-share-qr]');
 
+  const peopleBox = people && mountPeople($('[data-share-people]'), people.list, (text, isError = false) => { setStatus(text, isError); if (!busy) render(); });
+
   let shared: boolean | undefined;
+  // When the public copy was last written.
+  let publishedAt = '';
   let createdAt: string | undefined;
   let allowComments = false;
   let hiddenComments: string[] = [];
@@ -121,12 +133,14 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
   if (avatarUrl) $('[data-share-avatar]').innerHTML = `<img src="${esc(avatarUrl)}" alt="">`;
 
   const render = () => {
+    // One that's public already can still be made private.
+    dialog.querySelectorAll<HTMLElement>('[data-share-general]').forEach((part) => { part.hidden = !general && shared !== true; });
     const isShared = shared === true;
     access.value = isShared ? 'link' : 'restricted';
     access.disabled = busy || shared === undefined;
     hint.textContent = shared === undefined ? (loadError ? `Couldn't check whether this ${noun} is shared: ${loadError}` : 'Checking…')
       : isShared ? `Anyone on the internet with the link can ${allowComments ? 'comment' : 'view'}. It is a public record on your account.`
-        : `Only you can open this ${noun}.`;
+        : peopleBox?.count ? `Only the people above can open this ${noun}.` : `Only you can open this ${noun}.`;
     icon.innerHTML = `<i class="fa-solid ${isShared ? 'fa-earth-americas' : 'fa-lock'}"></i>`;
     icon.classList.toggle('is-public', isShared);
     role.hidden = !isShared || kind === 'sheet';
@@ -135,6 +149,8 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
     copyButton.disabled = !isShared;
     copyButton.title = isShared ? link() : 'Choose “Anyone with the link” to get a link';
     qrToggle.disabled = !isShared;
+    // These are for the public link: the people it's shared with have their own.
+    if (!isShared && peopleBox?.count) copyButton.hidden = qrToggle.hidden = true;
     if (!isShared) { qrBox.hidden = true; qrToggle.setAttribute('aria-pressed', 'false'); }
   };
 
@@ -177,10 +193,13 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
     try {
       await flush();
       const now = new Date().toISOString();
+      const document = currentDocument();
+      await beforePublish?.(document);
       createdAt = now;
-      await store.putShare(rkey, record(now), kind);
+      await store.putShare(rkey, record(now, document), kind);
+      publishedAt = now;
       setShared(true);
-      setStatus(`Anyone with the link can now view this ${noun}.`);
+      setStatus(`Anyone with the link can now view this ${noun}.${peopleBox?.count ? ' What others write is added to the public copy while you have it open.' : ''}`);
     } catch (error) {
       createdAt = undefined;
       setStatus(`Could not share: ${errorMessage(error)}`, true);
@@ -270,6 +289,8 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
   });
 
   dialog.addEventListener('close', () => { showConfirm(false); setStatus(''); });
+  // Adding someone can take a moment, and leads to another page.
+  dialog.addEventListener('cancel', (event) => { if (peopleBox?.busy) event.preventDefault(); });
 
   return {
     get shared() { return shared === true; },
@@ -277,6 +298,9 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
     get hiddenComments() { return hiddenComments; },
     // Whether it's known if the document is shared (see load).
     get known() { return shared !== undefined; },
+    // Whether the public copy is from before this, as when others wrote while
+    // its owner was away.
+    behind(savedAt: string) { return shared === true && (Date.parse(publishedAt) || 0) < Date.parse(savedAt); },
     // Finds out whether the document is shared; it never throws. Without the
     // sharing permission it can't be. Any other failure leaves it unknown,
     // rather than calling a shared document private (and leaving its public
@@ -286,6 +310,7 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
         const existing = await store.getShare(rkey, kind);
         loadError = '';
         createdAt = typeof existing?.createdAt === 'string' ? existing.createdAt : undefined;
+        publishedAt = typeof existing?.updatedAt === 'string' ? existing.updatedAt : '';
         setComments(existing?.allowComments === true, hiddenCommentsOf(existing?.hiddenComments));
         setShared(Boolean(existing));
       } catch (error) {
@@ -301,6 +326,7 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
       showConfirm(false);
       dialog.showModal();
       if (shared === undefined) void this.load();
+      if (people) void people.mayAdd().then((may) => peopleBox!.show(may)).then(render);
     },
     // Called after every successful save while shared.
     async publish(document: Record<string, unknown>, now: string) {
@@ -310,7 +336,9 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
       const existing = await store.getShare(rkey, kind);
       if (!existing) { setComments(false, []); setShared(false); return; }
       setComments(existing.allowComments === true, hiddenCommentsOf(existing.hiddenComments));
+      await beforePublish?.(document);
       await store.putShare(rkey, record(now, document), kind);
+      publishedAt = now;
     },
     // Removes someone's comment from this document (hides it for everyone).
     async hideComment(uri: string) {

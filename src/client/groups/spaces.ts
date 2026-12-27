@@ -13,7 +13,11 @@ type Did = `did:${string}:${string}`;
 type Nsid = `${string}.${string}.${string}`;
 type Space = SpaceClient<typeof groupSpace.main>;
 
-export class GroupError extends Error {}
+export class GroupError extends Error {
+  // The space itself isn't there any more.
+  gone = false;
+}
+const goneError = (what: SpaceOf) => Object.assign(new GroupError(SAID[what].gone), { gone: true });
 
 const errorText = (error: unknown) => {
   if (!error || typeof error !== 'object') return String(error);
@@ -22,12 +26,27 @@ const errorText = (error: unknown) => {
 };
 const isMissing = (error: unknown) => /RecordNotFound|RepoNotFound/i.test(errorText(error));
 
-export const wrapGroup = (error: unknown): Error => {
+// A space holds a group's files, or one document shared with people.
+export type SpaceOf = 'group' | 'document';
+const SAID: Record<SpaceOf, { gone: string; scope: string; refused: string }> = {
+  group: {
+    gone: 'This group no longer exists.',
+    scope: 'AT Drive doesn\'t have permission for groups yet. Sign out, then sign in again and approve the permissions.',
+    refused: 'You aren\'t in this group, or you can only view it.',
+  },
+  document: {
+    gone: 'This document was deleted, or it isn\'t shared any more.',
+    scope: 'AT Drive doesn\'t have permission for shared documents yet. Sign out, then sign in again and approve the permissions.',
+    refused: 'This document isn\'t shared with you, or you can only view it. Ask whoever sent you the link to add you.',
+  },
+};
+
+export const wrapGroup = (error: unknown, what: SpaceOf = 'group'): Error => {
   if (error instanceof GroupError) return error;
   const text = errorText(error);
-  if (/SpaceNotFound|SpaceDeleted/i.test(text)) return new GroupError('This group no longer exists.');
-  if (/InsufficientScope|scope/i.test(text)) return new GroupError('AT Drive doesn\'t have permission for groups yet. Sign out, then sign in again and approve the permissions.');
-  if (/NotAuthorized|Forbidden|NotMember|401|403/i.test(text)) return new GroupError('You aren\'t in this group, or you can only view it.');
+  if (/SpaceNotFound|SpaceDeleted/i.test(text)) return goneError(what);
+  if (/InsufficientScope|scope/i.test(text)) return new GroupError(SAID[what].scope);
+  if (/NotAuthorized|Forbidden|NotMember|401|403/i.test(text)) return new GroupError(SAID[what].refused);
   return error instanceof Error ? error : new Error(text);
 };
 
@@ -36,7 +55,7 @@ export class GroupSpace {
   private space: Space;
   readonly me: string;
 
-  constructor(readonly session: OAuthSession, readonly owner: string, readonly key: string) {
+  constructor(readonly session: OAuthSession, readonly owner: string, readonly key: string, readonly what: SpaceOf = 'group') {
     this.me = session.did;
     this.client = new Client(session);
     this.space = SpaceClient.openSpace(groupSpace.main, { authority: owner as Did, skey: key }, { agent: this.client.agent });
@@ -47,15 +66,17 @@ export class GroupSpace {
     return new SpaceManager(this.client.agent as ConstructorParameters<typeof SpaceManager>[0], this.uri as ConstructorParameters<typeof SpaceManager>[1]);
   }
 
-  static async create(session: OAuthSession, key: string, name: string): Promise<GroupSpace> {
-    const group = new GroupSpace(session, session.did, key);
+  // `document`: it's for sharing that one document.
+  static async create(session: OAuthSession, key: string, name: string, document?: string): Promise<GroupSpace> {
+    const what = document ? 'document' : 'group';
+    const group = new GroupSpace(session, session.did, key, what);
     try {
       group.space = await SpaceClient.createSpace(group.client.agent, groupSpace.main, {
         skey: key, policy: memberspace.policy.$build({ publicRead: false, publicWrite: false }),
       });
       const now = new Date().toISOString();
-      await group.writeGroup({ name, members: [], createdAt: now });
-    } catch (error) { throw wrapGroup(error); }
+      await group.writeGroup({ name, members: [], createdAt: now, ...(document ? { document } : {}) });
+    } catch (error) { throw wrapGroup(error, what); }
     return group;
   }
 
@@ -63,9 +84,9 @@ export class GroupSpace {
   async group(): Promise<Group> {
     try {
       const record = await this.getFrom(this.owner, GROUP_COLLECTION, 'self');
-      if (!record) throw new GroupError('This group no longer exists.');
+      if (!record) throw goneError(this.what);
       return groupFrom(record);
-    } catch (error) { throw wrapGroup(error); }
+    } catch (error) { throw wrapGroup(error, this.what); }
   }
 
   // Creator only, as are the member changes below.
@@ -80,7 +101,7 @@ export class GroupSpace {
       await (await this.members()).putMembers([{ did: did as Did, read: true, write: role === 'editor' }]);
       const group = await this.group();
       await this.writeGroup({ ...group, members: [...group.members.filter((m) => m.did !== did), { did, role }] });
-    } catch (error) { throw wrapGroup(error); }
+    } catch (error) { throw wrapGroup(error, this.what); }
   }
 
   async removeMember(did: string) {
@@ -88,24 +109,24 @@ export class GroupSpace {
       await (await this.members()).removeMembers([did as Did]);
       const group = await this.group();
       await this.writeGroup({ ...group, members: group.members.filter((m) => m.did !== did) });
-    } catch (error) { throw wrapGroup(error); }
+    } catch (error) { throw wrapGroup(error, this.what); }
   }
 
   async deleteGroup() {
-    try { await this.manager().deleteSpace(); } catch (error) { throw wrapGroup(error); }
+    try { await this.manager().deleteSpace(); } catch (error) { throw wrapGroup(error, this.what); }
   }
 
   // --- Records ---
   async put(collection: string, rkey: string, record: Record<string, unknown>) {
     try {
       await this.space.putRecord({ ...record, $type: collection } as Parameters<Space['putRecord']>[0], rkey);
-    } catch (error) { throw wrapGroup(error); }
+    } catch (error) { throw wrapGroup(error, this.what); }
   }
 
   async removeMine(collection: string, rkey: string) {
     try {
       await this.space.deleteRecord(collection as Nsid, rkey);
-    } catch (error) { if (!isMissing(error)) throw wrapGroup(error); }
+    } catch (error) { if (!isMissing(error)) throw wrapGroup(error, this.what); }
   }
 
   async getFrom(repo: string, collection: string, rkey: string): Promise<Record<string, unknown> | undefined> {
@@ -154,7 +175,7 @@ export class GroupSpace {
         return found;
       }));
       return all.flat();
-    } catch (error) { throw wrapGroup(error); }
+    } catch (error) { throw wrapGroup(error, this.what); }
   }
 
   async records(collection: string, group?: Group): Promise<RepoRecord[]> {
@@ -178,7 +199,7 @@ export class GroupSpace {
       const [copies, tombstones] = await Promise.all([read(collection), read(TOMBSTONE_COLLECTION)]);
       const deletedAt = Math.max(0, ...tombstones.filter((t) => t.value.collection === collection && canEdit(roleOf(group, this.owner, t.repo))).map((t) => Date.parse(String(t.value.deletedAt)) || 0));
       return { current: mergeRecords(group, this.owner, copies, tombstones, collection)[0], deletedAt };
-    } catch (error) { throw wrapGroup(error); }
+    } catch (error) { throw wrapGroup(error, this.what); }
   }
 
   // Deleting can't reach into other people's repos, so it leaves a note that

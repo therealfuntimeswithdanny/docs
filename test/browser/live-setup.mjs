@@ -52,6 +52,8 @@ export const newDocument = async (title) => {
 
 export const makeGroup = async () => {
   await alice.goto(`${origin}/app/groups`);
+  // The button is in the page's HTML, and works once the page has loaded.
+  await alice.getByText('not in any groups yet').waitFor();
   await alice.click('[data-group-new]');
   await dialog(alice).locator('input').fill('Coast crew');
   await dialog(alice).getByRole('button', { name: 'Create' }).click();
@@ -60,7 +62,7 @@ export const makeGroup = async () => {
 };
 export const approve = async () => {
   await live.worker.call(ALICE, 'PUT', `/api/live-admin/creators/${ALICE}`);
-  await alice.evaluate(() => sessionStorage.clear()).catch(() => {});
+  await alice.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith('docs:live-not-approved')) localStorage.removeItem(key); }).catch(() => {});
 };
 // Alice's document, open for her and Bob.
 export const openTogether = async (title) => {

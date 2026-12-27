@@ -10,7 +10,7 @@
 // and opening a shared link work for everyone, whatever the owner has chosen.
 
 export type Stage = 'off' | 'alpha' | 'beta' | 'on';
-export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'icons' | 'groups' | 'sharedEditing';
+export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'icons' | 'groups' | 'liveEditing';
 export type Theme = 'system' | 'light' | 'dark';
 
 // `approval`: only for people who have live editing (/app/live-admin). Settings
@@ -80,10 +80,10 @@ export const FEATURES: Feature[] = [
     description: 'Work on documents and spreadsheets with other people, and share templates and brand kits. You add people by their handle.',
   },
   {
-    id: 'sharedEditing',
-    name: 'Shared editing in AT Docs',
+    id: 'liveEditing',
+    name: 'Live editing in AT Docs',
     icon: 'fa-solid fa-user-group',
-    description: 'Share a document with a friend by their handle, without making a group, and write in it at the same time. They can open only that document, and don\'t need to turn anything on.',
+    description: 'Write in a document at the same time as other people: share one with a friend by their handle, or use it in groups you make. The people you add don\'t need to turn anything on. What you already edit together stays that way if you turn this off.',
     approval: true,
   },
 ];

@@ -2,7 +2,7 @@
 // cursors, undo, images, and someone watching.
 // First: it sets the waits the pages are built with.
 import { addPerson, alice, approve, at, bob, carol, has, makeGroup, newDocument, png, saved, text, typeAtEnd, until } from './live-setup.mjs';
-import { ALICE, BOB, db, finish, live, ok, shot, step } from './harness.mjs';
+import { ALICE, BOB, db, finish, key, live, ok, shot, step } from './harness.mjs';
 
 // Everything the server is sent, to look for anything it could read.
 const sent = [];
@@ -20,9 +20,16 @@ await step('without approval, nothing changes', async () => {
   await alice.waitForURL(at.group);
 });
 
-await step('once approved, two people write at the same time and a third watches', async () => {
+await step('approved, but not turned on in Settings, nothing changes either', async () => {
   await approve();
+  const settings = key(ALICE, 'cc.coffeencode.docs.settings', 'self'), on = db.space.get(settings);
+  db.space.set(settings, { ...on, features: ['groups'] });
   await addPerson('bob.test', /^Editor/);
+  ok(![...db.group].some(([k, v]) => k.includes('drive.group|') && v.live), 'no key is made');
+  db.space.set(settings, on);
+});
+
+await step('once it is on, two people write at the same time and a third watches', async () => {
   await addPerson('carol.test', /^Viewer/);
   ok([...db.group].some(([k, v]) => k.includes('drive.group|') && v.live?.keys.length === 1), 'the group has a key, kept when people were added');
   await newDocument('Beach plan');

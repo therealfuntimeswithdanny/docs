@@ -15,7 +15,7 @@
     "hiddenScores": "beta",
     "icons": "beta",
     "groups": "alpha",
-    "sharedEditing": "alpha"
+    "liveEditing": "alpha"
   },
   "fontAwesome": {
     "kit": "https://kit.fontawesome.com/8f1701cd51.js",

@@ -1,7 +1,7 @@
 // Groups with two people: making one, adding someone, one editing while the
 // other reads, moving a file in, and roles.
 
-import { ALICE, BOB, db, finish, key, ok, open, origin, priv, shot, step } from './harness.mjs';
+import { ALICE, BOB, CAROL, db, finish, key, ok, open, origin, priv, shot, step } from './harness.mjs';
 
 const settings = { features: ['groups', 'sheets', 'forms', 'templates'], updatedAt: '2026-12-20T10:00:00.000Z' };
 for (const did of [ALICE, BOB]) db.space.set(key(did, 'cc.coffeencode.docs.settings', 'self'), settings);
@@ -139,7 +139,13 @@ await step('a spreadsheet in the group', async () => {
 
 await step('templates and brand kits go in, and come out', async () => {
   db.space.set(key(ALICE, 'cc.coffeencode.drive.brandKit', '3kit'), { name: 'Coast colors', include: [], look: {}, createdAt: '2026-12-01T00:00:00.000Z' });
+  // Picked while the group is still loading.
+  db.slow = { 'com.atproto.space.getRecord cc.coffeencode.drive.group': 1500 };
+  await alice.goto(group);
   await alice.click('[data-group-tab="kits"]');
+  ok(await alice.locator('[data-group-name]').innerText() !== 'Coast crew', 'a tab can be picked before the group has loaded');
+  await alice.getByRole('button', { name: 'Add one of my brand kits' }).waitFor({ timeout: 15000 });
+  db.slow = undefined;
   await alice.getByRole('button', { name: 'Add one of my brand kits' }).click();
   await dialog(alice).getByRole('button', { name: 'Coast colors' }).click();
   await alice.locator('.group-list').getByText('Coast colors').waitFor();
@@ -188,6 +194,31 @@ await step('pictures travel with a document', async () => {
   for (let i = 0; i < 160 && !theirs(); i++) await bob.waitForTimeout(250);
   ok(theirs(), 'someone else can save a document with a picture in it');
   ok(db.uploadedBy.get(IMG).has(BOB), 'the picture is copied to their account first');
+  await bob.click('.doc-bar__home');
+  await bob.waitForURL(group);
+});
+
+await step('someone leaving the group doesn\'t stop others saving', async () => {
+  // Carol saved last. While Bob has her copy open, she's removed, and the
+  // creator's account takes the copy over as it was.
+  const [space] = [...db.members.keys()];
+  const at = (did) => `${space}|${did}|cc.coffeencode.docs.document|3carol`;
+  const record = db.group.get(`${space}|${ALICE}|cc.coffeencode.drive.group|self`);
+  const now = new Date().toISOString();
+  record.members.push({ did: CAROL, role: 'editor' });
+  db.members.get(space).set(CAROL, { did: CAROL, read: true, write: true });
+  db.group.set(at(CAROL), { createdAt: now, updatedAt: now, title: 'By Carol', document: { $type: 'pub.leaflet.content', pages: [] } });
+  await bob.goto(`${group}/document/3carol`);
+  await bob.waitForSelector('.ProseMirror', { timeout: 20000 });
+  db.group.set(at(ALICE), db.group.get(at(CAROL)));
+  record.members = record.members.filter((m) => m.did !== CAROL);
+  db.members.get(space).delete(CAROL);
+  await bob.locator('.ProseMirror p').last().click();
+  await bob.keyboard.type('Still here.');
+  const saved = () => JSON.stringify(db.group.get(at(BOB)) ?? '').includes('Still here');
+  for (let i = 0; i < 100 && !saved(); i++) await bob.waitForTimeout(250);
+  ok(saved(), 'the save goes through', await bob.locator('[data-doc-status]').innerText());
+  bob.once('dialog', (d) => { void d.accept(); });
   await bob.click('.doc-bar__home');
   await bob.waitForURL(group);
 });

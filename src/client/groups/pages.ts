@@ -59,6 +59,15 @@ export async function mountGroup(options: GroupPageOptions) {
   const status = root.querySelector<HTMLElement>('[data-group-status]')!;
   const body = root.querySelector<HTMLElement>('[data-group-body]')!;
 
+  // The tabs can be used from here on: one picked while the group is still
+  // loading is the one shown first.
+  let wanted = 'files';
+  let pick = (next: string) => { wanted = next; };
+  root.querySelectorAll<HTMLButtonElement>('[data-group-tab]').forEach((item) => {
+    item.disabled = false;
+    item.addEventListener('click', () => pick(item.dataset.groupTab!));
+  });
+
   let group: Group;
   let role: MyRole;
   try {
@@ -284,8 +293,6 @@ export async function mountGroup(options: GroupPageOptions) {
       status.textContent = errorMessage(wrapGroup(error));
     } finally { body.removeAttribute('aria-busy'); }
   }
-  root.querySelectorAll<HTMLButtonElement>('[data-group-tab]').forEach((item) => {
-    item.addEventListener('click', () => { status.textContent = ''; void show(item.dataset.groupTab as keyof typeof TABS); });
-  });
-  await show('files');
+  pick = (next) => { status.textContent = ''; void show(next as keyof typeof TABS); };
+  await show(wanted as keyof typeof TABS);
 }

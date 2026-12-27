@@ -57,7 +57,8 @@ await build({
   ],
 });
 export const ALICE = 'did:plc:alicealicealicealicealic',
-  BOB = 'did:plc:bobbobbobbobbobbobbobbob';
+  BOB = 'did:plc:bobbobbobbobbobbobbobbob',
+  CAROL = 'did:plc:carolcarolcarolcarolcaro';
 const CID = 'bafyreigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi';
 const IMG = 'bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy',
   IMG2 = 'bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy';
@@ -238,7 +239,7 @@ const xrpc = (as, nsid, q, body, raw, type) => {
 };
 // In a group's space an account has only the files it uploaded.
 const holds = (params, as) => !db.blobs || !String(params.get('space')).includes('groupSpace') || Boolean(db.uploadedBy.get(params.get('cid'))?.has(params.get('repo') ?? as));
-const kemKeys = new Map([ALICE, BOB].map((did) => [did, P256Keypair.create()]));
+const kemKeys = new Map([ALICE, BOB, CAROL].map((did) => [did, P256Keypair.create()]));
 const didDocument = async (did) => {
   const key = await kemKeys.get(did);
   return {

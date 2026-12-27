@@ -26,13 +26,13 @@ export class GroupStore extends DocsStore {
   // Called after each save of the file being edited.
   saved: (() => void) | undefined;
   // The copy the editor's changes are made on: null for a new file.
-  private opened: { repo: string; at: number; stamp: string } | null | undefined;
+  private opened: { at: number; stamp: string } | null | undefined;
 
   constructor(session: OAuthSession, readonly group: GroupSpace) { super(session); }
 
   private isEditing(collection: string, rkey: string) { return this.editing?.collection === collection && this.editing.rkey === rkey; }
-  private remember(repo: string, value: Record<string, unknown>) {
-    this.opened = { repo, at: writtenAt(value), stamp: String(value.updatedAt ?? '') };
+  private remember(value: Record<string, unknown>) {
+    this.opened = { at: writtenAt(value), stamp: String(value.updatedAt ?? '') };
   }
   // When the copy being edited was saved, for the editor's unsaved backup.
   base() { return this.opened?.stamp; }
@@ -49,7 +49,7 @@ export class GroupStore extends DocsStore {
     if (PERSONAL.has(collection)) return super.get(collection, rkey);
     const { current } = await this.group.record(collection, rkey);
     if (this.isEditing(collection, rkey) && this.opened === undefined) {
-      if (current) this.remember(current.repo, current.value);
+      if (current) this.remember(current.value);
       else this.opened = null;
     }
     return current?.value;
@@ -63,9 +63,11 @@ export class GroupStore extends DocsStore {
       const { current, deletedAt } = await this.group.record(collection, rkey);
       // Someone else's copy, other than the one being edited, would be lost.
       if (this.isEditing(collection, rkey)) {
+        // By when it was saved, not whose copy it is: when someone leaves, the
+        // creator's account takes over their copies as they are.
         const seen = this.opened;
         const changed = current
-          ? current.repo !== this.did && !(seen && seen.repo === current.repo && seen.at === writtenAt(current.value))
+          ? current.repo !== this.did && seen?.at !== writtenAt(current.value)
           : Boolean(seen) && deletedAt >= seen!.at;
         if (changed) throw new Error(CHANGED);
       }
@@ -76,7 +78,7 @@ export class GroupStore extends DocsStore {
     }
     await this.keepBlobs(written);
     await this.group.put(collection, rkey, written);
-    if (this.isEditing(collection, rkey)) { this.remember(this.did, written); this.saved?.(); }
+    if (this.isEditing(collection, rkey)) { this.remember(written); this.saved?.(); }
   }
   protected override async remove(collection: string, rkey: string) {
     if (PERSONAL.has(collection)) return super.remove(collection, rkey);

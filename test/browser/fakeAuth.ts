@@ -54,9 +54,10 @@ export const signIn = async (_h: string, returnTo = location.pathname, scope?: s
 };
 export const signOut = async () => {};
 // 'fake-people' names people by their DID, for the site's videos.
+const nameOf = (did: string) => (did.includes('alice') ? 'Alice' : did.includes('carol') ? 'Carol' : 'Bob');
 export const loadProfile = async (did: string) => JSON.parse(localStorage.getItem('fake-people') ?? '{}')[did] ?? ({
-  handle: localStorage.getItem('fake-handle') ?? (did.includes('alice') ? 'alice.test' : 'bob.test'),
-  displayName: did.includes('alice') ? 'Alice' : 'Bob',
+  handle: localStorage.getItem('fake-handle') ?? `${nameOf(did).toLowerCase()}.test`,
+  displayName: nameOf(did),
 });
 
 export const signInAgain = async (did: string) => {

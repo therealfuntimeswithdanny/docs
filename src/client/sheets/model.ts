@@ -161,6 +161,14 @@ export function cleanLocks(value: unknown): string[] | undefined {
   return kept.length ? kept.sort((a, b) => a.r1 - b.r1 || a.c1 - b.c1 || a.r2 - b.r2 || a.c2 - b.c2).map(rectAddr) : undefined;
 }
 
+// The same blocks with these cells free: what's left of each around them.
+export const locksWithout = (tab: Tab, free: Rect): string[] | undefined => cleanLocks(lockRects(tab).flatMap((r) => (!rectsOverlap(r, free) ? [r] : [
+  { ...r, r2: free.r1 - 1 }, { ...r, r1: free.r2 + 1 },
+  { ...r, r1: Math.max(r.r1, free.r1), r2: Math.min(r.r2, free.r2), c2: free.c1 - 1 }, { ...r, r1: Math.max(r.r1, free.r1), r2: Math.min(r.r2, free.r2), c1: free.c2 + 1 },
+].filter((part) => part.r1 <= part.r2 && part.c1 <= part.c2))).map(rectAddr));
+// For a copy, which has nobody to protect them from yet.
+export const withoutLocks = (workbook: Workbook): Workbook => ({ ...workbook, tabs: workbook.tabs.map(({ locked: _locked, locks: _locks, ...tab }) => tab) });
+
 // The merge a cell belongs to, if any.
 export function mergeAt(tab: Tab, row: number, col: number): Rect | undefined {
   if (!tab.merges?.length) return undefined;

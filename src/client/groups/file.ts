@@ -148,7 +148,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
     const file = { back, base: () => shared.base(), saveWith, saveMine, document };
     if (kind === 'sheet') {
       const { mountSheetEditor } = await import('../sheets/editor.ts');
-      await mountSheetEditor({ ...common, group: { ...file, live: live as Together<SheetShape> | undefined, owner: role === 'owner' } });
+      await mountSheetEditor({ ...common, group: { ...file, live: live as Together<SheetShape> | undefined, owner } });
     } else {
       const { mountEditor } = await import('../editor/index.ts');
       await mountEditor({ ...common, group: { ...file, live: live as Together<DocShape> | undefined } });

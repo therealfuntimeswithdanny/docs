@@ -35,8 +35,12 @@ export async function readListed(store: DocsStore, ref: GroupRef): Promise<Liste
 export async function takeCopy(store: DocsStore, ref: GroupRef): Promise<Record<string, unknown> | undefined> {
   const space = spaceOf(store, ref);
   const { current } = await space.record(collectionOf(ref), ref.document!);
-  if (current) await bringFiles(store, space, current.value);
-  return current?.value;
+  if (!current) return undefined;
+  const { value } = current;
+  await bringFiles(store, space, value);
+  if (sharedKind(ref) !== 'sheet') return value;
+  const { withoutLocks, workbookFrom } = await import('../sheets/model.ts');
+  return { ...value, workbook: withoutLocks(workbookFrom(value.workbook)) };
 }
 
 // Files a record uses that someone else added are copied into your account.

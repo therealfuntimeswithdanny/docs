@@ -1858,6 +1858,8 @@ button.live-face:hover { filter: brightness(1.08); }
 .sheet-grid td.is-flash { animation: live-flash 1.6s ease-out; }
 @keyframes live-flash { 0%, 25% { background-color: color-mix(in srgb, var(--live) 38%, var(--paper)); } }
 @media (prefers-reduced-motion: reduce) { .sheet-grid td.is-flash { animation-timing-function: step-end; } }
+.sheet-grid td.is-locked { background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 16%, transparent) 0 1px, transparent 1px 6px); }
+.sheet-tab__lock { font-size: 10px; opacity: .7; }
 .sheet-tab__people { display: inline-flex; gap: 3px; }
 .sheet-tab__people:empty { display: none; }
 .sheet-tab__people i { border-radius: 50%; height: 8px; width: 8px; }

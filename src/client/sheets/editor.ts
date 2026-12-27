@@ -3,6 +3,7 @@ import { wireAccountMenu } from '../accountMenu.ts';
 import { APP_NAME } from '../config.ts';
 import { buildMenubar, isMac, keyLabel, showContextMenu, templateMenus, withoutMenuItem, type Menu, type MenuHandlers } from '../editor/chrome.ts';
 import { createShare } from '../editor/share.ts';
+import { loadProfile } from '../auth.ts';
 import { hiddenActions, groupChrome, type GroupFile, type Hold } from '../groups/chrome.ts';
 import { fileRef, movedTo } from '../groups/refs.ts';
 import { FORM_WARNING, maySharePeople, shareDocument } from '../groups/shareDocument.ts';
@@ -34,7 +35,7 @@ import { FUNCTION_HELP } from './help.ts';
 import type { LiveSheet, SheetShape } from './live.ts';
 import { sheetMarkup } from './markup.ts';
 import {
-  addr, clearHiddenCells, cleanFontSize, colName, DEFAULT_FONT, DEFAULT_FONT_SIZE, emptyTab, heightForSize, isLocked, MAX_COLS, MAX_FONT_SIZE, MAX_ROWS, MIN_FONT_SIZE, nextTabName, parseAddr, rectAddr, rectsOverlap, styleIn, usedExtent, workbookFrom,
+  addr, clearHiddenCells, cleanFontSize, colName, DEFAULT_FONT, DEFAULT_FONT_SIZE, cleanLocks, emptyTab, heightForSize, isLocked, lockRects, locksWithout, MAX_COLS, MAX_FONT_SIZE, MAX_ROWS, MIN_FONT_SIZE, nextTabName, parseAddr, rectAddr, rectsOverlap, styleIn, usedExtent, withoutLocks, workbookFrom,
   type CellStyle, type NumberFormat, type Workbook,
 } from './model.ts';
 import {
@@ -73,8 +74,8 @@ export type SheetEditorOptions = {
   // A file that belongs to a group (groups/file.ts).
   group?: SheetGroup;
 };
-// `owner`: whether protected cells are this person's to change.
-export type SheetGroup = GroupFile<SheetShape> & { owner: boolean };
+// `owner`: the account protected cells are for.
+export type SheetGroup = GroupFile<SheetShape> & { owner: string };
 
 export { isSheetImportable, SHEET_IMPORT_ACCEPT } from './files.ts';
 
@@ -185,6 +186,9 @@ const MENUS: Menu[] = [
     'separator',
     { id: 'deleteRows', label: 'Delete selected rows', icon: 'fa-solid fa-grip-lines' },
     { id: 'deleteCols', label: 'Delete selected columns', icon: 'fa-solid fa-grip-lines-vertical' },
+    'separator',
+    { id: 'protectCells', label: 'Protect these cells', icon: 'fa-solid fa-lock' },
+    { id: 'protectTab', label: 'Protect this whole sheet', icon: 'fa-solid fa-lock' },
   ] },
   { id: 'help', label: 'Help', items: [
     { id: 'shortcuts', label: 'Keyboard shortcuts', shortcut: 'Mod+/', icon: 'fa-regular fa-keyboard' },
@@ -242,6 +246,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   // Shared with people one by one. Folders, tags and public copies are in your
   // own space, not in the spreadsheet's.
   const shared = group?.document;
+  const mayProtect = group?.owner === did;
   const personal = shared?.personal ?? store;
   // Set when others can edit this at the same time (live/session.ts).
   const together = group?.live;
@@ -327,10 +332,25 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     onContextMenu: (event) => showCellMenu(event.clientX, event.clientY),
     capturePointer: (at, phase) => pickReference(at, phase),
     cellClass: (r, c) => (matchKeys.has(`${r}:${c}`) ? (findState.matches[findState.index]?.row === r && findState.matches[findState.index]?.col === c ? 'is-match is-current-match' : 'is-match') : ''),
-    cellMark: (r1, c1, r2, c2, on) => others?.mark(r1, c1, r2, c2, on),
+    cellMark: (r1, c1, r2, c2, on) => {
+      const mark = others?.mark(r1, c1, r2, c2, on);
+      if (!lockedHere(r1, c1)) return mark;
+      return { css: mark?.css ?? '', className: `is-locked ${mark?.className ?? ''}`, title: `${mark?.title ? `${mark.title}. ` : ''}Only ${mayProtect ? 'you' : ownerName} can change these cells` };
+    },
     onRender: () => others?.place(),
   });
   const others = live && new SheetPeople(grid, () => tab().id, () => drawSoon());
+  // Protected blocks, looked up for every cell that's drawn. A whole tab that's
+  // protected says so on the tab instead.
+  let blocks: { from?: string[]; rects: Range[] } = { rects: [] };
+  const lockedHere = (row: number, col: number) => {
+    const { locks } = tab();
+    if (!group || !locks) return false;
+    if (blocks.from !== locks) blocks = { from: locks, rects: lockRects(tab()) };
+    return blocks.rects.some((r) => row >= r.r1 && row <= r.r2 && col >= r.c1 && col <= r.c2);
+  };
+  let ownerName = 'the owner';
+  if (group && !mayProtect) void loadProfile(group.owner).then(({ handle }) => { if (handle) { ownerName = `@${handle}`; if (loaded) { renderTabs(); grid.render(); } } }).catch(() => { /* as it was */ });
   const cellEditor = document.createElement('textarea');
   cellEditor.className = 'sheet-cell-editor';
   cellEditor.hidden = true;
@@ -375,7 +395,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (findState.query) runFind(false);
     showFill();
   };
-  const PROTECTED = 'Those cells are protected. Only the owner can change them.';
+  const protectedText = () => (tab()?.locked ? `This sheet is protected. Only ${ownerName} can change it.` : `Those cells are protected. Only ${ownerName} can change them.`);
   // Pasting or filling over a merge can't leave anything in the cells it hides.
   const tidy = () => { if (tab()?.merges) clearHiddenCells(tab()); };
   // Every change goes through here, as one undo step. `known`: rows or columns
@@ -397,9 +417,9 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       tidy();
     } catch (error) { return undone(errorMessage(error)); }
     if (JSON.stringify(workbook) === before.json) { grid.render(); return false; }
-    if (group && !group.owner && workbook.tabs.concat((JSON.parse(before.json) as Workbook).tabs).some((t) => t.locked || t.locks)) {
+    if (group && !mayProtect && workbook.tabs.concat((JSON.parse(before.json) as Workbook).tabs).some((t) => t.locked || t.locks)) {
       const was = { title: '', ...JSON.parse(before.json) as Workbook };
-      if (applyOps(cloneSheet(was), changesBetween(was, { title: '', tabs: workbook.tabs }, known), false).denied) return undone(PROTECTED);
+      if (applyOps(cloneSheet(was), changesBetween(was, { title: '', tabs: workbook.tabs }, known), false).denied) return undone(protectedText());
     }
     // Taking it back would take others' work with it (see addResponses).
     if (undoable) undoStack.push(before); else undoStack.length = 0;
@@ -453,7 +473,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (size > MOST && size > sizeOf(on.sheet)) return undone(`That would make this spreadsheet too large to save (your account takes about ${Math.round(MOST / 1024)} KB). Remove some cells or formatting first.`);
     const made = on.edit(next, known, undoable);
     if (made === 'same') return undone();
-    if (made === 'denied') return undone(PROTECTED);
+    if (made === 'denied') return undone(protectedText());
     if (made === 'large') return undone('That\u2019s too much to add at once. Add it in smaller parts.');
     workbook = on.sheet;
     others?.carry(made);
@@ -465,7 +485,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const here = tab().id;
     const done = on[which]();
     if (!done) return;
-    if (done === 'denied') { setStatus(PROTECTED); updateToolbar(); return; }
+    if (done === 'denied') { setStatus(protectedText()); updateToolbar(); return; }
     workbook = on.sheet;
     state.title = on.sheet.title;
     showTitle();
@@ -586,8 +606,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (versionsOpen() || live?.ended || state.moving) return;
     const p = grid.active;
     grid.select(p);
-    if (group && !group.owner && isLocked(tab(), p.row, p.col)) {
-      setStatus(PROTECTED);
+    if (group && !mayProtect && isLocked(tab(), p.row, p.col)) {
+      setStatus(protectedText());
       if (via === 'bar') grid.container.focus({ preventScroll: true });
       return;
     }
@@ -1159,15 +1179,20 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       'separator',
       { id: 'left', label: 'Move left' },
       { id: 'right', label: 'Move right' },
+      ...(mayProtect ? ['separator' as const, { id: 'protect', label: 'Protect sheet' }] : []),
     ], {
-      state: (what) => { const index = placeOf(id); return { enabled: what === 'delete' ? workbook.tabs.length > 1 : what === 'left' ? index > 0 : what === 'right' ? index < workbook.tabs.length - 1 : true }; },
+      state: (what) => { const index = placeOf(id); return { checked: what === 'protect' && Boolean(workbook.tabs[index]?.locked), enabled: what === 'delete' ? workbook.tabs.length > 1 : what === 'left' ? index > 0 : what === 'right' ? index < workbook.tabs.length - 1 : true }; },
       run: async (what) => {
         const index = placeOf(id);
         if (index < 0) return;
+        // Undo, for one, is a key pressed in the grid.
+        grid.container.focus({ preventScroll: true });
+        if (what === 'protect') protectTab(id);
         if (what === 'rename') void renameTabHere(id);
         if (what === 'duplicate') { let at = index; if (change(() => { at = duplicateTab(workbook, index); })) switchTab(at); }
         if (what === 'delete') {
           if (!await confirmDialog('Formulas that use it will show #REF!. Undo brings it back.', { title: `Delete the sheet “${workbook.tabs[index].name}”?`, confirmLabel: 'Delete sheet', danger: true })) return;
+          grid.container.focus({ preventScroll: true });
           if (placeOf(id) < 0) return;
           const here = tab().id;
           if (change(() => { deleteTab(workbook, placeOf(id)); active = placeOf(here) < 0 ? Math.min(active, workbook.tabs.length - 1) : placeOf(here); })) grid.resetSize();
@@ -1191,11 +1216,11 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   };
   let tabsDrawn = '';
   const drawTabs = () => {
-    const next = JSON.stringify([tab().id, workbook.tabs.map((t) => [t.id, t.name])]);
+    const next = JSON.stringify([tab().id, workbook.tabs.map((t) => [t.id, t.name, t.locked])]);
     if (next === tabsDrawn) drawDots(); else renderTabs();
   };
   const renderTabs = () => {
-    tabsDrawn = JSON.stringify([tab().id, workbook.tabs.map((t) => [t.id, t.name])]);
+    tabsDrawn = JSON.stringify([tab().id, workbook.tabs.map((t) => [t.id, t.name, t.locked])]);
     tabsList.replaceChildren(...workbook.tabs.map((t, i) => {
       const button = document.createElement('button');
       button.type = 'button';
@@ -1210,7 +1235,15 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       caret.className = 'sheet-tab__menu';
       caret.innerHTML = '<i class="fa-solid fa-caret-down" aria-hidden="true"></i>';
       caret.setAttribute('aria-label', `Options for ${t.name}`);
-      button.append(t.name, people, caret);
+      button.append(t.name);
+      if (group && t.locked) {
+        const lock = document.createElement('i');
+        lock.className = 'fa-solid fa-lock sheet-tab__lock';
+        lock.setAttribute('aria-hidden', 'true');
+        button.append(lock);
+        button.title = `Only ${mayProtect ? 'you' : ownerName} can change this sheet`;
+      }
+      button.append(people, caret);
       button.addEventListener('click', (event) => {
         if ((event.target as HTMLElement).closest('.sheet-tab__menu')) {
           const rect = button.getBoundingClientRect();
@@ -1568,8 +1601,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   // group, the copy is your own.
   const saveAsOwnCopy = async (record: Record<string, unknown>) => {
     const now = new Date().toISOString();
-    const { form: _form, ...rest } = record;
-    const copy = { ...rest, createdAt: now, updatedAt: now, title: `Copy of ${sheetTitleOf(record) || state.title || 'Untitled spreadsheet'}` };
+    const { form: _form, workbook: body, ...rest } = record;
+    const copy = { ...rest, workbook: withoutLocks(workbookFrom(body)), createdAt: now, updatedAt: now, title: `Copy of ${sheetTitleOf(record) || state.title || 'Untitled spreadsheet'}` };
     let key = createTid();
     if (group) key = await group.saveMine(copy); else await store.putSheet(key, copy);
     return sheetPath(key);
@@ -1879,7 +1912,24 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       { id: 'clear', label: 'Delete values' },
       'separator',
       { id: 'sortAsc', label: 'Sort A → Z' }, { id: 'sortDesc', label: 'Sort Z → A' },
+      ...(mayProtect ? ['separator' as const, { id: 'protectCells', label: `Protect ${rows > 1 || cols > 1 ? 'these cells' : 'this cell'}` }] : []),
     ], handlers);
+  };
+
+  // --- Protected cells ---
+  // Only whoever shared the file, or made the group, sets them and changes
+  // what's in them. Everyone's page holds to that (changes.ts).
+  const protectedCells = () => { const r = grid.range(); return lockRects(tab()).some((lock) => rectsOverlap(lock, r)); };
+  const protectCells = () => {
+    const r = grid.range();
+    const on = !protectedCells();
+    if (!change(() => { tab().locks = on ? cleanLocks([...(tab().locks ?? []), rectAddr(r)]) : locksWithout(tab(), r); })) return;
+    setStatus(on ? `Protected ${rangeLabel()}. Only you can change ${r.r1 === r.r2 && r.c1 === r.c2 ? 'it' : 'those cells'}.` : 'Everyone who can edit can change those cells again.');
+  };
+  const protectTab = (id: string) => {
+    let on = false;
+    if (!change(() => { const t = workbook.tabs[placeOf(id)]; on = !t.locked; if (on) t.locked = true; else delete t.locked; })) return;
+    setStatus(on ? 'Protected this sheet. Only you can change it.' : 'Everyone who can edit can change this sheet again.');
   };
 
   // --- Actions ---
@@ -1962,6 +2012,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         case 'mergeCells': { const r = grid.range(); return { enabled: (r.r1 !== r.r2 || r.c1 !== r.c2) && !selectionIsOneMerge() }; }
         case 'unmergeCells': return { enabled: selectionMerged() };
         case 'deleteRows': case 'deleteCols': return { enabled: true };
+        case 'protectCells': return { enabled: !tab().locked, checked: !tab().locked && protectedCells() };
+        case 'protectTab': return checked(Boolean(tab().locked));
         default: return { enabled: true };
       }
     },
@@ -2063,6 +2115,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'sortDesc': sort(false); break;
       case 'sortAscHeader': sort(true, true); break;
       case 'sortDescHeader': sort(false, true); break;
+      case 'protectCells': protectCells(); break;
+      case 'protectTab': protectTab(tab().id); break;
       case 'share': share.open(); break;
       case 'moveToFolder': void openFolderPicker(); break;
       case 'tags': void openTagPicker(); break;
@@ -2114,8 +2168,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const menus = mergingOn ? MENUS : MENUS.map((menu) => ({ ...menu, items: menu.items.filter((item) => item === 'separator' || (item.id !== 'mergeCells' && item.id !== 'unmergeCells')) }))
     .map((menu) => ({ ...menu, items: menu.items.filter((item, i, all) => !(item === 'separator' && all[i - 1] === 'separator')) }));
   const ownMenus = templatesOn ? menus : withoutMenuItem(menus, 'saveAsTemplate');
-  const groupMenus = group ? hiddenActions(group).reduce((kept, id) => withoutMenuItem(kept, id), ownMenus) : ownMenus;
-  buildMenubar($('[data-doc-menubar]'), handlers, isTemplate ? templateMenus(menus) : groupMenus);
+  const left = [...(group ? hiddenActions(group) : []), ...(mayProtect ? [] : ['protectCells', 'protectTab'])].reduce((kept, id) => withoutMenuItem(kept, id), ownMenus);
+  buildMenubar($('[data-doc-menubar]'), handlers, isTemplate ? templateMenus(left) : left);
   toolbar.addEventListener('mousedown', (event) => { if ((event.target as HTMLElement).closest('button')) event.preventDefault(); });
   toolbar.addEventListener('click', (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-action]');
@@ -2347,7 +2401,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     session.attach({
       show: changedByOthers,
       selected: () => (loaded ? { tab: tab().id, a: [grid.anchor.row, grid.anchor.col], h: [grid.focus.row, grid.focus.col] } : undefined),
-      dropped: () => setStatus('Those cells were just protected, so your change there wasn\'t kept.'),
+      dropped: () => setStatus('Those cells were just protected, so your change there wasn\u2019t kept.'),
       save: () => { if (unsaved()) void sync(); },
       saved: (_at, mine) => {
         state.exists = true;

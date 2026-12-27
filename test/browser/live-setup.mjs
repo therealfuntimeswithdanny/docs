@@ -1,4 +1,4 @@
-// What the live editing tests share: a group with Alice, who has live editing,
+// What the live editing tests share: a group with Alice, who has it turned on,
 // Bob (an editor) and Carol (a viewer), and the real server. Waits are cut short.
 process.env.LIVE_TIMES = JSON.stringify({ CLAIM_MS: 4000, PING_MS: 1000, AUTOSAVE_MS: 2000 });
 const { ALICE, BOB, CAROL, close, db, key, live, ok, open, origin, startLive } = await import('./harness.mjs');
@@ -60,13 +60,12 @@ export const makeGroup = async () => {
   await alice.waitForURL(/\/app\/groups\/did:/);
   at.group = alice.url();
 };
-export const approve = async () => {
-  await live.worker.call(ALICE, 'PUT', `/api/live-admin/creators/${ALICE}`);
-  await alice.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith('docs:live-not-approved')) localStorage.removeItem(key); }).catch(() => {});
-};
+// Alice also runs the site, so she can give people hours of their own.
+export const limit = (did, hours) => live.worker.call(ALICE, 'PUT', `/api/live-admin/people/${did}`, { hours });
+export const used = (did, hours) => live.worker.db.prepare('INSERT OR REPLACE INTO live_usage (month, owner, seconds, messages) VALUES (?, ?, ?, 10)')
+  .bind(new Date().toISOString().slice(0, 7), did, Math.round(hours * 3600)).run();
 // Alice's document, open for her and Bob.
 export const openTogether = async (title) => {
-  await approve();
   await makeGroup();
   await addPerson('bob.test', /^Editor/);
   await addPerson('carol.test', /^Viewer/);

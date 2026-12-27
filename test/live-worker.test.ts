@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { type EndReason, type FromServer, LIVE_PROTOCOL, LIVE_VERSION, livePath, monthOf, type ToServer } from '../src/shared/live.ts';
+import { type EndReason, type FromServer, LIVE_PROTOCOL, LIVE_VERSION, type LiveOverview, livePath, type LiveStatus, monthAfter, monthOf, type ToServer } from '../src/shared/live.ts';
 // @ts-ignore: plain JavaScript, shared with the browser tests.
 import { startWorker } from './liveWorker.mjs';
 
@@ -21,10 +21,10 @@ class Tab {
   closed: { code: number; reason: string } | undefined;
   ws!: WebSocket;
   id = `tab-${Math.random().toString(36).slice(2, 12)}`;
-  static async open(who: string, group: string, file: string, { id, token, version = LIVE_VERSION, resume = '' }: { id?: string; token?: string; version?: number; resume?: string } = {}) {
+  static async open(who: string, group: string, file: string, { id, token, version = LIVE_VERSION, resume = '', owner = ANN }: { id?: string; token?: string; version?: number; resume?: string; owner?: string } = {}) {
     const tab = new Tab();
     if (id) tab.id = id;
-    const url = new URL(`${livePath(ANN, group, file)}?v=${version}&tab=${tab.id}${resume}`, worker.url);
+    const url = new URL(`${livePath(owner, group, file)}?v=${version}&tab=${tab.id}${resume}`, worker.url);
     url.protocol = 'ws:';
     tab.ws = new WebSocket(url, [LIVE_PROTOCOL, token ?? await worker.token(who)]);
     tab.ws.onmessage = (event) => { if (event.data !== 'pong') tab.got.push(JSON.parse(event.data as string) as FromServer); };
@@ -58,19 +58,27 @@ const newGroup = async (members: Array<{ did: string; role: string }> = [{ did: 
   assert.equal((await call(ANN, 'PUT', livePath(ANN, group), { members })).status, 200);
   return group;
 };
-await call(ADMIN, 'PUT', `/api/live-admin/creators/${ANN}`);
+const status = async (who: string) => await (await call(who, 'GET', '/api/live')).json() as LiveStatus;
+const overview = async () => await (await call(ADMIN, 'GET', '/api/live-admin')).json() as LiveOverview;
+const limit = async (who: string, hours: number | null) => (await call(ADMIN, 'PUT', `/api/live-admin/people/${who}`, { hours })).status;
+const MONTH = monthOf(Date.now());
+const used = (who: string, seconds: number, month = MONTH) => worker.db.prepare('INSERT OR REPLACE INTO live_usage (month, owner, seconds, messages) VALUES (?, ?, ?, 0)').bind(month, who, seconds).run();
 
-test('only the admin account manages who has it', async () => {
+test('everyone has six hours a month, and only the admin account sees them all', async () => {
   assert.equal((await fetch(new URL('/api/live-admin', worker.url))).status, 401);
+  assert.equal((await fetch(new URL('/api/live', worker.url))).status, 401);
   assert.equal((await call(EVE, 'GET', '/api/live-admin')).status, 404);
-  assert.equal((await call(EVE, 'PUT', `/api/live-admin/creators/${EVE}`)).status, 404);
+  assert.equal((await call(EVE, 'PUT', `/api/live-admin/people/${EVE}`, { hours: 100 })).status, 404);
+  assert.equal((await call(EVE, 'DELETE', `/api/live-admin/requests/${ANN}`)).status, 404);
   assert.equal((await call(EVE, 'PUT', '/api/live-admin/cap', { hours: 9999 })).status, 404);
-  const admin = await (await call(ADMIN, 'GET', '/api/live-admin')).json() as { cap: number; creators: Array<{ did: string }> };
-  assert.equal(admin.cap, 800);
-  assert.deepEqual(admin.creators.map((c) => c.did), [ANN]);
-  assert.deepEqual(await (await call(ANN, 'GET', '/api/live')).json(), { approved: true });
-  assert.deepEqual(await (await call(ADMIN, 'GET', '/api/live')).json(), { approved: false, admin: true });
-  assert.deepEqual(await (await call(EVE, 'GET', '/api/live')).json(), { approved: false });
+  const { cap, each, people, requests } = await overview();
+  assert.deepEqual([cap, each, people, requests], [800, 6, [], []]);
+  assert.deepEqual(await status(EVE), { month: MONTH, seconds: 0, hours: 6, everyone: false });
+  assert.deepEqual((await status(ADMIN)).admin, { waiting: 0 });
+});
+
+test('the month after', () => {
+  assert.deepEqual(['2026-12', '2027-01'].map((month) => monthAfter(month).toISOString().slice(0, 10)), ['2027-01-01', '2027-02-01']);
 });
 
 test('a token has to be the caller\'s own, for this, and still good', async () => {
@@ -82,9 +90,8 @@ test('a token has to be the caller\'s own, for this, and still good', async () =
   assert.equal((await Tab.open(ANN, group, 'doc', { version: LIVE_VERSION + 1 })).closed?.code, 4426);
 });
 
-test('only an approved creator\'s own groups, and only the people in them', async () => {
+test('only a creator says who is in their groups, and only those people get in', async () => {
   const group = await newGroup();
-  assert.equal((await call(EVE, 'PUT', livePath(EVE, group), { members: [] })).status, 403);
   assert.equal((await call(BOB, 'PUT', livePath(ANN, group), { members: [{ did: EVE, role: 'editor' }] })).status, 403);
   assert.equal((await call(BOB, 'DELETE', livePath(ANN, group))).status, 403);
   assert.equal((await Tab.open(EVE, group, 'doc')).closed?.code, 4403);
@@ -237,40 +244,128 @@ test('deleting a file or the group ends it for everyone else', async () => {
   assert.equal((await Tab.open(BOB, group, 'doc')).closed?.code, 4403);
 });
 
-test('withdrawing it gives people a moment to save', async () => {
+test('turning it off for someone gives people a moment to save', async () => {
   const group = await newGroup();
   const ann = await begin(group);
   ann.send({ t: 'steps', epoch: EPOCH, after: 0, data: 'A1' });
   await ann.next('steps');
-  await call(ADMIN, 'DELETE', `/api/live-admin/creators/${ANN}`);
+  assert.equal(await limit(ANN, 0), 200);
   assert.equal((await ann.next('ending')).why, 'withdrawn');
   ann.send({ t: 'saving', epoch: EPOCH, seq: 1, data: 'TIME' });
   await ann.next('saving');
   assert.equal((await Tab.open(BOB, group, 'doc')).closed?.code, 4403);
   // Then it's over.
   await ann.next('ending');
-  await call(ADMIN, 'PUT', `/api/live-admin/creators/${ANN}`);
+  assert.equal(await limit(ANN, null), 200);
   assert.ok((await Tab.open(BOB, group, 'doc')).hello);
 });
 
-test('time is counted, and at the limit it stops', async () => {
+test('time is counted for whoever made the group, and at their limit only theirs stops', async () => {
   const group = await newGroup();
-  const ann = await begin(group);
-  ann.close();
-  const seconds = async () => (await (await call(ADMIN, 'GET', '/api/live-admin')).json() as { seconds: number }).seconds;
-  for (let i = 0; i < 50 && !await seconds(); i += 1) await wait(20);
-  assert.ok(await seconds() >= 10, 'someone was there');
+  await used(ANN, 0);
+  const bob = await begin(group, 'doc', BOB);
+  bob.close();
+  for (let i = 0; i < 50 && !(await status(ANN)).seconds; i += 1) await wait(20);
+  assert.ok((await status(ANN)).seconds >= 10, 'Bob was there');
+  assert.equal((await status(BOB)).seconds, 0, 'and it isn\'t his time');
+
   const open = await begin(group, 'second');
+  await used(ANN, 6 * 3600);
+  assert.equal((await Tab.open(BOB, group, 'doc')).closed?.code, 4429, 'nobody new');
+  assert.equal((await Tab.open(ANN, 'unheard-of', 'doc')).closed?.code, 4429, 'nor in another group of hers');
+  assert.equal((await Tab.open(EVE, group, 'doc')).closed?.code, 4403, 'and it says nothing to people who aren\'t in it');
+  // Those already there are told when their time is next added up.
+  await wait(80);
+  open.send({ t: 'steps', epoch: EPOCH, after: 0, data: 'A1' });
+  assert.equal((await open.next('ending')).why, 'cap');
+  open.send({ t: 'saving', epoch: EPOCH, seq: 1, data: 'TIME' });
+  await open.next('saving');
+  // Someone else's carry on.
+  assert.equal((await call(BOB, 'PUT', livePath(BOB, 'his'), { members: [{ did: ANN, role: 'editor' }] })).status, 200);
+  assert.ok((await Tab.open(ANN, 'his', 'doc', { owner: BOB })).hello);
+  // More hours of their own, or a new month.
+  assert.equal(await limit(ANN, 7), 200);
+  assert.ok((await Tab.open(BOB, await newGroup(), 'doc')).hello);
+  await limit(ANN, null);
+  assert.equal((await Tab.open(BOB, await newGroup(), 'doc')).closed?.code, 4429);
+  await worker.db.prepare("UPDATE live_usage SET month = '2020-01' WHERE owner = ?").bind(ANN).run();
+  assert.equal((await status(ANN)).seconds, 0);
+  assert.ok((await Tab.open(BOB, await newGroup(), 'doc')).hello);
+});
+
+test('a limit lowered to what they\'ve used stops it now', async () => {
+  const ann = await begin(await newGroup());
+  await used(ANN, 3 * 3600);
+  assert.equal(await limit(ANN, 4), 200);
+  assert.ok(!ann.got.some((m) => m.t === 'ending'));
+  assert.equal(await limit(ANN, 3), 200);
+  assert.equal((await ann.next('ending')).why, 'cap');
+  for (const hours of [-1, 2.5, '9', undefined, 1e9]) assert.equal((await call(ADMIN, 'PUT', `/api/live-admin/people/${ANN}`, { hours })).status, 400);
+  assert.equal((await call(ADMIN, 'PUT', '/api/live-admin/people/nobody', { hours: 5 })).status, 400);
+  await limit(ANN, null);
+  await used(ANN, 0);
+});
+
+test('someone removed while the hours are used up stays out when there are more', async () => {
+  const group = await newGroup();
+  await used(ANN, 6 * 3600);
+  assert.equal((await call(ANN, 'PUT', livePath(ANN, group), { members: [{ did: CAT, role: 'viewer' }] })).status, 200);
+  await used(ANN, 0);
+  assert.equal((await Tab.open(BOB, group, 'doc')).closed?.code, 4403);
+  assert.ok((await Tab.open(CAT, group, 'doc')).hello);
+});
+
+test('one limit is for everyone together', async () => {
+  const open = await begin(await newGroup());
   assert.equal((await call(ADMIN, 'PUT', '/api/live-admin/cap', { hours: -1 })).status, 400);
   await call(ADMIN, 'PUT', '/api/live-admin/cap', { hours: 1 });
-  await worker.db.prepare('UPDATE live_usage SET seconds = 3600 WHERE month = ?').bind(monthOf(Date.now())).run();
-  assert.equal((await Tab.open(BOB, group, 'doc')).closed?.code, 4429, 'nobody new');
-  // Those already there are told when their time is next added up.
+  await used(EVE, 3600);
+  assert.equal((await Tab.open(BOB, await newGroup(), 'doc')).closed?.code, 4429);
+  assert.equal((await status(ANN)).everyone, true);
   await wait(80);
   open.send({ t: 'steps', epoch: EPOCH, after: 0, data: 'A1' });
   assert.equal((await open.next('ending')).why, 'cap');
   await call(ADMIN, 'PUT', '/api/live-admin/cap', { hours: 800 });
   assert.ok((await Tab.open(BOB, await newGroup(), 'doc')).hello, 'a higher limit lets people in again');
+});
+
+test('asking for more hours, and the answer', async () => {
+  const ask = async (hours: unknown, note?: unknown) => (await call(EVE, 'PUT', '/api/live/request', { hours, note })).status;
+  for (const [hours, note] of [[6], [501], [7.5], ['20'], [undefined], [20, 5], [20, 'x'.repeat(301)]]) assert.equal(await ask(hours, note), 400);
+  assert.equal((await status(EVE)).request, undefined);
+  assert.equal(await ask(20, '  For our book club.  '), 200);
+  assert.equal(await ask(25, '  For our book club.  '), 200);
+  const { request } = await status(EVE);
+  assert.deepEqual([request?.hours, request?.declined], [25, false]);
+  const [waiting, ...others] = (await overview()).requests;
+  assert.deepEqual([waiting.did, waiting.hours, waiting.note, waiting.seconds, waiting.has, others.length], [EVE, 25, 'For our book club.', 3600, 6, 0]);
+  assert.deepEqual((await status(ADMIN)).admin, { waiting: 1 });
+
+  // Declined: they see that, and what they wrote is gone.
+  assert.equal((await call(ADMIN, 'DELETE', `/api/live-admin/requests/${EVE}`)).status, 200);
+  assert.deepEqual((await overview()).requests, []);
+  assert.equal((await status(EVE)).request?.declined, true);
+  assert.deepEqual((await worker.db.prepare('SELECT note FROM live_requests').all()).results, [{ note: '' }]);
+
+  // Asked again and given.
+  assert.equal(await ask(12), 200);
+  assert.equal(await limit(EVE, 12), 200);
+  const now = await status(EVE);
+  assert.deepEqual([now.hours, now.seconds, now.request], [12, 3600, undefined]);
+  const { people, requests } = await overview();
+  assert.deepEqual(requests, []);
+  assert.deepEqual(people.find((p) => p.did === EVE), { did: EVE, seconds: 3600, hours: 12 });
+  assert.ok(people.find((p) => p.did === ANN && p.hours === undefined));
+  assert.equal(await ask(12), 400, 'no more than they have');
+});
+
+test('one person\'s groups are kept track of up to a number', async () => {
+  const add = worker.db.prepare("INSERT INTO live_members (owner, grp, did, role) VALUES (?1, ?2, ?1, 'editor')");
+  await worker.db.batch(Array.from({ length: 499 }, (_, i) => add.bind(CAT, `g${i}`)));
+  assert.ok((await Tab.open(CAT, 'the-last', 'doc', { owner: CAT })).hello, 'the creator gets in before saying who is in it');
+  assert.equal((await Tab.open(CAT, 'too-many', 'doc', { owner: CAT })).closed?.code, 4403);
+  assert.equal((await call(CAT, 'PUT', livePath(CAT, 'too-many'), { members: [] })).status, 409);
+  assert.equal((await call(CAT, 'PUT', livePath(CAT, 'g1'), { members: [{ did: BOB, role: 'viewer' }] })).status, 200, 'those there can still change');
 });
 
 test('a page that sends too much is cut off', async () => {

@@ -109,7 +109,7 @@ export function mountPeople(box: HTMLElement, people: PeopleList, say: Say) {
   return {
     get busy() { return busy; },
     get count() { return members.length; },
-    // `mayAdd`: this account has live editing. Without it, people can still be taken off.
+    // `mayAdd`: live editing is on. Without it, people can still be taken off.
     async show(mayAdd: boolean) {
       canAdd = mayAdd;
       try { members = await people.members(); } catch (error) { say(errorMessage(error), true); }
@@ -120,7 +120,7 @@ export function mountPeople(box: HTMLElement, people: PeopleList, say: Say) {
 }
 
 // On its own, for a page that shows the document without the editor.
-export function peopleDialog(title: string, people: PeopleList, mayAdd: () => Promise<boolean>) {
+export function peopleDialog(title: string, people: PeopleList, mayAdd: boolean) {
   const status = el('p', { class: 'share-dialog__status', role: 'status' });
   const box = el('div', {});
   const dialog: HTMLDialogElement = el('dialog', { class: 'doc-dialog share-dialog', 'aria-label': `Share ${title}` },
@@ -132,5 +132,5 @@ export function peopleDialog(title: string, people: PeopleList, mayAdd: () => Pr
   dialog.addEventListener('close', () => dialog.remove());
   document.body.append(dialog);
   dialog.showModal();
-  void mayAdd().then((may) => list.show(may));
+  void list.show(mayAdd);
 }

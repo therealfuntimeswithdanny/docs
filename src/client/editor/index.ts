@@ -570,7 +570,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   let versions: ReturnType<typeof createVersionHistory>;
   let share: ReturnType<typeof createShare>;
   // The Share button is for public links and for people, and either can be off.
-  let mayShare = sharingOn || shared?.mine === true;
+  const mayShare = sharingOn || shared?.mine === true || (!group && !isTemplate && maySharePeople());
   let commentsPanel: ReturnType<typeof createCommentsPanel>;
   const actions: Record<string, () => void> = {
     save: () => { void sync(true).catch(() => {}); },
@@ -1474,7 +1474,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       members: async () => [], add: shareWith,
       setRole: async () => {}, remove: async () => {},
     },
-    mayAdd: () => maySharePeople(personal.oauthSession),
+    mayAdd: maySharePeople(),
   };
   share = createShare({
     store: shared?.mine ? personal : store,
@@ -1530,8 +1530,6 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     // Others can have written since the public copy was made.
     void share.load().then(() => { if (shared && state.exists && share.behind(savedStamp)) void publishShared(); });
     if (shared) void shared.entry.then((entry) => { state.folder = entry?.folder; state.tags = entry?.tags ?? []; renderOrganize(); });
-    // Sharing with people is by approval, so the button may come a moment later.
-    else if (!group && !sharingOn) void maySharePeople(store.oauthSession).then((may) => { if (may) { mayShare = true; if (shareButton) shareButton.hidden = false; } });
     void loadOrganize().catch(() => { /* the pickers retry and report it */ });
   }
   versionsPanel?.querySelector('[data-version-close]')?.addEventListener('click', () => {

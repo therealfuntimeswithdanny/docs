@@ -1,7 +1,7 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { logAudience } from '../../shared/formLog.ts';
 import type { Member } from '../../shared/groups.ts';
-import { LIVE_METHOD, LIVE_STATUS_PATH, livePath } from '../../shared/live.ts';
+import { LIVE_METHOD, LIVE_REQUEST_PATH, LIVE_STATUS_PATH, livePath, type LiveStatus } from '../../shared/live.ts';
 import { APP_ORIGIN } from '../config.ts';
 
 // Talking to the live editing server (src/worker/live.ts). Each call is signed
@@ -24,32 +24,19 @@ export async function liveCall(session: OAuthSession, method: string, path: stri
   return fetch(path, { method, cache: 'no-store', headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 }
 
-// Whether you can edit your groups' and shared documents together with others. Most don't, and that's remembered
-// for a few minutes, so it isn't asked on every page.
-// Kept for the browser, not the tab: files open in tabs of their own.
-const notKey = (did: string) => `docs:live-not-approved:${did}`;
-const NOT_MS = 5 * 60_000;
-export const forgetApproval = (did: string) => { try { localStorage.removeItem(notKey(did)); } catch { /* asked again in a few minutes */ } };
-// Asked now, whatever was remembered. `admin`: they choose who has it.
-export async function liveStatus(session: OAuthSession): Promise<{ approved: boolean; admin: boolean }> {
-  const response = await liveCall(session, 'GET', LIVE_STATUS_PATH);
-  const said = response.ok ? await response.json() as { approved?: unknown; admin?: unknown } : {};
-  return { approved: said.approved === true, admin: said.admin === true };
-}
-export async function liveApproved(session: OAuthSession): Promise<boolean> {
-  try {
-    if (Date.now() - Number(localStorage.getItem(notKey(session.did)) || 0) < NOT_MS) return false;
-  } catch { /* ask */ }
-  try {
-    const { approved } = await liveStatus(session);
-    if (!approved) { try { localStorage.setItem(notKey(session.did), String(Date.now())); } catch { /* asked again next time */ } }
-    return approved;
-  } catch { return false; }
-}
+const answered = (response: Response) => {
+  if (!response.ok) throw new Error(response.status === 503 ? 'Live editing isn\'t set up on this site.' : `That didn't work (${response.status}). Try again.`);
+  return response;
+};
+
+// The hours you've used this month and have.
+export const liveStatus = async (session: OAuthSession) => await answered(await liveCall(session, 'GET', LIVE_STATUS_PATH)).json() as LiveStatus;
+export const askForHours = async (session: OAuthSession, hours: number, note: string) => { answered(await liveCall(session, 'PUT', LIVE_REQUEST_PATH, { hours, note })); };
 
 // Tells the server who is in your group: it can't read the group itself.
 export async function sendMembers(session: OAuthSession, key: string, members: Member[]): Promise<void> {
   const response = await liveCall(session, 'PUT', livePath(session.did, key), { members });
-  // Without approval, or with live editing off, nobody can join anyway.
-  if (!response.ok && response.status !== 403 && response.status !== 503) throw new Error('The live editing server couldn\'t be told who can edit. Try again in a moment.');
+  // With live editing off, or more groups than it keeps track of (409), nobody
+  // can join anyway.
+  if (!response.ok && response.status !== 409 && response.status !== 503) throw new Error('The live editing server couldn\'t be told who can edit. Try again in a moment.');
 }

@@ -1833,7 +1833,24 @@ button.home__tab { background: none; border-width: 0 0 3px; border-style: solid;
 .live-admin h2 { font: 600 18px var(--heading-font); margin: 28px 0 6px; }
 .live-admin__used { font-size: 16px; margin: 0 0 8px; }
 .live-admin__used strong { font-size: 26px; }
-.live-admin progress { accent-color: var(--accent); height: 10px; width: 100%; }
+.live-admin progress, .live-usage progress { accent-color: var(--accent); height: 10px; width: 100%; }
+.live-admin .group-row progress { flex: 0 1 80px; }
+.live-admin .group-row__name { min-width: 120px; }
+.live-admin__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.live-admin__request small { flex-basis: 100%; }
+.live-admin__note { border-left: 3px solid var(--line-strong); flex-basis: 100%; margin: 0; overflow-wrap: anywhere; padding-left: 10px; white-space: pre-wrap; }
 .live-admin__row { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
 .live-admin__row label { font-weight: 600; }
 .live-admin__row input { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); flex: 1 1 160px; font: 15px var(--ui-font); max-width: 300px; min-width: 0; padding: 8px 10px; }
+.live-admin__row .live-admin__hours { flex: 0 1 100px; }
+.live-usage { border-top: 1px solid var(--line); display: grid; gap: 6px; justify-items: start; margin-top: 12px; padding-top: 12px; }
+.settings-feature .live-usage p { margin: 0; }
+.settings-feature .live-usage__count { color: var(--ink); }
+.live-usage__count strong { font-size: 20px; }
+.settings-feature .live-usage__said { color: var(--ink); font-weight: 600; }
+.live-usage p:empty { display: none; }
+.live-usage form { display: grid; gap: 10px; width: 100%; }
+.live-usage form[hidden] { display: none; }
+.live-usage label { display: grid; font-size: 14px; font-weight: 600; gap: 4px; }
+.live-usage :is(input, textarea) { background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--ink); font: 16px var(--ui-font); padding: 8px 10px; resize: vertical; width: 100%; }
+.live-usage input { max-width: 140px; }

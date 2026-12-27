@@ -1,9 +1,10 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  CLAIM_MS, DEFAULT_CAP_HOURS, type EndReason, ENDING_MS, type Entry, type FromServer, KEEP_ENTRIES, KEEP_SAVED_MS, KEEP_UNSAVED_MS, LIVE_PROTOCOL,
-  LIVE_VERSION, type LiveRole, MAX_DATA, MAX_MESSAGES, monthOf, type Person, PING, PONG, REPORT_USE_S, type SessionStart, type ToServer,
+  CLAIM_MS, type EndReason, ENDING_MS, type Entry, type FromServer, KEEP_ENTRIES, KEEP_SAVED_MS, KEEP_UNSAVED_MS, LIVE_PROTOCOL,
+  LIVE_VERSION, type LiveRole, MAX_DATA, monthOf, type Person, PING, PONG, REPORT_USE_S, type SessionStart, type ToServer,
 } from '../shared/live.ts';
 import type { LiveEnv } from './live.ts';
+import { useOf, useQuery } from './liveLimits.ts';
 
 // One group's live editing. For each document being edited it puts changes in
 // order, passes them on, and keeps them until they're saved. They are encrypted
@@ -362,8 +363,8 @@ export class LiveGroup extends DurableObject<LiveEnv> {
   }
 
   private reporting = false;
-  // Adds it to the month's total now and then, and stops if that's used up or
-  // the group's creator doesn't have live editing any more.
+  // Adds it to what the group's creator has used this month now and then, and
+  // stops if that's all they have, or all there is for everyone.
   private report(now = false): Promise<void> | undefined {
     const idle = !this.ctx.getWebSockets().some((ws) => this.seat(ws));
     if (this.reporting || !this.env.LIVE_DB || !(now || idle || this.use.seconds >= REPORT_USE_S)) return undefined;
@@ -375,18 +376,16 @@ export class LiveGroup extends DurableObject<LiveEnv> {
     const db = this.env.LIVE_DB;
     const work = (async () => {
       try {
-        const [, state] = await db.batch<{ approved: number; seconds: number; messages: number; cap: number | null }>([
+        const [, usage] = await db.batch<Record<string, unknown>>([
           db.prepare(`INSERT INTO live_usage (month, owner, seconds, messages) VALUES (?1, ?2, ?3, ?4)
             ON CONFLICT (month, owner) DO UPDATE SET seconds = seconds + excluded.seconds, messages = messages + excluded.messages`).bind(month, group.owner, use.seconds, use.messages),
-          db.prepare(`SELECT EXISTS (SELECT 1 FROM live_creators WHERE did = ?2) AS approved, SUM(seconds) AS seconds, SUM(messages) AS messages,
-            (SELECT cap_hours FROM live_settings WHERE id = 1) AS cap FROM live_usage WHERE month = ?1`).bind(month, group.owner),
+          useQuery(db, group.owner),
         ]);
         this.use = { seconds: Math.max(0, this.use.seconds - use.seconds), messages: Math.max(0, this.use.messages - use.messages) };
         this.kept = this.use.seconds;
         this.setMeta('use', this.use);
-        const { approved, seconds, messages, cap } = state.results[0];
-        if (!approved) this.end('withdrawn');
-        else if (seconds >= (cap ?? DEFAULT_CAP_HOURS) * 3600 || messages >= MAX_MESSAGES) this.end('cap');
+        const { stop } = useOf(usage);
+        if (stop) this.end(stop);
       } catch { /* counted next time */ } finally { this.reporting = false; }
     })();
     this.ctx.waitUntil(work);

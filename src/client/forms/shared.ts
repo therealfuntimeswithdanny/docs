@@ -42,15 +42,17 @@ export class SharedForm {
     return new SharedForm(personal, rkey, place, maker, mine, mine ? own : undefined);
   }
 
-  // What's live, and whether you review its answers.
+  // What's live, and whether you review its answers. Not knowing either never
+  // stops anyone changing the form: most editors are refused the second, in
+  // whatever words their host has for that, and both are asked for again.
   async load(published: boolean): Promise<void> {
     const spaces = this.personal.formSpaces();
-    const [live, review] = await Promise.all([
+    const [live, review] = await Promise.allSettled([
       published ? spaces.getQuestions(this.maker, this.rkey).catch((error) => { if (error instanceof FormNotFoundError) return undefined; throw error; }) : undefined,
       this.mine || !this.maker ? undefined : spaces.getReview(this.maker, this.rkey),
     ]);
-    this.live = live;
-    this.review = review;
+    if (live.status === 'fulfilled') this.live = live.value;
+    if (review.status === 'fulfilled') this.review = review.value;
   }
 
   get canRead() { return this.mine || Boolean(this.review); }
@@ -94,6 +96,7 @@ export class SharedForm {
   // The first time it's sent: makes its link.
   send(form: Form) {
     return this.inTurn(async () => {
+      await this.latest();
       const now = new Date().toISOString();
       const questions = this.questions(form, now);
       await this.personal.formSpaces().publish(this.rkey, questions);
@@ -105,6 +108,7 @@ export class SharedForm {
   // Gives the people answering it the form as it is now.
   update(form: Form) {
     return this.inTurn(async () => {
+      await this.latest();
       const settings = settingsFrom(form.settings);
       const was = settingsFrom(this.live?.settings);
       // It closes now, whenever that was decided, by the server's clock: what
@@ -156,6 +160,7 @@ export class SharedForm {
     return this.inTurn(async () => {
       const spaces = this.personal.formSpaces();
       if (did === this.maker) return;
+      await this.latest();
       await spaces.openResponses(this.rkey);
       await this.keep({ reviewers: [...new Set([...this.reviewers, did])] });
       try {
@@ -170,17 +175,20 @@ export class SharedForm {
   }
   removeReviewer(did: string) { return this.inTurn(() => this.drop(did)); }
   private async drop(did: string) {
+    await this.latest();
     if (!this.reviewers.includes(did)) return;
     await this.personal.formSpaces().removeReader(this.rkey, did);
     await this.keep({ reviewers: this.reviewers.filter((other) => other !== did) });
     await this.tellReaders();
   }
-  // Another tab of yours can have sent or updated it since this one was opened.
+  // First in everything its maker does: another tab or device of theirs can have
+  // sent or updated it since, or changed who reviews it. What people answering
+  // are told has to be true whichever one it comes from.
   private async latest() {
+    this.own = await this.personal.getOwnForm(this.rkey) ?? this.own;
     if (this.live || this.own?.published === true) this.live = await this.personal.formSpaces().getQuestions(this.maker, this.rkey);
   }
   private async tellReaders() {
-    await this.latest();
     if (!this.live) return;
     const { readers: _readers, ...rest } = this.live;
     const { length } = this.reviewers;

@@ -351,7 +351,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     if (!loaded || shut()) return;
     version += 1;
     showFill();
-    setStatus('Unsaved changes');
+    setStatus(live && !live.connected ? OFFLINE : 'Unsaved changes');
     sendChanges();
     keepBackup();
     updateSoon();
@@ -429,6 +429,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       throw error;
     }
   };
+  const OFFLINE = 'Not connected. Your changes are sent once you\'re back online.';
   const savedText = () => (state.published && !group ? 'Saved · Live' : 'Saved');
   const savedNow = () => {
     if (unsaved()) { setStatus('Unsaved changes'); return; }
@@ -589,7 +590,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     if (behind) {
       behind = false;
       side.edit(contentsOf(merge(seen!, treeOf(contentsNow()), side.form)));
-      takeOn(side.contents);
+      takeIn();
     } else side.edit(contentsNow());
     seen = side.form;
     live!.changed();
@@ -638,7 +639,6 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   };
   // Puts the form on screen in step with this one, around whoever is typing.
   const takeOn = (next: LiveContents) => {
-    for (const cid of blobsOf(next).keys()) files.add(cid);
     const near = state.items[focusIndex]?.id;
     const had = new Map(state.items.map((item) => [item.id, item]));
     const changed = new Set<string>();
@@ -671,6 +671,12 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     results?.refreshHeader();
     updateSoon();
     pointers?.place();
+  };
+
+  // What everyone has, with pictures that are there for all of them.
+  const takeIn = () => {
+    for (const cid of blobsOf(side!.contents).keys()) files.add(cid);
+    takeOn(side!.contents);
   };
 
   // --- Title, description ---
@@ -1348,7 +1354,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
           reviewing: form.mine ? undefined : { maker: form.maker, name: makerName },
           state: () => {
             const answered = form.answered();
-            return { items: itemsFrom(answered.items), published: Boolean(form.live), hidden: form.hidden, sheet: form.sheet, settings: settingsFrom(answered.settings), title: String(answered.title ?? state.title), folder: state.folder };
+            // What's live can't be read just now: as the form is here, then.
+            return { items: form.live ? itemsFrom(answered.items) : state.items, published: Boolean(form.live) || form.sent, hidden: form.hidden, sheet: form.sheet, settings: settingsFrom(answered.settings), title: String(answered.title ?? state.title), folder: state.folder };
           },
           record: () => ({ ...form.answered(), ...(state.folder ? { folder: state.folder } : {}) }),
           setHidden: (hidden) => { form.setHidden(hidden).catch((error) => setStatus(`Not saved: ${errorMessage(error)}`)); },
@@ -1943,7 +1950,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     };
 
     session.attach({
-      show: () => { if (busy.size) { behind = true; return; } takeOn(side!.contents); seen = side!.form; },
+      show: () => { if (busy.size) { behind = true; return; } takeIn(); seen = side!.form; },
       selected: () => pointers!.mine(),
       save: () => { if (session.unsaved) saveQuietly(); },
       saved: (_at, mine) => {
@@ -1958,7 +1965,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       connection: (up) => {
         faces.classList.toggle('is-away', !up);
         if (!up) pointers!.keep([]);
-        setStatus(up ? 'Connected again' : 'Not connected. Your changes are sent once you\'re back online.');
+        setStatus(up ? 'Connected again' : OFFLINE);
       },
       stopping: () => {
         // What's being typed or moved goes in first.

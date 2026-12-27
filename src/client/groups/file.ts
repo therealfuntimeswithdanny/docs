@@ -236,6 +236,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
   }
 
   // --- Reading ---
+  if (kind === 'form') window.document.body.classList.add('is-form');
   const note = el('span', {});
   const action = el('span', {});
   const title = el('h1', kind === 'sheet' ? {} : { class: 'visually-hidden' });

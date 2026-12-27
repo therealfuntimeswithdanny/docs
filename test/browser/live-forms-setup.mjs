@@ -28,3 +28,10 @@ export const pointsAt = (page, did) => page.evaluate((who) => {
   }
   return { item: undefined };
 }, did);
+// A picture chosen for an image block, and whether it can be seen.
+export const png = (n = 0) => Buffer.concat([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), Buffer.from([n])]);
+export const addPicture = async (page, n = 0) => {
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-add="image"]')]);
+  await chooser.setFiles({ name: 'map.png', mimeType: 'image/png', buffer: png(n) });
+};
+export const seesPicture = (page, within) => page.evaluate((selector) => [...document.querySelectorAll(`${selector} img`)].some((img) => img.complete && img.naturalWidth > 0), within);

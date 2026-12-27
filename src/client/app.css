@@ -431,7 +431,6 @@ body.is-editor { --doc-bar-h: 58px; --doc-tools-h: 46px; --doc-top: calc(var(--d
 .doc-menu__item > i:first-child { color: var(--muted); font-size: 13px; text-align: center; }
 .doc-menu__item:hover:not(:disabled), .doc-menu__item:focus-visible { background: var(--paper-deep); outline: none; }
 .doc-menu__item:disabled { cursor: default; opacity: .4; }
-.doc-menu__item[aria-checked="true"]::after { color: var(--accent); content: '\\f00c'; font: 900 11px 'Font Awesome 6 Free'; }
 .doc-menu__shortcut { color: var(--muted); font: 12px 'Source Sans 3', sans-serif; }
 .doc-menu__separator { border-top: 1px solid var(--line); margin: 5px 0; }
 .doc-table-picker { background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); box-shadow: 0 12px 32px rgba(0, 0, 0, .5); padding: 10px; position: fixed; z-index: 500; }
@@ -1219,6 +1218,8 @@ body.is-previewing { overflow: hidden; }
 
 @media (max-width: 640px) {
   body.is-form { --doc-bar-h: 64px; }
+  /* Also in the File menu. */
+  .doc-bar [data-form-people] { display: none; }
   .form-card { padding: 18px 16px; }
   .form-fill__required-note { margin: 14px -16px 0; padding: 10px 16px 0; }
   .form-subtabs { margin: 8px -16px 0; }

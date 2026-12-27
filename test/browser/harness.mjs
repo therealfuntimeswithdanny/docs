@@ -101,7 +101,8 @@ const QUESTIONS = 'cc.coffeencode.drive.formQuestions';
 const formOf = (space) => String(space ?? '').split('/').pop();
 // A form's answers can be read by the account that made it, and by the members
 // it added to their space, in db.members: its reviewers. What it tells those
-// is kept by the form's key.
+// is kept by the form's key. Nothing says what a host calls turning someone
+// away, so this one has words of its own.
 const RESPONSES = 'cc.coffeencode.drive.formResponseSpace', REVIEW = 'cc.coffeencode.drive.formReview';
 const spaceOwner = (space) => String(space ?? '').split('/')[1];
 export const db = { blobs: undefined, space: new Map(), questions: new Map(), repo: new Map(), fail: new Set(), uploads: 0, log: [], sent: [], blobGone: false, group: new Map(), members: new Map(), uploadedBy: new Map() };
@@ -202,7 +203,7 @@ const xrpc = (as, nsid, q, body, raw, type) => {
       return [200, { token: `delegated|${as}` }];
     case 'com.atproto.space.authorizeSpaceSync': {
       const who = String(body.delegationToken).split('|')[1];
-      if (body.space.includes(RESPONSES) && who !== spaceOwner(body.space) && !db.members.get(body.space)?.get(who)?.read) return [403, { error: 'NotAuthorized', message: 'not a reader' }];
+      if (body.space.includes(RESPONSES) && who !== spaceOwner(body.space) && !db.members.get(body.space)?.get(who)?.read) return [403, { error: 'NoSuchReader', message: 'ask whoever made it' }];
       const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
       const iat = Math.floor(Date.now() / 1000);
       const claims = { iss: spaceOwner(body.space), sub: body.space, cnf: { kid: body.credentialKey }, iat, exp: iat + 600, jti: 'x' };
@@ -231,6 +232,7 @@ const xrpc = (as, nsid, q, body, raw, type) => {
     }
     case 'com.atproto.space.putRecord':
       if (c === REVIEW) { db.space.set(key(as, c, formOf(space)), body.record); return [200, { uri, cid: CID }]; }
+      if (c === QUESTIONS && db.blobs && blobsIn(body.record).some((cid) => db.uploadedBy.has(cid) && !db.uploadedBy.get(cid).has(as))) return [400, { error: 'InvalidRequest', message: 'Could not find blob' }];
       if (!putWithBlobs(db.space, key(as, c, r), body.record)) return [400, { error: 'InvalidRequest', message: 'Could not find blob' }];
       if (c === QUESTIONS) putWithBlobs(db.questions, formOf(body.space), body.record);
       return [200, { uri, cid: CID }];
@@ -268,7 +270,7 @@ const xrpc = (as, nsid, q, body, raw, type) => {
   }
 };
 // In a group's space an account has only the files it uploaded.
-const holds = (params, as) => !db.blobs || !String(params.get('space')).includes('groupSpace') || Boolean(db.uploadedBy.get(params.get('cid'))?.has(params.get('repo') ?? as));
+const holds = (params, as) => !db.blobs || !(String(params.get('space')).includes('groupSpace') || (String(params.get('space')).includes('drive.formSpace') && db.uploadedBy.has(params.get('cid')))) || Boolean(db.uploadedBy.get(params.get('cid'))?.has(params.get('repo') ?? as));
 const kemKeys = new Map([ALICE, BOB, CAROL].map((did) => [did, P256Keypair.create()]));
 const didDocument = async (did) => {
   const key = await kemKeys.get(did);

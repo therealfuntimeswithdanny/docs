@@ -14,7 +14,8 @@ type Stored = Record<string, unknown>;
 
 export async function openForm(personal: DocsStore, rkey: string, place: Place, group: Group, record: Stored | undefined): Promise<SharedForm> {
   const form = await SharedForm.open(personal, rkey, place, record);
-  await form.load(record?.published === true);
+  // Sent, even if the copy everyone has doesn't say so yet.
+  await form.load(record?.published === true || form.sent);
   // Whoever made the group decides who's in it, and can't take someone's access
   // to the answers of a form that isn't theirs. So its maker's page does.
   for (const did of form.mine ? form.reviewers : []) {

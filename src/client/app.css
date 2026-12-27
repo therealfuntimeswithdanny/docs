@@ -1807,3 +1807,18 @@ button.home__tab { background: none; border-width: 0 0 3px; border-style: solid;
 .group-file__banner > span:first-of-type { flex: 1; min-width: 200px; }
 .group-file__sheet { display: flex; flex-direction: column; height: 65vh; }
 .group-file__sheet .sheet-viewer__grid { flex: 1; min-height: 0; overflow: auto; }
+
+/* Editing a group's document together (live/presence.ts). */
+.live-people { align-items: center; display: inline-flex; flex: none; margin-right: 4px; padding-left: 6px; }
+.live-people[hidden] { display: none; }
+.live-people.is-away { opacity: .35; }
+.live-face { align-items: center; background: var(--live, var(--muted)); border: 2px solid var(--live, var(--muted)); border-radius: 50%; box-shadow: 0 0 0 2px var(--paper); color: #fff; display: inline-flex; font: 700 12px var(--ui-font); height: 28px; justify-content: center; margin-left: -6px; overflow: hidden; width: 28px; }
+.live-face img { height: 100%; object-fit: cover; width: 100%; }
+.live-face--more { background: var(--paper-deep); border-color: var(--line); color: var(--ink); font-size: 11px; }
+.live-cursor { border-left: 2px solid var(--live); margin-left: -1px; margin-right: -1px; pointer-events: none; position: relative; }
+.live-cursor__name { animation: live-name 2.5s forwards; background: var(--live); border-radius: 3px 3px 3px 0; bottom: 100%; color: #fff; font: 600 11px/1.5 var(--ui-font); left: -2px; padding: 0 5px; position: absolute; user-select: none; white-space: nowrap; z-index: 5; }
+.live-selection { background: color-mix(in srgb, var(--live) 24%, transparent); }
+@keyframes live-name { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+.live-ended { align-items: center; background: var(--paper); border: 1px solid var(--accent); border-radius: var(--radius-lg); box-shadow: 0 6px 24px rgb(0 0 0 / 18%); display: flex; flex-wrap: wrap; font: 14px var(--ui-font); gap: 10px; left: 50%; max-width: min(680px, calc(100vw - 24px)); padding: 12px 16px; position: fixed; top: calc(var(--doc-bar-h) + 56px); transform: translateX(-50%); width: max-content; z-index: 320; }
+.live-ended > span { flex: 1 1 260px; }
+@media print { .live-cursor, .live-ended, .live-people { display: none; } .live-selection { background: none; } }

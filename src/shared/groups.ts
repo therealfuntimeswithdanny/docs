@@ -1,3 +1,5 @@
+import { type LiveKey, liveKeysFrom } from './live.ts';
+
 // Groups: files a few people work on together. A group is a memberspace on its
 // creator's account. Everyone writes to their own repo in it, so a file can
 // have a copy in several repos: the newest one is the file. This module holds
@@ -6,12 +8,14 @@
 export const GROUP_COLLECTION = 'cc.coffeencode.drive.group';
 export const LOCK_COLLECTION = 'cc.coffeencode.drive.groupLock';
 export const TOMBSTONE_COLLECTION = 'cc.coffeencode.drive.groupTombstone';
+export const UPLOAD_COLLECTION = 'cc.coffeencode.drive.groupUpload';
 export const GROUP_REF_COLLECTION = 'cc.coffeencode.drive.groupRef';
 export const MAX_MEMBERS = 100;
 
 export type Role = 'editor' | 'viewer';
 export type Member = { did: string; role: Role };
-export type Group = { name: string; members: Member[]; createdAt: string };
+// `live`: the keys for editing documents together, if its creator has that.
+export type Group = { name: string; members: Member[]; createdAt: string; live?: { keys: LiveKey[] } };
 
 export const GROUPS_PATH = '/app/groups';
 export const GROUPS_ROUTE = /^\/app\/groups\/?$/;
@@ -27,7 +31,9 @@ const time = (value: unknown) => Date.parse(text(value)) || 0;
 
 export function groupFrom(value: unknown): Group {
   const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const keys = liveKeysFrom(raw.live);
   return {
+    ...(keys.length ? { live: { keys } } : {}),
     name: text(raw.name).trim() || 'Untitled group',
     members: list(raw.members).flatMap((m) => (text(m?.did).startsWith('did:') ? [{ did: text(m.did), role: m.role === 'editor' ? 'editor' as const : 'viewer' as const }] : [])),
     createdAt: text(raw.createdAt),
@@ -71,10 +77,16 @@ export function mergeRecords(group: Group, owner: string, records: RepoRecord[],
 export const LOCK_MS = 90_000;
 export const LOCK_RENEW_MS = 25_000;
 
+const heldLocks = (group: Group, owner: string, locks: RepoRecord[], now: number) =>
+  locks.filter((lock) => canEdit(roleOf(group, owner, lock.repo)) && time(lock.value.until) > now);
+// Who has a file to themselves, so it can't be edited together now. A lock held
+// for a live session doesn't count.
+export const soloEditor = (group: Group, owner: string, locks: RepoRecord[], me: string, now: number): string | undefined =>
+  heldLocks(group, owner, locks, now).find((lock) => !text(lock.value.live) && lock.repo !== me)?.repo;
+
 // Who is editing a file now: of the unexpired locks, the one taken first.
 export function lockHolder(group: Group, owner: string, locks: RepoRecord[], now: number): RepoRecord | undefined {
-  return locks
-    .filter((lock) => canEdit(roleOf(group, owner, lock.repo)) && time(lock.value.until) > now)
+  return heldLocks(group, owner, locks, now)
     .sort((a, b) => time(a.value.since) - time(b.value.since) || (a.repo < b.repo ? -1 : 1))[0];
 }
 

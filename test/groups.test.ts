@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blobsIn, groupFrom, lockHolder, mergeRecords, type RepoRecord, roleOf } from '../src/shared/groups.ts';
+import { blobsIn, groupFrom, lockHolder, mergeRecords, type RepoRecord, roleOf, soloEditor } from '../src/shared/groups.ts';
+import { newKey } from '../src/shared/live.ts';
 
 const OWNER = 'did:plc:owner', ED = 'did:plc:ed', VIEW = 'did:plc:view';
 const DOC = 'cc.coffeencode.docs.document';
@@ -44,4 +45,23 @@ test('the lock belongs to whoever took it first and hasn\'t let it lapse', () =>
 test('finds every file a record uses', () => {
   const blob = (cid: string) => ({ $type: 'blob', ref: { $link: cid }, mimeType: 'image/png' });
   assert.deepEqual([...blobsIn({ a: [blob('one')], b: { c: blob('two') }, d: blob('one') }).keys()], ['one', 'two']);
+});
+
+test('a group keeps its live editing keys when its people change', () => {
+  const keys = [newKey(), newKey()];
+  const read = groupFrom({ name: 'Crew', members: [], live: { keys } });
+  // As GroupSpace.putMember writes it back.
+  assert.deepEqual(groupFrom({ ...read, members: [{ did: ED, role: 'editor' }] }).live, { keys });
+  assert.equal('live' in group, false);
+});
+
+test('a lock held for people editing together doesn\'t make the file one person\'s', () => {
+  const lock = (repo: string, live?: string): RepoRecord => ({ repo, rkey: 'a', value: { since: at(1), until: at(9), live } });
+  const now = Date.parse(at(5));
+  assert.equal(soloEditor(group, OWNER, [lock(ED, 'session')], OWNER, now), undefined);
+  assert.equal(soloEditor(group, OWNER, [lock(ED)], OWNER, now), ED);
+  assert.equal(soloEditor(group, OWNER, [lock(ED)], ED, now), undefined);
+  assert.equal(soloEditor(group, OWNER, [lock(ED)], OWNER, Date.parse(at(9)) + 1), undefined);
+  // But someone editing alone still sees that the file is taken.
+  assert.equal(lockHolder(group, OWNER, [lock(ED, 'session')], now)?.repo, ED);
 });

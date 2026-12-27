@@ -1,3 +1,5 @@
+import type { Together } from '../live/open.ts';
+
 // What an editor leaves out while it has a group's file open: public links,
 // comments, folders, tags and copies are all about your own files.
 export type GroupFile = {
@@ -9,6 +11,8 @@ export type GroupFile = {
   saveWith: (save: () => Promise<void>) => void;
   // Saves a record as a new file of your own, outside the group.
   saveMine: (record: Record<string, unknown>) => Promise<string>;
+  // Set when the document is edited together with others (documents only).
+  live?: Together;
 };
 
 export const GROUP_HIDDEN_ACTIONS = ['share', 'moveToFolder', 'tags', 'comments', 'makeCopy'];

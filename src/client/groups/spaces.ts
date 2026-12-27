@@ -3,7 +3,7 @@ import { memberspace, MemberspacePolicyManager, SpaceClient, SpaceManager } from
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import * as groupSpace from '../lexicons/cc/coffeencode/drive/groupSpace.ts';
 import { plainRecord } from '../plainRecord.ts';
-import { canEdit, GROUP_COLLECTION, type Group, groupFrom, LOCK_COLLECTION, LOCK_MS, lockHolder, mergeRecords, type RepoRecord, roleOf, writtenAt, TOMBSTONE_COLLECTION } from '../../shared/groups.ts';
+import { canEdit, GROUP_COLLECTION, type Group, groupFrom, LOCK_COLLECTION, LOCK_MS, lockHolder, mergeRecords, type RepoRecord, roleOf, soloEditor, writtenAt, TOMBSTONE_COLLECTION } from '../../shared/groups.ts';
 
 // One group's space, at:space/{creator}/cc.coffeencode.drive.groupSpace/{key},
 // as the signed-in person sees it. Records are read from every repo in the
@@ -196,8 +196,15 @@ export class GroupSpace {
     return lockHolder(group, this.owner, locks.filter((lock) => lock.rkey === rkey), Date.now())?.repo;
   }
 
-  async writeLock(rkey: string, since: string) {
-    await this.put(LOCK_COLLECTION, rkey, { since, until: new Date(Date.now() + LOCK_MS).toISOString() });
+  // Whoever is editing it alone, other than you.
+  async soloEditor(rkey: string): Promise<string | undefined> {
+    const [group, locks] = await Promise.all([this.group(), this.readAll(LOCK_COLLECTION)]);
+    return soloEditor(group, this.owner, locks.filter((lock) => lock.rkey === rkey), this.me, Date.now());
+  }
+
+  // `live` is the session, when it's for people editing together.
+  async writeLock(rkey: string, since: string, live?: string) {
+    await this.put(LOCK_COLLECTION, rkey, { since, until: new Date(Date.now() + LOCK_MS).toISOString(), ...(live ? { live } : {}) });
   }
 
   // Sent so that it still goes when the page is closing.

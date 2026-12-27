@@ -15,7 +15,10 @@ import { cidForLex } from '@atproto/lex-cbor';
 import { jsonToLex } from '@atproto/lex-json';
 import { createRecordMacHeaders, decapsulate, parseMacRequest, RECORD_MAC_PROFILE } from '@atproto/space';
 import { PAGES, pageAsset, pageFor } from '../../src/shared/pages.ts';
+import { connect } from 'node:net';
+import { LIVE_METHOD } from '../../src/shared/live.ts';
 import { themeCssPlugin } from '../../scripts/theme-css.mjs';
+import { shorten, startWorker } from '../liveWorker.mjs';
 const HERE = import.meta.dirname,
   ROOT = join(HERE, '../..');
 const WORK = join(HERE, '.out'),
@@ -54,6 +57,8 @@ await build({
       },
     },
     themeCssPlugin(`${ROOT}/src/client/app.css`),
+    // Waits in live editing, cut short for a test that sets them (live.mjs).
+    ...(process.env.LIVE_TIMES ? [shorten(JSON.parse(process.env.LIVE_TIMES))] : []),
   ],
 });
 export const ALICE = 'did:plc:alicealicealicealicealic',
@@ -259,6 +264,27 @@ const proved = async (url, accept, out) => {
   const { headers } = createRecordMacHeaders(uri, cid, { ...request, sharedSecret });
   return { headers: { ...headers, 'access-control-expose-headers': Object.keys(headers).join(', ') }, body: { ...out, uri, cid: cid.toString() } };
 };
+// Live editing runs the real Worker, for tests that ask for it. Its WebSockets
+// pass through here, where they can be cut.
+export const live = { worker: undefined, sockets: new Set(), down: false };
+export async function startLive(admin) {
+  live.worker = await startWorker({ admin, dids: [ALICE, BOB, CAROL], times: JSON.parse(process.env.LIVE_TIMES || '{}') });
+}
+const passOn = (req, socket, head) => {
+  const to = new URL(live.worker?.url ?? 'http://127.0.0.1:1');
+  if (!live.worker || live.down) { socket.destroy(); return; }
+  const upstream = connect(Number(to.port), to.hostname, () => {
+    const headers = req.rawHeaders.reduce((out, part, i, all) => (i % 2 ? out : `${out}${part}: ${part.toLowerCase() === 'host' ? to.host : all[i + 1]}\r\n`), '');
+    upstream.write(`GET ${req.url} HTTP/1.1\r\n${headers}\r\n`);
+    if (head.length) upstream.write(head);
+    socket.pipe(upstream).pipe(socket);
+  });
+  // The token says whose it is.
+  const who = JSON.parse(Buffer.from(String(req.headers['sec-websocket-protocol']).split(',')[1].split('.')[1], 'base64url')).iss;
+  const pair = { who, cut: () => { socket.destroy(); upstream.destroy(); } };
+  live.sockets.add(pair);
+  for (const s of [socket, upstream]) s.on('error', pair.cut).on('close', () => { pair.cut(); live.sockets.delete(pair); });
+};
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -283,9 +309,22 @@ const server = createServer(async (req, res) => {
     } catch {}
     const slow = db.slow?.[`${nsid} ${url.searchParams.get('collection') || body?.collection || ''}`];
     if (slow) await new Promise((r) => setTimeout(r, slow));
+    if (live.worker && nsid.endsWith('getServiceAuth') && url.searchParams.get('lxm') === LIVE_METHOD) {
+      const refused = db.fail.has('liveEditing');
+      res.writeHead(refused ? 403 : 200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(refused ? { error: 'InsufficientScope', message: 'missing scope' } : { token: await live.worker.token(req.headers['x-as']) }));
+      return;
+    }
     const [status, out] = xrpc(req.headers['x-as'], nsid, url.searchParams, body, raw, req.headers['content-type']);
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(out));
+    return;
+  }
+  if (url.pathname.startsWith('/api/live')) {
+    if (!live.worker || live.down) { res.writeHead(503).end('{}'); return; }
+    const answer = await fetch(new URL(req.url, live.worker.url), { method: req.method, headers: { authorization: req.headers.authorization ?? '' }, ...(raw.length ? { body: raw } : {}) });
+    res.writeHead(answer.status, { 'content-type': 'application/json' });
+    res.end(await answer.text());
     return;
   }
   // The Worker's log of responses to forms that hide their scores, in db.sent.
@@ -319,6 +358,7 @@ const server = createServer(async (req, res) => {
   }
   res.writeHead(404).end();
 });
+server.on('upgrade', passOn);
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 export const origin = `http://127.0.0.1:${server.address().port}`;
 export const browser = await chromium.launch();

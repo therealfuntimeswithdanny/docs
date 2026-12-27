@@ -31,7 +31,9 @@ export class EditLock {
       return now;
     }
     this.timer = window.setInterval(() => { void this.renew().catch(() => { /* the next save checks again */ }); }, LOCK_RENEW_MS);
-    this.letGoOnLeaving();
+    // The timer keeps going, so if the page stays after all (a link that opened
+    // nothing, a "leave site?" answered no) the lock is taken again.
+    letGoOnLeaving(() => this.save?.(), () => this.release());
     return undefined;
   }
 
@@ -62,33 +64,31 @@ export class EditLock {
     if (this.lostTo) throw new GroupError('Someone else started editing this while you were away, so your latest changes weren\'t saved. Copy them, then reload.');
   }
 
-  // The timer keeps going, so if the page stays after all (a link that opened
-  // nothing, a "leave site?" answered no) the lock is taken again.
   private async release() {
     if (!this.lostTo) await this.space.releaseLock(this.rkey).catch(() => { /* it lapses */ });
   }
+}
 
-  private async leave(href: string) {
+// Saves, then lets go of the file, when the page is left. Following a link
+// leaves time for both.
+export function letGoOnLeaving(save: () => Promise<void> | undefined, release: () => Promise<void>) {
+  const leave = async (href: string) => {
     try {
-      await this.save?.();
+      await save();
     } catch {
       if (!window.confirm('Your latest changes aren\'t saved. Leave anyway?')) return;
     }
-    await Promise.race([this.release(), new Promise((resolve) => { window.setTimeout(resolve, 3000); })]);
+    await Promise.race([release(), new Promise((resolve) => { window.setTimeout(resolve, 3000); })]);
     window.location.assign(href);
-  }
-
-  private letGoOnLeaving() {
-    window.addEventListener('pagehide', () => { void this.release(); });
-    // Back from the browser's page cache: start over, as others may have edited.
-    window.addEventListener('pageshow', (event) => { if (event.persisted) window.location.reload(); });
-    // Following a link leaves time to let go first.
-    document.addEventListener('click', (event) => {
-      const link = (event.target as Element).closest?.<HTMLAnchorElement>('a[href]');
-      // Links in the text being written are edited, not followed.
-      if (!link || link.closest('.ProseMirror') || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || link.target || link.origin !== window.location.origin || link.pathname === window.location.pathname) return;
-      event.preventDefault();
-      void this.leave(link.href);
-    });
-  }
+  };
+  window.addEventListener('pagehide', () => { void release(); });
+  // Back from the browser's page cache: start over, as others may have edited.
+  window.addEventListener('pageshow', (event) => { if (event.persisted) window.location.reload(); });
+  document.addEventListener('click', (event) => {
+    const link = (event.target as Element).closest?.<HTMLAnchorElement>('a[href]');
+    // Links in the text being written are edited, not followed.
+    if (!link || link.closest('.ProseMirror') || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || link.target || link.origin !== window.location.origin || link.pathname === window.location.pathname) return;
+    event.preventDefault();
+    void leave(link.href);
+  });
 }

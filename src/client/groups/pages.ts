@@ -4,6 +4,7 @@ import { featureOn } from '../features.ts';
 import { createTid, errorMessage, type DocsStore, type StoredRecord } from '../store.ts';
 import { blobsIn, canEdit, type Group, GROUP_FILE_ROUTE, GROUP_ROUTE, GROUPS_PATH, groupFilePath, type GroupFileKind, groupPath, MAX_MEMBERS, type MyRole, roleOf } from '../../shared/groups.ts';
 import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, type TemplateKind } from '../../shared/templates.ts';
+import { changeKey, forgetLive, prepareLive, tellLive } from '../live/manage.ts';
 import { GroupSpace, wrapGroup } from './spaces.ts';
 import { GroupStore } from './store.ts';
 import { button, el, type GroupPageOptions, icon, wireHeader } from './ui.ts';
@@ -88,6 +89,15 @@ export async function mountGroup(options: GroupPageOptions) {
   document.title = `${group.name} – AT Drive`;
   // Opening the link is how a member gets the group into their own list.
   void store.putGroupRef(key, { owner, key, name: group.name, addedAt: new Date().toISOString() }).catch(() => {});
+  // Editing together, if you have it. Changes to people wait for it.
+  let preparing: Promise<void> = Promise.resolve();
+  if (role === 'owner') preparing = prepareLive(space).catch(() => { /* tried again next time */ });
+  // Tells the live editing server who is in the group once this change is made.
+  const tell = async (change: (members: Group['members']) => Group['members']) => {
+    await preparing;
+    group = await space.group();
+    return tellLive(space, group, change(group.members));
+  };
 
   // Runs one thing at a time, says what went wrong, then redraws.
   let busy = false;
@@ -232,7 +242,7 @@ export async function mountGroup(options: GroupPageOptions) {
       if (did === owner) throw new Error('You\'re already in this group.');
       if (group.members.length >= MAX_MEMBERS) throw new Error(`A group holds ${MAX_MEMBERS} people.`);
       await space.putMember(did, role as 'editor' | 'viewer');
-      group = await space.group();
+      await tell((members) => members);
       await linkDialog('Send them this link. They turn on Groups in Settings, then open it.', `${window.location.origin}${groupPath(owner, key)}`, { title: 'Added' });
     });
   }
@@ -246,16 +256,26 @@ export async function mountGroup(options: GroupPageOptions) {
       member.role === 'owner' ? 'Made this group' : member.role === 'editor' ? 'Editor' : 'Viewer',
       ...(mine && member.role !== 'owner' ? [
         button(member.role === 'editor' ? 'Make viewer' : 'Make editor', () => act('Saving…', async () => {
-          if (member.role === 'editor') await shared.adopt(member.did);
-          await space.putMember(member.did, member.role === 'editor' ? 'viewer' : 'editor');
+          const role = member.role === 'editor' ? 'viewer' : 'editor';
+          // Out of any document they're editing before their copies are taken over.
+          if (role === 'viewer') {
+            await tell((members) => members.map((m) => (m.did === member.did ? { ...m, role } : m)));
+            await shared.adopt(member.did);
+          }
+          await space.putMember(member.did, role);
+          if (role === 'editor') await tell((members) => members);
           group = await space.group();
         })),
         button('Remove', async () => {
           if (!await confirmDialog('They can no longer open the group. What they saved is copied to your account first, so the group keeps it.', { title: 'Remove this person?', confirmLabel: 'Remove', danger: true })) return;
           await act('Removing…', async () => {
+            const without = (members: Group['members']) => members.filter((m) => m.did !== member.did);
+            const told = await tell(without);
             if (member.role === 'editor') await shared.adopt(member.did);
             await space.removeMember(member.did);
+            await changeKey(space);
             group = await space.group();
+            if (!told && !await tell(without)) toast('They\'re removed, but if they have a document open they may still see changes to it. Open this page again in a minute to stop that.');
           });
         }, 'button--danger'),
       ] : []),
@@ -267,7 +287,7 @@ export async function mountGroup(options: GroupPageOptions) {
         mine
           ? button('Delete group', async () => {
             if (!await confirmDialog('Nobody can open the group or its files any more. Copies stay on members\' accounts. This cannot be undone.', { title: `Delete ${group.name}?`, confirmLabel: 'Delete', danger: true })) return;
-            await act('Deleting…', async () => { await space.deleteGroup(); await store.deleteGroupRef(key); window.location.assign(GROUPS_PATH); await new Promise(() => {}); });
+            await act('Deleting…', async () => { await preparing; await forgetLive(space, await space.group()); await space.deleteGroup(); await store.deleteGroupRef(key); window.location.assign(GROUPS_PATH); await new Promise(() => {}); });
           }, 'button--danger')
           : button('Remove from my list', () => act('Leaving…', async () => { await store.deleteGroupRef(key); window.location.assign(GROUPS_PATH); await new Promise(() => {}); })),
       ),

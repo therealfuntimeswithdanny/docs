@@ -16,14 +16,16 @@ export const REMOTE = 'ccLiveRemote';
 export const isRemote = (tr: Transaction) => Boolean(tr.getMeta(REMOTE));
 
 export type Selected = { a: number; h: number };
-type Batch = { client: number; steps: unknown[]; at?: Selected };
+type Batch = { client: number; page?: string; steps: unknown[]; at?: Selected };
 export type DocHost = {
   state: () => EditorState;
   dispatch: (tr: Transaction) => void;
   // Sends a batch, made after `after` others.
   send: (after: number, data: string) => void;
   // Where someone else's cursor is after their change.
-  cursor?: (by: string, client: number, at: Selected) => void;
+  cursor?: (by: string, page: string, at: Selected) => void;
+  // This page's name among those connected.
+  page?: string;
 };
 
 // Selected table cells can't always be followed through a change that leaves
@@ -62,9 +64,11 @@ export class LiveDoc {
   plugin() { return collab({ version: 0, clientID: this.client }); }
   get unsent() { return Boolean(sendableSteps(this.host.state())); }
 
-  // The document at the end of a session's saved snapshot and changes since.
-  static async open(sealer: Sealer, snapshot: { seq: number; data: string }, entries: Entry[]): Promise<{ doc: PMNode; seq: number }> {
-    let doc = PMNode.fromJSON(schema, await sealer.open(bound.snapshot(snapshot.seq), snapshot.data));
+  // The document at the end of a session's snapshot and changes since, and when
+  // the saved copy it began with was saved (null: there was none).
+  static async open(sealer: Sealer, snapshot: { seq: number; data: string }, entries: Entry[]): Promise<{ doc: PMNode; seq: number; at: number | null }> {
+    const { doc: json, at } = await sealer.open<{ doc: unknown; at: number | null }>(bound.snapshot(snapshot.seq), snapshot.data);
+    let doc = PMNode.fromJSON(schema, json);
     let { seq } = snapshot;
     for (const entry of entries) {
       if (entry.seq <= seq) continue;
@@ -77,7 +81,7 @@ export class LiveDoc {
       }
       seq = entry.seq;
     }
-    return { doc, seq };
+    return { doc, seq, at };
   }
 
   // Applies one change from the server: someone else's, or this one's own,
@@ -96,7 +100,7 @@ export class LiveDoc {
     this.maps.push({ seq: entry.seq, maps: steps.map((step) => step.getMap()) });
     if (this.maps.length > KEEP_MAPS) this.maps.shift();
     this.host.dispatch(tr);
-    if (!mine && batch.at) this.host.cursor?.(entry.by, batch.client, this.here(this.seq, batch.at));
+    if (!mine && batch.at && batch.page) this.host.cursor?.(entry.by, batch.page, this.here(this.seq, batch.at));
   }
 
   // Sends what's new here, one batch at a time.
@@ -107,7 +111,7 @@ export class LiveDoc {
     const steps = unsent.steps.slice(0, MAX_STEPS);
     const after = this.seq;
     const { anchor, head } = this.host.state().selection;
-    const batch: Batch = { client: this.client, steps: steps.map((step) => step.toJSON()), ...(steps.length === unsent.steps.length ? { at: { a: anchor, h: head } } : {}) };
+    const batch: Batch = { client: this.client, page: this.host.page, steps: steps.map((step) => step.toJSON()), ...(steps.length === unsent.steps.length ? { at: { a: anchor, h: head } } : {}) };
     this.sending = true;
     let data: string;
     try { data = await this.sealer.seal(bound.steps(after, this.me), batch); } finally { this.sending = false; }
@@ -169,4 +173,14 @@ export function repairFirst(state: EditorState, dispatch: (tr: Transaction) => v
   try { uneven = Boolean(selectedRect(state).map.problems); } catch { /* so uneven that the selection isn't in it */ }
   const tr = uneven ? fixTables(state) : undefined;
   if (tr) dispatch(tr);
+}
+
+// Makes one document into another by changing only the part that differs.
+export function changeTo(tr: Transaction, next: PMNode): Transaction {
+  const from = tr.doc.content.findDiffStart(next.content);
+  const ends = tr.doc.content.findDiffEnd(next.content);
+  if (from === null || !ends) return tr;
+  // The same text at both ends of the difference is only counted once.
+  const shared = Math.max(0, from - Math.min(ends.a, ends.b));
+  return tr.replace(from, ends.a + shared, next.slice(from, ends.b + shared));
 }

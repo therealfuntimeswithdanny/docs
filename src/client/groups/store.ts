@@ -22,11 +22,16 @@ export class GroupStore extends DocsStore {
   private mine = new Set<string>();
   // The file open in an editor here, and `check`, which throws once it's no
   // longer yours to save.
-  editing: { collection: string; rkey: string; check: () => Promise<void> } | undefined;
+  // `before` runs just before it's written, with the time it will have, and can
+  // stop it; `after` once it's stored.
+  editing: { collection: string; rkey: string; check: () => Promise<void>; before?: (at: number) => Promise<void>; after?: (at: number) => void } | undefined;
   // Called after each save of the file being edited.
   saved: (() => void) | undefined;
   // The copy the editor's changes are made on: null for a new file.
   private opened: { at: number; stamp: string } | null | undefined;
+  // The times of other copies whose changes are in the editor too: saved by
+  // someone editing with you (live/session.ts fills it).
+  shared: ReadonlySet<number> = new Set();
 
   constructor(session: OAuthSession, readonly group: GroupSpace) { super(session); }
 
@@ -66,19 +71,21 @@ export class GroupStore extends DocsStore {
         // By when it was saved, not whose copy it is: when someone leaves, the
         // creator's account takes over their copies as they are.
         const seen = this.opened;
+        const latest = Math.max(seen?.at ?? 0, ...this.shared);
         const changed = current
-          ? current.repo !== this.did && seen?.at !== writtenAt(current.value)
-          : Boolean(seen) && deletedAt >= seen!.at;
+          ? current.repo !== this.did && seen?.at !== writtenAt(current.value) && !this.shared.has(writtenAt(current.value))
+          : latest > 0 && deletedAt >= latest;
         if (changed) throw new Error(CHANGED);
       }
       // The newest copy wins, by clocks that may not agree: never go backwards.
       const asked = FILES.has(collection) ? Date.parse(String(record.updatedAt)) || Date.now() : Date.now();
-      const at = Math.max(asked, current ? writtenAt(current.value) + 1 : 0, deletedAt + 1);
+      const at = Math.max(asked, current ? writtenAt(current.value) + 1 : 0, deletedAt + 1, ...(this.isEditing(collection, rkey) ? [...this.shared].map((t) => t + 1) : []));
       written = { ...record, updatedAt: new Date(at).toISOString() };
     }
     await this.keepBlobs(written);
+    if (this.isEditing(collection, rkey)) await this.editing!.before?.(writtenAt(written));
     await this.group.put(collection, rkey, written);
-    if (this.isEditing(collection, rkey)) { this.remember(written); this.saved?.(); }
+    if (this.isEditing(collection, rkey)) { this.remember(written); this.editing!.after?.(writtenAt(written)); this.saved?.(); }
   }
   protected override async remove(collection: string, rkey: string) {
     if (PERSONAL.has(collection)) return super.remove(collection, rkey);
@@ -126,6 +133,8 @@ export class GroupStore extends DocsStore {
         .then((found) => found && URL.createObjectURL(new Blob([found.bytes as BlobPart], { type: found.type })))
         .catch(() => undefined);
       this.blobUrls.set(cid, pending);
+      // Not there yet, perhaps: someone may be adding it right now.
+      void pending.then((url) => { if (!url) this.blobUrls.delete(cid); });
     }
     return pending;
   }

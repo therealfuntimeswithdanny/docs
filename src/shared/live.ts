@@ -25,6 +25,8 @@ export const LIVE_ADMIN_API = '/api/live-admin';
 export const MAX_DATA = 1_500_000;
 export const PING = 'ping', PONG = 'pong';
 export const PING_MS = 25_000;
+// How often whoever saves does, while there are changes.
+export const AUTOSAVE_MS = 15_000;
 // How long an unsaved change waits before someone else may take over saving.
 export const CLAIM_MS = 45_000;
 // Kept after the last editor leaves: a while in case they come straight back,

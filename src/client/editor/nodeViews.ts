@@ -12,6 +12,8 @@ import { isEmbedService, postUrl, SERVICES, socialEmbedFrom } from '../../shared
 
 export type EditorContext = {
   uploads: UploadRegistry;
+  // Others may be editing too, and adding files this page doesn't have yet.
+  together: boolean;
   blobUrl: (blob: unknown) => Promise<string | undefined>;
   pickFile: (accept: string) => Promise<File | undefined>;
   startImageUpload: (file: File, pos?: number) => void;
@@ -202,6 +204,16 @@ class AtomView implements NodeView {
   ignoreMutation() { return true; }
 }
 
+// Someone else is adding a file: it shows here once it's on their account. If
+// they left before that, anyone can take the empty space out.
+function showTheirUpload(overlay: HTMLElement, what: string, remove: () => void) {
+  const button = el('button', 'auth-signout', 'Remove');
+  button.type = 'button';
+  button.addEventListener('click', remove);
+  overlay.hidden = false;
+  overlay.append(icon('fa-solid fa-spinner fa-spin'), el('span', undefined, ` Someone is adding ${what}…`), button);
+}
+
 class ImageView extends AtomView {
   declare private figure: HTMLElement;
   declare private img: HTMLImageElement;
@@ -245,7 +257,8 @@ class ImageView extends AtomView {
     this.overlay.hidden = true;
     if (width && height) this.img.style.aspectRatio = `${width} / ${height}`;
     else this.img.style.removeProperty('aspect-ratio');
-    const hasImage = Boolean(blob || upload?.objectUrl || remoteSrc);
+    const theirs = this.ctx.together && Boolean(uploadId) && !upload && !blob;
+    const hasImage = Boolean(blob || upload?.objectUrl || remoteSrc || theirs);
     this.empty.hidden = hasImage;
     this.figure.hidden = !hasImage;
     if (upload) {
@@ -270,6 +283,7 @@ class ImageView extends AtomView {
       }
       return;
     }
+    if (theirs) { showTheirUpload(this.overlay, 'an image', () => this.remove()); this.setStatus(''); return; }
     if (remoteSrc && !blob) {
       this.show(`remote:${remoteSrc}`, async () => remoteSrc);
       this.overlay.hidden = false;
@@ -340,7 +354,8 @@ class VideoView extends AtomView {
     delete this.overlay.dataset.tone;
     if (width && height) this.player.style.aspectRatio = `${width} / ${height}`;
     else this.player.style.removeProperty('aspect-ratio');
-    const hasVideo = Boolean(blob || url || upload?.objectUrl);
+    const theirs = this.ctx.together && Boolean(uploadId) && !upload && !blob;
+    const hasVideo = Boolean(blob || url || upload?.objectUrl || theirs);
     this.empty.hidden = hasVideo;
     this.figure.hidden = !hasVideo;
     if (upload) {
@@ -365,6 +380,7 @@ class VideoView extends AtomView {
       }
       return;
     }
+    if (theirs) { showTheirUpload(this.overlay, 'a video', () => this.remove()); this.setStatus(''); return; }
     if (blob) {
       const cid = (blob as { ref?: { $link?: string } }).ref?.$link || JSON.stringify(blob);
       this.setStatus('');

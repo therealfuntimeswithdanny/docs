@@ -43,7 +43,8 @@ class Person {
       state: () => this.state,
       dispatch: (tr) => this.apply(tr),
       send: (after, data) => server.take(this, after, data),
-      cursor: (by, _client, at) => this.cursors.set(by, at),
+      page: `page-${did}`,
+      cursor: (by, page, at) => { assert.equal(page, `page-${by}`); this.cursors.set(by, at); },
     }, seq);
     this.state = EditorState.create({ doc, plugins: [history(), this.live.plugin(), liveTableEditing(() => server.people[0] === this)] });
     server.people.push(this);
@@ -119,7 +120,7 @@ test('joining later starts from the snapshot and what came after', async () => {
   const a = new Person('did:plc:a', key, server), b = new Person('did:plc:b', key, server);
   a.type('One ', 7);
   await settle(server);
-  const snapshot = { seq: a.live.seq, data: await key.seal(bound.snapshot(a.live.seq), a.state.doc.toJSON()) };
+  const snapshot = { seq: a.live.seq, data: await key.seal(bound.snapshot(a.live.seq), { doc: a.state.doc.toJSON(), at: null }) };
   b.type('Two ', 7);
   a.type('Three ', 1);
   await settle(server);

@@ -52,6 +52,9 @@ a { color: var(--accent); }
 
 .landing__showcase { align-items: center; display: grid; gap: 56px; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); margin: 0 0 96px; }
 .landing__showcase--flip .landing__showcase-text { order: 2; }
+/* For a video with more in it than half the page can show. */
+.landing__showcase--wide { gap: 32px; grid-template-columns: minmax(0, 1fr); }
+.landing__showcase--wide .landing__showcase-text { max-width: 720px; }
 .landing__kicker { align-items: center; color: var(--accent); display: flex; font-size: 14px; font-weight: 700; gap: 8px; letter-spacing: .06em; margin: 0 0 10px; text-transform: uppercase; }
 .landing__showcase h3 { font: 700 clamp(24px, 2.6vw, 30px)/1.2 var(--heading-font); margin: 0 0 14px; }
 .landing__showcase-text p:not(.landing__kicker) { color: var(--muted); line-height: 1.6; margin: 0; }

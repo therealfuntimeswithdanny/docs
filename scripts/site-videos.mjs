@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { browser, close } from '../test/browser/harness.mjs';
-import { make } from './videos/film.mjs';
+import { make, pace } from './videos/film.mjs';
 
 // Makes the videos on /docs, /forms and /sheets, one for each feature, in light
 // and dark, from the real app. videos/docs.mjs, forms.mjs and sheets.mjs say what
@@ -25,6 +25,7 @@ const later = given.includes('--later');
 const args = given.filter((arg) => arg !== '--later');
 const at = args.indexOf('--stills');
 const stills = at < 0 ? undefined : ['all', 'poster'].includes(args[at + 1]) ? args[at + 1] : args[at + 1].split(',').map(Number);
+pace.rough = Boolean(stills) && stills !== 'poster';
 const picked = (all) => { const some = all.filter((one) => args.includes(one)); return some.length ? some : all; };
 const unknown = args.filter((arg, index) => !(at >= 0 && index >= at) && !['light', 'dark', ...Object.keys(STORIES)].includes(arg));
 if (unknown.length) throw new Error(`Not a video: ${unknown.join(', ')}. There are ${Object.keys(STORIES).join(', ')}.`);

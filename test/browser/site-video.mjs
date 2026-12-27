@@ -169,7 +169,7 @@ for (const { path, count, last, groups } of PAGES) await step(`every video on ${
     const now = await boxes(page);
     const { duration } = now[index];
     const name = all[index].light.split(/[?/]/)[2];
-    const [least, most] = name.startsWith(LONGEST) ? [20, 30] : [10, LONGER.some((one) => name.startsWith(one)) ? 20 : 15];
+    const [least, most] = name.startsWith(LONGEST) ? [30, 47] : [10, LONGER.some((one) => name.startsWith(one)) ? 20 : 15];
     ok(played && duration >= least - 0.1 && duration <= most + 0.1, `${name} plays, ${least} to ${most} seconds`, String(duration));
     ok(now.filter(({ playing }) => playing).length <= 2 && now.slice(index + 2).every(({ loaded }) => !loaded), 'with the ones off screen stopped', JSON.stringify(now.map(({ playing, loaded }) => [playing, loaded])));
   }

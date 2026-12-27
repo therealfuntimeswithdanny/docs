@@ -1,5 +1,5 @@
 // Everything in the videos that isn't AT Docs itself, drawn here: the pictures
-// from the trip, the two people, and the posts and video they embed. Nobody's
+// from the trip, the people, and the posts and video they embed. Nobody's
 // real pictures, names or posts are used, and handles end in .example, which
 // nobody can register.
 
@@ -50,6 +50,7 @@ const dataUrl = (picture) => `data:image/svg+xml,${encodeURIComponent(picture)}`
 
 export const MAYA = { handle: 'maya.example', displayName: 'Maya Reyes', avatar: dataUrl(face('#ffd8a8', '#c98d62', '#3a2620', '#1a73e8', 'long')) };
 export const SAM = { handle: 'sam.example', displayName: 'Sam Okafor', avatar: dataUrl(face('#b9e3d0', '#8a5a3c', '#1f1a18', '#e8710a', 'short')) };
+export const INES = { handle: 'ines.example', displayName: 'Ines Duarte', avatar: dataUrl(face('#f7c6c7', '#d9a07a', '#2b1d18', '#7b2cbf', 'long')) };
 export const WARDEN = { handle: 'northsteps.example', displayName: 'Coast Watch', avatar: dataUrl(svg(96, 96, '<rect width="96" height="96" fill="#1d4a78"/><path d="M42 30h12l6 46H36Z" fill="#fff"/><path d="M39 50h18l1.4 10H37.6Z" fill="#e8504a"/><rect x="38" y="20" width="20" height="12" rx="3" fill="#ffd66b"/><path d="M60 24l26-8v16l-26-4ZM36 24L10 16v16l26-4Z" fill="#ffd66b" opacity=".5"/>')) };
 
 export { dataUrl };

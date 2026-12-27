@@ -1,0 +1,48 @@
+import { type GroupRef, groupRefFrom, sharedDocumentPath } from '../../shared/groups.ts';
+import type { DocsStore } from '../store.ts';
+import { createTid } from '../tid.ts';
+
+// Your list of groups and shared documents. The entry for a document you share
+// is kept under the document's own record key, so its old address finds it.
+
+export const listRefs = async (store: DocsStore): Promise<GroupRef[]> => (await store.listGroupRefs()).map(groupRefFrom).filter((ref) => ref.owner && ref.key);
+
+type Place = { owner: string; key: string; name: string; document?: string };
+
+// Opening something puts it in your list, or brings its name up to date. An
+// entry's key is never taken over by something else: whoever makes a group
+// picks its key, and could pick one you already have.
+export async function remember(store: DocsStore, place: Place): Promise<GroupRef> {
+  const refs = await listRefs(store);
+  const held = refs.find((ref) => ref.owner === place.owner && ref.key === place.key);
+  if (held?.name === place.name && held.document === place.document) return held;
+  const wanted = place.document && place.owner === store.did ? place.document : place.key;
+  const ref: GroupRef = {
+    ...held, ...place,
+    rkey: held?.rkey ?? (refs.some((other) => other.rkey === wanted) ? createTid() : wanted),
+    tags: held?.tags ?? [], addedAt: held?.addedAt || new Date().toISOString(),
+  };
+  await putRef(store, ref);
+  return ref;
+}
+
+export const putRef = (store: DocsStore, { rkey, tags, folder, ...ref }: GroupRef) =>
+  store.putGroupRef(rkey, { ...ref, ...(folder ? { folder } : {}), ...(tags.length ? { tags } : {}) });
+
+// The folder and tags you keep a shared document in. Only yours change.
+export async function fileRef(store: DocsStore, rkey: string, { folder, tags }: { folder?: string; tags: string[] }): Promise<void> {
+  const value = await store.getGroupRef(rkey);
+  if (!value) throw new Error('That document isn\'t in your list any more.');
+  await putRef(store, { ...groupRefFrom({ rkey, value }), folder, tags });
+}
+
+export async function forgetRef(store: DocsStore, owner: string, key: string): Promise<void> {
+  for (const ref of await listRefs(store)) if (ref.owner === owner && ref.key === key) await store.deleteGroupRef(ref.rkey);
+}
+
+// Where one of your own documents went when you shared it.
+export async function movedTo(store: DocsStore, document: string): Promise<string | undefined> {
+  const value = await store.getGroupRef(document);
+  const ref = value && groupRefFrom({ rkey: document, value });
+  return ref?.owner === store.did && ref.document === document && ref.key ? sharedDocumentPath(ref.owner, ref.key) : undefined;
+}

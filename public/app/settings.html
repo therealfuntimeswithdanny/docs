@@ -79,6 +79,22 @@
           <p><button type="button" class="button" data-kit-new><i class="fa-solid fa-plus" aria-hidden="true"></i> New brand kit</button></p>
         </section>
 
+        <section class="settings__section" id="custom-domains" aria-labelledby="settings-domains" data-settings-domains hidden>
+          <h2 id="settings-domains">Custom domains</h2>
+          <p class="settings__hint">Serve shared documents, spreadsheets and forms from your own domain. After adding one, pick it in a file's Share or Send menu. Documents and spreadsheets are read there; forms send people to AT Forms to sign in and answer.</p>
+          <p class="settings__hint" data-domains-status role="status"
+            data-text-loading="Loading your domains…" data-text-none="You have no domains yet." data-text-ready="" data-text-off="Custom domains aren't available yet."
+            data-text-adding="Adding…" data-text-added="{name} is added. Add its two DNS records, then press Check." data-text-checking="Checking {name}…"
+            data-text-pending="The TXT record for {name} wasn't found yet. DNS changes can take a while." data-text-verified="{name} is yours. Waiting for the CNAME record and certificate; check again in a few minutes."
+            data-text-active="{name} is working." data-text-removing="Removing {name}…" data-text-removed="{name} is removed." data-text-failed="{error}"
+            data-text-confirm="Remove {name}? Links using it will stop working."></p>
+          <ul class="settings-domains" data-domains-list></ul>
+          <form class="settings-domains__add" data-domains-add>
+            <input type="text" class="form-field" placeholder="docs.yourdomain.com" aria-label="Domain to add" autocomplete="off" autocapitalize="off" spellcheck="false">
+            <button type="submit" class="button"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add domain</button>
+          </form>
+        </section>
+
         <section class="settings__section" data-settings-links hidden>
           <h2>Google and GitHub</h2>
           <p>Link one, and its button on the sign-in page finds this account. You'll be asked for your password first.</p>
@@ -98,6 +114,7 @@
           <h2 id="settings-alpha">Alpha (experimental)</h2>
           <p class="settings-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <span>Alpha features are still being built. They may change a lot, break, or lose work, so keep a copy of anything important.</span></p>
           <ul class="settings-features"></ul>
+          <p class="settings__hint" data-live-manage hidden>You run live editing for everyone: <a href="/app/live-admin">see usage, requests and limits</a><span data-live-waiting></span>. Only you see this.</p>
         </section>
       </main>
     </div>
@@ -111,6 +128,27 @@
         <button type="button" class="button" data-kit-forms>Update forms</button>
         <button type="button" class="form-icon-button" data-kit-delete title="Delete"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>
       </span>
+    </li>
+  </template>
+  <template id="settings-domain">
+    <li class="settings-domain">
+      <div class="settings-domain__head">
+        <strong data-domain-name></strong>
+        <span data-domain-state="pending">Not verified</span>
+        <span data-domain-state="verified">Waiting for DNS</span>
+        <span data-domain-state="active">Working</span>
+        <span class="settings-domain__count">Files: <span data-domain-count></span></span>
+        <button type="button" class="button" data-domain-check>Check</button>
+        <button type="button" class="form-icon-button" data-domain-remove title="Remove" aria-label="Remove"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>
+      </div>
+      <div data-domain-records>
+        <p class="settings__hint">Add these two records where your domain's DNS is managed. A domain that doesn't start working within 7 days is removed.</p>
+        <dl>
+          <dt>TXT</dt><dd><code data-domain-txt-name></code> → <code data-domain-txt-value></code></dd>
+          <dt>CNAME</dt><dd><code data-domain-cname-name></code> → <code data-domain-target></code></dd>
+        </dl>
+        <p class="settings-warning" data-domain-root hidden><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <span>This looks like a root domain. It only works if your DNS provider allows a CNAME there (CNAME flattening or ALIAS). A subdomain like docs.yourdomain.com always works.</span></p>
+      </div>
     </li>
   </template>
   <!-- Every feature's card; settings.ts moves each into its stage's list above. -->
@@ -204,6 +242,55 @@
           <a class="settings-feature__feedback" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Send feedback</a>
         </div>
         <button type="button" class="switch" role="switch" aria-checked="false" data-feature="icons" aria-labelledby="feature-icons-name" aria-describedby="feature-icons-desc"><span class="switch__thumb"></span></button>
+      </li>
+      <li class="settings-feature" id="feature-groups" data-feature-card="groups">
+        <i class="fa-solid fa-users settings-feature__icon" aria-hidden="true"></i>
+        <div class="settings-feature__text">
+          <h3 id="feature-groups-name">Groups <span data-stage="groups"></span></h3>
+          <p id="feature-groups-desc">Work on documents and spreadsheets with other people, and share templates and brand kits. You add people by their handle.</p>
+          <a class="settings-feature__feedback" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Send feedback</a>
+        </div>
+        <button type="button" class="switch" role="switch" aria-checked="false" data-feature="groups" aria-labelledby="feature-groups-name" aria-describedby="feature-groups-desc"><span class="switch__thumb"></span></button>
+      </li>
+      <li class="settings-feature" id="feature-liveEditing" data-feature-card="liveEditing">
+        <i class="fa-solid fa-user-group settings-feature__icon" aria-hidden="true"></i>
+        <div class="settings-feature__text">
+          <h3 id="feature-liveEditing-name">Live editing in AT Docs <span data-stage="liveEditing"></span></h3>
+          <p id="feature-liveEditing-desc">Write in a document at the same time as other people: share one with a friend by their handle, or use it in groups you make. The people you add don't need to turn anything on. What you already edit together stays that way if you turn this off.</p>
+          <a class="settings-feature__feedback" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Send feedback</a>
+          <div class="live-usage" data-live-usage
+            data-text-reset="Starts again on {reset}. Time counts while anyone is writing in a group you made or a document you shared, not while it's only open."
+            data-text-off="Live editing is turned off for your account."
+            data-text-used="You've used all your hours, so one person edits at a time until {reset}."
+            data-text-everyone="Everyone's hours together are used up for this month, so one person edits at a time until {reset}."
+            data-text-asked="You asked for {hours} hours a month on {day}. The answer will show here."
+            data-text-declined="You asked for {hours} hours a month. That wasn't approved this time."
+            data-text-ask="Ask for more hours" data-text-change="Change your request" data-text-again="Ask again"
+            data-text-permission="Sign out, then sign in again, to see your hours and edit with others."
+            data-text-failed="Your hours couldn't be loaded. Reload to try again.">
+            <p class="live-usage__count" data-live-count hidden><strong data-live-used></strong> of <span data-live-hours></span> hours used this month</p>
+            <progress data-live-bar max="1" value="0" aria-label="Hours used this month" hidden></progress>
+            <p data-live-reset></p>
+            <p class="live-usage__said" role="status" data-live-said></p>
+            <button type="button" class="button" data-live-ask aria-expanded="false" hidden></button>
+            <form data-live-form hidden>
+              <label>Hours a month <input type="number" step="1" inputmode="numeric" required></label>
+              <label>What for? (optional) <textarea rows="2" maxlength="300"></textarea></label>
+              <p>Whoever runs AT Drive sees your handle, your hours and what you write here.</p>
+              <span><button type="submit" class="button button--primary">Send request</button> <button type="button" class="button" data-live-cancel>Cancel</button></span>
+            </form>
+          </div>
+        </div>
+        <button type="button" class="switch" role="switch" aria-checked="false" data-feature="liveEditing" aria-labelledby="feature-liveEditing-name" aria-describedby="feature-liveEditing-desc"><span class="switch__thumb"></span></button>
+      </li>
+      <li class="settings-feature" id="feature-customDomains" data-feature-card="customDomains">
+        <i class="fa-solid fa-globe settings-feature__icon" aria-hidden="true"></i>
+        <div class="settings-feature__text">
+          <h3 id="feature-customDomains-name">Custom domains <span data-stage="customDomains"></span></h3>
+          <p id="feature-customDomains-desc">Serve shared documents, spreadsheets and forms from your own domain. Domains you've added keep working if you turn this off.</p>
+          <a class="settings-feature__feedback" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Send feedback</a>
+        </div>
+        <button type="button" class="switch" role="switch" aria-checked="false" data-feature="customDomains" aria-labelledby="feature-customDomains-name" aria-describedby="feature-customDomains-desc"><span class="switch__thumb"></span></button>
       </li>
   </template>
 </body>

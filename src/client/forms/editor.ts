@@ -30,6 +30,7 @@ import {
   removeOption, settingsFrom, storedItems, typeLabel, type FileKind, type FormItem, type FormSettings, type ItemType, type QuestionType,
 } from './model.ts';
 import { picturesOf } from './pictures.ts';
+import { createDomainPicker } from '../domains/picker.ts';
 import { mountResults, type ResultsHandle } from './results.ts';
 import { FormPermissionError } from './spaces.ts';
 import { ownerSpelling } from './spelling.ts';
@@ -173,6 +174,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
             <label class="form-send__label" for="form-send-link">Link</label>
             <div class="form-send__link"><input id="form-send-link" type="text" readonly data-send-link><button type="button" class="button button--primary" data-send-copy><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button></div>
             <p class="form-send__note">Anyone with this link can sign in and answer. Only you can read the answers.</p>
+            <div class="domain-pick" data-send-domain hidden></div>
             <div class="share-dialog__qr" data-send-qr hidden><div data-send-qr-code></div><p>Scan to open the form</p></div>
             <p class="form-send__footer">
               <button type="button" class="button" data-send-qr-toggle aria-pressed="false"><i class="fa-solid fa-qrcode" aria-hidden="true"></i> QR code</button>
@@ -1189,18 +1191,19 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const sendStatus = $('[data-send-status]');
   // Typed in Send to make a link that carries them. They're only in the link.
   const carried = new Map<string, string>();
-  const linkPath = () => {
+  let domain: ReturnType<typeof createDomainPicker> | undefined;
+  const linkQuery = () => {
     const query = new URLSearchParams((state.settings.linkValues ?? []).flatMap((name) => { const value = carried.get(name)?.trim(); return value ? [[name, value]] : []; })).toString();
-    return `${respondPath(store.did, rkey)}${query ? `?${query}` : ''}`;
+    return query ? `?${query}` : '';
   };
-  const link = () => `${window.location.origin}${linkPath()}`;
+  const link = () => `${domain?.url() ?? `${window.location.origin}${respondPath(store.did, rkey)}`}${linkQuery()}`;
   const showQr = async () => {
     const { qrSvg } = await import('./qr.ts');
     $('[data-send-qr-code]').innerHTML = await qrSvg(link(), state.settings.look, blobUrl);
   };
   const renderSendLink = () => {
     $<HTMLInputElement>('[data-send-link]').value = link();
-    $<HTMLAnchorElement>('[data-send-open]').href = linkPath();
+    $<HTMLAnchorElement>('[data-send-open]').href = link();
     if (!$('[data-send-qr]').hidden) void showQr();
   };
   const renderSendValues = () => {
@@ -1244,7 +1247,14 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       <ul>${problems.slice(0, 5).join('')}${more > 0 ? `<li>and ${more} more</li>` : ''}</ul>${logicOn() && plan().problems.length ? '<button type="button" class="form-link-button" data-send-logic>Open Logic</button>' : ''}` : '';
     box.querySelector('[data-send-logic]')?.addEventListener('click', () => { dialog.close(); void openLogic(); });
   };
+  // Templates aren't sent, and an unpublished form has no link to move.
+  const loadDomain = () => {
+    if (!state.published || !featureOn('customDomains')) return;
+    domain ??= createDomainPicker({ session: store.oauthSession, kind: 'form', rkey, box: $('[data-send-domain]'), onChange: renderSendLink });
+    void domain.load();
+  };
   const openSend = () => {
+    loadDomain();
     renderSendProblems();
     sendStatus.textContent = '';
     sendStatus.classList.remove('is-error');
@@ -1268,6 +1278,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       await save();
       sendStatus.textContent = '';
       renderSend();
+      loadDomain();
       results?.reload();
       $<HTMLInputElement>('[data-send-link]').select();
     } catch (error) {

@@ -15,7 +15,10 @@ import { cidForLex } from '@atproto/lex-cbor';
 import { jsonToLex } from '@atproto/lex-json';
 import { createRecordMacHeaders, decapsulate, parseMacRequest, RECORD_MAC_PROFILE } from '@atproto/space';
 import { PAGES, pageAsset, pageFor } from '../../src/shared/pages.ts';
+import { connect } from 'node:net';
+import { LIVE_METHOD } from '../../src/shared/live.ts';
 import { themeCssPlugin } from '../../scripts/theme-css.mjs';
+import { shorten, startWorker } from '../liveWorker.mjs';
 const HERE = import.meta.dirname,
   ROOT = join(HERE, '../..');
 const WORK = join(HERE, '.out'),
@@ -54,10 +57,13 @@ await build({
       },
     },
     themeCssPlugin(`${ROOT}/src/client/app.css`),
+    // Waits in live editing, cut short for a test that sets them (live.mjs).
+    ...(process.env.LIVE_TIMES ? [shorten(JSON.parse(process.env.LIVE_TIMES))] : []),
   ],
 });
 export const ALICE = 'did:plc:alicealicealicealicealic',
-  BOB = 'did:plc:bobbobbobbobbobbobbobbob';
+  BOB = 'did:plc:bobbobbobbobbobbobbobbob',
+  CAROL = 'did:plc:carolcarolcarolcarolcaro';
 const CID = 'bafyreigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi';
 const IMG = 'bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy',
   IMG2 = 'bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy';
@@ -75,7 +81,7 @@ const cidOf = (bytes) => {
 // and every image the same dot.
 const blobsIn = (record) => [...JSON.stringify(record ?? null).matchAll(/"\$link":"([^"]+)"/g)].map(([, cid]) => cid);
 const dropUnused = (old) => {
-  const used = db.blobs && new Set([...db.space.values(), ...db.repo.values(), ...db.questions.values()].flatMap(blobsIn));
+  const used = db.blobs && new Set([...db.space.values(), ...db.repo.values(), ...db.questions.values(), ...db.group.values()].flatMap(blobsIn));
   if (used) for (const cid of old) if (!used.has(cid)) db.blobs.delete(cid);
 };
 const remove = (records, k) => {
@@ -94,16 +100,75 @@ const putWithBlobs = (records, k, record) => {
 const QUESTIONS = 'cc.coffeencode.drive.formQuestions';
 const formOf = (space) => String(space ?? '').split('/').pop();
 const spaceOwner = (space) => String(space ?? '').split('/')[1];
-export const db = { blobs: undefined, space: new Map(), questions: new Map(), repo: new Map(), fail: new Set(), uploads: 0, log: [], sent: [], blobGone: false, mail: false, email: undefined, mails: [] };
+export const db = { blobs: undefined, space: new Map(), questions: new Map(), repo: new Map(), fail: new Set(), uploads: 0, log: [], sent: [], blobGone: false, mail: false, email: undefined, mails: [], group: new Map(), members: new Map(), uploadedBy: new Map() };
 const key = (did, c, r) => `${did}|${c}|${r}`;
 export const priv = (did, c) => [...db.space].filter(([k]) => k.startsWith(`${did}|${c}|`)).map(([k, v]) => ({ rkey: k.split('|')[2], value: v }));
 export const pub = (did, c) => [...db.repo].filter(([k]) => k.startsWith(`${did}|${c}|`)).map(([k, v]) => ({ rkey: k.split('|')[2], value: v }));
+// Groups are kept apart, by space, repo, collection and key, with each space's
+// members in db.members. Members who aren't allowed are turned away, as a PDS does.
+const groupXrpc = (as, nsid, q, body, space, c, r) => {
+  const owner = spaceOwner(space);
+  const members = db.members.get(space) ?? new Map();
+  const repo = q.get('repo') || body?.repo || as;
+  const at = (who) => `${space}|${who}|${c}|${r}`;
+  const may = (what) => as === owner || members.get(as)?.[what];
+  const denied = [403, { error: 'NotAuthorized', message: 'not a member' }];
+  switch (nsid) {
+    case 'com.atproto.space.createSpace':
+      db.members.set(space, new Map());
+      return [200, { space }];
+    case 'com.atproto.space.deleteSpace':
+      if (as !== owner) return denied;
+      db.members.delete(space);
+      for (const k of [...db.group.keys()]) if (k.startsWith(`${space}|`)) db.group.delete(k);
+      return [200, {}];
+    case 'com.atproto.space.getSpace':
+      return [200, { space, policy: { $type: 'com.atproto.memberspace.policy', publicRead: false, publicWrite: false } }];
+    case 'com.atproto.memberspace.putMembers':
+      for (const member of body.members) members.set(member.did, member);
+      db.members.set(space, members);
+      return [200, {}];
+    case 'com.atproto.memberspace.removeMembers':
+      for (const did of body.dids) members.delete(did);
+      return [200, {}];
+    case 'com.atproto.space.listWriters': {
+      // Only the creator and members who can write are tracked.
+      const dids = new Set([...db.group.keys()].filter((k) => k.startsWith(`${space}|`)).map((k) => k.split('|')[1]).filter((did) => did === owner || members.get(did)?.write));
+      const rev = '3laaaaaaaaaaa';
+      return [200, { repos: [...dids].map((did) => ({ $type: 'com.atproto.space.defs#repoWrite', repo: did, repoRev: rev, data: { $bytes: 'AAAA' }, spaceRev: rev })) }];
+    }
+    case 'com.atproto.space.listRecords': {
+      const prefix = `${space}|${repo}|${c}|`;
+      return [200, { records: [...db.group].filter(([k]) => k.startsWith(prefix)).map(([k, value]) => ({ collection: c, rkey: k.slice(prefix.length), cid: CID, value })) }];
+    }
+    case 'com.atproto.space.getRecord': {
+      const value = db.group.get(at(repo));
+      return value ? [200, { uri: `at://${repo}/${c}/${r}`, cid: CID, value }] : [400, { error: 'RecordNotFound', message: 'not found' }];
+    }
+    case 'com.atproto.space.putRecord':
+      if (!may('write')) return denied;
+      // As on a PDS, a record can only name files its writer's account holds.
+      if (db.blobs && blobsIn(body.record).some((cid) => !db.uploadedBy.get(cid)?.has(as))) return [400, { error: 'InvalidRequest', message: 'Could not find blob' }];
+      db.group.set(at(as), body.record);
+      return [200, { uri: `at://${as}/${c}/${r}`, cid: CID }];
+    case 'com.atproto.space.deleteRecord':
+      db.group.delete(at(as));
+      return [200, {}];
+    default:
+      return undefined;
+  }
+};
 const xrpc = (as, nsid, q, body, raw, type) => {
   const c = q.get('collection') || body?.collection,
     r = q.get('rkey') || body?.rkey;
   db.log.push(`${nsid} ${c || ''} ${r || ''}`);
   if (db.fail.has(`${nsid} ${c}`)) return [403, { error: 'InsufficientScope', message: 'missing scope' }];
   const uri = `at://${as}/${c}/${r}`;
+  const space = q.get('space') || body?.space || (body?.spaceType && `at:space/${as}/${body.spaceType}/${body.skey}`);
+  if (String(space).includes('cc.coffeencode.drive.groupSpace')) {
+    const answer = groupXrpc(as, nsid, q, body, space, c, r);
+    if (answer) return answer;
+  }
   switch (nsid) {
     // Not signed: the pretend log below takes its word for who is asking.
     case 'com.atproto.server.getServiceAuth':
@@ -177,6 +242,7 @@ const xrpc = (as, nsid, q, body, raw, type) => {
       if (db.blobs) {
         const cid = cidOf(raw);
         db.blobs.set(cid, raw);
+        db.uploadedBy.set(cid, (db.uploadedBy.get(cid) ?? new Set()).add(as));
         return [200, { blob: { $type: 'blob', ref: { $link: cid }, mimeType: type, size: raw.length } }];
       }
       return [200, { blob: { $type: 'blob', ref: { $link: IMG2 }, mimeType: 'image/png', size: 70 } }];
@@ -184,7 +250,9 @@ const xrpc = (as, nsid, q, body, raw, type) => {
       return [400, { error: 'Unknown', message: nsid }];
   }
 };
-const kemKeys = new Map([ALICE, BOB].map((did) => [did, P256Keypair.create()]));
+// In a group's space an account has only the files it uploaded.
+const holds = (params, as) => !db.blobs || !String(params.get('space')).includes('groupSpace') || Boolean(db.uploadedBy.get(params.get('cid'))?.has(params.get('repo') ?? as));
+const kemKeys = new Map([ALICE, BOB, CAROL].map((did) => [did, P256Keypair.create()]));
 const didDocument = async (did) => {
   const key = await kemKeys.get(did);
   return {
@@ -204,6 +272,27 @@ const proved = async (url, accept, out) => {
   const { headers } = createRecordMacHeaders(uri, cid, { ...request, sharedSecret });
   return { headers: { ...headers, 'access-control-expose-headers': Object.keys(headers).join(', ') }, body: { ...out, uri, cid: cid.toString() } };
 };
+// Live editing runs the real Worker, for tests that ask for it. Its WebSockets
+// pass through here, where they can be cut.
+export const live = { worker: undefined, sockets: new Set(), down: false };
+export async function startLive(admin) {
+  live.worker = await startWorker({ admin, dids: [ALICE, BOB, CAROL], times: JSON.parse(process.env.LIVE_TIMES || '{}') });
+}
+const passOn = (req, socket, head) => {
+  const to = new URL(live.worker?.url ?? 'http://127.0.0.1:1');
+  if (!live.worker || live.down) { socket.destroy(); return; }
+  const upstream = connect(Number(to.port), to.hostname, () => {
+    const headers = req.rawHeaders.reduce((out, part, i, all) => (i % 2 ? out : `${out}${part}: ${part.toLowerCase() === 'host' ? to.host : all[i + 1]}\r\n`), '');
+    upstream.write(`GET ${req.url} HTTP/1.1\r\n${headers}\r\n`);
+    if (head.length) upstream.write(head);
+    socket.pipe(upstream).pipe(socket);
+  });
+  // The token says whose it is.
+  const who = JSON.parse(Buffer.from(String(req.headers['sec-websocket-protocol']).split(',')[1].split('.')[1], 'base64url')).iss;
+  const pair = { who, cut: () => { socket.destroy(); upstream.destroy(); } };
+  live.sockets.add(pair);
+  for (const s of [socket, upstream]) s.on('error', pair.cut).on('close', () => { pair.cut(); live.sockets.delete(pair); });
+};
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -213,6 +302,11 @@ const server = createServer(async (req, res) => {
   if (url.pathname.startsWith('/fake/xrpc/')) {
     const nsid = url.pathname.slice(11);
     if (nsid.endsWith('getBlob')) {
+      if (!holds(url.searchParams, req.headers['x-as'])) {
+        res.writeHead(404, { 'content-type': 'application/json' });
+        res.end('{"error":"BlobNotFound"}');
+        return;
+      }
       res.writeHead(200, { 'content-type': 'image/png' });
       res.end(db.blobs?.get(url.searchParams.get('cid')) ?? PNG);
       return;
@@ -223,9 +317,22 @@ const server = createServer(async (req, res) => {
     } catch {}
     const slow = db.slow?.[`${nsid} ${url.searchParams.get('collection') || body?.collection || ''}`];
     if (slow) await new Promise((r) => setTimeout(r, slow));
+    if (live.worker && nsid.endsWith('getServiceAuth') && url.searchParams.get('lxm') === LIVE_METHOD) {
+      const refused = db.fail.has('liveEditing');
+      res.writeHead(refused ? 403 : 200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(refused ? { error: 'InsufficientScope', message: 'missing scope' } : { token: await live.worker.token(req.headers['x-as']) }));
+      return;
+    }
     const [status, out] = xrpc(req.headers['x-as'], nsid, url.searchParams, body, raw, req.headers['content-type']);
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(out));
+    return;
+  }
+  if (url.pathname.startsWith('/api/live') || url.pathname.startsWith('/api/notices')) {
+    if (!live.worker || live.down) { res.writeHead(503).end('{}'); return; }
+    const answer = await fetch(new URL(req.url, live.worker.url), { method: req.method, headers: { authorization: req.headers.authorization ?? '' }, ...(raw.length ? { body: raw } : {}) });
+    res.writeHead(answer.status, { 'content-type': 'application/json' });
+    res.end(await answer.text());
     return;
   }
   // The Worker's log of responses to forms that hide their scores, in db.sent.
@@ -267,6 +374,7 @@ const server = createServer(async (req, res) => {
   }
   res.writeHead(404).end();
 });
+server.on('upgrade', passOn);
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 export const origin = `http://127.0.0.1:${server.address().port}`;
 export const browser = await chromium.launch();
@@ -319,7 +427,7 @@ export async function open(as, { spelling = false, ...opts } = {}) {
       if (u.host === 'plc.directory') return route.fulfill({ headers: cors, json: await didDocument(decodeURIComponent(u.pathname.slice(1))) });
       if (u.host === 'pds.example') {
         if (u.pathname.endsWith('getBlob'))
-          return db.blobGone
+          return db.blobGone || !holds(u.searchParams, '')
             ? route.fulfill({ status: 404, headers: cors, body: '' })
             : route.fulfill({ headers: { ...cors, 'content-type': 'image/png' }, body: db.blobs?.get(u.searchParams.get('cid')) ?? PNG });
         // Someone else's repo in a space, by its owner's name.

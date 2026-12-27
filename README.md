@@ -363,6 +363,142 @@ this, so you only need it to send people through the sign-in page first. Someone
 signed in with `forms` who then opens AT Drive is asked to sign in again with
 the full set.
 
+## Groups
+
+A group is a `cc.coffeencode.drive.groupSpace` memberspace on its creator's
+account (alpha, `groups`). Editors have read and write, viewers read. The
+creator's `cc.coffeencode.drive.group/self` record holds its name and people.
+
+- Everyone writes only to their own repo in the space, so a file can have a
+  copy in several. The newest copy by the creator or an editor is the file.
+  Deleting writes a `groupTombstone`, since nobody can delete from another
+  account. (`src/shared/groups.ts`.)
+- Before someone stops being an editor, the creator's app copies what they
+  saved onto the creator's account, since a host stops listing them.
+- A save is refused if someone else's copy appeared since the file was opened,
+  and is always dated after the copy it replaces.
+- A file moved into a group can't be moved back out yet.
+- Saving copies any image someone else added into your account first.
+- One person edits a file at a time, unless the group has live editing (below):
+  the editor holds a
+  `cc.coffeencode.drive.groupLock`, renewed while open, which lapses after 90
+  seconds if it isn't let go. Others get a read-only view that refreshes.
+- Editors, lock and roles rest on each member's own host and on this app's
+  reading rules; it is not a server that could refuse a late save.
+- A file lives on the account of whoever last saved it. If that account is
+  deleted, the group falls back to an older copy, or loses the file.
+- Deploying: run `npm run publish-lexicons` first, then people sign out and in
+  again for the new permission.
+
+**Not yet tried against real accounts.** Before release, two accounts on
+different hosts should check adding, reading, editing and removing a member.
+
+### One document, shared with people
+
+With live editing (below) turned on in Settings (alpha, `liveEditing`), someone
+can share a single document from its Share dialog, by handle, as editor or
+viewer, without making a group. The people they add don't need any feature
+turned on, and get that document only. (`src/client/groups/shareDocument.ts`.)
+
+- A personal space can't have members, so adding the first person moves the
+  document and its versions into a `groupSpace` of its own, whose `group` record
+  names the `document`. From there it is a group with one file, and everything
+  above holds. The private copy is deleted last, so a failure leaves it as it was.
+- Its address is `/app/shared/{owner}/{key}`. The old one goes there.
+- Each person has a `groupRef` for it in their private space, with the folder and
+  tags they keep it in, so it's listed with their files. The owner's has the
+  document's own record key.
+- A public link keeps working. Only the owner's account can write the public
+  copy, so what others write reaches it while the owner has the document open,
+  or when they next open it.
+- With nobody else added, it doesn't connect to the live server.
+- If a device that had it open since before the move writes to the private copy,
+  that's kept as a document of its own when the owner opens the shared one.
+- Whoever is added gets a notification (below). The owner can also send them the
+  link, for someone who doesn't use AT Drive yet.
+
+### Notifications
+
+The bell beside the account menu lists documents people shared with you, groups
+they added you to, and answers about live editing hours; whoever runs the site
+also hears when someone asks for hours. It's on every page with that menu except
+the editors, for everyone. Nothing is sent outside the app.
+
+- The app of whoever shares something tells the server, signed by their account
+  (`src/client/notices/send.ts`). Sharing works the same if that fails, and then
+  says to send the link.
+- The server (`src/worker/notices.ts`, in the same D1 database) keeps who told
+  whom, the ID of the group or document, and when, for 90 days or until it's
+  dismissed. It never hears what anything is called, and can't check that it was
+  shared. The bell does both when it's opened, by reading the group's record from
+  the account it's on; what isn't really shared with you isn't shown.
+- Anyone can notify anyone, as anyone can share with anyone. The server keeps at
+  most 200 from one person in 24 hours; dismissing one or taking it back makes
+  room for another. You can block someone from what they shared with you in the
+  bell. A made-up notice adds to the count until the bell is opened, but isn't
+  listed, so there's no blocking whoever sent it.
+- It uses live editing's permission, so nobody has to sign in again for it, and
+  needs what live editing needs (below), and `migrations/0005_notices.sql`.
+
+### Live editing
+
+Several people can edit a document at the same time, in a group or in a document
+shared as above, once whoever made it has turned it on (alpha, `liveEditing`).
+Other groups work as above and show nothing about it. Spreadsheets are edited
+one at a time.
+
+It runs on a Durable Object, which costs money, so there are two limits, both in
+hours a UTC month (`src/worker/liveLimits.ts`):
+
+- Each person has 6 (`DEFAULT_USER_HOURS`), used up by whatever happens in the
+  groups they made and the documents they shared, whoever is writing. Settings
+  shows how many they've used, and they can ask for more there.
+- Everyone together has 800, which is what keeps the cost down. Accounts are
+  free to make, so someone could use that up with several: it protects the
+  bill, not everyone's hours.
+
+- `/app/live-admin` shows what everyone has used and who asked for more, gives
+  someone a limit of their own (0 turns it off for them), and sets the one for
+  everyone together. Only the account in the `LIVE_ADMIN_DID` secret can use it,
+  and gets to it from Settings, which says how many people are waiting; the
+  bell tells them too. Changes count right away.
+- One `LiveGroup` object per group or shared document (`src/worker/liveGroup.ts`) puts changes in
+  order, passes them on and keeps them until a while after they're saved. It has
+  no timers, so it sleeps between messages with everyone still connected.
+- It can't read them. Changes, cursors and save times are encrypted in the
+  browser (`src/shared/live.ts`) with a key in the group's record, `live.keys`.
+  The creator's app makes the key, and a new one when someone is removed. The
+  object sees account IDs, file IDs, times and sizes.
+- One editor at a time saves, to their own account as in any group, and holds
+  the group lock so nobody edits it the other way. When they leave or go quiet,
+  the server picks another. Before each save the server is asked, so someone
+  who was away can't save over the rest (`src/client/live/session.ts`).
+- An image is uploaded by whoever adds it, and held by a small `groupUpload`
+  record on their account until the document is saved with it.
+- At either limit, or when it's turned off for whoever made the group, people
+  get 30 seconds to save, then edit one at a time. Time is estimated a little high from when messages
+  arrive, and added up in D1 every minute.
+- The creator's app tells the server who is in the group, as the server can't
+  read it. Removing someone disconnects them before anything else.
+
+To turn it on, after what Groups needs:
+
+1. `npm run publish-lexicons` (`group`, `groupLock`, `groupRef` and `groupSpace`
+   changed, and `groupUpload` is new).
+2. `npx wrangler d1 migrations apply docs-forms --remote`.
+3. `npx wrangler secret put LIVE_ADMIN_DID`, with your account's DID.
+4. `npm run deploy`. The first deploy has to be this: uploading a version
+   without deploying it can't add a Durable Object, so a preview build of a
+   branch may fail until then.
+5. Sign out and in again for the new permission.
+
+A deploy with a new file in `migrations/` needs step 2 first: until then nobody
+can edit together.
+
+Without the secret or the database it's off, and preview deployments don't have
+it. The tests run the real Worker locally (`test/liveWorker.mjs`), in
+`test/live-worker.test.ts` and the `live*` browser tests.
+
 ## Sharing
 
 **Share** (in the editor's top bar, or File → Share) works like Google Docs'
@@ -514,8 +650,9 @@ erases its copies.
 It isn't exam-proof: the points are in the published form, so someone using
 browser developer tools can read them.
 
-To turn the log on, create the database once, uncomment the `d1_databases` block
-in `wrangler.toml` with the id it prints, and apply the migration:
+The database is `docs-forms`, bound as `FORM_LOG` in `wrangler.toml`. To run
+your own copy of the app, create one, put the id it prints in that file, and
+apply the migrations:
 
 ```sh
 npx wrangler d1 create docs-forms
@@ -547,6 +684,49 @@ and the account needs Workers Paid. Without the `EMAIL` and `MAIL_LIMIT`
 bindings (preview deployments) the box doesn't appear. `npm run dev` doesn't
 send: Wrangler prints the message instead.
 
+## Custom domains
+
+People can serve shared documents, spreadsheets and forms from their own domain
+(`src/worker/domains.ts`), through
+[Cloudflare for SaaS](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/).
+The owner adds two DNS records:
+
+- `TXT _atdrive.<domain>` → `did=<their DID>`, proving the domain is theirs.
+  Only then is it registered with Cloudflare.
+- `CNAME <domain>` → `docs-dns.coffeencode.cc`.
+
+Documents and spreadsheets are read on the domain. Forms need signing in, which
+works only on the app's own address, so their links redirect there. The home
+page and unknown paths redirect there too. Cloudflare includes 100 domains and
+charges for each one after that; there's no limit per account.
+
+### Turning it on
+
+Do these in order. The catch-all route in step 6 sees **every request on the
+zone**, which also holds the PDS, handles and other services.
+
+1. `npx wrangler d1 migrations apply docs-forms --remote`
+2. Enable Cloudflare for SaaS on the `coffeencode.cc` zone. Add a proxied DNS
+   record `docs-dns` (`AAAA 100::`) and set it as the fallback origin.
+3. Create an API token for that zone with **SSL and Certificates: Edit**.
+   `npx wrangler secret put CF_API_TOKEN`, and set `CF_ZONE_ID` under `[vars]`
+   in `wrangler.toml`.
+4. `npm run publish-lexicons`. People sign in again to approve the new
+   permission the first time they use custom domains.
+5. Deploy. Check in the Font Awesome kit's settings that it isn't limited to
+   certain domains, or icons won't load on custom ones. Then, in the dashboard, list the zone's existing Worker routes, and
+   add a route with **no Worker** for one unimportant subdomain that is a
+   Workers custom domain. Check it still works: Cloudflare's docs don't say how
+   such a route treats custom domains. If it does, add no-Worker routes for
+   `*.coffeencode.cc/*` and `coffeencode.cc/*`. If it breaks, remove the route
+   and add neither the exclusions nor `*/*`: either rely on the Worker passing
+   other hosts on, or use a separate zone for custom domains.
+6. In `wrangler.toml`, change `routes` as its comment shows and deploy that
+   change by itself. Then check the PDS, a handle, the CDN and this app. To roll
+   back, remove the `*/*` route.
+
+After a deploy, check that the no-Worker routes are still in the dashboard.
+
 ## Development
 
 You need Node 24 or later.
@@ -568,7 +748,7 @@ Other scripts:
 - `npm run build`: bundles the client into `dist/`
 - `npm run lex`: regenerates `src/client/lexicons/` from `lexicons/`
 - `npm run screenshots -- --post <bsky.app post link>`: retakes the landing page screenshots (light and dark) from the real editor with demo documents; needs `npx playwright install chromium` once. It then runs `npm run image-urls`
-- `npm run docs-videos`: remakes the 12 videos on `/docs`, a tour (also on the homepage) and one for each feature, in light and dark (`public/videos/docs-*.mp4`, and a still of each), from the real app with the browser tests' pretend PDS. Needs a Mac and the network, and takes about a minute and a half for each file. Name some to make only those (`-- icons sharing dark`); `-- icons light --stills all` draws a picture every 0.75 seconds instead, to check it first. To go faster, run two at once with `--later`, then `npm run image-urls`. What happens in each one is in `scripts/videos/docs.mjs`, the look they share in `film.mjs`, and the made-up people, posts and pictures in `coast.mjs`. Run it again for a feature whose look has changed.
+- `npm run docs-videos`: remakes the 13 videos on `/docs`, a tour (also on the homepage) and one for each feature, in light and dark (`public/videos/docs-*.mp4`, and a still of each), from the real app with the browser tests' pretend PDS. Needs a Mac and the network, and takes about a minute and a half for each file. Name some to make only those (`-- icons sharing dark`); `-- icons light --stills all` draws a picture every 0.75 seconds instead, to check it first. To go faster, run two at once with `--later`, then `npm run image-urls`. `live`, about a team editing together, runs the real live server (`test/liveWorker.mjs`) with three people's windows, is about 45 seconds long and takes longer to make; its story is in `scripts/videos/team.mjs`. What happens in the others is in `scripts/videos/docs.mjs`, the look they share in `film.mjs`, and the made-up people, posts and pictures in `coast.mjs`. Run it again for a feature whose look has changed.
 - `npm run forms-videos`: the same for the 16 videos on `/forms` (`public/videos/forms-*.mp4`), whose tour is on the homepage too. What happens in each one is in `scripts/videos/forms.mjs`, and the made-up form and answers in `cleanup.mjs`
 - `npm run sheets-videos`: the same for the 17 videos on `/sheets` (`public/videos/sheets-*.mp4`), whose tour is on the homepage too. What happens in each one is in `scripts/videos/sheets.mjs`, and the made-up budget in `budget.mjs`
 - `npm run image-urls`: points the site pages' screenshots at IMRS (`imrs.coffeencode.cc/?url=`, AVIF, with the local PNG as the fallback) and refreshes the `?v=` hash in each URL. IMRS fetches the live copy and caches it for a year, so deploy changed screenshots in the same release as the HTML this writes
@@ -646,6 +826,13 @@ src/client/        browser app (every page starts in boot.ts)
                    (renders a form to answer), respond.ts (the respondent
                    page), logic.ts and walk.ts (rules and endings), results.ts, linked.ts and sheetLink.ts (the linked
                    sheet)
+  groups/          groups: spaces.ts (a group's records), store.ts, lock.ts,
+                   pages.ts and file.ts (opening a file); shareDocument.ts,
+                   people.ts, peopleList.ts and refs.ts (sharing one document
+                   with people, and your list of them)
+  live/            editing together: open.ts, session.ts (the connection and
+                   who saves), doc.ts (merging changes), presence.ts,
+                   follow.ts (viewers), admin.ts
   auth.ts          atproto OAuth in the browser
 src/worker/        Cloudflare Worker (Hono); share.ts writes link previews,
                    range.ts sends the site's videos in parts

@@ -134,11 +134,13 @@ await step('without scripts', async () => {
 // /docs, /forms and /sheets have one for each feature, in groups with a menu. The hard
 // ones may take longer.
 const PAGES = [
-  { path: '/docs', count: 12, last: 'docs-finding', groups: [['Write', 'write'], ['Share', 'share'], ['Stay organized', 'organize']] },
+  { path: '/docs', count: 13, last: 'docs-finding', groups: [['Write', 'write'], ['Share', 'share'], ['Stay organized', 'organize']] },
   { path: '/forms', count: 16, last: 'forms-sheet', groups: [['Build', 'build'], ['Brand', 'brand'], ['Collect', 'collect']] },
   { path: '/sheets', count: 17, last: 'sheets-folders', groups: [['Calculate', 'calculate'], ['Format', 'format'], ['Share', 'share']] },
 ];
 const LONGER = ['forms-logic', 'forms-scores', 'sheets-functions'];
+// And this one is longer still.
+const LONGEST = 'docs-live';
 const boxes = (page) => page.locator('[data-video]').evaluateAll((all) => all.map((box) => {
   const video = box.querySelector('video');
   return { light: box.dataset.light, dark: box.dataset.dark, loaded: Boolean(video?.currentSrc), playing: Boolean(video && !video.paused), duration: video?.duration, still: box.querySelector('img').getAttribute('src') };
@@ -167,8 +169,8 @@ for (const { path, count, last, groups } of PAGES) await step(`every video on ${
     const now = await boxes(page);
     const { duration } = now[index];
     const name = all[index].light.split(/[?/]/)[2];
-    const most = LONGER.some((one) => name.startsWith(one)) ? 20 : 15;
-    ok(played && duration >= 9.9 && duration <= most + 0.1, `${name} plays, 10 to ${most} seconds`, String(duration));
+    const [least, most] = name.startsWith(LONGEST) ? [30, 47] : [10, LONGER.some((one) => name.startsWith(one)) ? 20 : 15];
+    ok(played && duration >= least - 0.1 && duration <= most + 0.1, `${name} plays, ${least} to ${most} seconds`, String(duration));
     ok(now.filter(({ playing }) => playing).length <= 2 && now.slice(index + 2).every(({ loaded }) => !loaded), 'with the ones off screen stopped', JSON.stringify(now.map(({ playing, loaded }) => [playing, loaded])));
   }
   ok(sent.every(({ status }) => status === 206 || status === 200), 'all of them are there', JSON.stringify(sent.filter(({ status }) => status >= 400)));

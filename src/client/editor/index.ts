@@ -1,11 +1,11 @@
-import { confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog } from '../dialog.ts';
+import { alertDialog, confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog, toast } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
 import { dropCursor } from 'prosemirror-dropcursor';
 import { gapCursor } from 'prosemirror-gapcursor';
-import { closeHistory, redoDepth, undoDepth } from 'prosemirror-history';
+import { closeHistory, history, redoDepth, undoDepth } from 'prosemirror-history';
 import { Fragment, Slice, type Node as PMNode } from 'prosemirror-model';
 import { liftListItem, sinkListItem } from 'prosemirror-schema-list';
-import { AllSelection, EditorState, NodeSelection, TextSelection, type Command, type Transaction } from 'prosemirror-state';
+import { AllSelection, EditorState, NodeSelection, Plugin, TextSelection, type Command, type Transaction } from 'prosemirror-state';
 import {
   addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, deleteRow, deleteTable,
   isInTable, selectedRect, tableEditing,
@@ -34,8 +34,8 @@ import { COPIED_AUTOSAVES, copyVersions } from './copyVersions.ts';
 import { hydrateIcons, iconPng } from '../icons/kit.ts';
 import { canInsertIcon, iconControlsPlugin, iconSuggestPlugin, openIconPicker } from './icons.ts';
 import { documentToDocx, documentToHtmlPage, documentToMarkdown, download, drawIcons, fileName } from './export.ts';
-import { historyPlugins, redoCommand, restoreHistory, serializeHistory, undoCommand } from './history.ts';
-import { docFromLeaflet, docTitle, leafletBlocksFromDoc } from './leaflet.ts';
+import { HISTORY_LIMIT, historyPlugins, redoCommand, restoreHistory, serializeHistory, undoCommand } from './history.ts';
+import { docFromLeaflet, docTitle, leafletBlocksFromDoc, leafletDocument } from './leaflet.ts';
 import { editorMarkup } from './markup.ts';
 import { fetchRemoteImage, UploadRegistry } from './media.ts';
 import { bubblePlugin, mentionPlugin, slashMenuPlugin, type SlashItem } from './menus.ts';
@@ -53,6 +53,14 @@ import { schema } from './schema.ts';
 import { commentsPlugin, createCommentsPanel } from './comments.ts';
 import { fileToHtml, importTitle } from './importer.ts';
 import { createShare } from './share.ts';
+import type { Role } from '../../shared/groups.ts';
+import { ChangedError } from '../groups/store.ts';
+import { fileRef, movedTo } from '../groups/refs.ts';
+import { maySharePeople, shareDocument } from '../groups/shareDocument.ts';
+import { hiddenActions, groupChrome, type GroupFile } from '../groups/chrome.ts';
+import { changeTo, isRemote, keepSelection, liveTableEditing, repairFirst } from '../live/doc.ts';
+import { endedNotice } from '../live/notice.ts';
+import { cursorsPlugin, keepCursors, showCursor, showPeople } from '../live/presence.ts';
 import { createSpellcheck } from './spellcheck.ts';
 import { adoptOldDictionary } from '../spelling.ts';
 import { createVersionHistory, VERSION_INTERVAL_MS } from './versions.ts';
@@ -75,16 +83,22 @@ export type EditorPageOptions = {
   // It has no sharing, comments, folder, tags or version history here;
   // publishing is on the template's own page.
   template?: boolean;
+  // A file that belongs to a group (groups/file.ts).
+  group?: GroupFile;
 };
 
-export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile: fileToImport, template: isTemplate = false }: EditorPageOptions) {
+export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile: fileToImport, template: isTemplate = false, group }: EditorPageOptions) {
   const did = store.did;
   root.innerHTML = editorMarkup;
   const page = root.querySelector<HTMLElement>('[data-doc-editor]')!;
   // Sharing is a beta feature. Switched off, the Share menu item is gone and
   // the Share button shows only on a document that's already shared, so it
   // can still be unshared; its public copy keeps up with each save.
-  const sharingOn = !isTemplate && featureOn('docSharing');
+  const sharingOn = !isTemplate && (!group || group.document?.mine === true) && featureOn('docSharing');
+  // A document shared with people one by one. Folders, tags and public copies
+  // are in your own space, not in the document's.
+  const shared = group?.document;
+  const personal = shared?.personal ?? store;
   // Social embeds are a beta feature. The switch only gates adding them (the
   // Embed menu, "/" items and pasted links); ones in a document always show.
   const embedsOn = featureOn('socialEmbeds');
@@ -92,8 +106,12 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const iconsOn = featureOn('icons');
   page.querySelector<HTMLElement>('[data-action="icon"]')!.hidden = !iconsOn;
   const shareButton = page.querySelector<HTMLElement>('.doc-bar__share[data-action="share"]');
-  if (shareButton) shareButton.hidden = !sharingOn;
-  const templatesOn = !isTemplate && featureOn('templates');
+  if (shareButton) shareButton.hidden = !sharingOn && !shared?.mine;
+  const templatesOn = !isTemplate && !group && featureOn('templates');
+  if (group) groupChrome(page, group);
+  // Set when others can edit this at the same time (live/session.ts).
+  const together = group?.live;
+  const live = together?.session;
   const readRecord = () => (isTemplate ? store.getTemplate('document', rkey) : store.getDocument(rkey));
   const writeRecord = (record: Record<string, unknown>) => (isTemplate ? store.putTemplate('document', rkey, record) : store.putDocument(rkey, record));
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => page.querySelector<T>(selector);
@@ -129,7 +147,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       accountLabel,
       onSignOut: () => {
         // Until the document has opened (or if it couldn't), there's nothing to save.
-        if (view && state.version !== state.savedVersion) {
+        if (view && unsaved()) {
           setStatus('Saving before you sign out…');
           void sync(true).then(onSignOut, async () => { if (await confirmUnsavedSignOut()) onSignOut(); });
           return;
@@ -146,6 +164,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     syncing: false,
     // Set once the person deletes the document: nothing saves after that.
     deleted: false,
+    // While it moves to a space of its own, so it can be shared with people:
+    // nothing changes it or saves it.
+    moving: false,
     exists: false,
     // Where the document is filed: a folder and tags, by record key.
     folder: undefined as string | undefined,
@@ -154,9 +175,16 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     // has to keep.
     templateFields: {} as Record<string, unknown>,
   };
+  // Something here isn't in the saved copy yet. Together with others, that's
+  // everyone's changes: one of the pages saves for all of them.
+  const unsaved = () => (live ? live.unsaved : state.version !== state.savedVersion);
 
   // --- Blob display ---
-  const uploads = new UploadRegistry((file) => store.uploadBlob(file));
+  const uploads = new UploadRegistry(async (file) => {
+    const blob = await store.uploadBlob(file);
+    await together?.uploads.add(blob);
+    return blob;
+  });
   const blobUrlForCid = (cid: string) => {
     const local = uploads.blobUrls.get(cid);
     return local ? Promise.resolve(local) : store.blobUrl(cid);
@@ -221,6 +249,19 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
 
   // Patch nodes whose uploads already finished (redo can bring a placeholder
   // back) and start copying images pasted from other sites.
+  const sourcesIn = (doc: PMNode) => {
+    const found = new Set<string>();
+    doc.descendants((node) => { if (node.type === schema.nodes.image && node.attrs.remoteSrc && !node.attrs.blob) found.add(node.attrs.remoteSrc); return !node.isAtom; });
+    return found;
+  };
+  // Together with others, only whoever pasted an image copies it.
+  const pasted = new Set<string>();
+  const notePasted = (before: PMNode) => {
+    const now = sourcesIn(view.state.doc);
+    if (!now.size) return;
+    const old = sourcesIn(before);
+    for (const src of now) if (!old.has(src)) pasted.add(src);
+  };
   const reconcileMedia = () => {
     const finished: string[] = [];
     const remote: Array<{ src: string }> = [];
@@ -228,7 +269,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       if (node.attrs.uploadId) {
         const entry = uploads.get(node.attrs.uploadId);
         if (entry?.status === 'done') finished.push(entry.id);
-      } else if (node.type === schema.nodes.image && node.attrs.remoteSrc && !node.attrs.blob) {
+      } else if (node.type === schema.nodes.image && node.attrs.remoteSrc && !node.attrs.blob && (!live || pasted.has(node.attrs.remoteSrc))) {
         remote.push({ src: node.attrs.remoteSrc });
       }
       return !node.isAtom;
@@ -289,6 +330,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
 
   const ctx: EditorContext = {
     uploads,
+    together: Boolean(live),
     blobUrl,
     pickFile: async (accept) => (await pickFile(accept))[0],
     startImageUpload: (file, pos) => {
@@ -369,7 +411,11 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     view.focus();
   };
 
-  const tableCommand = (command: Command): Command => (s, d, v) => (isInTable(s) ? command(s, d, v) : false);
+  const tableCommand = (command: Command): Command => (s, d, v) => {
+    if (!isInTable(s)) return false;
+    if (live && d && v) { repairFirst(s, d); return command(v.state, d, v); }
+    return command(s, d, v);
+  };
   const blockActions: Record<string, BlockKind> = {
     paragraph: 'paragraph', heading1: 'heading1', heading2: 'heading2', heading3: 'heading3',
     bulletList: 'bullet_list', orderedList: 'ordered_list', quote: 'blockquote', codeBlock: 'code_block',
@@ -450,7 +496,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const tagList = $('[data-doc-tags]');
   let organizeLoad: Promise<void> | undefined;
   const loadOrganize = () => {
-    organizeLoad ??= Promise.all([store.listFolders(), store.listTags()]).then(([folderRecords, tagRecords]) => {
+    organizeLoad ??= Promise.all([personal.listFolders(), personal.listTags()]).then(([folderRecords, tagRecords]) => {
       for (const folder of folderRecords.map(folderFrom)) folders.set(folder.rkey, folder);
       for (const tag of tagRecords.map(tagFrom)) tags.set(tag.rkey, tag);
       renderOrganize();
@@ -480,9 +526,19 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   };
   const fileDocument = () => {
     renderOrganize();
+    if (shared) {
+      // Only where you keep it: the document is the same for everyone.
+      const { folder, tags: chosen } = state;
+      filing = filing.then(async () => {
+        const entry = await shared.entry;
+        if (entry) await fileRef(personal, entry.rkey, { folder, tags: chosen });
+      }).catch((error) => setStatus(`Could not save its folder and tags: ${errorMessage(error)}`));
+      return;
+    }
     markDirty();
     void sync();
   };
+  let filing: Promise<void> = Promise.resolve();
   const setTags = (next: string[]) => { state.tags = next; fileDocument(); };
   const openFolderPicker = async () => {
     if (!folderButton) return;
@@ -491,7 +547,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       folders,
       current: state.folder && folders.has(state.folder) ? state.folder : undefined,
       onPick: (folder) => { state.folder = folder; fileDocument(); },
-      onCreate: async (name) => { const folder = await createFolder(store, name); folders.set(folder.rkey, folder); return folder; },
+      onCreate: async (name) => { const folder = await createFolder(personal, name); folders.set(folder.rkey, folder); return folder; },
       onError: (error) => setStatus(errorMessage(error)),
     });
   };
@@ -503,7 +559,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       selected: () => new Set(state.tags),
       onToggle: (key, on) => setTags(on ? [...state.tags.filter((t) => t !== key), key] : state.tags.filter((t) => t !== key)),
       onCreate: async (name) => {
-        const tag = await createTag(store, name, nextTagColor([...tags.values()]));
+        const tag = await createTag(personal, name, nextTagColor([...tags.values()]));
         tags.set(tag.rkey, tag);
         return tag;
       },
@@ -513,6 +569,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
 
   let versions: ReturnType<typeof createVersionHistory>;
   let share: ReturnType<typeof createShare>;
+  // The Share button is for public links and for people, and either can be off.
+  const mayShare = sharingOn || shared?.mine === true || (!group && !isTemplate && maySharePeople());
   let commentsPanel: ReturnType<typeof createCommentsPanel>;
   const actions: Record<string, () => void> = {
     save: () => { void sync(true).catch(() => {}); },
@@ -597,6 +655,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   };
   if (isTemplate) for (const id of ['share', 'moveToFolder', 'tags', 'comments', 'saveVersion', 'makeCopy']) delete actions[id];
   if (!templatesOn) delete actions.saveAsTemplate;
+  if (group) for (const id of hiddenActions(group)) delete actions[id];
   const run = (id: string) => {
     const action = actions[id];
     if (action) { action(); return; }
@@ -640,7 +699,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const offered = iconsOn ? MENUS : withoutMenuItem(MENUS, 'icon');
   const menus = embedsOn ? withEmbedMenu(offered) : offered;
   const withTemplates = templatesOn ? menus : withoutMenuItem(menus, 'saveAsTemplate');
-  buildMenubar(menubar, handlers, isTemplate ? templateMenus(menus, { versions: true }) : sharingOn ? withTemplates : withoutMenuItem(withTemplates, 'share'));
+  const ownMenus = sharingOn || shared?.mine ? withTemplates : withoutMenuItem(withTemplates, 'share');
+  const groupMenus = group ? hiddenActions(group).reduce((kept, id) => withoutMenuItem(kept, id), ownMenus) : ownMenus;
+  buildMenubar(menubar, handlers, isTemplate ? templateMenus(menus, { versions: true }) : groupMenus);
 
   const slashItems = (): SlashItem[] => {
     const item = (name: string, keywords: string, icon: string, id: string): SlashItem => ({ name, keywords, icon, run: () => run(id) });
@@ -690,7 +751,14 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const createState = (doc: PMNode) => EditorState.create({
     doc,
     plugins: [
-      ...historyPlugins(),
+      // The saved undo history is one person's, so it isn't kept here.
+      ...(live ? [
+        history({ depth: HISTORY_LIMIT, newGroupDelay: 600 }),
+        live.makeDoc().plugin(),
+        cursorsPlugin(),
+        // Tab in a table's last cell adds a row.
+        new Plugin({ props: { handleKeyDown(v, event) { if (event.key === 'Tab') repairFirst(v.state, v.dispatch); return false; } } }),
+      ] : historyPlugins()),
       commentsPlugin(),
       slashMenuPlugin(slashItems),
       mentionPlugin(),
@@ -702,7 +770,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       pastePlugin({ uploadImages, embedForLink: embedsOn ? embedForLink : undefined }),
       dropCursor({ color: 'var(--accent)', width: 2 }),
       gapCursor(),
-      tableEditing(),
+      live ? liveTableEditing(() => live.leading) : tableEditing(),
       placeholderPlugin(),
       tableAlignPlugin(),
       findPlugin(),
@@ -856,6 +924,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     fillBar.show(fill?.on ? fill.blanks.length : undefined);
     if (fillKey.getState(previous)?.on && !fill?.on) forgetFill();
     if (tr.docChanged) {
+      if (live && !isRemote(tr)) notePasted(previous.doc);
       markDirty();
       queuePreview();
       const title = docTitle(view.state.doc);
@@ -876,15 +945,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   };
 
   // --- Serialization ---
-  const serializeDocument = (): Record<string, unknown> => {
-    const doc = view.state.doc;
-    return {
-      $type: 'pub.leaflet.document',
-      author: did,
-      title: docTitle(doc) || 'Untitled',
-      pages: [{ $type: 'pub.leaflet.pages.linearDocument', blocks: leafletBlocksFromDoc(doc) }],
-    };
-  };
+  const serializeDocument = () => leafletDocument(view.state.doc, did);
 
   const documentRecord = (now: string) => {
     const content = serializeDocument();
@@ -895,8 +956,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       ...state.templateFields,
       document: content,
     };
-    if (state.folder) record.folder = state.folder;
-    if (state.tags.length) record.tags = state.tags;
+    if (state.folder && !shared) record.folder = state.folder;
+    if (state.tags.length && !shared) record.tags = state.tags;
     // A template is read whole by the Templates row, so it's kept light.
     if (isTemplate) return record;
     // Undo history rides along in whatever room the PDS request limit leaves.
@@ -910,16 +971,25 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   // session never loses writing. A successful sync clears it.
   const backupKey = isTemplate ? templateBackupKey(did, rkey) : `docs:backup:${did}:${rkey}`;
   const writeBackup = () => {
-    if (state.deleted) return;
+    if (state.deleted || state.moving) return;
+    // What the others have too isn't lost with this browser.
+    if (live && !live.unsent) { clearBackup(); return; }
     try {
-      localStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), record: documentRecord(new Date().toISOString()) }));
+      localStorage.setItem(backupKey, JSON.stringify({
+        savedAt: Date.now(), base: group?.base(), record: documentRecord(new Date().toISOString()),
+        ...(live ? { bases: live.stamps(), epoch: live.info?.epoch, seq: live.seq } : {}),
+      }));
     } catch { /* A document that can't serialize yet isn't worth backing up. */ }
   };
-  const loadBackup = (): { savedAt: number; record: Record<string, unknown> } | undefined => {
+  type Backup = { savedAt: number; base?: string; bases?: string[]; epoch?: string; seq?: number; record: Record<string, unknown> };
+  const loadBackup = (): Backup | undefined => {
     try {
-      const parsed = JSON.parse(localStorage.getItem(backupKey) || 'null') as { savedAt?: unknown; record?: unknown } | null;
+      const parsed = JSON.parse(localStorage.getItem(backupKey) || 'null') as Partial<Record<keyof Backup, unknown>> | null;
       if (!parsed || typeof parsed.savedAt !== 'number' || !parsed.record || typeof parsed.record !== 'object') return undefined;
-      return { savedAt: parsed.savedAt, record: parsed.record as Record<string, unknown> };
+      return {
+        savedAt: parsed.savedAt, base: typeof parsed.base === 'string' ? parsed.base : undefined, record: parsed.record as Record<string, unknown>,
+        ...(Array.isArray(parsed.bases) ? { bases: parsed.bases.map(String), epoch: String(parsed.epoch), seq: Number(parsed.seq) } : {}),
+      };
     } catch { return undefined; }
   };
   const clearBackup = () => { try { localStorage.removeItem(backupKey); } catch { /* ignore */ } };
@@ -954,23 +1024,92 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   // waits for it and then saves whatever changed since, so it never returns
   // before the latest edits are stored.
   let inFlight: Promise<void> | undefined;
+  group?.saveWith(async () => {
+    if (state.deleted || live?.ended) return;
+    // Someone else saves, or takes over saving, so the others having it is enough.
+    if (live && !(live.leading && live.unsaved)) { await live.settle(); return; }
+    if (unsaved()) await sync(true);
+  });
+  // An image isn't in what's saved until it has been uploaded.
+  const uploaded = async () => {
+    const waiting = () => {
+      let found = false;
+      view.state.doc.descendants((node) => { found ||= Boolean(node.attrs.uploadId) && uploads.get(node.attrs.uploadId)?.status === 'uploading'; return !found; });
+      return found;
+    };
+    while (waiting()) await new Promise((resolve) => { window.setTimeout(resolve, 100); });
+  };
+  // Something that writes to the document itself, with this page's saves waiting:
+  // those that come up meanwhile skip their turn, or go after it. `leaving`: the
+  // page goes away afterwards.
+  const hold = async (work: () => Promise<void>, leaving = false): Promise<void> => {
+    if (leaving) await uploaded();
+    if (unsaved()) await sync(true).catch(() => { /* the others have it, or the backup does */ });
+    while (inFlight) await inFlight.catch(() => {});
+    const run = work().finally(() => { inFlight = undefined; });
+    inFlight = run;
+    return run;
+  };
   const sync = (manual = false): Promise<void> => {
-    if (state.deleted) return Promise.resolve();
+    if (state.deleted || state.moving || live?.ended) return Promise.resolve();
+    if (live && !live.leading) return manual ? savedByOther() : Promise.resolve();
     if (inFlight) {
       if (!manual) return inFlight.catch(() => {});
-      return inFlight.catch(() => {}).then(() => (state.version !== state.savedVersion ? sync(true) : undefined));
+      return inFlight.catch(() => {}).then(() => (unsaved() ? sync(true) : undefined));
     }
     const run = saveOnce(manual).finally(() => { inFlight = undefined; });
     inFlight = run;
     return run;
   };
 
+  const savedByOther = async (): Promise<void> => {
+    setStatus('Saving…');
+    try {
+      await live!.savedByLead();
+      setStatus(`Saved at ${timeNow()}`);
+    } catch (error) {
+      // They left, and it's up to this page now.
+      if (live!.leading) return sync(true);
+      setStatus(errorMessage(error));
+      throw error;
+    }
+  };
+
+  // Shared with people from another tab or device, one of your documents isn't
+  // here any more. Asked when coming back to this page, and before a save after
+  // a while away. What wasn't saved yet is offered as a copy over there.
+  const ASK_AGAIN_MS = 60_000;
+  let askedAt = Date.now();
+  const goneElsewhere = async (after = ASK_AGAIN_MS): Promise<boolean> => {
+    if (group || isTemplate || state.moving || state.deleted || Date.now() - askedAt < after) return false;
+    const path = await movedTo(store, rkey).catch(() => undefined);
+    askedAt = Date.now();
+    if (!path || state.moving) return false;
+    if (unsaved()) writeBackup();
+    state.deleted = true;
+    state.savedVersion = state.version;
+    window.location.replace(path);
+    return true;
+  };
+  if (!group && !isTemplate) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && view) void goneElsewhere(1000); });
+
+  const timeNow = () => new Date().toLocaleTimeString(undefined, { timeStyle: 'short' });
+  // Someone else saved it: only its owner's page can bring the public copy up to date.
+  const publishShared = async () => {
+    if (!share.shared || state.deleted) return;
+    try {
+      await share.publish(serializeDocument(), new Date().toISOString());
+    } catch (error) { setStatus(`The public copy couldn't be updated: ${errorMessage(error)}`); }
+  };
   const saveOnce = async (manual: boolean) => {
     state.syncing = true;
     const versionAtStart = state.version;
     setStatus('Saving…');
     try {
+      // One with a public link has its public copy to lose too.
+      if (await goneElsewhere(share.shared ? 0 : ASK_AGAIN_MS)) return;
       await resolvePendingPostRefs();
+      if (live) { await live.settle(); live.mark(); }
       if (state.deleted) return;
       const now = new Date().toISOString();
       state.createdAt = state.createdAt || now;
@@ -978,8 +1117,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       await writeRecord(record);
       state.exists = true;
       state.savedVersion = versionAtStart;
-      if (state.version === state.savedVersion) clearBackup();
-      const time = new Date().toLocaleTimeString(undefined, { timeStyle: 'short' });
+      if (!unsaved()) clearBackup();
+      const time = timeNow();
       // A template's public copy only changes when its owner updates it.
       if (isTemplate) { setStatus(`Saved at ${time}`); return; }
       // If opening couldn't tell whether the document is shared, check again,
@@ -999,7 +1138,10 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       }
     } catch (error) {
       writeBackup();
+      live?.saveFailed();
       setStatus(error instanceof Error ? error.message : 'The document could not be saved.');
+      // Opened again, it goes on from the newer copy, and offers what this one had.
+      if (live && error instanceof ChangedError) live.stop();
       if (manual) throw error;
     } finally {
       state.syncing = false;
@@ -1010,8 +1152,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   // copy here; Back returns to this one.
   const makeCopy = async () => {
     try {
-      if (!state.exists || state.version !== state.savedVersion) await sync(true);
+      if (!state.exists || unsaved()) await sync(true);
       setStatus('Making a copy…');
+      if (shared) { await saveMine(copyOfRecord(documentRecord(new Date().toISOString()), new Date().toISOString())); return; }
       const rkey = createTid();
       await store.putDocument(rkey, copyOfRecord(documentRecord(new Date().toISOString()), new Date().toISOString()));
       window.location.assign(documentPath(rkey));
@@ -1025,7 +1168,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const saveDocumentAsTemplate = async () => {
     await saveAsTemplate(store, 'document', {
       title: docTitle(view.state.doc),
-      save: async () => { if (!state.exists || state.version !== state.savedVersion) await sync(true); },
+      save: async () => { if (!state.exists || unsaved()) await sync(true); },
       body: async () => serializeDocument(),
       history: {
         label: 'Copy version history too',
@@ -1068,7 +1211,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
 
   const deleteDocument = async () => {
     if (isTemplate) { await removeTemplate(); return; }
-    if (!await confirmDialog('This deletes the document and its version history. This cannot be undone.', { title: 'Delete this document?', confirmLabel: 'Delete', danger: true })) return;
+    if (!await confirmDialog(shared ? 'This deletes the document and its version history for everyone it\'s shared with. This cannot be undone.' : group ? 'This deletes the document for everyone in the group. This cannot be undone.' : 'This deletes the document and its version history. This cannot be undone.', { title: 'Delete this document?', confirmLabel: 'Delete', danger: true })) return;
     // Stop saving, and let a save that's already under way finish first:
     // otherwise it could write the document, and its shared copy, back after
     // they were deleted.
@@ -1077,11 +1220,21 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     setStatus('Deleting…');
     try {
       await inFlight?.catch(() => {});
-      if (state.exists) await store.deleteDocument(rkey);
+      await share.stop();
+      if (shared) {
+        live?.leave();
+        await shared.remove();
+      } else {
+        if (state.exists || live) await store.deleteDocument(rkey);
+        live?.deleted();
+      }
       clearBackup();
       state.savedVersion = state.version;
-      window.location.assign(APP_PATH);
+      window.location.assign(group?.back ?? APP_PATH);
     } catch (error) {
+      // It has left the others by then, so it's opened again.
+      if (shared) { await alertDialog(errorMessage(error), { title: 'The document couldn\'t be deleted' }); window.location.reload(); return; }
+      share.resume();
       state.deleted = false;
       setStatus(errorMessage(error));
     }
@@ -1135,10 +1288,16 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const shortcutList = shortcutsDialog?.querySelector<HTMLElement>('[data-shortcut-list]');
   if (shortcutList) renderShortcutList(shortcutList);
 
+  // --- Changes that can't go into a group's document ---
+  const saveMine = (record: Record<string, unknown>) => group!.saveMine(record)
+    .then((copy) => window.location.assign(documentPath(copy)), (error) => setStatus(`Could not make a copy: ${errorMessage(error)}`));
+  const offerCopy = (message: string, record: Record<string, unknown>) => toast(message, { label: 'Save as a copy', run: () => { void saveMine(record); } });
+
   // --- Load the document ---
   let initialDoc: PMNode = docFromLeaflet({});
   let initialHistory: unknown;
   let restoredFromBackup = false;
+  let savedStamp = '';
   const hydrate = (value: Record<string, unknown>) => {
     if (typeof value.createdAt === 'string' && !state.createdAt) state.createdAt = value.createdAt;
     initialDoc = docFromLeaflet(value.document);
@@ -1156,13 +1315,33 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   };
   try {
     setStatus('Opening your private space…');
-    const remote = await readRecord();
+    // One you've shared with people has moved: its old address still finds it.
+    const [remote, moved] = await Promise.all([
+      together ? together.record : readRecord(),
+      // Without the permission there's nothing it could have moved to.
+      group || isTemplate ? undefined : movedTo(store, rkey).catch((error: unknown) => (error instanceof PermissionError ? undefined : new Error(errorMessage(error)))),
+    ]);
+    if (typeof moved === 'string') { window.location.replace(moved); return; }
+    // Not a new document, perhaps, and a blank one would take its place.
+    if (moved && !remote) throw moved;
+    savedStamp = String(remote?.updatedAt ?? '');
     const backup = loadBackup();
-    if (remote) {
+    if (live) {
+      // What's in this browser is looked at once the document is on screen.
+      state.exists = Boolean(remote);
+      state.createdAt = typeof remote?.createdAt === 'string' ? remote.createdAt : undefined;
+      initialDoc = live.joined!.doc;
+    } else if (remote) {
       state.exists = true;
       state.createdAt = typeof remote.createdAt === 'string' ? remote.createdAt : undefined;
       const remoteUpdatedAt = Date.parse(typeof remote.updatedAt === 'string' ? remote.updatedAt : '') || 0;
-      if (backup && backup.savedAt > remoteUpdatedAt) {
+      // In a group, only onto the copy they were made on: others save it too.
+      const fits = !group || backup?.base === remote.updatedAt || Boolean(backup?.bases?.includes(String(remote.updatedAt)));
+      if (backup && !fits) {
+        try { localStorage.setItem(`${backupKey}:conflict`, JSON.stringify(backup.record)); clearBackup(); } catch { /* left where it is */ }
+        offerCopy('Unsaved changes from before someone else saved this weren\'t added.', backup.record);
+      }
+      if (backup && fits && (group || backup.savedAt > remoteUpdatedAt)) {
         restoredFromBackup = true;
         hydrate(backup.record);
       } else {
@@ -1197,9 +1376,12 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     nodeViews: nodeViews(ctx),
     attributes: { class: 'doc-page__editor', 'aria-label': 'Document', spellcheck: 'false' },
     dispatchTransaction(tr) {
+      if (state.moving && tr.docChanged) return;
       const previous = view.state;
+      if (live) keepSelection(tr, previous.selection);
       view.updateState(view.state.apply(tr));
       afterChange(tr, previous);
+      live?.changed();
     },
     handleDOMEvents: {
       contextmenu: (editorView, event) => {
@@ -1266,8 +1448,39 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   });
   const visibility = $('[data-doc-visibility]');
   const shareIcon = $('[data-doc-share-icon]');
+  // Adding the first person moves the document (groups/shareDocument.ts), so
+  // everything is saved first and nothing here writes to it from then on.
+  const shareWith = async (did: string, role: Role, say: (text: string) => void): Promise<never> => {
+    view.setProps({ editable: () => false });
+    try {
+      if (!state.exists) state.version += 1;
+      await uploaded();
+      while (unsaved()) await sync(true);
+      state.moving = true;
+      while (inFlight || versions.saving) await new Promise((resolve) => { window.setTimeout(resolve, 50); });
+      if (backupTimer) window.clearTimeout(backupTimer);
+      const path = await shareDocument(store, rkey, { did, role }, say);
+      clearBackup();
+      window.location.assign(`${path}?added=1`);
+      return await new Promise<never>(() => {});
+    } catch (error) {
+      state.moving = false;
+      view.setProps({ editable: undefined });
+      throw error;
+    }
+  };
+  const people = isTemplate || (group && !shared?.mine) ? undefined : {
+    list: shared ? shared.people(hold) : {
+      members: async () => [], add: shareWith,
+      setRole: async () => {}, remove: async () => {},
+    },
+    mayAdd: maySharePeople(),
+  };
   share = createShare({
-    store,
+    store: shared?.mine ? personal : store,
+    general: sharingOn,
+    people,
+    beforePublish: shared?.keepFiles,
     rkey,
     page,
     avatarUrl,
@@ -1276,28 +1489,32 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     currentDocument: serializeDocument,
     flush: async () => {
       if (!state.exists) markDirty();
-      if (state.version !== state.savedVersion) await sync(true);
+      if (unsaved()) await sync(true);
     },
     onCommentsChange: (allowed) => {
       if (commentsButton) commentsButton.hidden = !allowed;
       if (allowed) void commentsPanel.load();
       else commentsPanel.clear();
     },
-    onSharedChange: (shared) => {
-      if (shareButton) shareButton.hidden = !sharingOn && shared !== true;
-      shareIcon?.setAttribute('class', `fa-solid ${shared ? 'fa-earth-americas' : shared === undefined ? 'fa-circle-question' : 'fa-lock'}`);
+    onSharedChange: (isPublic) => {
+      if (shareButton) shareButton.hidden = !mayShare && isPublic !== true;
+      shareIcon?.setAttribute('class', `fa-solid ${isPublic ? 'fa-earth-americas' : isPublic === undefined ? 'fa-circle-question' : shared ? 'fa-user-group' : 'fa-lock'}`);
       if (!visibility) return;
-      visibility.innerHTML = shared
+      visibility.innerHTML = isPublic
         ? '<i class="fa-solid fa-earth-americas" aria-hidden="true"></i> Shared via link'
-        : shared === undefined
+        : isPublic === undefined
           ? '<i class="fa-solid fa-circle-question" aria-hidden="true"></i> Sharing unknown'
-          : '<i class="fa-solid fa-lock" aria-hidden="true"></i> Private';
-      visibility.title = shared
+          : shared
+            ? '<i class="fa-solid fa-user-group" aria-hidden="true"></i> Shared with people'
+            : '<i class="fa-solid fa-lock" aria-hidden="true"></i> Private';
+      visibility.title = isPublic
         ? 'Anyone with the link can read this document. Its public copy is a record on your account.'
-        : shared === undefined
+        : isPublic === undefined
           ? 'Couldn\'t check whether this document is shared. Saving checks again; open Share to see.'
-          : 'Only you can read this document. It is stored in a private space on your account.';
-      visibility.classList.toggle('is-shared', shared === true);
+          : shared
+            ? 'Only the people it\'s shared with can open this document.'
+            : 'Only you can read this document. It is stored in a private space on your account.';
+      visibility.classList.toggle('is-shared', isPublic === true);
     },
   });
   if (isTemplate) {
@@ -1310,7 +1527,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     }
   } else {
     // Turning on comments (here or once loaded) loads them; see onCommentsChange.
-    void share.load();
+    // Others can have written since the public copy was made.
+    void share.load().then(() => { if (shared && state.exists && share.behind(savedStamp)) void publishShared(); });
+    if (shared) void shared.entry.then((entry) => { state.folder = entry?.folder; state.tags = entry?.tags ?? []; renderOrganize(); });
     void loadOrganize().catch(() => { /* the pickers retry and report it */ });
   }
   versionsPanel?.querySelector('[data-version-close]')?.addEventListener('click', () => {
@@ -1399,20 +1618,98 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     button.title = `${button.title} (${keyLabel(button.dataset.shortcut || '')})`;
   });
 
+  // --- Editing together ---
+  const goLive = () => {
+    const session = live!;
+    const people = document.createElement('span');
+    people.className = 'live-people';
+    people.dataset.livePeople = '';
+    people.setAttribute('role', 'group');
+    people.hidden = true;
+    $('.doc-bar__actions')!.prepend(people);
+
+    session.attach({
+      state: () => view.state,
+      dispatch: (tr) => view.dispatch(tr),
+      save: () => { if (unsaved()) void sync(); },
+      saved: (_at, mine) => {
+        state.exists = true;
+        if (!mine) void publishShared();
+        if (session.unsaved) return;
+        state.savedVersion = state.version;
+        clearBackup();
+        if (!mine) setStatus(`Saved at ${timeNow()}`);
+        const inDocument = new Set<string>();
+        view.state.doc.descendants((node) => {
+          const cid = (node.attrs.blob as { ref?: { $link?: unknown } } | null | undefined)?.ref?.$link;
+          if (typeof cid === 'string') inDocument.add(cid);
+          return !node.isAtom;
+        });
+        together!.uploads.saved(inDocument);
+      },
+      people: () => {
+        void showPeople(people, session.people, did);
+        const tr = keepCursors(session.people, view.state.tr, view.state);
+        if (tr) view.dispatch(tr);
+      },
+      cursor: (cursor) => { void showCursor(cursor, () => view, () => session.people.some((p) => p.id === cursor.id)); },
+      connection: (up) => {
+        people.classList.toggle('is-away', !up);
+        setStatus(up ? 'Connected again' : 'Not connected. Your changes are sent once you\'re back online.');
+      },
+      stopping: () => {
+        view.setProps({ editable: () => false });
+        setStatus('Editing together is stopping. Saving…');
+      },
+      ended: (why, unsent) => {
+        view.setProps({ editable: () => false });
+        // What was sent stays with the others, unless it stopped for everyone.
+        const lost = unsent || (session.unsaved && (why === 'cap' || why === 'withdrawn' || why === 'broken'));
+        writeBackup();
+        // Opened again, changes kept in this browser go back in if they still fit.
+        if (why === 'changed') { window.location.reload(); return; }
+        people.hidden = true;
+        const record = documentRecord(new Date().toISOString());
+        endedNotice(page, why, { unsaved: lost, back: group!.back, copy: () => saveMine(record), shared: Boolean(shared) });
+        setStatus('Editing has stopped here');
+      },
+    });
+
+    if (together!.leftBehind) offerCopy('Changes from an earlier session weren\'t saved, and the document has changed since.', { document: together!.leftBehind, title: together!.leftBehind.title, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    const backup = loadBackup();
+    if (!backup) return;
+    const mine = docFromLeaflet(backup.record.document);
+    if (JSON.stringify(leafletDocument(mine, did)) === JSON.stringify(serializeDocument())) { clearBackup(); return; }
+    // Only onto what they were made on. Otherwise they'd undo someone's work.
+    const stamp = String(together!.record?.updatedAt);
+    const fits = backup.epoch === session.info!.epoch ? backup.seq === session.seq : session.seq === 0 && (backup.base === stamp || Boolean(backup.bases?.includes(stamp)));
+    if (fits) {
+      view.dispatch(changeTo(view.state.tr, mine));
+      setStatus('Restored unsaved changes from this browser — saving…');
+    } else {
+      clearBackup();
+      offerCopy('Changes made in this browser never reached the others, and the document has changed since.', backup.record);
+    }
+  };
+
   // Unsaved-change protection and periodic saves.
   window.addEventListener('beforeunload', (event) => {
-    if (state.version !== state.savedVersion && !state.syncing) { event.preventDefault(); event.returnValue = ''; }
+    // Together, what the others have is kept, and saved by one of them.
+    if (live && (live.ended || (!live.unsent && !(live.leading && live.alone)))) return;
+    if (unsaved() && !state.syncing) { event.preventDefault(); event.returnValue = ''; }
   });
   // The timers keep running for the life of the page. A page kept for the
   // Back button is frozen with its timers paused, and they pick up again when
   // it comes back; stopping them on pagehide meant a document reopened with
   // Back never saved on its own again.
-  window.setInterval(() => { if (state.version !== state.savedVersion) void sync(); }, SYNC_INTERVAL_MS);
+  // Together, live/session.ts says when.
+  if (!live) window.setInterval(() => { if (unsaved()) void sync(); }, SYNC_INTERVAL_MS);
+  else document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && live.leading && unsaved()) void sync(); });
   window.setInterval(() => {
-    if (!isTemplate && state.exists && !state.deleted && !versions.saving) void versions.save('auto');
+    if (!isTemplate && state.exists && !state.deleted && !versions.saving && (!live || (live.leading && live.connected))) void versions.save('auto');
   }, VERSION_INTERVAL_MS);
   window.addEventListener('pagehide', () => {
-    if (state.version !== state.savedVersion && !state.deleted) writeBackup();
+    if (unsaved() && !state.deleted) writeBackup();
   });
 
   try { versions.markSaved(serializeDocument()); } catch { /* first auto version will capture it */ }
@@ -1440,6 +1737,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const focusPos = docTitle(view.state.doc) ? bodyStart(view.state.doc) + 1 : 1;
   view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(focusPos))).setMeta('addToHistory', false));
   view.focus();
+  if (live) goLive();
+  if (shared?.added) share.open();
   if (shouldFill(rkey)) {
     nextBlank();
     if (!fillKey.getState(view.state)?.on) forgetFill();

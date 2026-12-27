@@ -3,7 +3,10 @@ import config from '../../app.config.json' with { type: 'json' };
 import { clientMetadata } from '../shared/metadata.ts';
 import { auth } from './auth/index.ts';
 import { formCopy, type FormCopyEnv } from './formCopy.ts';
+import { canonicalFor, cleanUpDomains, customTarget, domains, type DomainsEnv, hostRole } from './domains.ts';
 import { formLog, type FormLogEnv } from './formLog.ts';
+import { live, type LiveEnv } from './live.ts';
+import { notices } from './notices.ts';
 import type { AuthEnv } from './auth/util.ts';
 import { withRanges } from './range.ts';
 import { routeFor } from './routes.ts';
@@ -14,14 +17,17 @@ import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, templateRoute } from '../shared/temp
 
 // The Worker only serves the app: static assets (with security headers), the
 // OAuth client metadata document, and each page's HTML file (see routes.ts). Documents
-// live in each person's own PDS; the one thing kept here from them is a copy of
-// responses to forms that hide their scores (see formLog.ts). It also
+// live in each person's own PDS; what is kept here from them is a copy of
+// responses to forms that hide their scores (see formLog.ts), encrypted and for
+// a while, changes to group documents being edited together (see live.ts), and
+// who shared something with whom, to notify them (see notices.ts). It also
 // creates accounts and remembers Google and GitHub links (see auth/).
 // It emails people copies of their form responses when they ask (formCopy.ts).
 // Shared documents and published templates are public records it reads to write link previews, and
-// their preview images are kept in R2 (see share.ts).
+// their preview images are kept in R2 (see share.ts). People can serve their
+// shared files from their own domains too (see domains.ts).
 
-type Env = ShareEnv & AuthEnv & FormLogEnv & FormCopyEnv;
+type Env = ShareEnv & AuthEnv & FormLogEnv & FormCopyEnv & LiveEnv & DomainsEnv;
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -42,7 +48,9 @@ const securityHeaders = (headers: Headers) => {
       "img-src 'self' blob: data: https:",
       "media-src 'self' blob: https:",
       // Sign-in and storage talk to whichever PDS the person uses.
-      "connect-src 'self' https: blob: data:",
+      // The site's own WebSocket (live editing) by name: not every browser
+      // counts it as 'self'.
+      `connect-src 'self' https: wss://${new URL(config.origin).host} blob: data:`,
       "frame-src https:",
       "worker-src 'self' blob:",
       "object-src 'none'",
@@ -54,6 +62,36 @@ const securityHeaders = (headers: Headers) => {
   return headers;
 };
 
+// What a custom domain loads besides the files on it.
+const CUSTOM_ASSETS = /^\/(assets\/|favicons\/|theme\.js$|robots\.txt$)/;
+
+// Before everything else: a custom domain reaches none of the app's own routes.
+app.use('*', async (c, next) => {
+  const url = new URL(c.req.url);
+  const env = c.env ?? {};
+  // Without the database (previews) there are no custom domains to serve.
+  const role = env.DOMAINS ? hostRole(url.hostname, env) : 'app';
+  if (role === 'app') return next();
+  // The catch-all route custom domains need also matches our other services.
+  // Their routes should keep them away from here; if one doesn't, pass it on.
+  if (role === 'neighbor') return fetch(c.req.raw);
+  const elsewhere = (to: string) => new Response(null, { status: 302, headers: { Location: to, 'Cache-Control': 'no-store' } });
+  const origin = env.APP_ORIGIN || config.origin;
+  if (role === 'target') return elsewhere(origin);
+  if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return c.text('Method not allowed', 405);
+  // Cloudflare proves a domain for its certificate on these paths.
+  if (/^\/\.well-known\/(acme-challenge|pki-validation|cf-custom-hostname-challenge)\//.test(url.pathname)) return fetch(c.req.raw);
+  if (url.pathname.startsWith('/.well-known/')) return c.text('Not found', 404);
+  if (CUSTOM_ASSETS.test(url.pathname)) return asset(env, c.req.raw, c.req.raw);
+  const target = await customTarget(env, url);
+  if ('redirect' in target) return elsewhere(target.redirect);
+  const { kind, did, rkey, canonical } = target;
+  const response = await sharedPage(env, c.req.raw, did, rkey, kind, { canonical, domain: { kind, did, rkey, app: origin } });
+  // Not shared (or no longer): nothing to show here.
+  if (response.status === 404) return elsewhere(origin);
+  return new Response(response.body, { status: response.status, headers: securityHeaders(new Headers(response.headers)) });
+});
+
 app.get('/oauth-client-metadata.json', (c) => c.json(clientMetadata(config), 200, {
   'Cache-Control': 'public, max-age=300',
   'Access-Control-Allow-Origin': '*',
@@ -64,6 +102,9 @@ app.get('/healthz', (c) => c.text('ok'));
 app.route('/', auth);
 app.route('/', formLog);
 app.route('/', formCopy);
+app.route('/', live);
+app.route('/', notices);
+app.route('/', domains);
 
 app.get('/og/:did/:file', (c) => {
   const did = c.req.param('did');
@@ -115,23 +156,31 @@ app.all('*', async (c) => {
     : sharedSheet ? { kind: 'sheet' as const, did: sharedSheet[1], rkey: decodeURIComponent(sharedSheet[2]) }
       : template?.view === 'shared' ? { kind: TEMPLATE_KINDS[template.kind].share, did: template.did, rkey: template.rkey } : undefined;
   if (shared) {
-    const response = await sharedPage(c.env, c.req.raw, shared.did, shared.rkey, shared.kind);
+    const canonical = shared.kind === 'document' || shared.kind === 'sheet' ? await canonicalFor(c.env ?? {}, shared.did, shared.kind, shared.rkey) : undefined;
+    const response = await sharedPage(c.env, c.req.raw, shared.did, shared.rkey, shared.kind, { canonical });
     return new Response(response.body, { status: response.status, headers: securityHeaders(new Headers(response.headers)) });
   }
   const route = routeFor(url.pathname);
   if (route && 'redirect' in route) return c.redirect(`${route.redirect}${url.search}`, 301);
   const request = route ? new Request(new URL(route.asset, url), c.req.raw) : c.req.raw;
+  return asset(c.env, c.req.raw, request);
+});
+
+// A static file, with its security and cache headers.
+async function asset(env: Env, asked: Request, request: Request): Promise<Response> {
+  const url = new URL(asked.url);
   const path = url.pathname;
   const video = path.startsWith('/videos/');
-  const asset = await c.env.ASSETS.fetch(request);
-  const response = video ? await withRanges(c.req.raw, asset) : asset;
+  const found = await env.ASSETS.fetch(request);
+  const response = video ? await withRanges(asked, found) : found;
   const headers = securityHeaders(new Headers(response.headers));
   // The site's pages ask for a video by its version, so that copy never changes.
   if (video && response.ok && url.searchParams.has('v')) headers.set('Cache-Control', 'public, max-age=31536000, immutable');
   if (path.startsWith('/assets/') && response.ok) headers.set('Cache-Control', 'public, max-age=300, must-revalidate');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+export default Object.assign(app, {
+  // Daily (see wrangler.toml): domains that never started working.
+  scheduled: (_event: unknown, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) => ctx.waitUntil(cleanUpDomains(env)),
 });
-
-export default app;
-
-export { MailLimit } from './formCopy.ts';

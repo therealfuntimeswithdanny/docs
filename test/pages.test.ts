@@ -6,6 +6,12 @@ import { routeFor } from '../src/worker/routes.ts';
 const DID = 'did:plc:abcdefghijklmnopqrstuvwx';
 
 const cases: Array<[string, PageId]> = [
+  ['/app/groups', 'groups'],
+  ['/app/groups/did:plc:abc/3abc', 'group'],
+  ['/app/groups/did:plc:abc/3abc/document/3def', 'group-document'],
+  ['/app/groups/did:plc:abc/3abc/sheet/3def', 'group-sheet'],
+  ['/app/shared/did:plc:abc/3abc', 'group-document'],
+  ['/app/live-admin', 'live-admin'],
   ['/app', 'all'],
   ['/app/', 'all'],
   ['/app/docs', 'docs'],

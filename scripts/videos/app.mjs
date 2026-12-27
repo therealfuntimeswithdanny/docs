@@ -1,14 +1,15 @@
 // The real app, opened for the videos: the browser tests' pretend PDS filled
 // with Maya's trip, and stand-ins for the other services her document uses.
 
-import { ALICE, BOB, db, key, open, origin } from '../../test/browser/harness.mjs';
-import { blueskyPost, mastodonPost, MAYA, PICTURES, png, SAM, videoPlayer, WARDEN } from './coast.mjs';
+import { ALICE, BOB, CAROL, db, key, live, open, origin, startLive } from '../../test/browser/harness.mjs';
+import { blueskyPost, INES, mastodonPost, MAYA, PICTURES, png, SAM, videoPlayer, WARDEN } from './coast.mjs';
 import { WINDOW } from './film.mjs';
 
-export { ALICE, BOB, db, key, origin };
+export { ALICE, BOB, CAROL, db, key, origin };
 const N = 'cc.coffeencode.docs.';
 export const COLLECTIONS = { document: `${N}document`, folder: `${N}folder`, tag: `${N}tag`, version: `${N}version`, template: `${N}template`, share: `${N}share`, comment: `${N}comment`, settings: `${N}settings` };
 export const PEOPLE = { [ALICE]: { did: ALICE, ...MAYA }, [BOB]: { did: BOB, ...SAM } };
+export const TEAM = { ...PEOPLE, [CAROL]: { did: CAROL, ...INES } };
 const COAST = 'did:plc:northstepsnorthstepsnorth';
 export const LINKS = {
   bluesky: `https://bsky.app/profile/${WARDEN.handle}/post/3lcoastwatch2k`,
@@ -66,13 +67,29 @@ export async function upload(browser, drawing, scale = 1.25) {
 // Empties the pretend PDS and puts back what every video starts from.
 export async function begin(browser, scheme, features = ['docSharing', 'icons', 'socialEmbeds', 'templates']) {
   db.blobs = new Map();
-  for (const records of [db.space, db.repo, db.questions]) records.clear();
-  for (const did of [ALICE, BOB]) db.space.set(key(did, COLLECTIONS.settings, 'self'), { $type: COLLECTIONS.settings, theme: scheme, features, updatedAt: minutesAgo(0) });
+  for (const records of [db.space, db.repo, db.questions, db.group, db.members, db.uploadedBy]) records.clear();
+  for (const did of [ALICE, BOB, CAROL]) db.space.set(key(did, COLLECTIONS.settings, 'self'), { $type: COLLECTIONS.settings, theme: scheme, features, updatedAt: minutesAgo(0) });
   const blobs = {};
   for (const name of Object.keys(PICTURES)) blobs[name] = await upload(browser, PICTURES[name]);
   return blobs;
 }
 export const put = (kind, rkey, record, did = ALICE) => db.space.set(key(did, COLLECTIONS[kind], rkey), { $type: COLLECTIONS[kind], createdAt: minutesAgo(3000), updatedAt: minutesAgo(5), ...record });
+// Runs `work` with live editing on: the real server, Maya's account approved for
+// it (if that's still needed), and its switch on in her Settings. The people she
+// adds don't need it on. `more` is what everyone has besides.
+export async function withLive(work, more = []) {
+  await startLive(ALICE);
+  try {
+    const { ok, status } = await live.worker.call(ALICE, 'PUT', `/api/live-admin/creators/${ALICE}`);
+    if (!ok && status !== 404) throw new Error(`Live editing wasn't approved: ${status}`);
+    db.space.get(key(ALICE, COLLECTIONS.settings, 'self')).features = ['liveEditing', ...more];
+    for (const did of [BOB, CAROL]) db.space.get(key(did, COLLECTIONS.settings, 'self')).features = more;
+    return await work();
+  } finally {
+    await live.worker.stop();
+    live.worker = undefined;
+  }
+}
 export const putDocument = (rkey, document, more = {}) => put('document', rkey, { title: document.title, document, ...more });
 
 const json = (route, body) => route.fulfill({ headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, json: body });
@@ -101,9 +118,16 @@ export async function visit(did, path, scheme, { spelling = false, sharp = 3, si
       const typed = url.searchParams.get('q').toLowerCase();
       return json(route, { actors: profiles.filter(({ handle, displayName }) => `${handle} ${displayName}`.toLowerCase().split(/[\s.]/).some((word) => word.startsWith(typed))) });
     }
+    if (url.pathname.endsWith('resolveHandle')) return json(route, { did: profiles.find(({ handle }) => handle === url.searchParams.get('handle'))?.did });
     if (url.pathname.endsWith('getProfiles')) return json(route, { profiles: profiles.filter((one) => url.searchParams.getAll('actors').includes(one.did)) });
     if (url.pathname.endsWith('getProfile')) return json(route, profiles.find((one) => [one.did, one.handle].includes(url.searchParams.get('actor'))));
     return json(route, { posts: url.searchParams.getAll('uris').map((uri) => ({ uri, cid: 'bafyreicoastwatch' })) });
+  });
+  // The pretend PDS calls every file a picture. A real one says what it was given.
+  await page.route('**/fake/xrpc/*getBlob*', async (route) => {
+    const response = await route.fetch();
+    const body = await response.body();
+    return route.fulfill({ response, body, ...(body.toString('latin1', 4, 8) === 'ftyp' ? { headers: { ...response.headers(), 'content-type': 'video/mp4' } } : {}) });
   });
   // The accounts suggested when signing in.
   await page.route('https://typeahead.waow.tech/**', (route) => {

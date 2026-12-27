@@ -1,5 +1,5 @@
 name = 'atdocs'
-main = "src/worker/index.ts"
+main = "src/worker/main.ts"
 compatibility_date = "2026-12-01"
 workers_dev = true
 
@@ -41,15 +41,53 @@ binding = "LINKS"
 id = "1f5d662df18341c4839265d22dc46e47"
 
 # Copies of responses to forms that hide their scores (src/worker/formLog.ts).
-# Off until the database exists. To turn it on:
-#   npx wrangler d1 create docs-forms
-#   put the id it prints below, uncomment these lines, then
+# After adding a file to migrations/:
 #   npx wrangler d1 migrations apply docs-forms --remote
-# [[d1_databases]]
-# binding = "FORM_LOG"
-# database_name = "docs-forms"
-# database_id = ""
-# migrations_dir = "migrations"
+[[d1_databases]]
+binding = "FORM_LOG"
+database_name = "docs-forms"
+database_id = "6a74b86e-7f84-44be-983a-af9c3ca07ea6"
+migrations_dir = "migrations"
+
+# Editing group documents together (src/worker/live.ts): one Durable Object per
+# group, and everyone's hours in the same database. Off until the LIVE_ADMIN_DID secret
+# is set (README, "Live editing"), and off in previews, which have no binding.
+# The first deploy with this has to be `wrangler deploy`: `wrangler versions
+# upload` refuses a new Durable Object class.
+[[durable_objects.bindings]]
+name = "LIVE"
+class_name = "LiveGroup"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LiveGroup"]
+
+[[d1_databases]]
+binding = "LIVE_DB"
+database_name = "docs-forms"
+database_id = "6a74b86e-7f84-44be-983a-af9c3ca07ea6"
+migrations_dir = "migrations"
+
+# Custom domains (src/worker/domains.ts), in the same database. After a new
+# migration: npx wrangler d1 migrations apply docs-forms --remote
+[[d1_databases]]
+binding = "DOMAINS"
+database_name = "docs-forms"
+database_id = "6a74b86e-7f84-44be-983a-af9c3ca07ea6"
+migrations_dir = "migrations"
+
+# Once a day, domains that never started working are removed.
+[triggers]
+crons = ["17 4 * * *"]
+
+# To turn custom domains on, also set CF_ZONE_ID (the coffeencode.cc zone) and
+# the CF_API_TOKEN secret, and follow "Custom domains" in the README BEFORE
+# adding the catch-all route. Then `routes` above becomes:
+#   routes = [
+#     { pattern = "docs.coffeencode.cc", custom_domain = true },
+#     { pattern = "docs-dns.coffeencode.cc/*", zone_name = "coffeencode.cc" },
+#     { pattern = "*/*", zone_name = "coffeencode.cc" },
+#   ]
 
 # Emailed copies of form responses (src/worker/formCopy.ts). The domain must be
 # set up for Email Sending, and sending to any address needs Workers Paid.
@@ -64,7 +102,7 @@ name = "MAIL_LIMIT"
 class_name = "MailLimit"
 
 [[migrations]]
-tag = "v1"
+tag = "v2"
 new_sqlite_classes = ["MailLimit"]
 
 [previews.browser]

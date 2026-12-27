@@ -13,6 +13,7 @@ import { lexParse, lexStringify } from '@atproto/lex-json';
 import { Hono } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
 import { LOG_MANAGE, LOG_PAGE, LOG_SEND, LOG_SERVICE, logAudience } from '../shared/formLog.ts';
+import { domainsService } from './domains.ts';
 
 export type FormLogEnv = { FORM_LOG?: D1Database };
 
@@ -125,5 +126,5 @@ formLog.delete('/api/form-log/:owner/:form', async (c) => {
 formLog.get('/.well-known/did.json', (c) => c.json({
   '@context': ['https://www.w3.org/ns/did/v1'],
   id: `did:web:${new URL(config.origin).host}`,
-  service: [{ id: `#${LOG_SERVICE}`, type: 'AtDocsForms', serviceEndpoint: config.origin }],
+  service: [{ id: `#${LOG_SERVICE}`, type: 'AtDocsForms', serviceEndpoint: config.origin }, domainsService],
 }));

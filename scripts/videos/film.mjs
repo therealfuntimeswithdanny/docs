@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +25,7 @@ export const PHONE = { width: 330, height: 532 };
 const BITS = 1_500_000;
 // In seconds. A film can ask for longer, up to MOST.
 const LENGTH = [10, 15];
-const MOST = 20;
+const MOST = 50;
 const MOST_BYTES = 5_000_000;
 
 // What differs between the sets: where the files go, and the colors.
@@ -48,6 +49,9 @@ const SETS = {
   },
 };
 
+// For a quick look at a few stills, whatever moves is photographed less often.
+export const pace = { rough: false };
+
 // Always the same "random" numbers, so a video comes out the same each time.
 const numbers = (seed) => () => {
   seed = (seed * 1664525 + 1013904223) % 4294967296;
@@ -55,9 +59,11 @@ const numbers = (seed) => () => {
 };
 
 export class Take {
-  constructor(page, at, size = WINDOW) {
+  // `more`: whose window it is (`who`), where it sits (`place`, and see `go`),
+  // and a folder to keep the pictures in, when there are too many to hold.
+  constructor(page, at, size = WINDOW, more = {}) {
     Object.assign(this, {
-      page, size, clock: at, from: at, pictures: [], clicks: [], hidden: [], random: numbers(7),
+      page, size, ...more, clock: at, from: at, pictures: [], clicks: [], hidden: [], carried: [], random: numbers(7),
       cursor: [{ at, x: size.width * 0.62, y: size.height * 0.8 }],
       camera: [{ at, x: 0, y: 0, width: size.width, over: 0 }],
     });
@@ -65,7 +71,39 @@ export class Take {
 
   // `fade` is how long it takes to replace the picture before it.
   async picture(fade = 0.12) {
-    this.pictures.push({ at: this.clock, fade, bytes: await this.page.screenshot({ type: 'png', caret: 'initial' }) });
+    const at = this.clock;
+    const bytes = await this.page.screenshot({ type: 'png', caret: 'initial' });
+    if (!this.folder) { this.pictures.push({ at, fade, bytes }); return; }
+    // The same as the last one: there's nothing new to show.
+    const mark = createHash('sha256').update(bytes).digest('hex');
+    if (mark === this.mark) return;
+    this.mark = mark;
+    const file = join(this.folder, `${mark}.png`);
+    await writeFile(file, bytes);
+    this.pictures.push({ at, fade, bytes: file });
+  }
+
+  // The window itself moves or changes size: `x` is its middle, `y` its top.
+  go(to, over = 0.8, at = this.clock) { this.place.push({ ...this.place.at(-1), ...to, at, over }); }
+
+  // A file dragged in from outside, starting now. Returns what drops it, for
+  // `together`, so others can write meanwhile.
+  async bring(target, file, { over = 1, x = 0.75, y = 0.5 } = {}) {
+    const box = await this.box(target);
+    const to = { x: box.x + box.width * x, y: box.y + box.height * y };
+    // From beyond the bottom right of what the camera shows.
+    const view = this.camera.at(-1);
+    this.show();
+    const from = { x: view.x + view.width + 20, y: view.y + (view.width * this.size.height) / this.size.width };
+    this.cursor.push({ at: this.clock, ...from }, { at: this.clock + over, ...to });
+    this.carried.push({ from: this.clock, to: this.clock + over + 0.1, picture: file.picture });
+    this.clicks.push(this.clock + over + 0.1);
+    return { at: over + 0.1, act: () => this.page.evaluate(({ at, name, type, data }) => {
+      const bytes = Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0));
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([bytes], name, { type }));
+      document.elementFromPoint(at.x, at.y).dispatchEvent(new DragEvent('drop', { dataTransfer, clientX: at.x, clientY: at.y, bubbles: true, cancelable: true }));
+    }, { at: to, name: file.name, type: file.type, data: file.bytes.toString('base64') }) };
   }
 
   wait(seconds) { this.clock += seconds; }
@@ -166,7 +204,7 @@ export class Take {
   // Moves something that scrolls, a frame at a time.
   async scroll(selector, by, over = 0.8) {
     const start = await this.page.locator(selector).first().evaluate((box) => box.scrollTop);
-    const steps = Math.round(over * 30);
+    const steps = Math.round(over * (pace.rough ? 5 : 30));
     const began = this.clock;
     for (let step = 1; step <= steps; step += 1) {
       const n = step / steps;
@@ -225,6 +263,54 @@ export class Take {
   away(over = 0.9, at = this.clock) { this.camera.push({ at, over, x: 0, y: 0, width: this.size.width }); }
 }
 
+// Brings takes of the same moment to the same time, and photographs them all.
+export async function meet(takes, fade) {
+  const now = Math.max(...takes.map(({ clock }) => clock));
+  await Promise.all(takes.map((take) => { take.clock = now; return take.picture(fade); }));
+}
+
+// People doing things at the same time, each in their own window. Each part is
+// who, what they type (a new line is Enter, a tab is Tab) and how long they
+// wait first. Or, instead of typing, something to do `at` a time, or over and
+// over `until` another, told how long it's been. Every `tick`, `same` waits
+// until every window has what was typed, and all are photographed.
+const KEYS = { '\n': 'Enter', '\t': 'Tab' };
+export async function together(takes, parts, same, { each = 0.06, tick = 1 / 15 } = {}) {
+  if (pace.rough) tick = 0.3;
+  const from = Math.max(...takes.map(({ clock }) => clock));
+  const typing = parts.filter(([, what]) => typeof what === 'string').map(([take, text, after = 0]) => {
+    let at = from + after;
+    return { take, letters: [...text].map((letter) => {
+      at += each * (0.65 + 0.7 * take.random()) * (letter === ' ' ? 1.25 : /[.,\n\t]/.test(letter) ? 2 : 1);
+      return { letter, at };
+    }) };
+  });
+  const doing = parts.filter(([, what]) => typeof what !== 'string').map(([, { at, until = at, act }]) => ({ from: from + at, to: from + until, act }));
+  const end = Math.max(...typing.map(({ letters }) => letters.at(-1).at), ...doing.map(({ to }) => to));
+  for (let now = from; now < end; ) {
+    const before = now;
+    now = Math.min(now + tick, end);
+    for (const take of takes) take.clock = now;
+    const due = typing.map(({ take, letters }) => ({ take, letters: letters.splice(0, letters.filter(({ at }) => at <= now).length) })).filter(({ letters }) => letters.length);
+    const acts = doing.filter((one) => one.from <= now && one.to > before);
+    if (!due.length && !acts.length) continue;
+    await Promise.all([...acts.map((one) => one.act(now - one.from)), ...due.map(async ({ take, letters }) => {
+      take.hide();
+      for (const { letter } of letters) await (KEYS[letter] ? take.page.keyboard.press(KEYS[letter]) : take.page.keyboard.type(letter));
+    })]);
+    await same();
+    await Promise.all(takes.map((take) => take.picture(0)));
+  }
+}
+
+// Puts the cursor at the end of a line, by clicking there.
+export async function endOf(take, selector, options) {
+  const box = await take.box(selector);
+  const text = await take.page.locator(selector).first().evaluate((line) => { const range = document.createRange(); range.selectNodeContents(line); const { right } = range.getBoundingClientRect(); return right; });
+  await take.move({ x: Math.min(text + 4, box.x + box.width - 2), y: box.y, width: 2, height: box.height }, options);
+  await take.click({ settle: 150 });
+}
+
 // The captions: each stays until the next, or until the end.
 export function captions() {
   const words = [];
@@ -260,7 +346,7 @@ function stage({ film, scheme, size, set }) {
     if (kept.has(id)) { const known = kept.get(id); kept.delete(id); kept.set(id, known); return known; }
     const bitmap = fetch(`/film/${id}`).then((response) => response.blob()).then((blob) => createImageBitmap(blob));
     kept.set(id, bitmap);
-    for (const [old, known] of [...kept].slice(0, -8)) { kept.delete(old); void known.then((b) => b.close()); }
+    for (const [old, known] of [...kept].slice(0, -12)) { kept.delete(old); void known.then((b) => b.close()); }
     return bitmap;
   };
   const cursorAt = (take, time) => {
@@ -283,23 +369,62 @@ function stage({ film, scheme, size, set }) {
     }
     return view;
   };
+  // Where a window with a place of its own is.
+  const placeAt = (take, time) => {
+    let place = take.place[0];
+    for (const next of take.place.slice(1)) {
+      if (next.at > time) break;
+      const n = ease(clamp((time - next.at) / (next.over || 0.001)));
+      place = { x: mix(place.x, next.x, n), y: mix(place.y, next.y, n), width: mix(place.width, next.width, n) };
+    }
+    return place;
+  };
   const arrow = new Path2D('M0 0 L0 19 L4.6 14.8 L7.6 21.6 L10.8 20.2 L7.9 13.6 L14 13.6 Z');
 
   // A phone is as tall as the window, with its frame.
   const HIGH = (HOME.width * 640) / 1120;
   const FRAME = 13;
-  const isPhone = (take) => take.size.height > take.size.width;
+  const isPhone = (take) => take.size.width < 480;
+  // Whose window it is, on its top edge.
+  const faces = new Map();
+  const drawWho = async ({ name, avatar }, x, y) => {
+    if (!faces.has(name)) {
+      const face = new Image();
+      face.src = avatar;
+      faces.set(name, face.decode().then(() => face));
+    }
+    const face = await faces.get(name);
+    const [back, words] = scheme === 'dark' ? [colors.key, colors.keyWords] : [colors.keyWords, colors.key];
+    paint.save();
+    paint.font = '700 27px Lato';
+    paint.beginPath();
+    paint.roundRect(x, y - 25, paint.measureText(name).width + 78, 50, 25);
+    paint.fillStyle = back;
+    paint.fill();
+    paint.fillStyle = words;
+    paint.textAlign = 'left';
+    paint.textBaseline = 'middle';
+    paint.fillText(name, x + 56, y + 1);
+    paint.beginPath();
+    paint.arc(x + 26, y, 20, 0, Math.PI * 2);
+    paint.clip();
+    paint.drawImage(face, x + 6, y - 20, 40, 40);
+    paint.restore();
+  };
+
   // One window: the page and its cursor. `shift` is how far it is from the middle.
   const drawTake = async (take, time, shift = 0, dim = 0) => {
+    const place = take.place && placeAt(take, time);
     const phone = isPhone(take);
     const view = cameraAt(take, time);
     const near = 1 - (view.width / take.size.width);
-    const home = phone ? ((HIGH - FRAME * 2) * take.size.width) / take.size.height : HOME.width;
-    const width = home * (1 + (phone ? 0 : GROW * clamp(near * 1.8)));
+    const home = phone ? ((HIGH - FRAME * 2) * take.size.width) / take.size.height : place ? place.width : HOME.width;
+    const width = home * (1 + (phone || place ? 0 : GROW * clamp(near * 1.8)));
     const height = (width * take.size.height) / take.size.width;
     const full = (home * take.size.height) / take.size.width;
-    const x = (size.width - width) / 2 + shift;
-    const y = HOME.top + (phone ? FRAME : 0) + (full - height) / 2;
+    const x = (place ? place.x - width / 2 : (size.width - width) / 2) + shift;
+    const y = (place ? place.y : HOME.top) + (phone ? FRAME : 0) + (full - height) / 2;
+    if (x > size.width) return;
     const scale = width / view.width;
     const corner = phone ? 38 : 22;
     const last = Math.max(0, take.pictures.findLastIndex(({ at }) => at <= time));
@@ -339,6 +464,27 @@ function stage({ film, scheme, size, set }) {
       paint.arc(spot.x, spot.y, (7 + 24 * settle(age)) / scale ** 0.45, 0, Math.PI * 2);
       paint.fillStyle = `rgba(${set.ripple}, ${0.42 * (1 - age)})`;
       paint.fill();
+    }
+    for (const { from, to, picture } of take.carried) {
+      if (time < from || time > to + 0.15) continue;
+      const image = await load(picture);
+      const gone = clamp((time - to) / 0.15);
+      const wide = 150 / scale;
+      const high = (wide * image.height) / image.width;
+      paint.save();
+      paint.globalAlpha = 0.9 * (1 - gone);
+      paint.translate(spot.x + 8 / scale, spot.y + 10 / scale);
+      paint.scale(1 - gone * 0.3, 1 - gone * 0.3);
+      paint.shadowColor = 'rgba(0, 0, 0, .4)';
+      paint.shadowBlur = 18;
+      paint.shadowOffsetY = 6;
+      paint.beginPath();
+      paint.roundRect(0, 0, wide, high, 8 / scale);
+      paint.fill();
+      paint.shadowColor = 'transparent';
+      paint.clip();
+      paint.drawImage(image, 0, 0, wide, high);
+      paint.restore();
     }
     const away = take.hidden.reduce((most, { from, to = Infinity }) => Math.max(most, Math.min(clamp((time - from) / 0.15), clamp((to - time) / 0.15 + 1))), 0);
     if (away < 1) {
@@ -380,6 +526,7 @@ function stage({ film, scheme, size, set }) {
     paint.lineWidth = 2;
     paint.strokeStyle = colors.edge;
     paint.stroke();
+    if (take.who) await drawWho(take.who, x + 26, y - 11);
   };
 
   // Files that were downloaded, as they land on top of the window.
@@ -476,8 +623,8 @@ function stage({ film, scheme, size, set }) {
     const scene = film.scenes[at];
     const before = film.scenes[at - 1];
     const drawScene = async (takes, shift, dim) => {
-      // Two people, side by side.
-      const apart = takes.length > 1 ? 570 : 0;
+      // Side by side, unless each has a place.
+      const apart = takes.length > 1 && !takes[0].place ? 570 : 0;
       for (const [index, take] of takes.entries()) await drawTake(take, time, shift + (index - (takes.length - 1) / 2) * apart, dim);
     };
     // One window slides over the other, or pushes it away if it wouldn't cover it.
@@ -508,26 +655,30 @@ function stage({ film, scheme, size, set }) {
   return { draw, widest: widest() };
 }
 
-// Draws a film: { takes, words, length, still, files?, most? }. One of its takes
-// can be a pair of them, shown side by side. With `stills`, only those seconds,
+// Draws a film: { takes, words, length, still, files?, least?, most? }. One of its
+// takes can be a pair of them, shown side by side, or any number that each have a
+// `place`. With `stills`, only those seconds,
 // as PNGs to look at, or 'poster' for its still alone.
 export async function make(kind, name, scheme, { takes, ...film }, stills) {
   const set = SETS[kind];
   const pictures = [];
+  const bytesOf = (id) => (typeof pictures[id] === 'string' ? readFile(pictures[id]) : pictures[id]);
   const plain = {
     ...film,
-    scenes: takes.map((scene) => [scene].flat().map(({ size, from, cursor, camera, clicks, hidden, pictures: taken }) => ({
-      size, from, cursor, camera, clicks, hidden,
+    scenes: takes.map((scene) => [scene].flat().map(({ size, from, cursor, camera, clicks, hidden, who, place, carried, pictures: taken }) => ({
+      size, from, cursor, camera, clicks, hidden, who, place, carried: carried.map((one) => ({ ...one, picture: pictures.push(one.picture) - 1 })),
       pictures: taken.map(({ at, fade, bytes }) => ({ at, fade, id: pictures.push(bytes) - 1 })),
     }))),
   };
   console.log(`${name} ${scheme}: ${film.length.toFixed(1)} seconds, ${pictures.length} pictures of the app`);
-  const most = Math.min(film.most ?? LENGTH[1], MOST);
-  if (film.length < LENGTH[0] || film.length > most) throw new Error(`${name} is ${film.length.toFixed(1)} seconds long, not ${LENGTH[0]} to ${most}`);
+  const [least, most] = [film.least ?? LENGTH[0], Math.min(film.most ?? LENGTH[1], MOST)];
+  if (film.length < least || film.length > most) throw new Error(`${name} is ${film.length.toFixed(1)} seconds long, not ${least} to ${most}`);
+  // A long one has fewer bits a second, to stay as small.
+  const bits = Math.min(BITS, Math.floor((MOST_BYTES * 0.92 * 8) / film.length));
   const work = await mkdtemp(join(tmpdir(), 'site-video-'));
   const page = await browser.newPage({ viewport: SIZE });
   try {
-    await page.route('**/film/*', (route) => route.fulfill({ contentType: 'image/png', body: pictures[Number(route.request().url().split('/').pop())] }));
+    await page.route('**/film/*', async (route) => route.fulfill({ contentType: 'image/png', body: await bytesOf(route.request().url().split('/').pop()) }));
     await page.goto(`${origin}/app/login`);
     await page.setContent('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:wght@700&family=Merriweather+Sans:wght@600&display=block"><p style="font: 600 58px Merriweather Sans">.</p><p style="font: 700 30px Lato">.</p>');
     await page.evaluate(() => Promise.all([document.fonts.load('600 58px "Merriweather Sans"'), document.fonts.load('700 30px Lato')]));
@@ -550,7 +701,7 @@ export async function make(kind, name, scheme, { takes, ...film }, stills) {
     for (let index = 0; index < count; index += 1) await draw(index / FPS, join(frames, `${String(index).padStart(5, '0')}.png`));
     // The encoder leaves files of its own beside what it writes.
     const made = join(work, 'made.mp4');
-    execFileSync('xcrun', ['swift', join(root, 'scripts/encode-video.swift'), frames, String(FPS), String(BITS), made], { stdio: ['ignore', 'inherit', 'ignore'] });
+    execFileSync('xcrun', ['swift', join(root, 'scripts/encode-video.swift'), frames, String(FPS), String(bits), made], { stdio: ['ignore', 'inherit', 'ignore'] });
     const { size } = await stat(made);
     if (size > MOST_BYTES) throw new Error(`${name} is ${(size / 1e6).toFixed(1)} MB`);
     await mkdir(join(root, 'public/videos'), { recursive: true });
@@ -559,6 +710,6 @@ export async function make(kind, name, scheme, { takes, ...film }, stills) {
     console.log(`${name} ${scheme}: ${(size / 1e6).toFixed(1)} MB`);
   } finally {
     await page.close();
-    await rm(work, { recursive: true, force: true });
+    for (const folder of [work, film.folder].filter(Boolean)) await rm(folder, { recursive: true, force: true });
   }
 }

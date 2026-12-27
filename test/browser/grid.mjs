@@ -76,7 +76,7 @@ await p.waitForSelector('.doc-list__title:has-text("Budget 2027")');
 await card('Budget 2027').locator('.template-thumb__grid').waitFor();
 ok(priv(ALICE, S)[0].value.title === 'Budget 2027', 'renaming works from a card');
 await card('Weekly sync').locator('[data-tags]').click();
-ok(await p.locator('[role="dialog"]').first().isVisible(), 'the tag picker opens from a card');
+ok(await p.getByRole('dialog').first().isVisible(), 'the tag picker opens from a card');
 await p.keyboard.press('Escape');
 
 await p.reload();

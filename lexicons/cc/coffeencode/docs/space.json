@@ -20,7 +20,8 @@
         "cc.coffeencode.drive.form",
         "cc.coffeencode.drive.formTemplate",
         "cc.coffeencode.drive.brandKit",
-        "cc.coffeencode.docs.settings"
+        "cc.coffeencode.docs.settings",
+        "cc.coffeencode.drive.groupRef"
       ]
     }
   }

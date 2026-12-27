@@ -1,24 +1,19 @@
 // What happens in each video. They follow one document, Maya's notes from
-// three days on the coast, from the first line to finding it again later.
+// three days on the coast, from the first line to finding it again later. The one
+// about live editing is about a team, in team.mjs.
 
 import { browser } from '../../test/browser/harness.mjs';
 import {
   ALICE, begin, BOB, BRING, db, fieldNotes, h, INTRO, leaflet, key, LINKS, minutesAgo, NOTES, openDocument, p, paste, picture, put, putDocument, TIDES, ul, visit,
 } from './app.mjs';
-import { captions, Take } from './film.mjs';
+import { captions, endOf, Take } from './film.mjs';
+import { live } from './team.mjs';
 
 const EDITOR = '.doc-page__editor';
 const TRIP = { folder: 'travel', tags: ['t-ideas'] };
 const shelves = () => {
   put('folder', 'travel', { name: 'Travel' });
   put('tag', 't-ideas', { name: 'Ideas', color: 'blue' });
-};
-// Puts the cursor at the end of a line, by clicking there.
-const endOf = async (take, selector, options) => {
-  const box = await take.box(selector);
-  const text = await take.page.locator(selector).first().evaluate((line) => { const range = document.createRange(); range.selectNodeContents(line); const { right } = range.getBoundingClientRect(); return right; });
-  await take.move({ x: Math.min(text + 4, box.x + box.width - 2), y: box.y, width: 2, height: box.height }, options);
-  await take.click({ settle: 150 });
 };
 
 export const STORIES = {
@@ -121,6 +116,8 @@ export const STORIES = {
     await shared.close();
     return { takes: [owner, reader], words: until(reader.clock), length: reader.clock, still };
   },
+
+  live,
 
   async tour(scheme) {
     const blobs = await begin(browser, scheme);

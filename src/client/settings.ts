@@ -2,6 +2,8 @@ import { wireAccountMenu } from './accountMenu.ts';
 import { wireLinks } from './links.ts';
 import { currentSettings, featureOn, saveSettings, STAGES, stageTag } from './features.ts';
 import { errorMessage, type DocsStore } from './store.ts';
+import { mountUsage } from './live/usage.ts';
+import { mountBell } from './notices/bell.ts';
 import { FEATURES, type FeatureId, type Theme, togglable, withFeature } from '../shared/features.ts';
 
 // Settings at /app/settings (public/app/settings.html): the account, the theme, and the alpha and beta
@@ -47,13 +49,14 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
   const cards = document.querySelector<HTMLTemplateElement>('#settings-features')!;
   for (const stage of ['beta', 'alpha'] as const) {
     const section = root.querySelector<HTMLElement>(`[data-settings-stage="${stage}"]`)!;
-    const ids = togglable(STAGES, stage).map((feature) => feature.id);
-    section.hidden = !ids.length;
-    for (const id of ids) {
+    const features = togglable(STAGES, stage);
+    section.hidden = !features.length;
+    for (const { id } of features) {
       const card = cards.content.querySelector<HTMLElement>(`[data-feature-card="${id}"]`)!.cloneNode(true) as HTMLElement;
       card.querySelector<HTMLElement>('[data-stage]')!.innerHTML = stageTag(id);
       card.querySelector('[data-feature]')!.setAttribute('aria-checked', String(on(id)));
       section.querySelector('ul')!.append(card);
+      if (id === 'liveEditing') void mountUsage(card, root.querySelector<HTMLElement>('[data-live-manage]')!, store.oauthSession);
     }
   }
 
@@ -62,6 +65,7 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
   const say = (key: string, values: Record<string, string> = {}) => {
     status.textContent = (status.dataset[`text${key}`] ?? '').replace(/\{(\w+)\}/g, (_, name: string) => values[name] ?? '');
   };
+  mountBell(root.querySelector<HTMLElement>('[data-settings-account]')!, store.oauthSession);
   wireAccountMenu(root.querySelector('[data-settings-account]')!, { accountLabel, onSignOut });
   root.querySelector('[data-settings-signout]')!.addEventListener('click', onSignOut);
 
@@ -93,7 +97,7 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
       const name = FEATURES.find((f) => f.id === id)!.name;
       const turnOn = button.getAttribute('aria-checked') !== 'true';
       button.setAttribute('aria-checked', String(turnOn));
-      void save(withFeature(currentSettings(), id, turnOn), () => { say(turnOn ? 'On' : 'Off', { name }); showKits(); }, () => {
+      void save(withFeature(currentSettings(), id, turnOn), () => { say(turnOn ? 'On' : 'Off', { name }); showKits(); showDomains(); }, () => {
         button.setAttribute('aria-checked', String(!turnOn));
       });
     });
@@ -110,9 +114,20 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
   };
   showKits();
 
+  // Custom domains, while that feature is on.
+  const domains = root.querySelector<HTMLElement>('[data-settings-domains]')!;
+  let domainsShown = false;
+  const showDomains = () => {
+    domains.hidden = !featureOn('customDomains');
+    if (domains.hidden || domainsShown) return;
+    domainsShown = true;
+    void import('./domains/settings.ts').then(({ mountDomainList }) => mountDomainList(domains, store.oauthSession));
+  };
+  showDomains();
+
   void wireLinks(root, linkDid);
 
-  // Arriving from a switched-off feature's page: point at its switch.
+  // Arriving from a switched-off feature's page, or a Share dialog: point there.
   const target = window.location.hash ? root.querySelector<HTMLElement>(window.location.hash.replace(/[^#\w-]/g, '')) : null;
   if (target) {
     target.classList.add('is-target');

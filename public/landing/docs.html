@@ -38,6 +38,7 @@
           <li><a href="/forms"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i><span><strong>AT Forms</strong> <span class="beta-tag">Beta</span><small>Collect answers privately</small></span></a></li>
         </ul>
       </details>
+      <a href="/pricing">Pricing</a>
       <a href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener">Feedback</a>
       <a href="https://github.com/therealfuntimeswithdanny/docs">Source</a>
       <a class="button button--primary" href="/app">Login</a>
@@ -179,9 +180,9 @@
         <h2 class="landing__group-title" id="share-title">Share</h2>
         <article class="landing__showcase reveal" id="sharing">
           <div class="landing__showcase-text">
-            <p class="landing__kicker"><i class="fa-solid fa-link" aria-hidden="true"></i> Sharing and comments <span class="beta-tag">Beta</span></p>
+            <p class="landing__kicker"><i class="fa-solid fa-link" aria-hidden="true"></i> Sharing and comments</p>
             <h3>Share a document with a link</h3>
-            <p>Documents are private until you share them. Sharing makes a public copy that anyone can read and download, and you get a QR code for the link. You decide whether people can comment. Turn sharing on in <a href="/app/settings">Settings</a>.</p>
+            <p>Documents are private until you share them. Sharing makes a public copy that anyone can read and download, and you get a QR code for the link. You decide whether people can comment. Everyone can share this way.</p>
           </div>
           <div class="landing__showcase-shot landing__video" data-video data-light="/videos/docs-sharing-light.mp4?v=b707b6d0b9" data-dark="/videos/docs-sharing-dark.mp4?v=13447828ec">
             <picture>
@@ -189,6 +190,23 @@
               <source srcset="/screenshots/docs-sharing-dark.png" media="(prefers-color-scheme: dark)">
               <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-sharing-light.png%3Fv%3D8660705f88">
               <img src="/screenshots/docs-sharing-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Someone opens the Share window, makes “Field notes” public, lets people comment and copies the link. A friend opens it, selects the words “wrong twice” and leaves a comment beside them.">
+            </picture>
+          </div>
+        </article>
+
+        <article class="landing__showcase landing__showcase--wide reveal" id="live">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-user-group" aria-hidden="true"></i> Live editing <span class="beta-tag beta-tag--alpha">Alpha</span></p>
+            <h3>Write a document as a team</h3>
+            <p>Add your team by their handles and send them the link. Everyone can work in it at the same time: fill in a table, drop in photos and videos, add posts and buttons. You see what the others write as they write it, with their names beside their cursors. You choose who can edit and who can only read.</p>
+            <p class="landing__fact">Turn it on in <a href="/app/settings">Settings</a>, under Alpha. It costs us money to run, so you get 6 hours a month for the documents you share and the groups you make, and you can ask for more there. The people you add don't need to turn anything on. They use your hours, not theirs.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/docs-live-light.mp4?v=72f8e89002" data-dark="/videos/docs-live-dark.mp4?v=5148184f2f">
+            <picture>
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-live-dark.png%3Fv%3D92506193b7" media="(prefers-color-scheme: dark)">
+              <source srcset="/screenshots/docs-live-dark.png" media="(prefers-color-scheme: dark)">
+              <source type="image/avif" srcset="https://imrs.coffeencode.cc/?url=https%3A%2F%2Fdocs.coffeencode.cc%2Fscreenshots%2Fdocs-live-light.png%3Fv%3De1cf3e04fb">
+              <img src="/screenshots/docs-live-light.png" width="1600" height="1000" loading="lazy" alt="A silent video with three windows, Maya’s, Sam’s and Ines’s, all on one document called “Cleanup day plan”. Maya adds Sam and Ines by handle and sends them the link. All three write at the same time, then fill in a table of who does what. Ines drops in a photo, Sam a video that Maya plays, then Sam adds a Bluesky post and Ines a sign-up button. Sam changes the end of a line Maya wrote, and the finished plan scrolls by.">
             </picture>
           </div>
         </article>
@@ -293,7 +311,7 @@
   </main>
 
   <footer class="landing__footer">
-    <span>AT Drive is <a href="https://github.com/therealfuntimeswithdanny/docs">open source</a> under the MIT license. <a class="landing__footer-link" href="/legal/privacy">Privacy policy</a> · <a class="landing__footer-link" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener">Send feedback</a></span>
+    <span>AT Drive is <a href="https://github.com/therealfuntimeswithdanny/docs">open source</a> under the MIT license. <a class="landing__footer-link" href="/pricing">Pricing</a> · <a href="/legal/privacy">Privacy policy</a> · <a href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener">Send feedback</a></span>
     <span>From the makers of <a href="https://coffeencode.cc">Coffee &amp; Code</a>.</span>
   </footer>
   <script src="/landing.js" defer></script>

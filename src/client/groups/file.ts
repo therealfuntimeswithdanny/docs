@@ -91,6 +91,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
       const opened = await openTogether({ space, shared, keys, rkey, fresh });
       if ('together' in opened) { await edit(opened.together.hold, opened.together); return; }
       if ('missing' in opened) { message('This file isn\'t in the group. It may have been deleted.'); return; }
+      if ('changed' in opened) { message('This document changed while it was opening. Reload to try again.'); return; }
       if ('solo' in opened) holder = opened.solo;
       else {
         const why = NOT_TOGETHER[opened.refused];

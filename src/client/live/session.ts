@@ -13,6 +13,8 @@ import { LiveDoc, type Selected } from './doc.ts';
 // "lead"; the server picks them. The changes themselves are in doc.ts.
 
 const PUSH_MS = 250, CURSOR_MS = 500;
+// The longest between tries at something that keeps failing.
+const MAX_WAIT_MS = 10 * 60_000;
 const HELLO_MS = 8000, PONG_MS = 8000;
 const RETRY_MS = [500, 1000, 2000, 4000, 8000, 15_000];
 
@@ -82,6 +84,13 @@ export class LiveSession {
   private savedOnce = 0;
   private unsavedSince: number | undefined;
   private tries = 0;
+  // Saves that failed in a row, and claims since the last save. Each wakes the
+  // server, which costs money, so they get rarer.
+  private fails = 0;
+  private claims = 0;
+  private claimedAt = 0;
+  private get saveDue() { return Date.now() - this.savedOnce > Math.min(MAX_WAIT_MS, AUTOSAVE_MS * 2 ** this.fails); }
+  saveFailed() { this.fails += 1; }
   private pushTimer: number | undefined;
   private lastPush = 0;
   private cursorTimer: number | undefined;
@@ -268,7 +277,7 @@ export class LiveSession {
         await this.apply(message);
         this.changed();
         // Background tabs are slowed down, but messages still come in.
-        if (this.leading && Date.now() - this.savedOnce > AUTOSAVE_MS) this.host.save();
+        if (this.leading && this.saveDue) this.host.save();
         return;
       case 'refused': this.doc?.refused(); this.changed(); return;
       case 'cursor': await this.hearCursor(message); return;
@@ -289,6 +298,8 @@ export class LiveSession {
         this.times.add(at);
         this.info.savedSeq = message.seq;
         this.unsavedSince = message.seq < this.info.head ? Date.now() : undefined;
+        this.fails = 0;
+        this.claims = 0;
         this.host?.saved(at, message.id === this.tab);
         this.onSaved?.();
         return;
@@ -401,8 +412,12 @@ export class LiveSession {
     if (this.asked && now - this.asked > PONG_MS && this.ponged < this.asked) { this.asked = 0; this.up = false; this.dropped(); return; }
     if (!this.asked || now - this.asked >= PING_MS) { this.asked = now; try { this.ws?.send(PING); } catch { /* noticed soon */ } }
     // Whoever should be saving isn't.
-    if (this.host && !this.leading && this.unsavedSince && now - this.unsavedSince > CLAIM_MS && this.editing) this.send({ t: 'claim' });
-    if (this.leading && this.info && this.info.savedSeq < this.info.head && now - this.savedOnce > AUTOSAVE_MS) this.host?.save();
+    if (this.host && !this.leading && this.unsavedSince && now - Math.max(this.unsavedSince, this.claimedAt) > Math.min(MAX_WAIT_MS, CLAIM_MS * 2 ** this.claims) && this.editing) {
+      this.claimedAt = now;
+      this.claims += 1;
+      this.send({ t: 'claim' });
+    }
+    if (this.leading && this.info && this.info.savedSeq < this.info.head && this.saveDue) this.host?.save();
   }
   private asked = 0;
 

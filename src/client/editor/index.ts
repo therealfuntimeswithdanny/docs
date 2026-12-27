@@ -53,6 +53,7 @@ import { schema } from './schema.ts';
 import { commentsPlugin, createCommentsPanel } from './comments.ts';
 import { fileToHtml, importTitle } from './importer.ts';
 import { createShare } from './share.ts';
+import { ChangedError } from '../groups/store.ts';
 import { GROUP_HIDDEN_ACTIONS, groupChrome, type GroupFile } from '../groups/chrome.ts';
 import { changeTo, isRemote, keepSelection, liveTableEditing, repairFirst } from '../live/doc.ts';
 import { endedNotice } from '../live/notice.ts';
@@ -1068,7 +1069,10 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       }
     } catch (error) {
       writeBackup();
+      live?.saveFailed();
       setStatus(error instanceof Error ? error.message : 'The document could not be saved.');
+      // Opened again, it goes on from the newer copy, and offers what this one had.
+      if (live && error instanceof ChangedError) live.stop();
       if (manual) throw error;
     } finally {
       state.syncing = false;

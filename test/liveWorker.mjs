@@ -65,11 +65,5 @@ export async function startWorker({ admin, dids, times = {} }) {
   const call = async (did, method, path, body) => fetch(new URL(path, url), {
     method, headers: { Authorization: `Bearer ${await token(did)}` }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  // Everything an object has stored, as it stored it.
-  const stored = async (owner, group) => {
-    const ns = await mf.getDurableObjectNamespace('LIVE');
-    const storage = await mf.getDurableObjectStorage?.(ns.idFromName(`${owner}/${group}`));
-    return storage;
-  };
-  return { url, db, token, call, stored, mf, stop: () => mf.dispose() };
+  return { url, db, token, call, mf, stop: () => mf.dispose() };
 }

@@ -4,6 +4,13 @@
 import { addPerson, alice, approve, at, bob, carol, has, makeGroup, newDocument, png, saved, text, typeAtEnd, until } from './live-setup.mjs';
 import { ALICE, BOB, db, finish, live, ok, shot, step } from './harness.mjs';
 
+// Everything the server is sent, to look for anything it could read.
+const sent = [];
+for (const page of [alice, bob, carol]) {
+  page.on('websocket', (socket) => { socket.on('framesent', ({ payload }) => { if (payload !== 'ping') sent.push(String(payload)); }); });
+  page.on('request', (request) => { if (new URL(request.url()).pathname.startsWith('/api/live')) sent.push(`${request.url()} ${request.postData() ?? ''}`); });
+}
+
 await step('without approval, nothing changes', async () => {
   await makeGroup();
   await newDocument('Before');
@@ -78,6 +85,15 @@ await step('an image from the person who isn\'t saving', async () => {
   await until(() => loaded(carol, '.group-file__page'), 'and for the viewer');
   await until(() => /\$link/.test(JSON.stringify(saved(ALICE)[0]?.document)), 'is saved by the one who saves');
   await until(() => ![...db.group.keys()].some((k) => k.includes('groupUpload')), 'and the note that held it is gone');
+});
+
+await step('the server can\'t read any of it', async () => {
+  const all = sent.join('\n');
+  const kinds = (t) => sent.filter((frame) => frame.startsWith(`{"t":"${t}"`)).length;
+  ok(kinds('init') && kinds('steps') > 10 && kinds('cursor') && kinds('saved') && all.includes('/api/live/'), 'what it was sent was looked at', ['init', 'steps', 'cursor', 'saved'].map(kinds));
+  const [{ key: groupKey }] = [...db.group].find(([k]) => k.includes('drive.group|'))[1].live.keys;
+  const readable = ['Beach', 'gloves', 'bags', 'ALICE', 'Saturday', 'Before', 'Coast', '"steps":[', '"doc"', 'stepType', '2026-', groupKey].filter((word) => all.includes(word));
+  ok(!readable.length, 'no title, text, time or key is in it', readable);
 });
 
 for (const page of [alice, bob, carol]) ok(!page.errors.length, 'no errors on the page', page.errors);

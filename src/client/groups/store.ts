@@ -15,6 +15,8 @@ const FILES = new Set([DOCUMENT_COLLECTION, SHEET_COLLECTION]);
 // What a group holds one newest copy of, so when it was written matters.
 const SHELVED = new Set([BRAND_KIT_COLLECTION, ...Object.values(TEMPLATE_KINDS).map((kind) => kind.collection)]);
 const CONTENT = [...FILES, ...SHELVED, VERSION_COLLECTION, SHEET_VERSION_COLLECTION];
+// Someone else's copy would be lost by saving.
+export class ChangedError extends Error {}
 const CHANGED = 'Someone else changed this while you were away, so your latest changes weren\'t saved. Copy them, then reload.';
 
 export class GroupStore extends DocsStore {
@@ -72,10 +74,13 @@ export class GroupStore extends DocsStore {
         // creator's account takes over their copies as they are.
         const seen = this.opened;
         const latest = Math.max(seen?.at ?? 0, ...this.shared);
+        // Edited with others, only copies whose changes everyone has count: this
+        // account's own could be from editing alone, after the session began.
+        const together = Boolean(this.editing!.before);
         const changed = current
-          ? current.repo !== this.did && seen?.at !== writtenAt(current.value) && !this.shared.has(writtenAt(current.value))
+          ? (together || (current.repo !== this.did && seen?.at !== writtenAt(current.value))) && !this.shared.has(writtenAt(current.value))
           : latest > 0 && deletedAt >= latest;
-        if (changed) throw new Error(CHANGED);
+        if (changed) throw new ChangedError(CHANGED);
       }
       // The newest copy wins, by clocks that may not agree: never go backwards.
       const asked = FILES.has(collection) ? Date.parse(String(record.updatedAt)) || Date.now() : Date.now();

@@ -1,4 +1,4 @@
-import { LOCK_RENEW_MS, UPLOAD_COLLECTION, writtenAt } from '../../shared/groups.ts';
+import { LOCK_MS, LOCK_RENEW_MS, UPLOAD_COLLECTION, writtenAt } from '../../shared/groups.ts';
 import type { LiveKey } from '../../shared/live.ts';
 import { docFromLeaflet, leafletDocument } from '../editor/leaflet.ts';
 import { letGoOnLeaving } from '../groups/lock.ts';
@@ -27,11 +27,27 @@ export type Together = {
 type Uploads = { add: (blob: unknown) => Promise<void>; saved: (inDocument: Set<string>) => void };
 
 // `solo`: someone has it to themselves. `refused`: it's edited one at a time.
-export type Opened = { together: Together } | { solo: string } | { refused: Refused } | { missing: true };
+// `changed`: the saved copy isn't the one being edited, and stayed that way.
+export type Opened = { together: Together } | { solo: string } | { refused: Refused } | { missing: true } | { changed: true };
 
 const wait = (ms: number) => new Promise((resolve) => { window.setTimeout(resolve, ms); });
 
-export async function openTogether({ space, shared, keys, rkey, fresh }: { space: GroupSpace; shared: GroupStore; keys: LiveKey[]; rkey: string; fresh: boolean }): Promise<Opened> {
+type Opening = { space: GroupSpace; shared: GroupStore; keys: LiveKey[]; rkey: string; fresh: boolean };
+const TRIES = 5;
+
+export async function openTogether(opening: Opening): Promise<Opened> {
+  for (let i = 0; i < TRIES; i += 1) {
+    const opened = await tryOpening(opening);
+    if (opened) return opened;
+    // People opening it at the same moment each see the others there, and none
+    // can leave the old session behind: at different times, one of them can.
+    await wait(300 + Math.random() * 1700);
+  }
+  return { changed: true };
+}
+
+// Nothing back: the session isn't the saved copy's, and someone else is in it.
+async function tryOpening({ space, shared, keys, rkey, fresh }: Opening): Promise<Opened | undefined> {
   const solo = await space.soloEditor(rkey);
   if (solo) return { solo };
   let session: LiveSession;
@@ -51,8 +67,8 @@ export async function openTogether({ space, shared, keys, rkey, fresh }: { space
     const record = await shared.getDocument(rkey);
     const at = record && writtenAt(record);
     let leftBehind: Record<string, unknown> | undefined;
+    const fits = () => (at === undefined ? session.info?.savedSeq === -1 : session.times.has(at));
     if (session.info) {
-      const fits = () => (at === undefined ? session.info?.savedSeq === -1 : session.times.has(at));
       // A save may be going on right now: hearing about it can take a moment.
       for (let i = 0; i < 20 && !fits(); i += 1) await wait(100);
       if (!fits() && session.alone) {
@@ -63,6 +79,13 @@ export async function openTogether({ space, shared, keys, rkey, fresh }: { space
     if (!session.info) {
       if (!record && !fresh) { session.leave(); return { missing: true }; }
       await session.begin(docFromLeaflet(record?.document ?? {}), at ?? null);
+    }
+    // Saving from here would write over a copy whose changes nobody in it has.
+    if (!fits()) {
+      session.leave();
+      shared.editing = undefined;
+      shared.shared = new Set();
+      return undefined;
     }
     return { together: { session, record, leftBehind, hold: holdFile(space, rkey, session), uploads: heldUploads(space, rkey) } };
   } catch (error) {
@@ -79,15 +102,22 @@ const SETTLE_MS = 1500;
 function holdFile(space: GroupSpace, rkey: string, session: LiveSession): Together['hold'] {
   // From when this page joined, so it comes before anyone who sees the file
   // free for the moment it takes to change hands.
-  const since = new Date().toISOString();
+  let since = new Date().toISOString();
   return (save) => {
     let held = false;
+    let writtenAtMs = 0;
     let queue: Promise<unknown> = Promise.resolve();
     const write = async () => {
       if (!session.leading) return;
       const first = !held;
+      // It lapsed (the computer slept), so someone may have the file by now.
+      if (held && Date.now() - writtenAtMs > LOCK_MS) {
+        if (await space.soloEditor(rkey)) { session.stop(); return; }
+        since = new Date().toISOString();
+      }
       held = true;
       await space.writeLock(rkey, since, session.info!.epoch);
+      writtenAtMs = Date.now();
       if (!first) return;
       await wait(SETTLE_MS);
       const other = await space.soloEditor(rkey);

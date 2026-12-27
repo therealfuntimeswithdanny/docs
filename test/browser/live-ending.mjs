@@ -26,6 +26,26 @@ await step('a document is deleted while someone else has it open', async () => {
   await Promise.all([alice.waitForSelector('.ProseMirror'), bob.waitForSelector('.ProseMirror')]);
 });
 
+await step('written alone after a live session, then opened by two at once', async () => {
+  const leave = (page) => page.click('.doc-bar__home').then(() => page.waitForURL(at.group));
+  await typeAtEnd(alice, ' Live words.');
+  await until(() => JSON.stringify(saved()[0]).includes('Live words.'), 'a session was saved');
+  await Promise.all([leave(alice), leave(bob)]);
+  db.fail.add('liveEditing');
+  await bob.goto(at.file);
+  await bob.waitForSelector('.ProseMirror', { timeout: 15000 });
+  await typeAtEnd(bob, ' SOLO WORDS.');
+  await until(() => JSON.stringify(saved()[0]).includes('SOLO WORDS.'), 'someone edits it alone');
+  await leave(bob);
+  db.fail.delete('liveEditing');
+  await Promise.all([alice.goto(at.file), bob.goto(at.file)]);
+  await Promise.all([alice.waitForSelector('.ProseMirror', { timeout: 25000 }), bob.waitForSelector('.ProseMirror', { timeout: 25000 })]);
+  ok(await has(alice, 'SOLO WORDS.') && await has(bob, 'SOLO WORDS.'), 'both have the newer copy');
+  await typeAtEnd(alice, ' Afterwards.');
+  await until(async () => await has(bob, 'Afterwards.') && JSON.stringify(saved()[0]).includes('Afterwards.'), 'and go on from it');
+  ok(JSON.stringify(saved()[0]).includes('SOLO WORDS.') && JSON.stringify(saved()[0]).includes('Live words.'), 'with nothing lost');
+});
+
 await step('someone is removed in the middle of it', async () => {
   const page = await people[ALICE].context().newPage();
   page.setDefaultTimeout(8000);

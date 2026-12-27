@@ -1,4 +1,4 @@
-import { confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog, toast } from '../dialog.ts';
+import { alertDialog, confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog, toast } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
 import { dropCursor } from 'prosemirror-dropcursor';
 import { gapCursor } from 'prosemirror-gapcursor';
@@ -1031,9 +1031,20 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     if (live && !(live.leading && live.unsaved)) { await live.settle(); return; }
     if (unsaved()) await sync(true);
   });
+  // An image isn't in what's saved until it has been uploaded.
+  const uploaded = async () => {
+    const waiting = () => {
+      let found = false;
+      view.state.doc.descendants((node) => { found ||= Boolean(node.attrs.uploadId) && uploads.get(node.attrs.uploadId)?.status === 'uploading'; return !found; });
+      return found;
+    };
+    while (waiting()) await new Promise((resolve) => { window.setTimeout(resolve, 100); });
+  };
   // Something that writes to the document itself, with this page's saves waiting:
-  // those that come up meanwhile skip their turn, or go after it.
-  const hold = async (work: () => Promise<void>): Promise<void> => {
+  // those that come up meanwhile skip their turn, or go after it. `leaving`: the
+  // page goes away afterwards.
+  const hold = async (work: () => Promise<void>, leaving = false): Promise<void> => {
+    if (leaving) await uploaded();
     if (unsaved()) await sync(true).catch(() => { /* the others have it, or the backup does */ });
     while (inFlight) await inFlight.catch(() => {});
     const run = work().finally(() => { inFlight = undefined; });
@@ -1086,7 +1097,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const timeNow = () => new Date().toLocaleTimeString(undefined, { timeStyle: 'short' });
   // Someone else saved it: only its owner's page can bring the public copy up to date.
   const publishShared = async () => {
-    if (!share.shared) return;
+    if (!share.shared || state.deleted) return;
     try {
       await share.publish(serializeDocument(), new Date().toISOString());
     } catch (error) { setStatus(`The public copy couldn't be updated: ${errorMessage(error)}`); }
@@ -1096,7 +1107,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     const versionAtStart = state.version;
     setStatus('Saving…');
     try {
-      if (await goneElsewhere()) return;
+      // One with a public link has its public copy to lose too.
+      if (await goneElsewhere(share.shared ? 0 : ASK_AGAIN_MS)) return;
       await resolvePendingPostRefs();
       if (live) { await live.settle(); live.mark(); }
       if (state.deleted) return;
@@ -1209,6 +1221,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     setStatus('Deleting…');
     try {
       await inFlight?.catch(() => {});
+      await share.stop();
       if (shared) {
         live?.leave();
         await shared.remove();
@@ -1220,6 +1233,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       state.savedVersion = state.version;
       window.location.assign(group?.back ?? APP_PATH);
     } catch (error) {
+      // It has left the others by then, so it's opened again.
+      if (shared) { await alertDialog(errorMessage(error), { title: 'The document couldn\'t be deleted' }); window.location.reload(); return; }
+      share.resume();
       state.deleted = false;
       setStatus(errorMessage(error));
     }
@@ -1303,9 +1319,12 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     // One you've shared with people has moved: its old address still finds it.
     const [remote, moved] = await Promise.all([
       together ? together.record : readRecord(),
-      group || isTemplate ? undefined : movedTo(store, rkey).catch(() => undefined),
+      // Without the permission there's nothing it could have moved to.
+      group || isTemplate ? undefined : movedTo(store, rkey).catch((error: unknown) => (error instanceof PermissionError ? undefined : new Error(errorMessage(error)))),
     ]);
-    if (moved) { window.location.replace(moved); return; }
+    if (typeof moved === 'string') { window.location.replace(moved); return; }
+    // Not a new document, perhaps, and a blank one would take its place.
+    if (moved && !remote) throw moved;
     savedStamp = String(remote?.updatedAt ?? '');
     const backup = loadBackup();
     if (live) {
@@ -1432,15 +1451,16 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const shareIcon = $('[data-doc-share-icon]');
   // Adding the first person moves the document (groups/shareDocument.ts), so
   // everything is saved first and nothing here writes to it from then on.
-  const shareWith = async (did: string, role: Role) => {
+  const shareWith = async (did: string, role: Role, say: (text: string) => void) => {
     view.setProps({ editable: () => false });
     try {
       if (!state.exists) state.version += 1;
+      await uploaded();
       while (unsaved()) await sync(true);
       state.moving = true;
       while (inFlight || versions.saving) await new Promise((resolve) => { window.setTimeout(resolve, 50); });
       if (backupTimer) window.clearTimeout(backupTimer);
-      const path = await shareDocument(store, rkey, { did, role });
+      const path = await shareDocument(store, rkey, { did, role }, say);
       clearBackup();
       window.location.assign(`${path}?added=1`);
       await new Promise(() => {});

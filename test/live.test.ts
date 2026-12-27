@@ -104,6 +104,28 @@ test('typing in the same place at once ends the same for both, and undo takes ba
   assert.match(b.state.doc.child(1).textContent, /^BBBBring/);
 });
 
+test('people typing from the same spot never end up inside each other\'s words', async () => {
+  for (let seed = 1; seed <= 200; seed += 1) {
+    let s = seed * 7919;
+    const random = (max: number) => { s = (s * 1103515245 + 12345) % 2147483648; return Math.floor((s / 2147483648) * max); };
+    const server = new Server(), key = await sealer();
+    const words = ['aaaaaa', 'bbbbbb', 'cccccc'];
+    const all = words.map((word) => new Person(`did:plc:${word[0]}`, key, server));
+    for (const person of all) person.apply(person.state.tr.setSelection(TextSelection.create(person.state.doc, 7)));
+    const left = words.map((word) => [...word]);
+    while (left.some((letters) => letters.length)) {
+      const i = random(3);
+      const letter = left[i].shift();
+      if (letter) all[i].apply(all[i].state.tr.insertText(letter));
+      for (const person of all) { if (random(2)) await person.hear(); if (random(2)) await person.live.push(); }
+    }
+    await settle(server);
+    const text = all[0].state.doc.child(1).textContent;
+    assert.ok(words.every((word) => text.includes(word)), `seed ${seed}: ${text}`);
+    assert.ok(all.every((person) => person.state.doc.eq(all[0].state.doc)));
+  }
+});
+
 test('someone\'s cursor lands after what they typed, wherever you are typing', async () => {
   const server = new Server(), key = await sealer();
   const a = new Person('did:plc:a', key, server), b = new Person('did:plc:b', key, server);

@@ -93,8 +93,10 @@ export async function mountGroupFile(options: GroupPageOptions) {
     }).catch(() => { /* next time */ });
   }
   // `edited`: the editor is open here, with or without others.
+  let holding: Hold = (work) => work();
+  const people = peopleIn(space, shared, (work) => holding(work));
   const peopleHere = (hold: Hold | undefined, together: boolean): PeopleList => {
-    const people = peopleIn(space, shared, hold);
+    if (hold) holding = hold;
     return {
       link: `${window.location.origin}${sharedDocumentPath(owner, key)}`,
       members: async () => (await space.group()).members,
@@ -103,7 +105,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
         const { live } = await people.add(did, role);
         // Until now there was nobody to edit it with.
         if (!hold || together || !alone || !live) return;
-        await hold(async () => {});
+        await hold(async () => {}, true);
         window.location.assign(`${pathname}?added=1`);
         await new Promise(() => {});
       },
@@ -115,10 +117,9 @@ export async function mountGroupFile(options: GroupPageOptions) {
     };
   };
   if (mine && group.members.length) {
-    const { prepare } = peopleIn(space, shared);
-    if (group.live) void prepare();
+    if (group.live) void people.prepare();
     // It couldn't be set up when the document was shared.
-    else { await prepare(); group = await space.group().catch(() => group); }
+    else { await people.prepare(); group = await space.group().catch(() => group); }
   }
 
   // After the first save it isn't a new file, so reloading won't make it again.
@@ -241,12 +242,12 @@ export async function mountGroupFile(options: GroupPageOptions) {
   window.setTimeout(() => { void poll(); }, POLL_MS);
 
   if (keys && !canEdit(role)) {
-    const people = el('span', { class: 'live-people', role: 'group', hidden: '', 'data-live-people': '' });
-    action.before(people);
+    const faces = el('span', { class: 'live-people', role: 'group', hidden: '', 'data-live-people': '' });
+    action.before(faces);
     const { followLive } = await import('../live/follow.ts');
     followLive({
       where: { session: space.session, owner, group: key, file: rkey, keys },
-      people,
+      people: faces,
       show: (document, who) => {
         following = true;
         // Not the saved copy any more, so the next one is drawn whatever it is.

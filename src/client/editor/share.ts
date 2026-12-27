@@ -123,6 +123,19 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
   // Why the last check of whether the document is shared failed, if it did.
   let loadError = '';
 
+  // The public copy is written and deleted one thing at a time, so turning
+  // sharing off can't be undone by a save that was on its way.
+  let queue: Promise<unknown> = Promise.resolve();
+  let stopped = false;
+  // Which publish is the latest to be asked for, and to be written.
+  let asked = 0;
+  let written = 0;
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const run = queue.then(work);
+    queue = run.catch(() => {});
+    return run;
+  };
+
   const link = () => `${window.location.origin}${kind === 'sheet' ? sharedSheetPath(store.did, rkey) : sharedPath(store.did, rkey)}`;
   const setStatus = (text: string, isError = false) => {
     status.textContent = text;
@@ -196,7 +209,9 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
       const document = currentDocument();
       await beforePublish?.(document);
       createdAt = now;
-      await store.putShare(rkey, record(now, document), kind);
+      asked += 1;
+      const turn = asked;
+      await inTurn(async () => { await store.putShare(rkey, record(now, document), kind); written = turn; });
       publishedAt = now;
       setShared(true);
       setStatus(`Anyone with the link can now view this ${noun}.${peopleBox?.count ? ' What others write is added to the public copy while you have it open.' : ''}`);
@@ -214,10 +229,12 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
     render();
     setStatus('Turning off sharing…');
     try {
-      await store.deleteShare(rkey, kind);
-      createdAt = undefined;
-      setComments(false, []);
-      setShared(false);
+      await inTurn(async () => {
+        await store.deleteShare(rkey, kind);
+        createdAt = undefined;
+        setComments(false, []);
+        setShared(false);
+      });
       setStatus('Sharing is off. The public record was deleted.');
     } catch (error) {
       setStatus(`Could not turn off sharing: ${errorMessage(error)}`, true);
@@ -236,20 +253,22 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
       // Change only the role, on the live record: comments removed on the
       // shared page (or in another tab) since this page opened stay removed,
       // and the public copy keeps the last saved text.
-      const existing = await store.getShare(rkey);
-      if (!existing) {
-        setComments(false, []);
-        setShared(false);
-        throw new Error('This document is no longer shared.');
-      }
-      const previous = { allowed: allowComments, hidden: hiddenComments };
-      setComments(allow, hiddenCommentsOf(existing.hiddenComments));
-      try {
-        await store.putShare(rkey, { ...existing, allowComments: allow });
-      } catch (error) {
-        setComments(previous.allowed, previous.hidden);
-        throw error;
-      }
+      await inTurn(async () => {
+        const existing = await store.getShare(rkey);
+        if (!existing) {
+          setComments(false, []);
+          setShared(false);
+          throw new Error('This document is no longer shared.');
+        }
+        const previous = { allowed: allowComments, hidden: hiddenComments };
+        setComments(allow, hiddenCommentsOf(existing.hiddenComments));
+        try {
+          await store.putShare(rkey, { ...existing, allowComments: allow });
+        } catch (error) {
+          setComments(previous.allowed, previous.hidden);
+          throw error;
+        }
+      });
       setStatus(allow
         ? 'People with the link can now comment. Their comments are public records in their own accounts.'
         : 'People with the link can view, but no longer comment.');
@@ -330,23 +349,36 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
     },
     // Called after every successful save while shared.
     async publish(document: Record<string, unknown>, now: string) {
-      if (shared !== true) return;
-      // Sharing settings can change in another tab (or on the shared page,
-      // where the owner removes comments): take them from the live record.
-      const existing = await store.getShare(rkey, kind);
-      if (!existing) { setComments(false, []); setShared(false); return; }
-      setComments(existing.allowComments === true, hiddenCommentsOf(existing.hiddenComments));
+      if (shared !== true || stopped) return;
+      asked += 1;
+      const turn = asked;
+      // This can take a while: sharing can be turned off meanwhile, or a newer
+      // text published.
       await beforePublish?.(document);
-      await store.putShare(rkey, record(now, document), kind);
-      publishedAt = now;
+      await inTurn(async () => {
+        if (shared !== true || stopped || turn < written) return;
+        // Sharing settings can change in another tab (or on the shared page,
+        // where the owner removes comments): take them from the live record.
+        const existing = await store.getShare(rkey, kind);
+        if (!existing) { setComments(false, []); setShared(false); return; }
+        setComments(existing.allowComments === true, hiddenCommentsOf(existing.hiddenComments));
+        await store.putShare(rkey, record(now, document), kind);
+        written = turn;
+        publishedAt = now;
+      });
     },
+    // The document is being deleted: nothing more is published, unless that fails.
+    async stop() { stopped = true; await queue; },
+    resume() { stopped = false; },
     // Removes someone's comment from this document (hides it for everyone).
     async hideComment(uri: string) {
-      const existing = await store.getShare(rkey);
-      if (!existing) throw new Error('This document is no longer shared.');
-      const hidden = [...new Set([...hiddenCommentsOf(existing.hiddenComments), uri])];
-      await store.putShare(rkey, { ...existing, hiddenComments: hidden });
-      setComments(existing.allowComments === true, hidden);
+      await inTurn(async () => {
+        const existing = await store.getShare(rkey);
+        if (!existing) throw new Error('This document is no longer shared.');
+        const hidden = [...new Set([...hiddenCommentsOf(existing.hiddenComments), uri])];
+        await store.putShare(rkey, { ...existing, hiddenComments: hidden });
+        setComments(existing.allowComments === true, hidden);
+      });
     },
   };
 }

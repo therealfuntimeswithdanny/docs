@@ -1,6 +1,6 @@
 // What the tests of sharing a document with people share: Alice, who has live
 // editing, has a document in a folder. Nobody uses groups.
-import { alice, dialog, DOCS, until } from './live-setup.mjs';
+import { alice, dialog, DOCS, png, until } from './live-setup.mjs';
 import { ALICE, BOB, CAROL, db, key, origin } from './harness.mjs';
 
 export const SETTINGS = 'cc.coffeencode.docs.settings', REF = 'cc.coffeencode.drive.groupRef', SHARE = 'cc.coffeencode.docs.share', VERSION = 'cc.coffeencode.docs.version';
@@ -49,4 +49,21 @@ export const shareWithBob = async () => {
   at.shared = alice.url().split('?')[0];
   await editorOn(alice);
   await until(async () => await alice.locator('[data-share-dialog][open] .share-people .share-person').count() === 1, 'it is shared');
+};
+// An image pasted at the end, different for each `n`.
+export const pasteImage = async (page, n = 0) => {
+  await page.locator('.ProseMirror > p').last().click();
+  await page.keyboard.press('End');
+  await page.evaluate((data) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(data)], 'dot.png', { type: 'image/png' }));
+    document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
+  }, [...Buffer.from(png, 'base64'), ...Array(n).fill(0)]);
+};
+// Uploads from this page take a while. Says when one has begun.
+export const slowUploads = async (page, ms = 1500) => {
+  let begun;
+  const started = new Promise((resolve) => { begun = resolve; });
+  await page.route('**/com.atproto.repo.uploadBlob**', async (route) => { begun(); await new Promise((r) => { setTimeout(r, ms); }); await route.continue().catch(() => {}); });
+  return { started, stop: () => page.unroute('**/com.atproto.repo.uploadBlob**') };
 };

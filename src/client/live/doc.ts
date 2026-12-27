@@ -2,7 +2,7 @@ import { collab, receiveTransaction, sendableSteps } from 'prosemirror-collab';
 import { Node as PMNode } from 'prosemirror-model';
 import { type EditorState, Plugin, Selection, type Transaction } from 'prosemirror-state';
 import { fixTables, isInTable, selectedRect, tableEditing } from 'prosemirror-tables';
-import { Mapping, Step, type StepMap } from 'prosemirror-transform';
+import { Mapping, ReplaceStep, Step, type StepMap } from 'prosemirror-transform';
 import { bound, type Entry, MAX_DATA, type Sealer } from '../../shared/live.ts';
 import { schema } from '../editor/schema.ts';
 
@@ -59,6 +59,9 @@ export class LiveDoc {
     this.me = me;
     this.host = host;
     this.seq = seq;
+    // What's unsent stays before something added at the same spot, as the cursor
+    // does. Otherwise two people typing there end up inside each other's words.
+    ReplaceStep.MAP_BIAS = -1;
   }
 
   plugin() { return collab({ version: 0, clientID: this.client }); }

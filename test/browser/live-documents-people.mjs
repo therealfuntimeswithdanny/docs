@@ -2,7 +2,40 @@
 // having nobody left, and deleting it.
 import { alice, approve, bob, carol, dialog, DOCS, has, typeAtEnd, until } from './live-setup.mjs';
 import { ALICE, db, finish, key, live, ok, origin, priv, pub, shot, step } from './harness.mjs';
-import { add, all, at, DOC, editorOn, line, newest, old, REF, setRole, share, SHARE, shareWithBob, spaces, reset, status, VERSION } from './live-documents-setup.mjs';
+import { add, all, at, DOC, editorOn, line, newest, old, pasteImage, REF, SETTINGS, slowUploads, setRole, share, SHARE, shareWithBob, spaces, reset, status, VERSION } from './live-documents-setup.mjs';
+
+await step('for someone approved who hasn\'t turned on public links', async () => {
+  await approve();
+  const settings = db.space.get(key(ALICE, SETTINGS, 'self'));
+  db.space.set(key(ALICE, SETTINGS, 'self'), { ...settings, features: [] });
+  db.blobs = new Map();
+  await alice.goto(at.own);
+  await editorOn(alice);
+  await alice.waitForSelector('.doc-bar__share[data-action=share]:visible');
+  await share(alice);
+  await alice.waitForSelector('[data-share-add]');
+  ok(!await alice.locator('[data-share-access]').isVisible() && !await alice.locator('[data-share-copy]').isVisible(), 'the dialog is only about people');
+  await alice.keyboard.press('Escape');
+  // An image still on its way up goes along.
+  const uploads = await slowUploads(alice);
+  await pasteImage(alice);
+  await uploads.started;
+  await share(alice);
+  await alice.waitForSelector('[data-share-add]');
+  await add(alice, 'bob.test', 'editor');
+  await alice.waitForURL(/\/app\/shared\/did:/, { timeout: 20000 });
+  at.shared = alice.url().split('?')[0];
+  await editorOn(alice);
+  ok(/\$link/.test(newest()), 'with an image that was still being uploaded');
+  await until(() => alice.locator('.ProseMirror img').evaluateAll((all) => all.some((img) => img.naturalWidth > 0)), 'which shows');
+  await uploads.stop();
+  await alice.goto(`${origin}/app`);
+  await alice.locator('.doc-list__item [data-delete]').click();
+  await dialog(alice).getByRole('button', { name: 'Delete' }).click();
+  await until(() => !spaces(), 'deleted from the list');
+  db.space.set(key(ALICE, SETTINGS, 'self'), settings);
+  reset();
+});
 
 await step('if sharing it fails, it stays as it was', async () => {
   await approve();

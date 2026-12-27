@@ -21,7 +21,7 @@ export type GroupFile = {
 };
 
 // Runs some work while the editor saves nothing, once it has saved what it has.
-export type Hold = (work: () => Promise<void>) => Promise<void>;
+export type Hold = (work: () => Promise<void>, leaving?: boolean) => Promise<void>;
 
 export type SharedDocument = {
   // Your own space, with your folders, tags and public copies.

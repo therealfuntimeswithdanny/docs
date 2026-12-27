@@ -11,8 +11,8 @@ import { button, el, icon } from './ui.ts';
 export type PeopleList = {
   // Nobody, for a document that's still only yours.
   members: () => Promise<Member[]>;
-  // The first one moves the document, and the page goes with it.
-  add: (did: string, role: Role) => Promise<void>;
+  // The first one moves the document, and the page goes with it. `say` tells how far it is.
+  add: (did: string, role: Role, say: (text: string) => void) => Promise<void>;
   setRole: (did: string, role: Role) => Promise<void>;
   remove: (member: Member) => Promise<void>;
   link?: string;
@@ -100,7 +100,7 @@ export function mountPeople(box: HTMLElement, people: PeopleList, say: Say) {
     if (!handle.value.trim()) { handle.focus(); return; }
     void act('Adding…', async () => {
       const { did, handle: name } = await didOf(handle.value);
-      await people.add(did, role.value as Role);
+      await people.add(did, role.value as Role, say);
       handle.value = '';
       return `@${name} can ${role.value === 'viewer' ? 'read' : 'edit'} it now. Send them the link.`;
     });

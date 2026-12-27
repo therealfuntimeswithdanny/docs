@@ -38,6 +38,8 @@ export function peopleIn(space: GroupSpace, shared: GroupStore, hold: (work: () 
       if (group.members.length >= MAX_MEMBERS) throw new GroupError(`It can't be shared with more than ${MAX_MEMBERS} people.`);
       await space.putMember(did, role);
       // Their first person: there's a key to make, and someone to tell about.
+      // After what it was told before, not at the same time.
+      await ready;
       ready = undefined;
       await prepare();
       return space.group();

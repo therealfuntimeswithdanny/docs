@@ -73,7 +73,7 @@ export async function mountLiveAdmin(options: GroupPageOptions) {
       await call('PUT', `/creators/${encodeURIComponent(did)}`);
       if (did === store.did) forgetApproval(did);
       handle.value = '';
-    }, `Added @${name}. They can share a document from its Share button now. In a group they made, it starts the next time they open the group.`);
+    }, `Added @${name}. They may need to sign out and in once, and it can take five minutes to show. Then they can share a document from its Share button. In a group they made, it starts the next time they open the group.`);
   });
 
   try { await show(); status.textContent = ''; } catch (error) {

@@ -8,7 +8,7 @@ const did = (name: string) => `did:plc:${name.repeat(24).slice(0, 24)}`;
 const [ADMIN, ANN, BOB, CAT, EVE] = ['admin', 'ann', 'bob', 'cat', 'eve'].map(did);
 const worker = await startWorker({
   admin: ADMIN, dids: [ADMIN, ANN, BOB, CAT, EVE],
-  times: { CLAIM_MS: 400, KEEP_SAVED_MS: 500, KEEP_UNSAVED_MS: 1500, ENDING_MS: 500, REPORT_USE_S: 0.05 },
+  times: { CLAIM_MS: 400, KEEP_SAVED_MS: 500, KEEP_UNSAVED_MS: 1500, ENDING_MS: 500, REPORT_USE_S: 0.05, MAX_STORED: 4_000_000 },
 });
 after(() => worker.stop());
 const { call } = worker;
@@ -289,7 +289,8 @@ test('time is counted for whoever made the group, and at their limit only theirs
   await limit(ANN, null);
   assert.equal((await Tab.open(BOB, await newGroup(), 'doc')).closed?.code, 4429);
   await worker.db.prepare("UPDATE live_usage SET month = '2020-01' WHERE owner = ?").bind(ANN).run();
-  assert.equal((await status(ANN)).seconds, 0);
+  // Pages still open can add a little to it.
+  assert.ok((await status(ANN)).seconds < 600, 'starts again');
   assert.ok((await Tab.open(BOB, await newGroup(), 'doc')).hello);
 });
 
@@ -366,6 +367,37 @@ test('one person\'s groups are kept track of up to a number', async () => {
   assert.equal((await Tab.open(CAT, 'too-many', 'doc', { owner: CAT })).closed?.code, 4403);
   assert.equal((await call(CAT, 'PUT', livePath(CAT, 'too-many'), { members: [] })).status, 409);
   assert.equal((await call(CAT, 'PUT', livePath(CAT, 'g1'), { members: [{ did: BOB, role: 'viewer' }] })).status, 200, 'those there can still change');
+});
+
+test('sending far more than people do counts as time', async () => {
+  await worker.db.prepare('INSERT OR REPLACE INTO live_usage (month, owner, seconds, messages) VALUES (?, ?, 60, 150000)').bind(MONTH, ANN).run();
+  assert.equal((await status(ANN)).seconds, 5400);
+  assert.equal((await overview()).people.find((p) => p.did === ANN)?.seconds, 5400);
+  await worker.db.prepare('UPDATE live_usage SET messages = 600000 WHERE owner = ?').bind(ANN).run();
+  assert.equal((await Tab.open(BOB, await newGroup(), 'doc')).closed?.code, 4429);
+  await used(ANN, 0);
+});
+
+test('a page can\'t fill up the server', async () => {
+  const group = await newGroup();
+  const ann = await begin(group);
+  const big = 'x'.repeat(1_400_000);
+  for (let after = 0; after < 3; after += 1) { ann.send({ t: 'steps', epoch: EPOCH, after, data: big }); await ann.next('steps'); }
+  ann.send({ t: 'steps', epoch: EPOCH, after: 3, data: big });
+  assert.equal((await ann.next('ending')).why, 'cap');
+  assert.ok(!ann.got.some((m) => m.t === 'steps'), 'the last one isn\'t kept');
+  // What was there can still be saved, and then it's cleared.
+  ann.send({ t: 'saving', epoch: EPOCH, seq: 3, data: 'TIME' });
+  await ann.next('saving');
+  ann.send({ t: 'saving', epoch: EPOCH, seq: 3, data: 'x'.repeat(2001) });
+  await ann.next('save-refused');
+  ann.send({ t: 'saved', epoch: EPOCH, seq: 3, data: 'TIME' });
+  await ann.next('saved');
+  await ann.until(() => ann.closed, 'the end');
+  await wait(900);
+  const again = await begin(group);
+  again.send({ t: 'steps', epoch: EPOCH, after: 0, data: 'A1' });
+  await again.next('steps');
 });
 
 test('a page that sends too much is cut off', async () => {

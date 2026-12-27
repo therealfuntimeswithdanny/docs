@@ -7,6 +7,9 @@ import { DEFAULT_CAP_HOURS, DEFAULT_USER_HOURS, type EndReason, MAX_MESSAGES, ME
 
 type Row = { own_seconds: number | null; own_messages: number | null; hours: number | null; seconds: number; messages: number; cap: number | null };
 
+// Counted in time, whichever is more.
+export const secondsOf = (seconds: number, messages: number) => Math.max(seconds, Math.floor((messages * 3600) / MESSAGES_PER_HOUR));
+
 export const useQuery = (db: D1Database, owner: string) => db.prepare(`SELECT
     (SELECT seconds FROM live_usage WHERE month = ?1 AND owner = ?2) AS own_seconds,
     (SELECT messages FROM live_usage WHERE month = ?1 AND owner = ?2) AS own_messages,
@@ -19,8 +22,7 @@ export const useQuery = (db: D1Database, owner: string) => db.prepare(`SELECT
 export type Use = { seconds: number; hours: number; everyone: boolean; stop?: EndReason };
 export function useOf(result: D1Result<unknown>): Use {
   const row = result.results[0] as Row;
-  const seconds = row.own_seconds ?? 0, hours = row.hours ?? DEFAULT_USER_HOURS;
+  const seconds = secondsOf(row.own_seconds ?? 0, row.own_messages ?? 0), hours = row.hours ?? DEFAULT_USER_HOURS;
   const everyone = row.seconds >= (row.cap ?? DEFAULT_CAP_HOURS) * 3600 || row.messages >= MAX_MESSAGES;
-  const own = seconds >= hours * 3600 || (row.own_messages ?? 0) >= hours * MESSAGES_PER_HOUR;
-  return { seconds, hours, everyone, stop: !hours ? 'withdrawn' : own || everyone ? 'cap' : undefined };
+  return { seconds, hours, everyone, stop: !hours ? 'withdrawn' : everyone || seconds >= hours * 3600 ? 'cap' : undefined };
 }

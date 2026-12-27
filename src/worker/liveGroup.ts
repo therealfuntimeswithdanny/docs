@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   CLAIM_MS, type EndReason, ENDING_MS, type Entry, type FromServer, KEEP_ENTRIES, KEEP_SAVED_MS, KEEP_UNSAVED_MS, LIVE_PROTOCOL,
-  LIVE_VERSION, type LiveRole, MAX_DATA, monthOf, type Person, PING, PONG, REPORT_USE_S, type SessionStart, type ToServer,
+  LIVE_VERSION, type LiveRole, MAX_DATA, MAX_STORED, MAX_TIME_DATA, monthOf, type Person, PING, PONG, REPORT_USE_S, type SessionStart, type ToServer,
 } from '../shared/live.ts';
 import type { LiveEnv } from './live.ts';
 import { useOf, useQuery } from './liveLimits.ts';
@@ -165,8 +165,11 @@ export class LiveGroup extends DurableObject<LiveEnv> {
     const { file } = seat;
     const row = this.row(file);
     const now = Date.now();
-    const text = (value: unknown): value is string => typeof value === 'string' && value.length <= MAX_DATA;
+    const text = (value: unknown, most = MAX_DATA): value is string => typeof value === 'string' && value.length <= most;
     const count = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0;
+    // Only a page that isn't ours fills it up. Storage costs money too, and the
+    // limits on time don't stop that. It's emptied a while after everyone left.
+    if ((message.t === 'init' || message.t === 'steps' || message.t === 'snapshot') && this.sql.databaseSize > MAX_STORED) { this.end('cap'); return; }
     switch (message.t) {
       case 'init': {
         // Someone else was first: theirs is the one.
@@ -195,7 +198,7 @@ export class LiveGroup extends DurableObject<LiveEnv> {
       case 'saving':
         // Asked before each save, so someone who was away can't save what they
         // had, and the time of every copy that gets written is known to all.
-        if (!row || row.epoch !== message.epoch || row.lead !== seat.id || !count(message.seq) || message.seq > row.head || !text(message.data)) {
+        if (!row || row.epoch !== message.epoch || row.lead !== seat.id || !count(message.seq) || message.seq > row.head || !text(message.data, MAX_TIME_DATA)) {
           this.send(ws, { t: 'save-refused' });
           return;
         }
@@ -203,7 +206,7 @@ export class LiveGroup extends DurableObject<LiveEnv> {
         this.tell(file, { t: 'saving', epoch: row.epoch, seq: message.seq, data: message.data, id: seat.id }, (s) => s.role === 'editor');
         return;
       case 'saved':
-        if (!row || row.epoch !== message.epoch || !count(message.seq) || message.seq > row.head || message.seq < row.saved_seq || !text(message.data)) return;
+        if (!row || row.epoch !== message.epoch || !count(message.seq) || message.seq > row.head || message.seq < row.saved_seq || !text(message.data, MAX_TIME_DATA)) return;
         this.sql.exec('UPDATE files SET saved_seq = ?, saved_at = ?, saved = ?, unsaved_since = ? WHERE file = ?',
           message.seq, message.seq, message.data, message.seq === row.head ? null : now, file);
         this.tell(file, { t: 'saved', epoch: row.epoch, seq: message.seq, data: message.data, id: seat.id });

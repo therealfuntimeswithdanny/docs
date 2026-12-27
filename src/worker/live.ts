@@ -15,7 +15,7 @@ import {
 } from '../shared/live.ts';
 import { caller } from './formLog.ts';
 import type { LiveGroup } from './liveGroup.ts';
-import { useOf, useQuery } from './liveLimits.ts';
+import { secondsOf, useOf, useQuery } from './liveLimits.ts';
 
 export type LiveEnv = {
   LIVE?: DurableObjectNamespace<LiveGroup>;
@@ -167,20 +167,22 @@ live.get(LIVE_ADMIN_API, async (c) => {
   const [total, settings, requests, people] = await db.batch<Record<string, unknown>>([
     db.prepare('SELECT COALESCE(SUM(seconds), 0) AS seconds, COALESCE(SUM(messages), 0) AS messages FROM live_usage WHERE month = ?').bind(month),
     db.prepare('SELECT cap_hours FROM live_settings WHERE id = 1'),
-    db.prepare(`SELECT r.did, r.hours, r.note, r.asked_at AS askedAt, COALESCE(u.seconds, 0) AS seconds, COALESCE(l.hours, ?2) AS has
+    db.prepare(`SELECT r.did, r.hours, r.note, r.asked_at AS askedAt, COALESCE(u.seconds, 0) AS seconds, COALESCE(u.messages, 0) AS messages, COALESCE(l.hours, ?2) AS has
       FROM live_requests r LEFT JOIN live_usage u ON u.month = ?1 AND u.owner = r.did LEFT JOIN live_limits l ON l.did = r.did
       WHERE r.declined_at IS NULL ORDER BY r.asked_at LIMIT ?3`).bind(month, DEFAULT_USER_HOURS, MAX_PEOPLE),
-    db.prepare(`SELECT did, MAX(seconds) AS seconds, MAX(hours) AS hours FROM (
-        SELECT owner AS did, seconds, NULL AS hours FROM live_usage WHERE month = ?1
-        UNION ALL SELECT did, 0, hours FROM live_limits)
+    db.prepare(`SELECT did, MAX(seconds) AS seconds, MAX(messages) AS messages, MAX(hours) AS hours FROM (
+        SELECT owner AS did, seconds, messages, NULL AS hours FROM live_usage WHERE month = ?1
+        UNION ALL SELECT did, 0, 0, hours FROM live_limits)
       GROUP BY did ORDER BY 2 DESC, did LIMIT ?2`).bind(month, MAX_PEOPLE),
   ]);
   const { seconds, messages } = total.results[0] as { seconds: number; messages: number };
+  const inTime = <T extends { seconds: number; messages: number }>({ messages: sent, ...rest }: T) => ({ ...rest, seconds: secondsOf(rest.seconds, sent) });
   return c.json({
     month, seconds, messages, maxMessages: MAX_MESSAGES, included: INCLUDED_HOURS, each: DEFAULT_USER_HOURS,
     cap: (settings.results[0]?.cap_hours as number | undefined) ?? DEFAULT_CAP_HOURS,
-    requests: requests.results as LiveOverview['requests'],
-    people: (people.results as Array<{ did: string; seconds: number; hours: number | null }>).map(({ hours, ...person }) => (hours === null ? person : { ...person, hours })),
+    requests: (requests.results as Array<LiveOverview['requests'][number] & { messages: number }>).map(inTime),
+    people: (people.results as Array<{ did: string; seconds: number; messages: number; hours: number | null }>).map(inTime)
+      .map(({ hours, ...person }) => (hours === null ? person : { ...person, hours })),
   } satisfies LiveOverview);
 });
 

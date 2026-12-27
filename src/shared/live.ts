@@ -24,6 +24,11 @@ export const LIVE_ADMIN_API = '/api/live-admin';
 // The longest a message's encrypted part may be, in characters. A document is
 // at most 140 KB when saved.
 export const MAX_DATA = 1_500_000;
+// The same for a save's time, which is short.
+export const MAX_TIME_DATA = 2_000;
+// The most one group's object keeps, in bytes. Far more than it needs: each
+// document has a snapshot and its latest changes there, and no images.
+export const MAX_STORED = 50_000_000;
 export const PING = 'ping', PONG = 'pong';
 export const PING_MS = 25_000;
 // How often whoever saves does, while there are changes.
@@ -45,9 +50,9 @@ export const KEEP_ENTRIES = 500;
 export const INCLUDED_HOURS = Math.floor(400_000 / 0.125 / 3600);
 export const DEFAULT_CAP_HOURS = 800;
 export const MAX_MESSAGES = 15_000_000;
-// What each person gets a month, unless the admin page says otherwise. The
-// messages are far more than people writing need, so one account can't use up
-// everyone's.
+// What each person gets a month, unless the admin page says otherwise. Sending
+// more messages than this in an hour, far more than people writing do, counts as
+// more time, so one account can't use up everyone's.
 export const DEFAULT_USER_HOURS = 6;
 export const MESSAGES_PER_HOUR = 100_000;
 // Asking for more, in Settings.

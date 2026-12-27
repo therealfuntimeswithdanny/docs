@@ -18,6 +18,7 @@ import { blobCid } from './blobRef.ts';
 import { defaultEndingCard, type EndingsEditor, mountEndings } from './endingsEditor.ts';
 import { checkedResponses, serverNow } from './formLogClient.ts';
 import { hidesScores } from './hidden.ts';
+import { mountDrag } from './drag.ts';
 import { mountFill } from './fill.ts';
 import { onKitUpdate } from './kitForms.ts';
 import { applyKit, kitFrom } from './kits.ts';
@@ -407,14 +408,15 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const optionIcon = (type: ItemType) => (type === 'checkboxes' ? 'fa-regular fa-square' : type === 'dropdown' ? 'fa-solid fa-list-ol' : 'fa-regular fa-circle');
   const typeOptions = QUESTION_TYPES.map((q) => `<option value="${q.type}">${esc(q.label)}</option>`).join('');
 
-  const itemCard = (item: FormItem, index: number): HTMLLIElement => {
+  const itemCard = (item: FormItem): HTMLLIElement => {
     const li = document.createElement('li');
     li.className = `form-card form-card--editing form-item form-item--${item.type}`;
     li.dataset.item = item.id;
     const question = isQuestion(item);
     const placeholder = question ? 'Question' : item.type === 'section' ? 'Page title' : item.type === 'score' ? 'Label, such as Total so far' : item.type === 'image' ? 'Image title (optional)' : 'Title';
     li.innerHTML = `
-      ${item.type === 'section' ? `<div class="form-item__section-label">Page ${logicPages(state.items).find((page) => page.id === item.id)?.number}</div>` : ''}
+      <button type="button" class="form-item__drag" data-drag title="Drag to move" aria-hidden="true" tabindex="-1"><i class="fa-solid fa-grip" aria-hidden="true"></i></button>
+      ${item.type === 'section' ? '<div class="form-item__section-label" data-page-number></div>' : ''}
       <div class="form-item__row">
         <input class="form-item__title" data-field="title" type="text" placeholder="${placeholder}" aria-label="${placeholder}">
         ${question
@@ -425,8 +427,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       <div class="form-item__body" data-body></div>
       <ul class="form-item__rules" data-item-rules hidden></ul>
       <div class="form-item__foot">
-        <button type="button" class="form-icon-button" data-move="-1" title="Move up" aria-label="Move up"${index === 0 ? ' disabled' : ''}><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
-        <button type="button" class="form-icon-button" data-move="1" title="Move down" aria-label="Move down"${index === state.items.length - 1 ? ' disabled' : ''}><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+        <button type="button" class="form-icon-button" data-move="-1" title="Move up" aria-label="Move up"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+        <button type="button" class="form-icon-button" data-move="1" title="Move down" aria-label="Move down"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
         <span class="form-item__spacer"></span>
         ${question ? '<button type="button" class="form-item__logic" data-item-logic hidden><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Logic</button>' : ''}
         <button type="button" class="form-icon-button" data-duplicate title="Duplicate" aria-label="Duplicate"><i class="fa-regular fa-copy" aria-hidden="true"></i></button>
@@ -455,17 +457,14 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       required.addEventListener('change', () => { item.required = required.checked || undefined; markDirty(); });
     }
     li.querySelectorAll<HTMLButtonElement>('[data-move]').forEach((button) => button.addEventListener('click', () => {
-      const to = index + Number(button.dataset.move);
-      if (to < 0 || to >= state.items.length) return;
-      [state.items[index], state.items[to]] = [state.items[to], state.items[index]];
-      renderItems(`[data-item="${item.id}"] [data-move="${button.dataset.move}"]`);
-      markDirty();
+      const at = state.items.indexOf(item);
+      if (moveItem(item, at + Number(button.dataset.move))) list.querySelector<HTMLElement>(`[data-item="${item.id}"] [data-move="${button.dataset.move}"]`)?.focus();
     }));
     li.querySelector('[data-duplicate]')!.addEventListener('click', () => {
       if (state.items.length >= MAX_ITEMS) return;
       const copy: FormItem = JSON.parse(JSON.stringify(item));
       copy.id = newItemId();
-      state.items.splice(index + 1, 0, copy);
+      state.items.splice(state.items.indexOf(item) + 1, 0, copy);
       renderItems(`[data-item="${copy.id}"] [data-field="title"]`);
       markDirty();
     });
@@ -475,11 +474,22 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     return li;
   };
 
+  const moveItem = (item: FormItem, to: number): boolean => {
+    const at = state.items.indexOf(item);
+    if (at < 0 || to < 0 || to >= state.items.length || to === at) return false;
+    state.items.splice(at, 1);
+    state.items.splice(to, 0, item);
+    renderItems();
+    markDirty();
+    return true;
+  };
+
   // On a form people can already answer, deleting a question takes its answers
   // out of Responses, so it's asked about first. Undo puts the same item back,
   // with its id, which is what answers and rules go by.
   const removeItem = async (item: FormItem) => {
     if (state.published && isQuestion(item) && !await confirmDialog('The form is live: people will stop seeing this question, and the answers to it will no longer show in Responses.', { title: 'Delete this question?', confirmLabel: 'Delete', danger: true })) return;
+    // Someone else may have deleted it while this asked.
     const at = state.items.indexOf(item);
     if (at < 0) return;
     state.items.splice(at, 1);
@@ -659,6 +669,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     if (!file.type.startsWith('image/')) { setStatus('Choose an image file.'); return; }
     setStatus('Uploading image…');
     void track(store.uploadBlob(file).then((blob) => {
+      // Deleted while it uploaded: nothing to put it on.
+      if (!state.items.includes(item)) return;
       item.image = blob;
       localImages.set(item.id, URL.createObjectURL(file));
       renderItems();
@@ -666,22 +678,61 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     }, (error) => setStatus(`Image not uploaded: ${errorMessage(error)}`)));
   });
 
+  // Each item's card, and what it was drawn for. A card stays while that's the
+  // same, so one that's being typed in isn't lost when another changes.
+  const cards = new Map<string, { li: HTMLLIElement; item: FormItem; drawn: string }>();
+  // Everything about an item that a card is built around: not what's typed.
+  const shapeOf = ({ title: _title, description: _description, alt: _alt, options, ...item }: FormItem) =>
+    JSON.stringify([item, options?.length, localImages.get(item.id)]);
+  const empty = document.createElement('li');
+  empty.className = 'form-items__empty';
+  empty.textContent = 'This form has no questions yet. Add one below.';
+
   const renderItems = (focus?: string, select = false) => {
-    list.replaceChildren(...state.items.map(itemCard));
+    const wanted = state.items.map((item) => {
+      const card = cards.get(item.id);
+      const drawn = shapeOf(item);
+      if (card?.item === item && card.drawn === drawn) return card.li;
+      const li = itemCard(item);
+      // Building it can fill in what was left out of the item.
+      cards.set(item.id, { li, item, drawn: shapeOf(item) });
+      return li;
+    });
+    for (const id of cards.keys()) if (!state.items.some((item) => item.id === id)) cards.delete(id);
+    placeCards(wanted.length ? wanted : [empty]);
     pageEnds();
     itemsChanged(false);
-    if (!state.items.length) {
-      const empty = document.createElement('li');
-      empty.className = 'form-items__empty';
-      empty.textContent = 'This form has no questions yet. Add one below.';
-      list.append(empty);
-    }
     if (focus) {
       const el = root.querySelector<HTMLInputElement>(focus);
       el?.focus();
       if (select) el?.select();
     }
   };
+
+  // Puts the cards in order. The one with the cursor in it stays where it is and
+  // the others move around it: taken out of the page, it would lose the cursor.
+  const placeCards = (wanted: HTMLElement[]) => {
+    list.querySelectorAll('.form-page-end').forEach((end) => end.remove());
+    for (const child of [...list.children]) if (!wanted.includes(child as HTMLElement)) child.remove();
+    const still = wanted.find((li) => li.contains(document.activeElement)) ?? wanted[0];
+    const at = wanted.indexOf(still);
+    if (still.parentElement !== list) list.append(still);
+    let before: Element = still;
+    for (const li of wanted.slice(0, at).reverse()) { if (before.previousElementSibling !== li) before.before(li); before = li; }
+    let after: Element = still;
+    for (const li of wanted.slice(at + 1)) { if (after.nextElementSibling !== li) after.after(li); after = li; }
+    const numbers = new Map(logicPages(state.items).map((page) => [page.id, page.number]));
+    wanted.forEach((li, index) => {
+      const number = li.querySelector('[data-page-number]');
+      if (number) number.textContent = `Page ${numbers.get(li.dataset.item!)}`;
+      for (const button of li.querySelectorAll<HTMLButtonElement>('[data-move]')) button.disabled = button.dataset.move === '-1' ? index === 0 : index === wanted.length - 1;
+    });
+  };
+  mountDrag({
+    list, scroller: document.scrollingElement as HTMLElement,
+    label: (id) => { const item = state.items.find((entry) => entry.id === id); return item ? itemName(item) : ''; },
+    drop: (id, to) => { const item = state.items.find((entry) => entry.id === id); if (item) moveItem(item, to); },
+  });
 
   const addItem = (type: ItemType) => {
     if (state.items.length >= MAX_ITEMS) { setStatus(`A form can have up to ${MAX_ITEMS} items.`); return; }

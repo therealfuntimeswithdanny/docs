@@ -1078,6 +1078,15 @@ body.is-previewing { overflow: hidden; }
 .form-item__foot { align-items: center; border-top: 1px solid var(--line); display: flex; gap: 4px; margin-top: 16px; padding-top: 10px; }
 .form-item__spacer { flex: 1; }
 .form-item__divider { background: var(--line); height: 26px; margin: 0 10px; width: 1px; }
+/* Dragging a block (forms/drag.ts): the handle, the line where it lands and its name by the pointer. */
+.form-items { position: relative; }
+.form-item__drag { align-items: center; background: none; border: 0; border-radius: var(--radius-sm); color: var(--muted); cursor: grab; display: flex; font-size: 13px; height: 18px; justify-content: center; left: 50%; opacity: .55; padding: 0; position: absolute; top: 2px; touch-action: none; transform: translateX(-50%); width: 56px; }
+.form-item:is(:hover, :focus-within) .form-item__drag, .form-item__drag:hover { opacity: 1; }
+.form-item.is-dragged { opacity: .4; }
+.is-dragging, .is-dragging * { cursor: grabbing !important; user-select: none; }
+.form-drop { background: var(--accent); border-radius: 2px; height: 4px; left: 0; margin-top: -2px; pointer-events: none; position: absolute; right: 0; z-index: 2; }
+.form-dragging { background: var(--ink); border-radius: var(--radius); box-shadow: 0 4px 14px rgb(0 0 0 / 25%); color: var(--paper); font: 600 13px var(--ui-font); left: 0; max-width: 240px; overflow: hidden; padding: 6px 10px; pointer-events: none; position: fixed; text-overflow: ellipsis; top: 0; white-space: nowrap; z-index: 60; }
+@media (pointer: coarse) { .form-item__drag { height: 26px; width: 88px; } }
 .form-edit-options { list-style: none; margin: 0; padding: 0; }
 .form-edit-option { align-items: center; color: var(--muted); display: flex; gap: 12px; min-height: 40px; }
 .form-edit-option > i { flex: none; width: 18px; }

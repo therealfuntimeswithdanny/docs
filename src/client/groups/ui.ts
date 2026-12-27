@@ -1,5 +1,3 @@
-import { wireAccountMenu } from '../accountMenu.ts';
-import { confirmSignOut } from '../dialog.ts';
 import type { DocsStore } from '../store.ts';
 
 // The pieces the group pages share. Each page's frame is its own HTML file.
@@ -11,18 +9,6 @@ export type GroupPageOptions = {
   accountLabel?: string;
   onSignOut: () => void;
 };
-
-export function wireHeader({ root, avatarUrl, accountLabel, onSignOut }: GroupPageOptions) {
-  const button = root.querySelector<HTMLElement>('[data-group-account]');
-  if (!button) return;
-  if (avatarUrl) {
-    const avatar = document.createElement('img');
-    avatar.src = avatarUrl;
-    avatar.alt = '';
-    button.replaceChildren(avatar);
-  }
-  wireAccountMenu(button, { accountLabel, onSignOut: () => { void confirmSignOut(accountLabel).then((ok) => { if (ok) onSignOut(); }); } });
-}
 
 // An element with its text and attributes; nothing is read as HTML.
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, string> = {}, ...children: Array<Node | string>) {

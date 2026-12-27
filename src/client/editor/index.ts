@@ -1450,7 +1450,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const shareIcon = $('[data-doc-share-icon]');
   // Adding the first person moves the document (groups/shareDocument.ts), so
   // everything is saved first and nothing here writes to it from then on.
-  const shareWith = async (did: string, role: Role, say: (text: string) => void) => {
+  const shareWith = async (did: string, role: Role, say: (text: string) => void): Promise<never> => {
     view.setProps({ editable: () => false });
     try {
       if (!state.exists) state.version += 1;
@@ -1462,7 +1462,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       const path = await shareDocument(store, rkey, { did, role }, say);
       clearBackup();
       window.location.assign(`${path}?added=1`);
-      await new Promise(() => {});
+      return await new Promise<never>(() => {});
     } catch (error) {
       state.moving = false;
       view.setProps({ editable: undefined });

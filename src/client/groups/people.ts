@@ -1,5 +1,6 @@
 import { type Group, MAX_MEMBERS, type Member, type Role } from '../../shared/groups.ts';
 import { changeKey, prepareLive, tellLive } from '../live/manage.ts';
+import { notifyPerson, takeBackNotice } from '../notices/send.ts';
 import { GroupError, type GroupSpace } from './spaces.ts';
 import type { GroupStore } from './store.ts';
 
@@ -32,7 +33,8 @@ export function peopleIn(space: GroupSpace, shared: GroupStore, hold: (work: () 
   };
   return {
     prepare,
-    async add(did: string, role: Role): Promise<Group> {
+    // `told`: they have a notification about it.
+    async add(did: string, role: Role): Promise<{ group: Group; told: boolean }> {
       const group = await space.group();
       if (did === space.owner) throw new GroupError('That\'s you.');
       if (group.members.length >= MAX_MEMBERS) throw new GroupError(`It can't be shared with more than ${MAX_MEMBERS} people.`);
@@ -42,7 +44,8 @@ export function peopleIn(space: GroupSpace, shared: GroupStore, hold: (work: () 
       await ready;
       ready = undefined;
       await prepare();
-      return space.group();
+      const told = !group.members.some((m) => m.did === did) && await notifyPerson(space.session, space.what, space.key, did);
+      return { group: await space.group(), told };
     },
     async setRole(did: string, role: Role): Promise<Group> {
       // Out of any document they're editing before their copies are taken over.
@@ -60,6 +63,7 @@ export function peopleIn(space: GroupSpace, shared: GroupStore, hold: (work: () 
       if (role === 'editor') await hold(() => shared.adopt(did));
       await space.removeMember(did);
       await changeKey(space);
+      await takeBackNotice(space.session, space.key, did);
       return { group: await space.group(), shut: told || await tell(without(did)) };
     },
   };

@@ -1,3 +1,4 @@
+import { relativeTime } from './time.ts';
 import { confirmDialog } from './dialog.ts';
 import { cdnAvatar } from '../shared/cdn.ts';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
@@ -21,16 +22,6 @@ export type SharedCommentsOptions = {
   column: HTMLElement;
   session?: OAuthSession;
   isOwner: boolean;
-};
-
-const relativeTime = (iso: string) => {
-  const time = Date.parse(iso);
-  if (!Number.isFinite(time)) return '';
-  const minutes = Math.round((Date.now() - time) / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
-  if (minutes < 60 * 24) return `${Math.round(minutes / 60)} h ago`;
-  return new Date(time).toLocaleDateString(undefined, { dateStyle: 'medium' });
 };
 
 // Offsets in an element's textContent ↔ DOM ranges.

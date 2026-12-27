@@ -1,6 +1,7 @@
 import { type GroupRef, type Role, sharedDocumentPath } from '../../shared/groups.ts';
 import { featureOn } from '../features.ts';
 import { forgetLive, prepareLive } from '../live/manage.ts';
+import { notifyPerson, takeBackNotice } from '../notices/send.ts';
 import { type DocsStore, eachOf, PermissionError } from '../store.ts';
 import { createTid } from '../tid.ts';
 import { movedTo } from './refs.ts';
@@ -57,6 +58,7 @@ export async function shareDocument(store: DocsStore, rkey: string, member: { di
   // when the document is opened (clearLeftover).
   say('Finishing…');
   await store.removeMovedDocument(rkey).catch(() => { /* later */ });
+  await notifyPerson(store.oauthSession, 'document', key, member.did);
   return sharedDocumentPath(store.did, key);
 }
 
@@ -81,6 +83,7 @@ export async function deleteSharedDocument(store: DocsStore, ref: Pick<GroupRef,
   try {
     await forgetLive(space, await space.group());
     await space.deleteGroup();
+    await takeBackNotice(store.oauthSession, ref.key);
   } catch (error) {
     // Deleted before, from another device or cut short: only the entry is left.
     if (!(error instanceof GroupError && error.gone)) throw error;

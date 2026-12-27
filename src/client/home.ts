@@ -1,5 +1,6 @@
 import { confirmDialog, confirmSignOut, promptDialog } from './dialog.ts';
 import { wireAccountMenu } from './accountMenu.ts';
+import { mountBell } from './notices/bell.ts';
 import { APP_NAME } from './config.ts';
 import { draftEscapeHtml as esc } from './html.ts';
 import { IMPORT_ACCEPT, isImportable } from './editor/importer.ts';
@@ -322,6 +323,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         : sheetsOn ? 'AT Drive can import Markdown (.md) and Word (.docx) files as documents, and CSV (.csv, .tsv) and Excel (.xlsx) files as spreadsheets.'
           : 'AT Drive: Docs can import Markdown (.md) and Word (.docx) files.';
   });
+  mountBell($('[data-home-account]'), store.oauthSession);
   wireAccountMenu($('[data-home-account]'), {
     accountLabel,
     onSignOut: () => { void confirmSignOut(accountLabel).then((ok) => { if (ok) onSignOut(); }); },

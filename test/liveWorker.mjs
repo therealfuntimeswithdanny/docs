@@ -53,7 +53,7 @@ export async function startWorker({ admin, dids, times = {} }) {
   }));
   const url = await mf.ready;
   const db = await mf.getD1Database('LIVE_DB');
-  const migrations = ['0003_live', '0004_live_limits'].map((name) => readFileSync(`${ROOT}/migrations/${name}.sql`, 'utf8')).join('\n').replace(/^--.*$/gm, '');
+  const migrations = ['0003_live', '0004_live_limits', '0005_notices'].map((name) => readFileSync(`${ROOT}/migrations/${name}.sql`, 'utf8')).join('\n').replace(/^--.*$/gm, '');
   for (const statement of migrations.split(';').map((s) => s.trim()).filter(Boolean)) await db.prepare(statement).run();
 
   // What an account's host gives the app to prove who it is.

@@ -101,12 +101,12 @@ export async function mountGroupFile(options: GroupPageOptions) {
       members: async () => (await space.group()).members,
       add: async (did, role) => {
         const alone = !(await space.group()).members.length;
-        const { live } = await people.add(did, role);
+        const { group: { live }, told } = await people.add(did, role);
         // Until now there was nobody to edit it with.
-        if (!hold || together || !alone || !live) return;
+        if (!hold || together || !alone || !live) return told;
         await hold(async () => {}, true);
         window.location.assign(`${pathname}?added=1`);
-        await new Promise(() => {});
+        return new Promise<never>(() => {});
       },
       setRole: async (did, role) => { await people.setRole(did, role); },
       remove: async (member) => {

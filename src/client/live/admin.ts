@@ -1,8 +1,9 @@
 import { INCLUDED_HOURS, LIVE_ADMIN_API, type LiveOverview } from '../../shared/live.ts';
 import { loadProfile } from '../auth.ts';
 import { confirmDialog, promptDialog } from '../dialog.ts';
+import { wireHeader } from '../groups/header.ts';
 import { didOf } from '../groups/people.ts';
-import { button, el, type GroupPageOptions, wireHeader } from '../groups/ui.ts';
+import { button, el, type GroupPageOptions } from '../groups/ui.ts';
 import { eachOf, errorMessage } from '../store.ts';
 import { liveCall, LivePermissionError } from './api.ts';
 import { hoursOf, resetDay, share } from './hours.ts';

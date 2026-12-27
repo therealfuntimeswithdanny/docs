@@ -3,6 +3,7 @@ import { wireLinks } from './links.ts';
 import { currentSettings, featureOn, saveSettings, STAGES, stageTag } from './features.ts';
 import { errorMessage, type DocsStore } from './store.ts';
 import { mountUsage } from './live/usage.ts';
+import { mountBell } from './notices/bell.ts';
 import { FEATURES, type FeatureId, type Theme, togglable, withFeature } from '../shared/features.ts';
 
 // Settings at /app/settings (public/app/settings.html): the account, the theme, and the alpha and beta
@@ -64,6 +65,7 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
   const say = (key: string, values: Record<string, string> = {}) => {
     status.textContent = (status.dataset[`text${key}`] ?? '').replace(/\{(\w+)\}/g, (_, name: string) => values[name] ?? '');
   };
+  mountBell(root.querySelector<HTMLElement>('[data-settings-account]')!, store.oauthSession);
   wireAccountMenu(root.querySelector('[data-settings-account]')!, { accountLabel, onSignOut });
   root.querySelector('[data-settings-signout]')!.addEventListener('click', onSignOut);
 

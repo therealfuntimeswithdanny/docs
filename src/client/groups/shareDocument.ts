@@ -15,7 +15,7 @@ import { GroupStore } from './store.ts';
 
 // Whether you can add people to a document: it's turned on in Settings, which
 // only shows it to people with live editing. Those you add need neither.
-export const maySharePeople = async (session: OAuthSession) => featureOn('sharedEditing') && liveApproved(session);
+export const maySharePeople = async (session: OAuthSession) => featureOn('liveEditing') && liveApproved(session);
 
 const titleOf = (record: Record<string, unknown>) => (typeof record.title === 'string' && record.title.trim() ? record.title.trim() : 'Untitled document');
 

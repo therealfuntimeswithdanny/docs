@@ -5,7 +5,7 @@ import { ALICE, BOB, CAROL, db, key, origin } from './harness.mjs';
 
 export const SETTINGS = 'cc.coffeencode.docs.settings', REF = 'cc.coffeencode.drive.groupRef', SHARE = 'cc.coffeencode.docs.share', VERSION = 'cc.coffeencode.docs.version';
 // Alice also uses public links.
-db.space.set(key(ALICE, SETTINGS, 'self'), { features: ['docSharing', 'sharedEditing'], updatedAt: '2026-12-20T10:00:00.000Z' });
+db.space.set(key(ALICE, SETTINGS, 'self'), { features: ['docSharing', 'liveEditing'], updatedAt: '2026-12-20T10:00:00.000Z' });
 for (const did of [BOB, CAROL]) db.space.set(key(did, SETTINGS, 'self'), { features: [], updatedAt: '2026-12-20T10:00:00.000Z' });
 export const DOC = '3lplanplanpla';
 export const at = { own: `${origin}/app/document/${DOC}`, shared: '' };

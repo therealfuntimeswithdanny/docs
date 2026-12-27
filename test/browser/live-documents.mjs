@@ -5,7 +5,7 @@ import { ALICE, BOB, CAROL, db, finish, key, live, ok, origin, priv, pub, shot, 
 import { add, all, at, editorOn, newest, old, REF, share, SHARE, pasteImage, SETTINGS, slowUploads, status, VERSION } from './live-documents-setup.mjs';
 
 // The switch for it, in Settings.
-const card = (page) => page.locator('[data-settings-stage="alpha"] [data-feature-card="sharedEditing"]');
+const card = (page) => page.locator('[data-settings-stage="alpha"] [data-feature-card="liveEditing"]');
 const settingsOf = async (page) => { await page.goto(`${origin}/app/settings`); await page.locator('[data-feature-card="groups"]').waitFor(); await page.waitForTimeout(600); };
 
 await step('without approval there is nothing new', async () => {
@@ -37,7 +37,7 @@ await step('someone approved turns it on in Settings', async () => {
   await card(alice).scrollIntoViewIfNeeded();
   await shot(alice, 'live-settings');
   await card(alice).getByRole('switch').click();
-  await until(() => db.space.get(key(ALICE, SETTINGS, 'self')).features.includes('sharedEditing'), 'she turns it on, without waiting for the approval to show');
+  await until(() => db.space.get(key(ALICE, SETTINGS, 'self')).features.includes('liveEditing'), 'she turns it on, without waiting for the approval to show');
   await settingsOf(bob);
   ok(!await card(bob).isVisible(), 'nobody else sees it');
 });

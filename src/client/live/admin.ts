@@ -73,7 +73,7 @@ export async function mountLiveAdmin(options: GroupPageOptions) {
       await call('PUT', `/creators/${encodeURIComponent(did)}`);
       if (did === store.did) forgetApproval(did);
       handle.value = '';
-    }, `Added @${name}. They may need to sign out and in once. Then they can turn on Shared editing in Settings, under Alpha, to share a document with friends. In a group they made, it starts the next time they open the group.`);
+    }, `Added @${name}. They may need to sign out and in once. Then they can turn on Live editing in Settings, under Alpha, to share a document with friends. In groups they made, it starts the next time they open the group after that.`);
   });
 
   try { await show(); status.textContent = ''; } catch (error) {

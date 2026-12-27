@@ -397,7 +397,7 @@ different hosts should check adding, reading, editing and removing a member.
 
 Someone approved for live editing (below) can share a single document from its
 Share dialog, by handle, as editor or viewer, without making a group. They turn
-it on in Settings (alpha, `sharedEditing`), which shows the switch only to
+it on in Settings (alpha, `liveEditing`), which shows the switch only to
 people who are approved. The people they add need no approval and no feature
 turned on, and get that document only. (`src/client/groups/shareDocument.ts`.)
 
@@ -421,8 +421,9 @@ turned on, and get that document only. (`src/client/groups/shareDocument.ts`.)
 
 Several people can edit a document at the same time, in a group or in a document
 shared as above. It runs on a Durable Object, which costs money, so it's only
-for groups and documents whose creator has been approved, up to a number of
-hours a month. Everyone else's groups work as above and show nothing about it.
+for groups and documents whose creator has been approved and has turned it on
+(alpha, `liveEditing`), up to a number of hours a month. Everyone else's groups
+work as above and show nothing about it.
 Spreadsheets are edited one at a time.
 
 - `/app/live-admin` approves creators by handle, sets the monthly limit and

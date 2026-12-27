@@ -11,8 +11,9 @@ import { button, el, icon } from './ui.ts';
 export type PeopleList = {
   // Nobody, for a document that's still only yours.
   members: () => Promise<Member[]>;
-  // The first one moves the document, and the page goes with it. `say` tells how far it is.
-  add: (did: string, role: Role, say: (text: string) => void) => Promise<void>;
+  // The first one moves the document, and the page goes with it. `say` tells how
+  // far it is. Gives whether they got a notification.
+  add: (did: string, role: Role, say: (text: string) => void) => Promise<boolean>;
   setRole: (did: string, role: Role) => Promise<void>;
   remove: (member: Member) => Promise<void>;
   link?: string;
@@ -45,7 +46,7 @@ export function mountPeople(box: HTMLElement, people: PeopleList, say: Say) {
     form.hidden = !canAdd;
     link.hidden = !people.link || !members.length;
     hint.textContent = !canAdd ? '' : members.length
-      ? 'Editors write in it at the same time as you. Nobody gets a message: send them the link.'
+      ? 'Editors write in it at the same time as you. People get a notification in AT Drive. If they\'re new to it, send them the link.'
       : 'People you add can read all of it, with its version history. Editors can write in it at the same time as you.';
     const names = await Promise.all(members.map(({ did }) => loadProfile(did)));
     list.replaceChildren(...members.map((member, i) => {
@@ -100,9 +101,9 @@ export function mountPeople(box: HTMLElement, people: PeopleList, say: Say) {
     if (!handle.value.trim()) { handle.focus(); return; }
     void act('Adding…', async () => {
       const { did, handle: name } = await didOf(handle.value);
-      await people.add(did, role.value as Role, say);
+      const told = await people.add(did, role.value as Role, say);
       handle.value = '';
-      return `@${name} can ${role.value === 'viewer' ? 'read' : 'edit'} it now. Send them the link.`;
+      return `@${name} can ${role.value === 'viewer' ? 'read' : 'edit'} it now${told ? ', and has a notification about it' : '. Send them the link'}.`;
     });
   });
 

@@ -414,7 +414,31 @@ turned on, and get that document only. (`src/client/groups/shareDocument.ts`.)
 - With nobody else added, it doesn't connect to the live server.
 - If a device that had it open since before the move writes to the private copy,
   that's kept as a document of its own when the owner opens the shared one.
-- Nobody is told they were added: the owner sends them the link.
+- Whoever is added gets a notification (below). The owner can also send them the
+  link, for someone who doesn't use AT Drive yet.
+
+### Notifications
+
+The bell beside the account menu lists documents people shared with you, groups
+they added you to, and answers about live editing hours; whoever runs the site
+also hears when someone asks for hours. It's on every page with that menu except
+the editors, for everyone. Nothing is sent outside the app.
+
+- The app of whoever shares something tells the server, signed by their account
+  (`src/client/notices/send.ts`). Sharing works the same if that fails, and then
+  says to send the link.
+- The server (`src/worker/notices.ts`, in the same D1 database) keeps who told
+  whom, the ID of the group or document, and when, for 90 days or until it's
+  dismissed. It never hears what anything is called, and can't check that it was
+  shared. The bell does both when it's opened, by reading the group's record from
+  the account it's on; what isn't really shared with you isn't shown.
+- Anyone can notify anyone, as anyone can share with anyone. The server keeps at
+  most 200 from one person in 24 hours; dismissing one or taking it back makes
+  room for another. You can block someone from what they shared with you in the
+  bell. A made-up notice adds to the count until the bell is opened, but isn't
+  listed, so there's no blocking whoever sent it.
+- It uses live editing's permission, so nobody has to sign in again for it, and
+  needs what live editing needs (below), and `migrations/0005_notices.sql`.
 
 ### Live editing
 
@@ -436,8 +460,8 @@ hours a UTC month (`src/worker/liveLimits.ts`):
 - `/app/live-admin` shows what everyone has used and who asked for more, gives
   someone a limit of their own (0 turns it off for them), and sets the one for
   everyone together. Only the account in the `LIVE_ADMIN_DID` secret can use it,
-  and gets to it from Settings, which says how many people are waiting. Nothing
-  else tells you. Changes count right away.
+  and gets to it from Settings, which says how many people are waiting; the
+  bell tells them too. Changes count right away.
 - One `LiveGroup` object per group or shared document (`src/worker/liveGroup.ts`) puts changes in
   order, passes them on and keeps them until a while after they're saved. It has
   no timers, so it sleeps between messages with everyone still connected.

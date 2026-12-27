@@ -6,7 +6,7 @@
 // Every call is signed by the caller's own account (atproto service auth, as in
 // formLog.ts). Off where it isn't set up, and in preview deployments.
 
-import { Hono } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
 import { logAudience } from '../shared/formLog.ts';
 import {
@@ -16,6 +16,7 @@ import {
 import { caller } from './formLog.ts';
 import type { LiveGroup } from './liveGroup.ts';
 import { secondsOf, useOf, useQuery } from './liveLimits.ts';
+import { noticeRow } from './noticeRows.ts';
 
 export type LiveEnv = {
   LIVE?: DurableObjectNamespace<LiveGroup>;
@@ -26,8 +27,8 @@ export type LiveEnv = {
 type Ready = Required<LiveEnv>;
 const ready = (env: LiveEnv): env is Ready => Boolean(env.LIVE && env.LIVE_DB && env.LIVE_ADMIN_DID);
 
-const DID = /^did:(plc:[a-z2-7]{24}|web:[a-zA-Z0-9.-]{1,253})$/;
-const KEY = /^[a-zA-Z0-9._~-]{1,200}$/;
+export const DID = /^did:(plc:[a-z2-7]{24}|web:[a-zA-Z0-9.-]{1,253})$/;
+export const KEY = /^[a-zA-Z0-9._~-]{1,200}$/;
 const TAB = /^[A-Za-z0-9_-]{8,32}$/;
 const MAX_MEMBERS = 100;
 // How many groups and shared documents of one person's are kept track of. Past
@@ -82,7 +83,9 @@ live.get('/api/live/:owner/:group/:file', async (c) => {
   });
 });
 
-live.on(['GET', 'PUT', 'DELETE'], [`${LIVE_STATUS_PATH}/*`, `${LIVE_ADMIN_API}/*`], async (c, next) => {
+// Only for calls signed by an account: `did` is whose. Notifications use the
+// same permission (notices.ts).
+export const signed: MiddlewareHandler<{ Bindings: LiveEnv; Variables: { env: Ready; did: string } }> = async (c, next) => {
   c.header('Cache-Control', 'no-store');
   if (!ready(c.env)) return c.json({ error: 'NotConfigured' }, 503);
   const did = await signedBy(c.req.header('Authorization'));
@@ -90,7 +93,8 @@ live.on(['GET', 'PUT', 'DELETE'], [`${LIVE_STATUS_PATH}/*`, `${LIVE_ADMIN_API}/*
   c.set('env', c.env);
   c.set('did', did);
   return next();
-});
+};
+live.on(['GET', 'PUT', 'DELETE'], [`${LIVE_STATUS_PATH}/*`, `${LIVE_ADMIN_API}/*`], signed);
 
 // What the caller has used and may use this month. Shown in Settings.
 live.get(LIVE_STATUS_PATH, async (c) => {
@@ -114,12 +118,15 @@ const isHours = (value: unknown, from: number, to: number): value is number => t
 
 // Asking for more hours. One request each: a new one takes the old one's place.
 live.put(LIVE_REQUEST_PATH, async (c) => {
-  const { LIVE_DB: db } = c.get('env');
+  const { LIVE_DB: db, LIVE_ADMIN_DID } = c.get('env');
   const did = c.get('did');
   const { hours, note = '' } = await c.req.json().catch(() => ({})) as { hours?: unknown; note?: unknown };
   const has = useOf(await useQuery(db, did).all()).hours;
   if (!isHours(hours, has + 1, MAX_ASK_HOURS) || typeof note !== 'string' || note.trim().length > MAX_NOTE) return c.json({ error: 'InvalidRequest' }, 400);
-  await db.prepare('INSERT OR REPLACE INTO live_requests (did, hours, note, asked_at, declined_at) VALUES (?, ?, ?, ?, NULL)').bind(did, hours, note.trim(), Date.now()).run();
+  await db.batch([
+    db.prepare('INSERT OR REPLACE INTO live_requests (did, hours, note, asked_at, declined_at) VALUES (?, ?, ?, ?, NULL)').bind(did, hours, note.trim(), Date.now()),
+    ...(did === LIVE_ADMIN_DID ? [] : [noticeRow(db, { did: LIVE_ADMIN_DID, kind: 'hours-asked', sender: did, hours })]),
+  ]);
   return c.json({ ok: true });
 });
 
@@ -186,6 +193,13 @@ live.get(LIVE_ADMIN_API, async (c) => {
   } satisfies LiveOverview);
 });
 
+// Tells someone the answer, if they're waiting for one. Goes before what ends
+// the request.
+const answer = (env: Ready, did: string, kind: 'hours-given' | 'hours-declined', hours: number) => [
+  noticeRow(env.LIVE_DB, { did, kind, hours }, 'EXISTS (SELECT 1 FROM live_requests WHERE did = ?1 AND declined_at IS NULL)'),
+  env.LIVE_DB.prepare("DELETE FROM notices WHERE did = ? AND kind = 'hours-asked' AND sender = ?").bind(env.LIVE_ADMIN_DID, did),
+];
+
 // A limit of someone's own, every month until it's changed. Null is the usual
 // one again. It also answers what they asked for.
 live.put(`${LIVE_ADMIN_API}/people/:did`, async (c) => {
@@ -193,14 +207,15 @@ live.put(`${LIVE_ADMIN_API}/people/:did`, async (c) => {
   const did = c.req.param('did');
   const { hours } = await c.req.json().catch(() => ({})) as { hours?: unknown };
   if (!DID.test(did) || (hours !== null && !isHours(hours, 0, 10_000))) return c.json({ error: 'InvalidRequest' }, 400);
-  const [,, usage, groups] = await db.batch<Record<string, unknown>>([
+  const [usage, groups] = (await db.batch<Record<string, unknown>>([
+    ...answer(env, did, 'hours-given', hours ?? DEFAULT_USER_HOURS),
     hours === null
       ? db.prepare('DELETE FROM live_limits WHERE did = ?').bind(did)
       : db.prepare('INSERT OR REPLACE INTO live_limits (did, hours) VALUES (?, ?)').bind(did, hours),
     db.prepare('DELETE FROM live_requests WHERE did = ?').bind(did),
     useQuery(db, did),
     db.prepare('SELECT DISTINCT grp FROM live_members WHERE owner = ?').bind(did),
-  ]);
+  ])).slice(-2);
   // Lowered to what they've used, anyone editing now gets a moment to save.
   const { stop } = useOf(usage);
   if (stop) await Promise.all(groups.results.map(({ grp }) => groupObject(env, did, String(grp)).end(stop)));
@@ -209,7 +224,10 @@ live.put(`${LIVE_ADMIN_API}/people/:did`, async (c) => {
 
 // Not now. They see that in Settings, and can ask again. What they wrote goes.
 live.delete(`${LIVE_ADMIN_API}/requests/:did`, async (c) => {
-  await c.get('env').LIVE_DB.prepare("UPDATE live_requests SET declined_at = ?, note = '' WHERE did = ?").bind(Date.now(), c.req.param('did')).run();
+  const env = c.get('env'), db = env.LIVE_DB;
+  const did = c.req.param('did');
+  const asked = await db.prepare('SELECT hours FROM live_requests WHERE did = ?').bind(did).first<{ hours: number }>();
+  if (asked) await db.batch([...answer(env, did, 'hours-declined', asked.hours), db.prepare("UPDATE live_requests SET declined_at = ?, note = '' WHERE did = ?").bind(Date.now(), did)]);
   return c.json({ ok: true });
 });
 

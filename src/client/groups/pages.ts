@@ -5,12 +5,14 @@ import { createTid, errorMessage, type DocsStore, type StoredRecord } from '../s
 import { canEdit, type Group, GROUP_FILE_ROUTE, GROUP_ROUTE, GROUPS_PATH, groupFilePath, type GroupFileKind, groupPath, type MyRole, type Role, roleOf, sharedDocumentPath } from '../../shared/groups.ts';
 import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, type TemplateKind } from '../../shared/templates.ts';
 import { forgetLive } from '../live/manage.ts';
+import { takeBackNotice } from '../notices/send.ts';
 import { bringFiles } from './listed.ts';
+import { wireHeader } from './header.ts';
 import { didOf, peopleIn } from './people.ts';
 import { forgetRef, listRefs, remember } from './refs.ts';
 import { GroupSpace, wrapGroup } from './spaces.ts';
 import { GroupStore } from './store.ts';
-import { button, el, type GroupPageOptions, icon, wireHeader } from './ui.ts';
+import { button, el, type GroupPageOptions, icon } from './ui.ts';
 
 // /app/groups lists the groups you're in; /app/groups/{owner}/{key} is one:
 // its files, templates, brand kits and people.
@@ -228,8 +230,9 @@ export async function mountGroup(options: GroupPageOptions) {
     await act('Adding…', async () => {
       const { did } = await didOf(handle);
       if (did === owner) throw new Error('You\'re already in this group.');
-      group = await members.add(did, role as Role);
-      await linkDialog('Send them this link. They turn on Groups in Settings, then open it.', `${window.location.origin}${groupPath(owner, key)}`, { title: 'Added' });
+      const added = await members.add(did, role as Role);
+      group = added.group;
+      await linkDialog(`${added.told ? 'They get a notification in AT Drive. If they\'re new to it, send them this link.' : 'Send them this link.'} They turn on Groups in Settings, then open it.`, `${window.location.origin}${groupPath(owner, key)}`, { title: 'Added' });
     });
   }
 
@@ -261,7 +264,7 @@ export async function mountGroup(options: GroupPageOptions) {
         mine
           ? button('Delete group', async () => {
             if (!await confirmDialog('Nobody can open the group or its files any more. Copies stay on members\' accounts. This cannot be undone.', { title: `Delete ${group.name}?`, confirmLabel: 'Delete', danger: true })) return;
-            await act('Deleting…', async () => { await members.prepare(); await forgetLive(space, await space.group()); await space.deleteGroup(); await forgetRef(store, owner, key); window.location.assign(GROUPS_PATH); await new Promise(() => {}); });
+            await act('Deleting…', async () => { await members.prepare(); await forgetLive(space, await space.group()); await space.deleteGroup(); await takeBackNotice(store.oauthSession, key); await forgetRef(store, owner, key); window.location.assign(GROUPS_PATH); await new Promise(() => {}); });
           }, 'button--danger')
           : button('Remove from my list', () => act('Leaving…', async () => { await forgetRef(store, owner, key); window.location.assign(GROUPS_PATH); await new Promise(() => {}); })),
       ),

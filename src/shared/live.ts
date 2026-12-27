@@ -20,6 +20,7 @@ export const livePath = (owner: string, group: string, file?: string) =>
 export const LIVE_STATUS_PATH = '/api/live';
 export const LIVE_REQUEST_PATH = '/api/live/request';
 export const LIVE_ADMIN_API = '/api/live-admin';
+export const LIVE_ADMIN_PATH = '/app/live-admin';
 
 // The longest a message's encrypted part may be, in characters. A document is
 // at most 140 KB when saved.

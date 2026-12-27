@@ -3,7 +3,8 @@ import { wireAccountMenu } from './accountMenu.ts';
 import { featureOn } from './features.ts';
 import type { FeatureId } from '../shared/features.ts';
 import { documentPath, formPath, sheetPath } from './routes.ts';
-import { createTid } from './store.ts';
+import { mountBell } from './notices/bell.ts';
+import { createTid, type DocsStore } from './store.ts';
 
 // The New page (/new): choose what to make, then open a new, empty one. Each
 // choice opens a fresh address, as the New button on the home page does. Nothing
@@ -19,12 +20,13 @@ const PATH: Record<Kind, (rkey: string) => string> = { document: documentPath, s
 
 type NewPageOptions = {
   root: HTMLElement;
+  store: DocsStore;
   avatarUrl?: string;
   accountLabel?: string;
   onSignOut: () => void;
 };
 
-export function mountNewPage({ root, avatarUrl, accountLabel, onSignOut }: NewPageOptions) {
+export function mountNewPage({ root, store, avatarUrl, accountLabel, onSignOut }: NewPageOptions) {
   // The markup is the page's own HTML file (public/app/new.html); this fills in
   // what depends on who is signed in and which features are on.
   root.querySelectorAll<HTMLElement>('[data-feature]').forEach((element) => {
@@ -38,6 +40,7 @@ export function mountNewPage({ root, avatarUrl, accountLabel, onSignOut }: NewPa
     avatar.alt = '';
     root.querySelector('[data-new-account]')!.replaceChildren(avatar);
   }
+  mountBell(root.querySelector<HTMLElement>('[data-new-account]')!, store.oauthSession);
   wireAccountMenu(root.querySelector('[data-new-account]')!, {
     accountLabel,
     onSignOut: () => { void confirmSignOut(accountLabel).then((ok) => { if (ok) onSignOut(); }); },

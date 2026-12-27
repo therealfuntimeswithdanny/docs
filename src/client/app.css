@@ -924,6 +924,31 @@ body.is-shared-sheet { overflow: hidden; }
 .menu-wrap__menu small { color: var(--muted); margin-left: auto; }
 .menu-wrap__menu a { align-items: center; border-radius: var(--radius); color: var(--ink); display: flex; font: inherit; gap: 10px; padding: 9px 10px; text-decoration: none; }
 .menu-wrap__menu a:hover, .menu-wrap__menu a:focus-visible { background: var(--paper-deep); outline: none; }
+/* The bell beside the account menu (notices/bell.ts). */
+.bell { font-size: 21px; position: relative; }
+.bell__count { align-items: center; background: var(--danger); border-radius: 999px; color: #fff; display: flex; font: 700 11px/1 var(--ui-font); height: 18px; justify-content: center; min-width: 18px; padding: 0 5px; position: absolute; right: -2px; top: 0; }
+.bell__count:empty { display: none; }
+.bell__panel { max-height: min(560px, 75vh); overflow-y: auto; padding: 14px; width: 380px; }
+.bell__panel:focus { outline: none; }
+.bell__panel h2 { font: 600 17px var(--heading-font); margin: 0 0 8px; }
+.bell__panel h3 { font-size: 13px; margin: 12px 0 4px; }
+.bell__said { color: var(--muted); font-size: 14px; margin: 0; }
+.bell__said:empty { display: none; }
+.bell__list { list-style: none; margin: 0; padding: 0; }
+.bell__item { border-top: 1px solid var(--line); padding: 8px 0; }
+.bell__item.is-new .bell__text { font-weight: 700; }
+.menu-wrap__menu .bell__link { align-items: flex-start; font-size: 15px; padding: 6px; }
+.bell__face { color: var(--accent); flex: none; font-size: 30px; line-height: 1; }
+.bell__face img { border-radius: 50%; display: block; height: 32px; object-fit: cover; width: 32px; }
+.bell__text { min-width: 0; overflow-wrap: anywhere; }
+.bell__text time { color: var(--muted); display: block; font-size: 13px; font-weight: 400; }
+.bell__actions { display: flex; gap: 4px; padding-left: 48px; }
+.menu-wrap__menu .bell__action { color: var(--muted); font-size: 13px; padding: 4px 8px; width: auto; }
+.bell__blocked p { align-items: center; display: flex; font-size: 14px; gap: 8px; justify-content: space-between; margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .bell-wrap { position: static; }
+  .bell__panel { left: 14px; margin: 0; right: 14px; top: 58px; width: auto; }
+}
 .account-menu { min-width: 180px; }
 .account-menu__who { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; padding: 8px 10px; }
 

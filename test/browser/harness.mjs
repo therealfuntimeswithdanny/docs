@@ -325,7 +325,7 @@ const server = createServer(async (req, res) => {
     res.end(JSON.stringify(out));
     return;
   }
-  if (url.pathname.startsWith('/api/live')) {
+  if (url.pathname.startsWith('/api/live') || url.pathname.startsWith('/api/notices')) {
     if (!live.worker || live.down) { res.writeHead(503).end('{}'); return; }
     const answer = await fetch(new URL(req.url, live.worker.url), { method: req.method, headers: { authorization: req.headers.authorization ?? '' }, ...(raw.length ? { body: raw } : {}) });
     res.writeHead(answer.status, { 'content-type': 'application/json' });

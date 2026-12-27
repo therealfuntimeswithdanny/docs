@@ -16,6 +16,8 @@ type Space = SpaceClient<typeof groupSpace.main>;
 export class GroupError extends Error {
   // The space itself isn't there any more.
   gone = false;
+  // It says you may not do that: you aren't in it, or can only view it.
+  refused = false;
 }
 const goneError = (what: SpaceOf) => Object.assign(new GroupError(SAID[what].gone), { gone: true });
 
@@ -46,7 +48,7 @@ export const wrapGroup = (error: unknown, what: SpaceOf = 'group'): Error => {
   const text = errorText(error);
   if (/SpaceNotFound|SpaceDeleted/i.test(text)) return goneError(what);
   if (/InsufficientScope|scope/i.test(text)) return new GroupError(SAID[what].scope);
-  if (/NotAuthorized|Forbidden|NotMember|401|403/i.test(text)) return new GroupError(SAID[what].refused);
+  if (/NotAuthorized|Forbidden|NotMember|401|403/i.test(text)) return Object.assign(new GroupError(SAID[what].refused), { refused: true });
   return error instanceof Error ? error : new Error(text);
 };
 

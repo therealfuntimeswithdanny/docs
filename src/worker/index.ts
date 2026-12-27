@@ -4,6 +4,7 @@ import { clientMetadata } from '../shared/metadata.ts';
 import { auth } from './auth/index.ts';
 import { formLog, type FormLogEnv } from './formLog.ts';
 import { live, type LiveEnv } from './live.ts';
+import { notices } from './notices.ts';
 import type { AuthEnv } from './auth/util.ts';
 import { withRanges } from './range.ts';
 import { routeFor } from './routes.ts';
@@ -15,8 +16,9 @@ import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, templateRoute } from '../shared/temp
 // The Worker only serves the app: static assets (with security headers), the
 // OAuth client metadata document, and each page's HTML file (see routes.ts). Documents
 // live in each person's own PDS; what is kept here from them is a copy of
-// responses to forms that hide their scores (see formLog.ts), and, encrypted and
-// for a while, changes to group documents being edited together (see live.ts). It also
+// responses to forms that hide their scores (see formLog.ts), encrypted and for
+// a while, changes to group documents being edited together (see live.ts), and
+// who shared something with whom, to notify them (see notices.ts). It also
 // creates accounts and remembers Google and GitHub links (see auth/).
 // Shared documents and published templates are public records it reads to write link previews, and
 // their preview images are kept in R2 (see share.ts).
@@ -66,6 +68,7 @@ app.get('/healthz', (c) => c.text('ok'));
 app.route('/', auth);
 app.route('/', formLog);
 app.route('/', live);
+app.route('/', notices);
 
 app.get('/og/:did/:file', (c) => {
   const did = c.req.param('did');

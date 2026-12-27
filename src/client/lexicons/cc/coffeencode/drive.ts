@@ -10,3 +10,8 @@ export * as formResponseSpace from "./drive/formResponseSpace.ts";
 export * as formSpace from "./drive/formSpace.ts";
 export * as formTemplate from "./drive/formTemplate.ts";
 export * as formTemplateShare from "./drive/formTemplateShare.ts";
+export * as group from "./drive/group.ts";
+export * as groupLock from "./drive/groupLock.ts";
+export * as groupRef from "./drive/groupRef.ts";
+export * as groupSpace from "./drive/groupSpace.ts";
+export * as groupTombstone from "./drive/groupTombstone.ts";

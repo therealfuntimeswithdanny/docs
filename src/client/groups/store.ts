@@ -1,0 +1,137 @@
+import type { OAuthSession } from '@atproto/oauth-client-browser';
+import { BRAND_KIT_COLLECTION, DOCUMENT_COLLECTION, DocsStore, DICTIONARY_COLLECTION, SHEET_COLLECTION, SHEET_VERSION_COLLECTION, VERSION_COLLECTION, type ListPage, SETTINGS_COLLECTION, type ShareKind, type StoredRecord } from '../store.ts';
+import { blobsIn, TOMBSTONE_COLLECTION, writtenAt } from '../../shared/groups.ts';
+import { TEMPLATE_KINDS } from '../../shared/templates.ts';
+import type { GroupSpace } from './spaces.ts';
+
+// A group's files through the same store the editors use for your own: records
+// come from and go to the group's space instead of your private one. Your
+// settings and spelling dictionary stay yours. Nothing in a group has a public
+// link, folders or tags.
+
+type AnyRecord = Record<string, unknown> & { $type: string };
+const PERSONAL = new Set([SETTINGS_COLLECTION, DICTIONARY_COLLECTION]);
+const FILES = new Set([DOCUMENT_COLLECTION, SHEET_COLLECTION]);
+// What a group holds one newest copy of, so when it was written matters.
+const SHELVED = new Set([BRAND_KIT_COLLECTION, ...Object.values(TEMPLATE_KINDS).map((kind) => kind.collection)]);
+const CONTENT = [...FILES, ...SHELVED, VERSION_COLLECTION, SHEET_VERSION_COLLECTION];
+const CHANGED = 'Someone else changed this while you were away, so your latest changes weren\'t saved. Copy them, then reload.';
+
+export class GroupStore extends DocsStore {
+  // Blobs known to be in your own account.
+  private mine = new Set<string>();
+  // The file open in an editor here, and `check`, which throws once it's no
+  // longer yours to save.
+  editing: { collection: string; rkey: string; check: () => Promise<void> } | undefined;
+  // Called after each save of the file being edited.
+  saved: (() => void) | undefined;
+  // The copy the editor's changes are made on: null for a new file.
+  private opened: { repo: string; at: number; stamp: string } | null | undefined;
+
+  constructor(session: OAuthSession, readonly group: GroupSpace) { super(session); }
+
+  private isEditing(collection: string, rkey: string) { return this.editing?.collection === collection && this.editing.rkey === rkey; }
+  private remember(repo: string, value: Record<string, unknown>) {
+    this.opened = { repo, at: writtenAt(value), stamp: String(value.updatedAt ?? '') };
+  }
+  // When the copy being edited was saved, for the editor's unsaved backup.
+  base() { return this.opened?.stamp; }
+
+  protected override async list(collection: string, cursor?: string, limit?: number): Promise<ListPage> {
+    if (PERSONAL.has(collection)) return super.list(collection, cursor, limit);
+    return { records: await this.listAll(collection) };
+  }
+  protected override async listAll(collection: string): Promise<StoredRecord[]> {
+    if (PERSONAL.has(collection)) return super.listAll(collection);
+    return (await this.group.records(collection)).map(({ rkey, value }) => ({ rkey, value })).sort((a, b) => (a.rkey < b.rkey ? 1 : -1));
+  }
+  protected override async get(collection: string, rkey: string) {
+    if (PERSONAL.has(collection)) return super.get(collection, rkey);
+    const { current } = await this.group.record(collection, rkey);
+    if (this.isEditing(collection, rkey) && this.opened === undefined) {
+      if (current) this.remember(current.repo, current.value);
+      else this.opened = null;
+    }
+    return current?.value;
+  }
+  protected override async put(record: AnyRecord, rkey: string) {
+    const collection = record.$type;
+    if (PERSONAL.has(collection)) return super.put(record, rkey);
+    await this.editing?.check();
+    let written: Record<string, unknown> = record;
+    if (FILES.has(collection) || SHELVED.has(collection)) {
+      const { current, deletedAt } = await this.group.record(collection, rkey);
+      // Someone else's copy, other than the one being edited, would be lost.
+      if (this.isEditing(collection, rkey)) {
+        const seen = this.opened;
+        const changed = current
+          ? current.repo !== this.did && !(seen && seen.repo === current.repo && seen.at === writtenAt(current.value))
+          : Boolean(seen) && deletedAt >= seen!.at;
+        if (changed) throw new Error(CHANGED);
+      }
+      // The newest copy wins, by clocks that may not agree: never go backwards.
+      const asked = FILES.has(collection) ? Date.parse(String(record.updatedAt)) || Date.now() : Date.now();
+      const at = Math.max(asked, current ? writtenAt(current.value) + 1 : 0, deletedAt + 1);
+      written = { ...record, updatedAt: new Date(at).toISOString() };
+    }
+    await this.keepBlobs(written);
+    await this.group.put(collection, rkey, written);
+    if (this.isEditing(collection, rkey)) { this.remember(this.did, written); this.saved?.(); }
+  }
+  protected override async remove(collection: string, rkey: string) {
+    if (PERSONAL.has(collection)) return super.remove(collection, rkey);
+    await this.group.delete(collection, rkey);
+  }
+
+  // Before someone stops being an editor, the creator keeps a copy of whatever
+  // is newest on their account, as it would stop counting.
+  async adopt(did: string) {
+    for (const collection of CONTENT) {
+      for (const { repo, rkey, value } of await this.group.records(collection)) {
+        if (repo !== did) continue;
+        await this.keepBlobs(value);
+        await this.group.put(collection, rkey, value);
+      }
+    }
+    // Their deletions too, or older copies would come back.
+    const tombstones = await this.group.readAll(TOMBSTONE_COLLECTION);
+    for (const { repo, rkey, value } of tombstones) {
+      const mine = tombstones.find((t) => t.repo === this.did && t.rkey === rkey);
+      if (repo === did && !(mine && String(mine.value.deletedAt) >= String(value.deletedAt))) await this.group.put(TOMBSTONE_COLLECTION, rkey, value);
+    }
+  }
+
+  // A record can only be saved with files your account holds, so ones someone
+  // else added are copied across first. The same bytes keep the same address.
+  private async keepBlobs(record: Record<string, unknown>) {
+    for (const [cid, mimeType] of blobsIn(record)) {
+      if (this.mine.has(cid)) continue;
+      const found = await this.group.blob(cid);
+      if (found && found.repo !== this.did) await this.uploadBlob(new File([found.bytes as BlobPart], 'file', { type: mimeType || found.type }));
+      if (found) this.mine.add(cid);
+    }
+  }
+  override async uploadBlob(file: File): Promise<unknown> {
+    const blob = await super.uploadBlob(file);
+    for (const cid of blobsIn(blob).keys()) this.mine.add(cid);
+    return blob;
+  }
+
+  override blobUrl(cid: string): Promise<string | undefined> {
+    let pending = this.blobUrls.get(cid);
+    if (!pending) {
+      pending = this.group.blob(cid)
+        .then((found) => found && URL.createObjectURL(new Blob([found.bytes as BlobPart], { type: found.type })))
+        .catch(() => undefined);
+      this.blobUrls.set(cid, pending);
+    }
+    return pending;
+  }
+  override isPublicBlob(): Promise<boolean> { return Promise.resolve(false); }
+  override imageUrl(cid: string) { return this.blobUrl(cid); }
+
+  override getShare(): Promise<Record<string, unknown> | undefined> { return Promise.resolve(undefined); }
+  override listShares(_kind: ShareKind) { return Promise.resolve(new Map<string, Record<string, unknown>>()); }
+  override putShare(): Promise<void> { return Promise.reject(new Error('Group files can\'t be shared with a public link.')); }
+  override deleteShare() { return Promise.resolve(); }
+}

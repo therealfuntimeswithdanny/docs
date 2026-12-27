@@ -75,7 +75,7 @@ const cidOf = (bytes) => {
 // and every image the same dot.
 const blobsIn = (record) => [...JSON.stringify(record ?? null).matchAll(/"\$link":"([^"]+)"/g)].map(([, cid]) => cid);
 const dropUnused = (old) => {
-  const used = db.blobs && new Set([...db.space.values(), ...db.repo.values(), ...db.questions.values()].flatMap(blobsIn));
+  const used = db.blobs && new Set([...db.space.values(), ...db.repo.values(), ...db.questions.values(), ...db.group.values()].flatMap(blobsIn));
   if (used) for (const cid of old) if (!used.has(cid)) db.blobs.delete(cid);
 };
 const remove = (records, k) => {
@@ -94,16 +94,70 @@ const putWithBlobs = (records, k, record) => {
 const QUESTIONS = 'cc.coffeencode.drive.formQuestions';
 const formOf = (space) => String(space ?? '').split('/').pop();
 const spaceOwner = (space) => String(space ?? '').split('/')[1];
-export const db = { blobs: undefined, space: new Map(), questions: new Map(), repo: new Map(), fail: new Set(), uploads: 0, log: [], sent: [], blobGone: false };
+export const db = { blobs: undefined, space: new Map(), questions: new Map(), repo: new Map(), fail: new Set(), uploads: 0, log: [], sent: [], blobGone: false, group: new Map(), members: new Map(), uploadedBy: new Map() };
 const key = (did, c, r) => `${did}|${c}|${r}`;
 export const priv = (did, c) => [...db.space].filter(([k]) => k.startsWith(`${did}|${c}|`)).map(([k, v]) => ({ rkey: k.split('|')[2], value: v }));
 export const pub = (did, c) => [...db.repo].filter(([k]) => k.startsWith(`${did}|${c}|`)).map(([k, v]) => ({ rkey: k.split('|')[2], value: v }));
+// Groups are kept apart, by space, repo, collection and key, with each space's
+// members in db.members. Members who aren't allowed are turned away, as a PDS does.
+const groupXrpc = (as, nsid, q, body, space, c, r) => {
+  const owner = spaceOwner(space);
+  const members = db.members.get(space) ?? new Map();
+  const repo = q.get('repo') || body?.repo || as;
+  const at = (who) => `${space}|${who}|${c}|${r}`;
+  const may = (what) => as === owner || members.get(as)?.[what];
+  const denied = [403, { error: 'NotAuthorized', message: 'not a member' }];
+  switch (nsid) {
+    case 'com.atproto.space.createSpace':
+      db.members.set(space, new Map());
+      return [200, { space }];
+    case 'com.atproto.space.getSpace':
+      return [200, { space, policy: { $type: 'com.atproto.memberspace.policy', publicRead: false, publicWrite: false } }];
+    case 'com.atproto.memberspace.putMembers':
+      for (const member of body.members) members.set(member.did, member);
+      db.members.set(space, members);
+      return [200, {}];
+    case 'com.atproto.memberspace.removeMembers':
+      for (const did of body.dids) members.delete(did);
+      return [200, {}];
+    case 'com.atproto.space.listWriters': {
+      // Only the creator and members who can write are tracked.
+      const dids = new Set([...db.group.keys()].filter((k) => k.startsWith(`${space}|`)).map((k) => k.split('|')[1]).filter((did) => did === owner || members.get(did)?.write));
+      const rev = '3laaaaaaaaaaa';
+      return [200, { repos: [...dids].map((did) => ({ $type: 'com.atproto.space.defs#repoWrite', repo: did, repoRev: rev, data: { $bytes: 'AAAA' }, spaceRev: rev })) }];
+    }
+    case 'com.atproto.space.listRecords': {
+      const prefix = `${space}|${repo}|${c}|`;
+      return [200, { records: [...db.group].filter(([k]) => k.startsWith(prefix)).map(([k, value]) => ({ collection: c, rkey: k.slice(prefix.length), cid: CID, value })) }];
+    }
+    case 'com.atproto.space.getRecord': {
+      const value = db.group.get(at(repo));
+      return value ? [200, { uri: `at://${repo}/${c}/${r}`, cid: CID, value }] : [400, { error: 'RecordNotFound', message: 'not found' }];
+    }
+    case 'com.atproto.space.putRecord':
+      if (!may('write')) return denied;
+      // As on a PDS, a record can only name files its writer's account holds.
+      if (db.blobs && blobsIn(body.record).some((cid) => !db.uploadedBy.get(cid)?.has(as))) return [400, { error: 'InvalidRequest', message: 'Could not find blob' }];
+      db.group.set(at(as), body.record);
+      return [200, { uri: `at://${as}/${c}/${r}`, cid: CID }];
+    case 'com.atproto.space.deleteRecord':
+      db.group.delete(at(as));
+      return [200, {}];
+    default:
+      return undefined;
+  }
+};
 const xrpc = (as, nsid, q, body, raw, type) => {
   const c = q.get('collection') || body?.collection,
     r = q.get('rkey') || body?.rkey;
   db.log.push(`${nsid} ${c || ''} ${r || ''}`);
   if (db.fail.has(`${nsid} ${c}`)) return [403, { error: 'InsufficientScope', message: 'missing scope' }];
   const uri = `at://${as}/${c}/${r}`;
+  const space = q.get('space') || body?.space || (body?.spaceType && `at:space/${as}/${body.spaceType}/${body.skey}`);
+  if (String(space).includes('cc.coffeencode.drive.groupSpace')) {
+    const answer = groupXrpc(as, nsid, q, body, space, c, r);
+    if (answer) return answer;
+  }
   switch (nsid) {
     // Not signed: the pretend log below takes its word for who is asking.
     case 'com.atproto.server.getServiceAuth':
@@ -174,6 +228,7 @@ const xrpc = (as, nsid, q, body, raw, type) => {
       if (db.blobs) {
         const cid = cidOf(raw);
         db.blobs.set(cid, raw);
+        db.uploadedBy.set(cid, (db.uploadedBy.get(cid) ?? new Set()).add(as));
         return [200, { blob: { $type: 'blob', ref: { $link: cid }, mimeType: type, size: raw.length } }];
       }
       return [200, { blob: { $type: 'blob', ref: { $link: IMG2 }, mimeType: 'image/png', size: 70 } }];
@@ -181,6 +236,8 @@ const xrpc = (as, nsid, q, body, raw, type) => {
       return [400, { error: 'Unknown', message: nsid }];
   }
 };
+// In a group's space an account has only the files it uploaded.
+const holds = (params, as) => !db.blobs || !String(params.get('space')).includes('groupSpace') || Boolean(db.uploadedBy.get(params.get('cid'))?.has(params.get('repo') ?? as));
 const kemKeys = new Map([ALICE, BOB].map((did) => [did, P256Keypair.create()]));
 const didDocument = async (did) => {
   const key = await kemKeys.get(did);
@@ -210,6 +267,11 @@ const server = createServer(async (req, res) => {
   if (url.pathname.startsWith('/fake/xrpc/')) {
     const nsid = url.pathname.slice(11);
     if (nsid.endsWith('getBlob')) {
+      if (!holds(url.searchParams, req.headers['x-as'])) {
+        res.writeHead(404, { 'content-type': 'application/json' });
+        res.end('{"error":"BlobNotFound"}');
+        return;
+      }
       res.writeHead(200, { 'content-type': 'image/png' });
       res.end(db.blobs?.get(url.searchParams.get('cid')) ?? PNG);
       return;
@@ -308,7 +370,7 @@ export async function open(as, { spelling = false, ...opts } = {}) {
       if (u.host === 'plc.directory') return route.fulfill({ headers: cors, json: await didDocument(decodeURIComponent(u.pathname.slice(1))) });
       if (u.host === 'pds.example') {
         if (u.pathname.endsWith('getBlob'))
-          return db.blobGone
+          return db.blobGone || !holds(u.searchParams, '')
             ? route.fulfill({ status: 404, headers: cors, body: '' })
             : route.fulfill({ headers: { ...cors, 'content-type': 'image/png' }, body: db.blobs?.get(u.searchParams.get('cid')) ?? PNG });
         // Someone else's repo in a space, by its owner's name.

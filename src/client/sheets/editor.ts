@@ -3,6 +3,7 @@ import { wireAccountMenu } from '../accountMenu.ts';
 import { APP_NAME } from '../config.ts';
 import { buildMenubar, isMac, keyLabel, showContextMenu, templateMenus, withoutMenuItem, type Menu, type MenuHandlers } from '../editor/chrome.ts';
 import { createShare } from '../editor/share.ts';
+import { GROUP_HIDDEN_ACTIONS, groupChrome, type GroupFile } from '../groups/chrome.ts';
 import { createVersionHistory, VERSION_INTERVAL_MS } from '../editor/versions.ts';
 import { featureOn } from '../features.ts';
 import {
@@ -57,6 +58,8 @@ export type SheetEditorOptions = {
   importFile?: File;
   // The record is a template (cc.coffeencode.docs.sheetTemplate).
   template?: boolean;
+  // A file that belongs to a group (groups/file.ts).
+  group?: GroupFile;
 };
 
 export { isSheetImportable, SHEET_IMPORT_ACCEPT } from './files.ts';
@@ -203,7 +206,7 @@ const SHORTCUTS: Array<[string, string]> = [
 
 const sheetTitleOf = (record: Record<string, unknown> | undefined) => (typeof record?.title === 'string' ? record.title.trim() : '');
 
-export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile, template: isTemplate = false }: SheetEditorOptions) {
+export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile, template: isTemplate = false, group }: SheetEditorOptions) {
   const did = store.did;
   root.innerHTML = sheetMarkup;
   const page = root.querySelector<HTMLElement>('[data-doc-editor]')!;
@@ -220,7 +223,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     titleInput.setAttribute('aria-label', 'Template name');
   }
   const mergingOn = featureOn('cellMerging');
-  const templatesOn = !isTemplate && featureOn('templates');
+  const templatesOn = !isTemplate && !group && featureOn('templates');
+  if (group) groupChrome(page, group);
   const workspace = $('[data-doc-workspace]');
   const footer = $('[data-sheet-footer]');
   const nameBox = $<HTMLInputElement>('[data-sheet-name-box]');
@@ -1166,7 +1170,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const backupKey = isTemplate ? templateBackupKey(did, rkey) : `docs:sheet-backup:${did}:${rkey}`;
   const writeBackup = () => {
     if (state.deleted) return;
-    try { localStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), base: state.remoteAt, record: sheetRecord(new Date().toISOString()) })); } catch { /* full or unavailable */ }
+    try { localStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), base: group ? group.base() : state.remoteAt, record: sheetRecord(new Date().toISOString()) })); } catch { /* full or unavailable */ }
   };
   const loadBackup = (): { savedAt: number; base?: string; record: Record<string, unknown> } | undefined => {
     try {
@@ -1198,6 +1202,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     inFlight = runSave;
     return runSave;
   };
+  group?.saveWith(async () => { if (state.version !== state.savedVersion && !state.deleted) await sync(true); });
   const saveOnce = async (manual: boolean) => {
     state.syncing = true;
     const versionAtStart = state.version;
@@ -1291,9 +1296,12 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       const copyKey = createTid();
       const now = new Date().toISOString();
       const { form: _form, ...copy } = record;
-      await store.putSheet(copyKey, { ...copy, createdAt: now, updatedAt: now, title: `Copy of ${state.title || 'Untitled spreadsheet'}` });
+      const saved = { ...copy, createdAt: now, updatedAt: now, title: `Copy of ${state.title || 'Untitled spreadsheet'}` };
+      // From a group, the copy is your own.
+      const key = group ? await group.saveMine(saved) : copyKey;
+      if (!group) await store.putSheet(copyKey, saved);
       forget();
-      window.location.assign(sheetPath(copyKey));
+      window.location.assign(sheetPath(key));
     } catch (error) {
       setStatus(`Could not make a copy: ${errorMessage(error)}`);
     }
@@ -1376,7 +1384,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
 
   const deleteSheet = async () => {
     if (isTemplate) { await removeTemplate(); return; }
-    if (!await confirmDialog('This deletes the spreadsheet and its version history. This cannot be undone.', { title: 'Delete this spreadsheet?', confirmLabel: 'Delete', danger: true })) return;
+    if (!await confirmDialog(group ? 'This deletes the spreadsheet for everyone in the group. This cannot be undone.' : 'This deletes the spreadsheet and its version history. This cannot be undone.', { title: 'Delete this spreadsheet?', confirmLabel: 'Delete', danger: true })) return;
     state.deleted = true;
     if (backupTimer) window.clearTimeout(backupTimer);
     setStatus('Deleting…');
@@ -1385,7 +1393,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       if (state.exists) await store.deleteSheet(rkey);
       clearBackup();
       state.savedVersion = state.version;
-      window.location.assign(SHEETS_PATH);
+      window.location.assign(group?.back ?? SHEETS_PATH);
     } catch (error) {
       state.deleted = false;
       setStatus(errorMessage(error));
@@ -1788,7 +1796,9 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   // toolbar and the right-click menu.
   const menus = mergingOn ? MENUS : MENUS.map((menu) => ({ ...menu, items: menu.items.filter((item) => item === 'separator' || (item.id !== 'mergeCells' && item.id !== 'unmergeCells')) }))
     .map((menu) => ({ ...menu, items: menu.items.filter((item, i, all) => !(item === 'separator' && all[i - 1] === 'separator')) }));
-  buildMenubar($('[data-doc-menubar]'), handlers, isTemplate ? templateMenus(menus) : templatesOn ? menus : withoutMenuItem(menus, 'saveAsTemplate'));
+  const ownMenus = templatesOn ? menus : withoutMenuItem(menus, 'saveAsTemplate');
+  const groupMenus = group ? GROUP_HIDDEN_ACTIONS.reduce((kept, id) => withoutMenuItem(kept, id), ownMenus) : ownMenus;
+  buildMenubar($('[data-doc-menubar]'), handlers, isTemplate ? templateMenus(menus) : groupMenus);
   toolbar.addEventListener('mousedown', (event) => { if ((event.target as HTMLElement).closest('button')) event.preventDefault(); });
   toolbar.addEventListener('click', (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-action]');
@@ -1848,8 +1858,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       const remoteUpdatedAt = Date.parse(typeof remote.updatedAt === 'string' ? remote.updatedAt : '') || 0;
       // Unsaved changes to a linked spreadsheet only go back onto the version
       // they were made to, or they'd undo what was added since.
-      const fits = !remote.form || backup?.base === remote.updatedAt;
-      if (backup && backup.savedAt > remoteUpdatedAt && fits) { restoredFromBackup = true; hydrate(backup.record); } else {
+      const fits = (!remote.form && !group) || backup?.base === remote.updatedAt;
+      if (backup && fits && (group || backup.savedAt > remoteUpdatedAt)) { restoredFromBackup = true; hydrate(backup.record); } else {
         hydrate(remote);
         if (backup && !fits) {
           try { localStorage.setItem(conflictKey, JSON.stringify(backup.record)); clearBackup(); } catch { /* left where it is */ }

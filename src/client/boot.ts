@@ -41,6 +41,7 @@ const showImporting = () => root.replaceChildren(document.querySelector<HTMLTemp
 // The alpha or beta features a page needs. While one is off, the page says
 // where to turn it on.
 const PAGE_FEATURES: Partial<Record<PageId, FeatureId[]>> = {
+  groups: ['groups'], group: ['groups'], 'group-document': ['groups'], 'group-sheet': ['groups'],
   sheets: ['sheets'], sheet: ['sheets'], forms: ['forms'], form: ['forms'],
   template: ['templates'], 'template-edit': ['templates'],
   'sheet-template': ['templates', 'sheets'], 'sheet-template-edit': ['templates', 'sheets'],
@@ -169,6 +170,16 @@ async function showApp(page: PageId, session: OAuthSession) {
   if (feature) {
     const { mountFeatureOff } = await import('./settings.ts');
     mountFeatureOff(root, feature);
+    return;
+  }
+  if (page === 'groups' || page === 'group') {
+    const { mountGroups, mountGroup } = await import('./groups/pages.ts');
+    await (page === 'groups' ? mountGroups(common) : mountGroup(common));
+    return;
+  }
+  if (page === 'group-document' || page === 'group-sheet') {
+    const { mountGroupFile } = await import('./groups/file.ts');
+    await mountGroupFile(common);
     return;
   }
   if (page === 'document') {

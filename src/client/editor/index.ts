@@ -1,4 +1,4 @@
-import { confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog } from '../dialog.ts';
+import { confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog, toast } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
 import { dropCursor } from 'prosemirror-dropcursor';
 import { gapCursor } from 'prosemirror-gapcursor';
@@ -53,6 +53,7 @@ import { schema } from './schema.ts';
 import { commentsPlugin, createCommentsPanel } from './comments.ts';
 import { fileToHtml, importTitle } from './importer.ts';
 import { createShare } from './share.ts';
+import { GROUP_HIDDEN_ACTIONS, groupChrome, type GroupFile } from '../groups/chrome.ts';
 import { createSpellcheck } from './spellcheck.ts';
 import { adoptOldDictionary } from '../spelling.ts';
 import { createVersionHistory, VERSION_INTERVAL_MS } from './versions.ts';
@@ -75,16 +76,18 @@ export type EditorPageOptions = {
   // It has no sharing, comments, folder, tags or version history here;
   // publishing is on the template's own page.
   template?: boolean;
+  // A file that belongs to a group (groups/file.ts).
+  group?: GroupFile;
 };
 
-export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile: fileToImport, template: isTemplate = false }: EditorPageOptions) {
+export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile: fileToImport, template: isTemplate = false, group }: EditorPageOptions) {
   const did = store.did;
   root.innerHTML = editorMarkup;
   const page = root.querySelector<HTMLElement>('[data-doc-editor]')!;
   // Sharing is a beta feature. Switched off, the Share menu item is gone and
   // the Share button shows only on a document that's already shared, so it
   // can still be unshared; its public copy keeps up with each save.
-  const sharingOn = !isTemplate && featureOn('docSharing');
+  const sharingOn = !isTemplate && !group && featureOn('docSharing');
   // Social embeds are a beta feature. The switch only gates adding them (the
   // Embed menu, "/" items and pasted links); ones in a document always show.
   const embedsOn = featureOn('socialEmbeds');
@@ -93,7 +96,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   page.querySelector<HTMLElement>('[data-action="icon"]')!.hidden = !iconsOn;
   const shareButton = page.querySelector<HTMLElement>('.doc-bar__share[data-action="share"]');
   if (shareButton) shareButton.hidden = !sharingOn;
-  const templatesOn = !isTemplate && featureOn('templates');
+  const templatesOn = !isTemplate && !group && featureOn('templates');
+  if (group) groupChrome(page, group);
   const readRecord = () => (isTemplate ? store.getTemplate('document', rkey) : store.getDocument(rkey));
   const writeRecord = (record: Record<string, unknown>) => (isTemplate ? store.putTemplate('document', rkey, record) : store.putDocument(rkey, record));
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => page.querySelector<T>(selector);
@@ -597,6 +601,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   };
   if (isTemplate) for (const id of ['share', 'moveToFolder', 'tags', 'comments', 'saveVersion', 'makeCopy']) delete actions[id];
   if (!templatesOn) delete actions.saveAsTemplate;
+  if (group) for (const id of GROUP_HIDDEN_ACTIONS) delete actions[id];
   const run = (id: string) => {
     const action = actions[id];
     if (action) { action(); return; }
@@ -640,7 +645,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const offered = iconsOn ? MENUS : withoutMenuItem(MENUS, 'icon');
   const menus = embedsOn ? withEmbedMenu(offered) : offered;
   const withTemplates = templatesOn ? menus : withoutMenuItem(menus, 'saveAsTemplate');
-  buildMenubar(menubar, handlers, isTemplate ? templateMenus(menus, { versions: true }) : sharingOn ? withTemplates : withoutMenuItem(withTemplates, 'share'));
+  const ownMenus = sharingOn ? withTemplates : withoutMenuItem(withTemplates, 'share');
+  const groupMenus = group ? GROUP_HIDDEN_ACTIONS.reduce((kept, id) => withoutMenuItem(kept, id), ownMenus) : ownMenus;
+  buildMenubar(menubar, handlers, isTemplate ? templateMenus(menus, { versions: true }) : groupMenus);
 
   const slashItems = (): SlashItem[] => {
     const item = (name: string, keywords: string, icon: string, id: string): SlashItem => ({ name, keywords, icon, run: () => run(id) });
@@ -912,14 +919,14 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const writeBackup = () => {
     if (state.deleted) return;
     try {
-      localStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), record: documentRecord(new Date().toISOString()) }));
+      localStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), base: group?.base(), record: documentRecord(new Date().toISOString()) }));
     } catch { /* A document that can't serialize yet isn't worth backing up. */ }
   };
-  const loadBackup = (): { savedAt: number; record: Record<string, unknown> } | undefined => {
+  const loadBackup = (): { savedAt: number; base?: string; record: Record<string, unknown> } | undefined => {
     try {
-      const parsed = JSON.parse(localStorage.getItem(backupKey) || 'null') as { savedAt?: unknown; record?: unknown } | null;
+      const parsed = JSON.parse(localStorage.getItem(backupKey) || 'null') as { savedAt?: unknown; base?: unknown; record?: unknown } | null;
       if (!parsed || typeof parsed.savedAt !== 'number' || !parsed.record || typeof parsed.record !== 'object') return undefined;
-      return { savedAt: parsed.savedAt, record: parsed.record as Record<string, unknown> };
+      return { savedAt: parsed.savedAt, base: typeof parsed.base === 'string' ? parsed.base : undefined, record: parsed.record as Record<string, unknown> };
     } catch { return undefined; }
   };
   const clearBackup = () => { try { localStorage.removeItem(backupKey); } catch { /* ignore */ } };
@@ -954,6 +961,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   // waits for it and then saves whatever changed since, so it never returns
   // before the latest edits are stored.
   let inFlight: Promise<void> | undefined;
+  group?.saveWith(async () => { if (state.version !== state.savedVersion && !state.deleted) await sync(true); });
   const sync = (manual = false): Promise<void> => {
     if (state.deleted) return Promise.resolve();
     if (inFlight) {
@@ -1068,7 +1076,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
 
   const deleteDocument = async () => {
     if (isTemplate) { await removeTemplate(); return; }
-    if (!await confirmDialog('This deletes the document and its version history. This cannot be undone.', { title: 'Delete this document?', confirmLabel: 'Delete', danger: true })) return;
+    if (!await confirmDialog(group ? 'This deletes the document for everyone in the group. This cannot be undone.' : 'This deletes the document and its version history. This cannot be undone.', { title: 'Delete this document?', confirmLabel: 'Delete', danger: true })) return;
     // Stop saving, and let a save that's already under way finish first:
     // otherwise it could write the document, and its shared copy, back after
     // they were deleted.
@@ -1080,7 +1088,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       if (state.exists) await store.deleteDocument(rkey);
       clearBackup();
       state.savedVersion = state.version;
-      window.location.assign(APP_PATH);
+      window.location.assign(group?.back ?? APP_PATH);
     } catch (error) {
       state.deleted = false;
       setStatus(errorMessage(error));
@@ -1162,7 +1170,17 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       state.exists = true;
       state.createdAt = typeof remote.createdAt === 'string' ? remote.createdAt : undefined;
       const remoteUpdatedAt = Date.parse(typeof remote.updatedAt === 'string' ? remote.updatedAt : '') || 0;
-      if (backup && backup.savedAt > remoteUpdatedAt) {
+      // In a group, only onto the copy they were made on: others save it too.
+      const fits = !group || backup?.base === remote.updatedAt;
+      if (backup && !fits) {
+        try { localStorage.setItem(`${backupKey}:conflict`, JSON.stringify(backup.record)); clearBackup(); } catch { /* left where it is */ }
+        const { record } = backup;
+        toast('Unsaved changes from before someone else saved this weren\'t added.', {
+          label: 'Save as a copy',
+          run: () => { void group!.saveMine(record).then((copy) => window.location.assign(documentPath(copy)), (error) => setStatus(`Could not make a copy: ${errorMessage(error)}`)); },
+        });
+      }
+      if (backup && fits && (group || backup.savedAt > remoteUpdatedAt)) {
         restoredFromBackup = true;
         hydrate(backup.record);
       } else {

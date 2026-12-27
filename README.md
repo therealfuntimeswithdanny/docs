@@ -363,6 +363,35 @@ this, so you only need it to send people through the sign-in page first. Someone
 signed in with `forms` who then opens AT Drive is asked to sign in again with
 the full set.
 
+## Groups
+
+A group is a `cc.coffeencode.drive.groupSpace` memberspace on its creator's
+account (alpha, `groups`). Editors have read and write, viewers read. The
+creator's `cc.coffeencode.drive.group/self` record holds its name and people.
+
+- Everyone writes only to their own repo in the space, so a file can have a
+  copy in several. The newest copy by the creator or an editor is the file.
+  Deleting writes a `groupTombstone`, since nobody can delete from another
+  account. (`src/shared/groups.ts`.)
+- Before someone stops being an editor, the creator's app copies what they
+  saved onto the creator's account, since a host stops listing them.
+- A save is refused if someone else's copy appeared since the file was opened,
+  and is always dated after the copy it replaces.
+- A file moved into a group can't be moved back out yet.
+- Saving copies any image someone else added into your account first.
+- One person edits a file at a time: the editor holds a
+  `cc.coffeencode.drive.groupLock`, renewed while open, which lapses after 90
+  seconds if it isn't let go. Others get a read-only view that refreshes.
+- Editors, lock and roles rest on each member's own host and on this app's
+  reading rules; it is not a server that could refuse a late save.
+- A file lives on the account of whoever last saved it. If that account is
+  deleted, the group falls back to an older copy, or loses the file.
+- Deploying: run `npm run publish-lexicons` first, then people sign out and in
+  again for the new permission.
+
+**Not yet tried against real accounts.** Before release, two accounts on
+different hosts should check adding, reading, editing and removing a member.
+
 ## Sharing
 
 **Share** (in the editor's top bar, or File → Share) works like Google Docs'

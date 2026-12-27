@@ -1,0 +1,94 @@
+import { LOCK_MS, LOCK_RENEW_MS } from '../../shared/groups.ts';
+import { GroupError, type GroupSpace } from './spaces.ts';
+
+// Holding a group file while you edit it, so others open it read-only. The
+// lock is renewed while the page is open and let go when it closes; if that
+// can't happen (a crash, a lost connection), it lapses by itself.
+
+// Long enough for someone else who started at the same moment to have written
+// their lock too, so the one who was first can be told apart.
+const SETTLE_MS = 1500;
+
+export class EditLock {
+  private since = '';
+  private renewedAt = 0;
+  private lostTo: string | undefined;
+  private timer: number | undefined;
+  // Saves what's in the editor, before the file is let go.
+  save: (() => Promise<void>) | undefined;
+
+  constructor(private readonly space: GroupSpace, private readonly rkey: string, private readonly onLost: (holder: string) => void) {}
+
+  // Takes the lock, or says who has it.
+  async acquire(): Promise<string | undefined> {
+    const held = await this.space.holder(this.rkey);
+    if (held && held !== this.space.me) return held;
+    await this.take();
+    await new Promise((resolve) => { window.setTimeout(resolve, SETTLE_MS); });
+    const now = await this.space.holder(this.rkey);
+    if (now && now !== this.space.me) {
+      await this.space.releaseLock(this.rkey);
+      return now;
+    }
+    this.timer = window.setInterval(() => { void this.renew().catch(() => { /* the next save checks again */ }); }, LOCK_RENEW_MS);
+    this.letGoOnLeaving();
+    return undefined;
+  }
+
+  private async take() {
+    this.since = new Date().toISOString();
+    await this.space.writeLock(this.rkey, this.since);
+    this.renewedAt = Date.now();
+  }
+
+  private async renew() {
+    if (this.lostTo) return;
+    const holder = await this.space.holder(this.rkey);
+    if (holder && holder !== this.space.me) {
+      this.lostTo = holder;
+      window.clearInterval(this.timer);
+      this.onLost(holder);
+      return;
+    }
+    // Lapsed (the computer slept): this is a new turn, not the old one.
+    if (!holder) { await this.take(); return; }
+    await this.space.writeLock(this.rkey, this.since);
+    this.renewedAt = Date.now();
+  }
+
+  // Before a save: still ours to write?
+  async check() {
+    if (!this.lostTo && Date.now() - this.renewedAt > LOCK_MS - LOCK_RENEW_MS) await this.renew();
+    if (this.lostTo) throw new GroupError('Someone else started editing this while you were away, so your latest changes weren\'t saved. Copy them, then reload.');
+  }
+
+  // The timer keeps going, so if the page stays after all (a link that opened
+  // nothing, a "leave site?" answered no) the lock is taken again.
+  private async release() {
+    if (!this.lostTo) await this.space.releaseLock(this.rkey).catch(() => { /* it lapses */ });
+  }
+
+  private async leave(href: string) {
+    try {
+      await this.save?.();
+    } catch {
+      if (!window.confirm('Your latest changes aren\'t saved. Leave anyway?')) return;
+    }
+    await Promise.race([this.release(), new Promise((resolve) => { window.setTimeout(resolve, 3000); })]);
+    window.location.assign(href);
+  }
+
+  private letGoOnLeaving() {
+    window.addEventListener('pagehide', () => { void this.release(); });
+    // Back from the browser's page cache: start over, as others may have edited.
+    window.addEventListener('pageshow', (event) => { if (event.persisted) window.location.reload(); });
+    // Following a link leaves time to let go first.
+    document.addEventListener('click', (event) => {
+      const link = (event.target as Element).closest?.<HTMLAnchorElement>('a[href]');
+      // Links in the text being written are edited, not followed.
+      if (!link || link.closest('.ProseMirror') || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || link.target || link.origin !== window.location.origin || link.pathname === window.location.pathname) return;
+      event.preventDefault();
+      void this.leave(link.href);
+    });
+  }
+}

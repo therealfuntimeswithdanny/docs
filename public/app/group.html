@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="AT Drive: documents, spreadsheets and forms in a private space on your Atmosphere account.">
+  <title>Group – AT Drive</title>
+  <link rel="icon" href="/favicons/drive.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;1,400&family=Merriweather+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/pages/group.js"></script>
+</head>
+<body class="app-shell">
+  <div id="app">
+    <div class="home">
+      <header class="home__bar">
+        <a class="home__brand" href="/app"><i class="fa-solid fa-hard-drive" aria-hidden="true"></i> <span>AT Drive</span></a>
+        <span class="menu-wrap">
+          <button type="button" class="home__account" data-group-account aria-label="Account"><i class="fa-solid fa-circle-user" aria-hidden="true"></i></button>
+          <ul class="menu-wrap__menu account-menu" role="menu" hidden>
+            <li class="account-menu__who" role="none" data-account-who hidden></li>
+            <li role="none"><a role="menuitem" href="/app/settings"><i class="fa-solid fa-gear" aria-hidden="true"></i> Settings</a></li>
+            <li role="none"><button type="button" role="menuitem" data-account-logout><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Log out</button></li>
+          </ul>
+        </span>
+      </header>
+      <main>
+        <p class="group-back"><a href="/app/groups"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Groups</a></p>
+        <div class="home__head"><h1 data-group-name>Loading…</h1></div>
+        <div class="home__tabs" role="group" aria-label="In this group">
+          <button type="button" class="home__tab is-current" data-group-tab="files" aria-pressed="true">Files</button>
+          <button type="button" class="home__tab" data-group-tab="templates" aria-pressed="false">Templates</button>
+          <button type="button" class="home__tab" data-group-tab="kits" aria-pressed="false">Brand kits</button>
+          <button type="button" class="home__tab" data-group-tab="people" aria-pressed="false">People</button>
+        </div>
+        <p class="group-empty" data-group-status role="status"></p>
+        <div data-group-body></div>
+      </main>
+    </div>
+  </div>
+    <template id="feature-off" data-title="Groups – AT Drive">
+      <main class="feature-off">
+        <i class="fa-solid fa-users feature-off__icon" aria-hidden="true"></i>
+        <h1>Groups is off <span data-stage="groups"></span></h1>
+        <p data-off-variant="alpha">Groups is an alpha feature. Turn it on in Settings to use it.</p>
+        <p data-off-variant="beta" hidden>Groups is a beta feature. Turn it on in Settings to use it.</p>
+        <p data-off-variant="off" hidden>Groups isn't available right now.</p>
+        <p class="feature-off__actions">
+          <a class="button button--primary" data-off-settings href="/app/settings#feature-groups"><i class="fa-solid fa-gear" aria-hidden="true"></i> Open Settings</a>
+          <a class="button" href="/app">Back to your files</a>
+        </p>
+      </main>
+    </template>
+</body>
+</html>

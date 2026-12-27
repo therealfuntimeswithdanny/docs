@@ -1,3 +1,4 @@
+import { GROUP_FILE_ROUTE, GROUP_ROUTE, GROUPS_ROUTE } from './groups.ts';
 import { SHARED_ROUTE } from './share.ts';
 import { SHARED_SHEET_ROUTE } from './sheetShare.ts';
 import { type TemplateKind, templateRoute } from './templates.ts';
@@ -11,6 +12,7 @@ import { type TemplateKind, templateRoute } from './templates.ts';
 export type PageId =
   | 'all' | 'docs' | 'folders' | 'sheets' | 'forms' | 'settings' | 'login' | 'signup' | 'new'
   | 'document' | 'sheet' | 'form' | 'respond' | 'shared-document' | 'shared-sheet'
+  | 'groups' | 'group' | 'group-document' | 'group-sheet'
   | 'template' | 'template-edit' | 'shared-template'
   | 'sheet-template' | 'sheet-template-edit' | 'shared-sheet-template'
   | 'form-template' | 'form-template-edit' | 'shared-form-template';
@@ -31,6 +33,10 @@ export const PAGES: Page[] = [
   { id: 'login', title: 'Sign in – AT Drive', bodyClass: 'app-shell' },
   { id: 'signup', title: 'Create your account – AT Drive', bodyClass: 'app-shell' },
   { id: 'new', title: 'New – AT Drive', bodyClass: 'app-shell' },
+  { id: 'groups', title: 'Groups – AT Drive', bodyClass: 'app-shell' },
+  { id: 'group', title: 'Group – AT Drive', bodyClass: 'app-shell' },
+  { id: 'group-document', title: 'AT Drive: Docs', bodyClass: 'app-shell' },
+  { id: 'group-sheet', title: 'AT Drive: Sheets', bodyClass: 'app-shell' },
   { id: 'document', title: 'AT Drive: Docs', bodyClass: 'app-shell is-editor' },
   { id: 'sheet', title: 'AT Drive: Sheets', bodyClass: 'app-shell is-editor is-sheet' },
   { id: 'form', title: 'AT Forms', bodyClass: 'app-shell is-form' },
@@ -67,6 +73,10 @@ const RESPOND = /^\/app\/forms\/did:[a-z]+:[a-zA-Z0-9._:%-]+\/[^/]+\/?$/;
 // document, spreadsheet and form-answer paths (which have a DID and a record
 // key) are checked before the one-key editor paths.
 export function pageFor(pathname: string): PageId | undefined {
+  if (GROUPS_ROUTE.test(pathname)) return 'groups';
+  if (GROUP_ROUTE.test(pathname)) return 'group';
+  const file = GROUP_FILE_ROUTE.exec(pathname);
+  if (file) return file[3] === 'sheet' ? 'group-sheet' : 'group-document';
   if (SHARED_ROUTE.test(pathname)) return 'shared-document';
   if (SHARED_SHEET_ROUTE.test(pathname)) return 'shared-sheet';
   if (RESPOND.test(pathname)) return 'respond';

@@ -1790,3 +1790,20 @@ body.has-look::before, body.has-look::after, .form-panel.has-watermark::after, .
 .new-page__choice i { color: var(--accent); font-size: 22px; grid-row: span 2; text-align: center; width: 28px; }
 .new-page__name { font: 700 17px var(--ui-font); }
 .new-page__hint { color: var(--muted); font-size: 14px; }
+
+/* Groups: the list, one group, and reading a group file. */
+.group-back { font-size: 14px; margin: 20px 0 0; }
+.group-back a, .group-file > p a { color: var(--muted); text-decoration: none; }
+button.home__tab { background: none; border-width: 0 0 3px; border-style: solid; border-color: transparent; cursor: pointer; font: 600 15px var(--ui-font); }
+.group-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.group-list { list-style: none; margin: 0; padding: 0; }
+.group-row { align-items: center; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 10px; padding: 10px 0; }
+.group-row > a, .group-row__name { color: var(--ink); flex: 1; font-weight: 600; min-width: 180px; overflow-wrap: anywhere; }
+.group-row__name a { color: inherit; text-decoration: none; }
+.group-row small, .group-empty { color: var(--muted); font-size: 14px; }
+.group-empty:empty { display: none; }
+.group-file { margin: 0 auto; max-width: 900px; padding: 20px 16px 64px; }
+.group-file__banner { align-items: center; background: var(--paper-deep); border: 1px solid var(--line); border-radius: var(--radius-lg); display: flex; flex-wrap: wrap; gap: 10px; padding: 10px 14px; }
+.group-file__banner > span:first-of-type { flex: 1; min-width: 200px; }
+.group-file__sheet { display: flex; flex-direction: column; height: 65vh; }
+.group-file__sheet .sheet-viewer__grid { flex: 1; min-height: 0; overflow: auto; }

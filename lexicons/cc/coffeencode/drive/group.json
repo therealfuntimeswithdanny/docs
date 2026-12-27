@@ -1,0 +1,61 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.drive.group",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "A group's name and members, written by its creator in the group's space.",
+      "key": "literal:self",
+      "record": {
+        "type": "object",
+        "required": [
+          "name",
+          "members"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 800,
+            "maxGraphemes": 80
+          },
+          "members": {
+            "type": "array",
+            "maxLength": 100,
+            "items": {
+              "type": "ref",
+              "ref": "#member"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    },
+    "member": {
+      "type": "object",
+      "required": [
+        "did",
+        "role"
+      ],
+      "properties": {
+        "did": {
+          "type": "string",
+          "format": "did"
+        },
+        "role": {
+          "type": "string",
+          "knownValues": [
+            "editor",
+            "viewer"
+          ]
+        }
+      }
+    }
+  }
+}

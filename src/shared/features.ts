@@ -10,7 +10,7 @@
 // and opening a shared link work for everyone, whatever the owner has chosen.
 
 export type Stage = 'off' | 'alpha' | 'beta' | 'on';
-export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'icons';
+export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'icons' | 'groups';
 export type Theme = 'system' | 'light' | 'dark';
 
 export type Feature = { id: FeatureId; name: string; icon: string; description: string };
@@ -70,6 +70,12 @@ export const FEATURES: Feature[] = [
     name: 'Icons in AT Docs',
     icon: 'fa-brands fa-font-awesome',
     description: 'Put Font Awesome icons in your text, from the toolbar or by typing :name:. Searching, and opening a document with icons, contacts Font Awesome.',
+  },
+  {
+    id: 'groups',
+    name: 'Groups',
+    icon: 'fa-solid fa-users',
+    description: 'Work on documents and spreadsheets with other people, and share templates and brand kits. You add people by their handle.',
   },
 ];
 

@@ -348,7 +348,7 @@ export class LiveSession<T extends Shape> {
       if (!at || text === this.lastCursor || !this.sealer || !this.up) return;
       this.lastCursor = text;
       void this.sealer.seal(bound.cursor(this.me), at).then((data) => { this.send({ t: 'cursor', data }); });
-    }, CURSOR_MS);
+    }, this.kind.cursorMs ?? CURSOR_MS);
   }
 
   // Everything typed here has reached the server.

@@ -127,6 +127,8 @@ export class LiveForm extends Turns<Batch> implements Side<Pointer> {
 
 export type FormShape = { content: LiveFormDoc; view: FormView; at: Pointer; side: LiveForm };
 export const forms: Kind<FormShape> = {
+  // Often enough for a mouse to be followed.
+  cursorMs: 125,
   open: (sealer, snapshot, entries) => LiveForm.open(sealer, snapshot, entries),
   json: (doc) => doc,
   side: ({ sealer, me, joined, page, view, send, cursor }) => new LiveForm(sealer, me, {

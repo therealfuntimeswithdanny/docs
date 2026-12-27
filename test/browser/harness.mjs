@@ -99,6 +99,10 @@ const putWithBlobs = (records, k, record) => {
 // Each published form's questions are also kept by the form's key, in db.questions.
 const QUESTIONS = 'cc.coffeencode.drive.formQuestions';
 const formOf = (space) => String(space ?? '').split('/').pop();
+// A form's answers can be read by the account that made it, and by the members
+// it added to their space, in db.members: its reviewers. What it tells those
+// is kept by the form's key.
+const RESPONSES = 'cc.coffeencode.drive.formResponseSpace', REVIEW = 'cc.coffeencode.drive.formReview';
 const spaceOwner = (space) => String(space ?? '').split('/')[1];
 export const db = { blobs: undefined, space: new Map(), questions: new Map(), repo: new Map(), fail: new Set(), uploads: 0, log: [], sent: [], blobGone: false, group: new Map(), members: new Map(), uploadedBy: new Map() };
 const key = (did, c, r) => `${did}|${c}|${r}`;
@@ -163,8 +167,8 @@ const xrpc = (as, nsid, q, body, raw, type) => {
     r = q.get('rkey') || body?.rkey;
   db.log.push(`${nsid} ${c || ''} ${r || ''}`);
   if (db.fail.has(`${nsid} ${c}`)) return [403, { error: 'InsufficientScope', message: 'missing scope' }];
-  const uri = `at://${as}/${c}/${r}`;
   const space = q.get('space') || body?.space || (body?.spaceType && `at:space/${as}/${body.spaceType}/${body.skey}`);
+  const uri = `at://${as}/${c}/${r}`;
   if (String(space).includes('cc.coffeencode.drive.groupSpace')) {
     const answer = groupXrpc(as, nsid, q, body, space, c, r);
     if (answer) return answer;
@@ -179,11 +183,26 @@ const xrpc = (as, nsid, q, body, raw, type) => {
     // the space, and a form can only be answered by the account that made it.
     case 'com.atproto.space.createSpace':
       return [200, { space: `at:space/${as}/${body.spaceType}/${body.skey}` }];
+    case 'com.atproto.space.deleteSpace':
+      if (as !== spaceOwner(space)) return [403, { error: 'NotAuthorized', message: 'not yours' }];
+      db.members.delete(space);
+      if (!space.includes(RESPONSES)) db.questions.delete(formOf(space));
+      return [200, {}];
+    case 'com.atproto.space.getSpace':
+      return [200, { space, policy: { $type: 'com.atproto.memberspace.policy', publicRead: !space.includes(RESPONSES), publicWrite: space.includes(RESPONSES) } }];
+    case 'com.atproto.memberspace.putMembers':
+      db.members.set(space, new Map([...(db.members.get(space) ?? []), ...body.members.map((member) => [member.did, member])]));
+      return [200, {}];
+    case 'com.atproto.memberspace.removeMembers':
+      for (const did of body.dids) db.members.get(space)?.delete(did);
+      return [200, {}];
     // Reading a space as others do takes a credential from the account it belongs
     // to. This one isn't signed: the client leaves checking that to a PDS.
     case 'com.atproto.space.getDelegationToken':
-      return [200, { token: 'delegated' }];
+      return [200, { token: `delegated|${as}` }];
     case 'com.atproto.space.authorizeSpaceSync': {
+      const who = String(body.delegationToken).split('|')[1];
+      if (body.space.includes(RESPONSES) && who !== spaceOwner(body.space) && !db.members.get(body.space)?.get(who)?.read) return [403, { error: 'NotAuthorized', message: 'not a reader' }];
       const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
       const iat = Math.floor(Date.now() / 1000);
       const claims = { iss: spaceOwner(body.space), sub: body.space, cnf: { kid: body.credentialKey }, iat, exp: iat + 600, jti: 'x' };
@@ -207,10 +226,11 @@ const xrpc = (as, nsid, q, body, raw, type) => {
       return [200, { records, ...(at + n < all.length ? { cursor: String(at + n) } : {}) }];
     }
     case 'com.atproto.space.getRecord': {
-      const v = (c === QUESTIONS && db.questions.get(formOf(q.get('space')))) || db.space.get(key(as, c, r));
+      const v = c === REVIEW ? db.space.get(key(as, c, formOf(space))) : (c === QUESTIONS && db.questions.get(formOf(q.get('space')))) || db.space.get(key(as, c, r));
       return v ? [200, { uri, cid: CID, value: v }] : [400, { error: 'RecordNotFound', message: 'not found' }];
     }
     case 'com.atproto.space.putRecord':
+      if (c === REVIEW) { db.space.set(key(as, c, formOf(space)), body.record); return [200, { uri, cid: CID }]; }
       if (!putWithBlobs(db.space, key(as, c, r), body.record)) return [400, { error: 'InvalidRequest', message: 'Could not find blob' }];
       if (c === QUESTIONS) putWithBlobs(db.questions, formOf(body.space), body.record);
       return [200, { uri, cid: CID }];
@@ -327,7 +347,9 @@ const server = createServer(async (req, res) => {
   }
   if (url.pathname.startsWith('/api/live') || url.pathname.startsWith('/api/notices')) {
     if (!live.worker || live.down) { res.writeHead(503).end('{}'); return; }
-    const answer = await fetch(new URL(req.url, live.worker.url), { method: req.method, headers: { authorization: req.headers.authorization ?? '' }, ...(raw.length ? { body: raw } : {}) });
+    // Pages go on asking while a test ends and the Worker stops.
+    const answer = await fetch(new URL(req.url, live.worker.url), { method: req.method, headers: { authorization: req.headers.authorization ?? '' }, ...(raw.length ? { body: raw } : {}) }).catch(() => undefined);
+    if (!answer) { res.writeHead(503).end('{}'); return; }
     res.writeHead(answer.status, { 'content-type': 'application/json' });
     res.end(await answer.text());
     return;

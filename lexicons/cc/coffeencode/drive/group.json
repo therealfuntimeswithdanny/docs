@@ -47,9 +47,10 @@
           "kind": {
             "type": "string",
             "knownValues": [
-              "sheet"
+              "sheet",
+              "form"
             ],
-            "description": "What the shared file is: a cc.coffeencode.docs.sheet for sheet. Without it, a cc.coffeencode.docs.document."
+            "description": "What the shared file is: a cc.coffeencode.docs.sheet for sheet, a cc.coffeencode.drive.form for form. Without it, a cc.coffeencode.docs.document."
           }
         }
       }

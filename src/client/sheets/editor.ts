@@ -10,7 +10,7 @@ import { FORM_WARNING, maySharePeople, shareDocument } from '../groups/shareDocu
 import { ChangedError } from '../groups/store.ts';
 import { endedNotice } from '../live/notice.ts';
 import { showPeople } from '../live/presence.ts';
-import type { Role } from '../../shared/groups.ts';
+import type { Access } from '../groups/peopleList.ts';
 import { createVersionHistory, VERSION_INTERVAL_MS } from '../editor/versions.ts';
 import { featureOn } from '../features.ts';
 import {
@@ -2313,7 +2313,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const shareIcon = $('[data-doc-share-icon]');
   // Adding the first person moves the spreadsheet (groups/shareDocument.ts), so
   // everything is saved first and nothing here writes to it from then on.
-  const shareWith = async (did: string, role: Role, say: (text: string) => void): Promise<never> => {
+  const shareWith = async (did: string, role: Access, say: (text: string) => void): Promise<never> => {
     finishEdit(true);
     try {
       if (!state.exists) state.version += 1;
@@ -2323,7 +2323,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       if (backupTimer) window.clearTimeout(backupTimer);
       const path = await shareDocument(store, rkey, { did, role }, say, 'sheet');
       clearBackup();
-      window.location.assign(`${path}?added=1`);
+      window.location.assign(path);
       return await new Promise<never>(() => {});
     } catch (error) {
       state.moving = false;

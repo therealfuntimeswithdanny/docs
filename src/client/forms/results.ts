@@ -24,6 +24,8 @@ import { scoreName, scoreText } from './walk.ts';
 export type ResultsContext = {
   store: DocsStore;
   rkey: string;
+  // For a reviewer, who only reads: whoever made the form, and their name.
+  reviewing?: { maker: string; name: string };
   state: () => {
     items: FormItem[]; published: boolean; hidden: string[]; sheet: unknown; settings: FormSettings; title: string; folder?: string;
   };
@@ -51,7 +53,7 @@ const percent = (count: number, total: number) => (total ? Math.round((count / t
 const sizeText = (bytes: number) => (bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : bytes ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : '');
 
 export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHandle {
-  const { store, rkey } = ctx;
+  const { store, rkey, reviewing } = ctx;
   const spaces = store.formSpaces();
   panel.innerHTML = `
     <div class="form-card form-results__head">
@@ -99,7 +101,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
     const at = s.settings.closesAt;
     $('[data-results-accepting-text]').textContent = hasClosed(s.settings) ? `Not accepting responses: closed ${when(at!)}`
       : !open ? 'Not accepting responses' : at ? `Accepting responses until ${when(at)}` : 'Accepting responses';
-    accepting.closest('label')!.hidden = !s.published;
+    accepting.closest('label')!.hidden = !s.published || Boolean(reviewing);
     const count = visible().length;
     $('[data-results-count]').textContent = loaded ? plural(count, 'response') : 'Responses';
     const unread = failed.filter((did) => !s.hidden.includes(allFrom(did))).length;
@@ -123,7 +125,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
     const link = sheetLinkFrom(ctx.state().sheet);
     sheetBox.replaceChildren();
     // Linking needs AT Sheets, an alpha feature that may be switched off.
-    if (!ctx.state().published || !featureOn('sheets')) return;
+    if (!ctx.state().published || !featureOn('sheets') || reviewing) return;
     const button = document.createElement(link ? 'a' : 'button');
     button.className = 'button';
     if (link) {
@@ -170,7 +172,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
   };
   // Adds new responses to the linked spreadsheet, if there is one.
   const syncSheet = async () => {
-    if (!sheetLinkFrom(ctx.state().sheet)) return;
+    if (reviewing || !sheetLinkFrom(ctx.state().sheet)) return;
     try {
       const result = await syncFormSheet(store, ctx.record(), responses, failed);
       if (result) ctx.setSheet(result.link);
@@ -190,8 +192,8 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
         <div class="form-card form-empty">
           <i class="fa-regular fa-paper-plane form-empty__icon" aria-hidden="true"></i>
           <h3>No responses yet</h3>
-          <p>Send the form to start collecting responses.</p>
-          <p><button type="button" class="button button--primary" data-results-send><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send</button></p>
+          <p>${reviewing ? `Only ${esc(reviewing.name)} can send this form. Responses show up here once they have.` : 'Send the form to start collecting responses.'}</p>
+          <p${reviewing ? ' hidden' : ''}><button type="button" class="button button--primary" data-results-send><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send</button></p>
         </div>`;
       body.querySelector('[data-results-send]')!.addEventListener('click', ctx.onSend);
       return;
@@ -199,7 +201,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
     loading = true;
     status.textContent = loaded ? 'Checking for new responses…' : 'Reading responses…';
     try {
-      ({ responses, failed, unchecked, unsafe } = await checkedResponses(spaces, rkey, ctx.record()));
+      ({ responses, failed, unchecked, unsafe } = await checkedResponses(spaces, rkey, ctx.record(), reviewing?.maker));
       profiles = await loadProfiles(responses.map((r) => r.did));
       loaded = true;
       status.textContent = '';
@@ -245,7 +247,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
     a.addEventListener('click', (event) => {
       event.preventDefault();
       a.classList.add('is-loading');
-      void spaces.responseFileUrl(rkey, response.did, file.file).then((url) => {
+      void spaces.responseFileUrl(rkey, response.did, file.file, reviewing?.maker).then((url) => {
         a.classList.remove('is-loading');
         if (!url) { status.textContent = `“${name}” couldn't be downloaded.`; return; }
         const link = document.createElement('a');
@@ -399,6 +401,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
       render();
       refreshHeader();
     };
+    if (reviewing) pager.querySelectorAll<HTMLElement>('.button--danger').forEach((button) => { button.hidden = true; });
     pager.querySelector('[data-hide]')!.addEventListener('click', async () => {
       if (!await confirmDialog('It won\'t show here or be added to a linked spreadsheet, until you restore it. It stays on the account of the person who answered, and only they can change it there.', { title: 'Remove this response?', confirmLabel: 'Remove', danger: true })) return;
       remove(response.key);
@@ -457,7 +460,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
       // Deleted by its author since: there's nothing to bring back.
       return response ? [{ key, label: `${who(response.did).handle}, sent ${when(response.createdAt)}` }] : [];
     });
-    if (!entries.length) return;
+    if (!entries.length || reviewing) return;
     const card = document.createElement('details');
     card.className = 'form-card form-removed';
     card.open = removedOpen;

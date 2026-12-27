@@ -10,7 +10,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** A form in a person's private AT Drive space (AT Forms): the owner's working copy of its questions and settings. Publishing it creates two spaces keyed by the same rkey: a cc.coffeencode.drive.formSpace that anyone with the link can read (the questions) and a cc.coffeencode.drive.formResponseSpace that anyone can write to but only the owner can read (the answers). */
+/** A form in a person's private AT Drive space (AT Forms): the owner's working copy of its questions and settings. Publishing it creates two spaces keyed by the same rkey: a cc.coffeencode.drive.formSpace that anyone with the link can read (the questions) and a cc.coffeencode.drive.formResponseSpace that anyone can write to but only the owner, and any reviewers they add, can read (the answers). A form shared with people is kept in a cc.coffeencode.drive.groupSpace instead, without hiddenResponses, sheet, folder and tags, and its owner's private space holds what's left: see group. */
 type Main = { $type: "cc.coffeencode.drive.form";"createdAt":l.DatetimeString;"updatedAt":l.DatetimeString;
 
   /**
@@ -49,6 +49,21 @@ type Main = { $type: "cc.coffeencode.drive.form";"createdAt":l.DatetimeString;"u
   "sheet"?:l.LexMap;
 
   /**
+   * On a form in a cc.coffeencode.drive.groupSpace: the account that made it. Its link and its answers are that account's, and only it sends the form.
+   */
+  "owner"?:l.DidString;
+
+  /**
+   * Set when the form is shared with people: this record then has no items, and only holds what is its owner's alone (published, hiddenResponses, sheet, reviewers, folder and tags).
+   */
+  "group"?:Place;
+
+  /**
+   * On the owner's record of a shared form: the accounts that can read its answers too.
+   */
+  "reviewers"?:(l.DidString)[];
+
+  /**
    * Record key of the cc.coffeencode.drive.brandKit last applied to this form. The form holds its own copy of the branding, in settings.look.
    */
   "brandKit"?:l.RecordKeyString;
@@ -65,8 +80,8 @@ type Main = { $type: "cc.coffeencode.drive.form";"createdAt":l.DatetimeString;"u
 
 export type { Main };
 
-/** A form in a person's private AT Drive space (AT Forms): the owner's working copy of its questions and settings. Publishing it creates two spaces keyed by the same rkey: a cc.coffeencode.drive.formSpace that anyone with the link can read (the questions) and a cc.coffeencode.drive.formResponseSpace that anyone can write to but only the owner can read (the answers). */
-const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500})),"description":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":20000,"maxGraphemes":5000})),"items":/*#__PURE__*/ l.lexMap(),"settings":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"published":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hiddenResponses":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"maxLength":600}), {"maxLength":10000})),"sheet":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"brandKit":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"folder":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"record-key"}), {"maxLength":100}))}));
+/** A form in a person's private AT Drive space (AT Forms): the owner's working copy of its questions and settings. Publishing it creates two spaces keyed by the same rkey: a cc.coffeencode.drive.formSpace that anyone with the link can read (the questions) and a cc.coffeencode.drive.formResponseSpace that anyone can write to but only the owner, and any reviewers they add, can read (the answers). A form shared with people is kept in a cc.coffeencode.drive.groupSpace instead, without hiddenResponses, sheet, folder and tags, and its owner's private space holds what's left: see group. */
+const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500})),"description":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":20000,"maxGraphemes":5000})),"items":/*#__PURE__*/ l.lexMap(),"settings":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"published":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hiddenResponses":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"maxLength":600}), {"maxLength":10000})),"sheet":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"owner":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"did"})),"group":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Place>((() => place) as any)),"reviewers":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"did"}), {"maxLength":100})),"brandKit":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"folder":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"record-key"}), {"maxLength":100}))}));
 
 export { main };
 
@@ -87,3 +102,18 @@ export const $parse = /*#__PURE__*/ main.parse.bind(main);
 export const $safeParse = /*#__PURE__*/ main.safeParse.bind(main);
 export const $validate = /*#__PURE__*/ main.validate.bind(main);
 export const $safeValidate = /*#__PURE__*/ main.safeValidate.bind(main);
+
+/** Where a shared form is: the cc.coffeencode.drive.groupSpace of this account and key, under the same record key. */
+type Place = { $type?: "cc.coffeencode.drive.form#place";"owner":l.DidString;"key":string;
+
+  /**
+   * True when that space is for this one form, rather than a group's.
+   */
+  "shared"?:boolean };
+
+export type { Place };
+
+/** Where a shared form is: the cc.coffeencode.drive.groupSpace of this account and key, under the same record key. */
+const place = /*#__PURE__*/ l.typedObject<Place>($nsid, "place", /*#__PURE__*/ l.object({"owner":/*#__PURE__*/ l.string({"format":"did"}),"key":/*#__PURE__*/ l.string(),"shared":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean())}));
+
+export { place };

@@ -10,7 +10,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** What respondents see of a published form, in its cc.coffeencode.drive.formSpace. AT Forms keeps it in step with every save of the owner's cc.coffeencode.drive.form. */
+/** What respondents see of a published form, in its cc.coffeencode.drive.formSpace. AT Forms keeps it in step with every save of the owner's cc.coffeencode.drive.form, or for a form shared with people, updates it when its owner says so. */
 type Main = { $type: "cc.coffeencode.drive.formQuestions";"updatedAt":l.DatetimeString;"title"?:string;"description"?:string;
 
   /**
@@ -21,12 +21,17 @@ type Main = { $type: "cc.coffeencode.drive.formQuestions";"updatedAt":l.Datetime
   /**
    * The same shape as cc.coffeencode.drive.form#settings.
    */
-  "settings"?:l.LexMap };
+  "settings"?:l.LexMap;
+
+  /**
+   * How many accounts besides the owner can read the answers. People are told before they answer.
+   */
+  "readers"?:number };
 
 export type { Main };
 
-/** What respondents see of a published form, in its cc.coffeencode.drive.formSpace. AT Forms keeps it in step with every save of the owner's cc.coffeencode.drive.form. */
-const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500})),"description":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":20000,"maxGraphemes":5000})),"items":/*#__PURE__*/ l.lexMap(),"settings":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap())}));
+/** What respondents see of a published form, in its cc.coffeencode.drive.formSpace. AT Forms keeps it in step with every save of the owner's cc.coffeencode.drive.form, or for a form shared with people, updates it when its owner says so. */
+const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500})),"description":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":20000,"maxGraphemes":5000})),"items":/*#__PURE__*/ l.lexMap(),"settings":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"readers":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.integer({"minimum":0}))}));
 
 export { main };
 

@@ -43,7 +43,7 @@ const showImporting = () => root.replaceChildren(document.querySelector<HTMLTemp
 // The alpha or beta features a page needs. While one is off, the page says
 // where to turn it on.
 const PAGE_FEATURES: Partial<Record<PageId, FeatureId[]>> = {
-  groups: ['groups'], group: ['groups'], 'group-document': ['groups'], 'group-sheet': ['groups'],
+  groups: ['groups'], group: ['groups'], 'group-document': ['groups'], 'group-sheet': ['groups'], 'group-form': ['groups'],
   sheets: ['sheets'], sheet: ['sheets'], forms: ['forms'], form: ['forms'],
   template: ['templates'], 'template-edit': ['templates'],
   'sheet-template': ['templates', 'sheets'], 'sheet-template-edit': ['templates', 'sheets'],
@@ -185,7 +185,7 @@ async function showApp(page: PageId, session: OAuthSession) {
     await (page === 'groups' ? mountGroups(common) : mountGroup(common));
     return;
   }
-  if (page === 'group-document' || page === 'group-sheet') {
+  if (page === 'group-document' || page === 'group-sheet' || page === 'group-form') {
     const { mountGroupFile } = await import('./groups/file.ts');
     await mountGroupFile(common);
     return;
@@ -301,6 +301,7 @@ export async function boot(page: PageId) {
     await resumeHandoff(root);
     return;
   }
+  let signedIn = false;
   try {
     const { session, returnTo, failed } = await initAuth();
     if (!session) {
@@ -330,6 +331,7 @@ export async function boot(page: PageId) {
       if (search !== window.location.search) window.history.replaceState(null, '', `${here()}${search}${window.location.hash}`);
     }
     sayFailedSignIn();
+    signedIn = true;
     if (isShared(page)) { await showShared(page, session); return; }
     if (page === 'respond') { await showRespond(session); return; }
     await showApp(page, session);
@@ -337,6 +339,13 @@ export async function boot(page: PageId) {
     // A shared document is readable whether or not sign-in works.
     if (isShared(page)) { await showShared(page); return; }
     if (page === 'respond') { await showRespond(undefined, `Sign-in failed: ${errorMessage(error)}`); return; }
+    // A mistake in the page itself. The sign-in page would only send someone
+    // who's signed in back here, over and over.
+    if (signedIn && (error instanceof TypeError || error instanceof ReferenceError)) {
+      console.error(error);
+      toast(`This page couldn't open: ${errorMessage(error)}`, { label: 'Try again', run: () => window.location.reload() });
+      return;
+    }
     // From the sign-in that failed, keep where it was headed.
     showSignIn({ message: `Sign-in failed: ${errorMessage(error)}` }, failedSignInFrom(error));
   }

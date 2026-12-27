@@ -13,5 +13,12 @@ export function blobCid(blob: unknown): string | undefined {
   }
   return undefined;
 }
+// Every blob ref in a value, by its CID.
+export function blobsOf(value: unknown, found = new Map<string, unknown>()): Map<string, unknown> {
+  if (!value || typeof value !== 'object') return found;
+  const cid = (value as { $type?: unknown }).$type === 'blob' ? blobCid(value) : undefined;
+  if (cid) found.set(cid, value); else for (const part of Object.values(value)) blobsOf(part, found);
+  return found;
+}
 export const blobMime = (blob: unknown) => (blob && typeof blob === 'object' && typeof (blob as { mimeType?: unknown }).mimeType === 'string' ? (blob as { mimeType: string }).mimeType : '');
 export const blobSize = (blob: unknown) => (blob && typeof blob === 'object' && typeof (blob as { size?: unknown }).size === 'number' ? (blob as { size: number }).size : 0);

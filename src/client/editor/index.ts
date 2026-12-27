@@ -53,7 +53,7 @@ import { schema } from './schema.ts';
 import { commentsPlugin, createCommentsPanel } from './comments.ts';
 import { fileToHtml, importTitle } from './importer.ts';
 import { createShare } from './share.ts';
-import type { Role } from '../../shared/groups.ts';
+import type { Access } from '../groups/peopleList.ts';
 import { ChangedError } from '../groups/store.ts';
 import { fileRef, movedTo } from '../groups/refs.ts';
 import { maySharePeople, shareDocument } from '../groups/shareDocument.ts';
@@ -1450,7 +1450,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const shareIcon = $('[data-doc-share-icon]');
   // Adding the first person moves the document (groups/shareDocument.ts), so
   // everything is saved first and nothing here writes to it from then on.
-  const shareWith = async (did: string, role: Role, say: (text: string) => void): Promise<never> => {
+  const shareWith = async (did: string, role: Access, say: (text: string) => void): Promise<never> => {
     view.setProps({ editable: () => false });
     try {
       if (!state.exists) state.version += 1;
@@ -1461,7 +1461,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       if (backupTimer) window.clearTimeout(backupTimer);
       const path = await shareDocument(store, rkey, { did, role }, say);
       clearBackup();
-      window.location.assign(`${path}?added=1`);
+      window.location.assign(path);
       return await new Promise<never>(() => {});
     } catch (error) {
       state.moving = false;

@@ -20,8 +20,11 @@ import { LOG_SEND } from '../../shared/formLog.ts';
 // The page people answer a form on: /app/forms/{did}/{rkey}. Answering needs
 // an atproto account, but only these permissions: read the form's questions,
 // write your own response to your own PDS, in the form's response space,
-// where only the form's owner can read it, and add words to your own spelling
-// dictionary, which answers are checked with.
+// where only the form's owner can read it, with the reviewers they pick, and add
+// words to your own spelling dictionary, which answers are checked with.
+
+// How many others its owner lets read the answers.
+const readersOf = ({ readers }: Record<string, unknown>) => (Number.isSafeInteger(readers) && (readers as number) > 0 ? readers as number : 0);
 
 export type RespondOptions = { root: HTMLElement; did: string; rkey: string; session?: OAuthSession; message?: string };
 
@@ -50,6 +53,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   const banner = (profile: { handle?: string; avatar?: string }) => {
     const box = pageTemplate('respond-banner').firstElementChild as HTMLElement;
     box.querySelector('[data-banner-who]')!.textContent = profile.handle ? `@${profile.handle}` : session.did;
+    if (form.readers) box.querySelector('[data-banner-readers]')!.textContent = pageText(form.readers === 1 ? 'readers-one' : 'readers-many', { who: maker, count: form.readers });
     if (profile.avatar) {
       const image = box.querySelector<HTMLImageElement>('[data-banner-avatar]')!;
       image.src = profile.avatar;
@@ -64,6 +68,8 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
 
   // Set once the form is read: whether responses to it are copied.
   let keeping = false;
+  // Whoever made it, for saying who can read the answers.
+  let maker = pageText('maker');
   let questions: Record<string, unknown>;
   let own: FormResponse[];
   let profile: { handle?: string; avatar?: string };
@@ -78,6 +84,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     // Asked before they answer, not after: a sign-in without the permission
     // has to be replaced, and chosen files wouldn't survive that.
     const opening = settingsFrom(questions.settings);
+    if (readersOf(questions)) maker = await loadProfile(did).then(({ handle }) => (handle ? `@${handle}` : maker), () => maker);
     keeping = await logAvailable();
     if (keeping && hidesScores(opening) && isOpen(opening)) await logToken(session, LOG_SEND);
   } catch (error) {
@@ -106,6 +113,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
       description: typeof record.description === 'string' ? record.description : '',
       items,
       settings,
+      readers: readersOf(record),
       // What an answer has to fit: the questions and where they lead.
       shape: JSON.stringify([storedItems(items), settings.logic, settings.endings, settings.scores, settings.linkValues]),
     };
@@ -275,23 +283,24 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
           if (error instanceof FormNotFoundError) throw error;
         }
         if (latest && !isOpen(latest.settings)) { use(latest); await checkReleased(); showClosed(true); return; }
-        if (latest && latest.shape !== form.shape) {
-          use(latest);
+        const again = (note: string) => {
           const given = new Map(result.answers);
           for (const [id, list] of result.files) given.set(id, { question: id, files: list.map((f) => (f instanceof File ? { file: f, name: f.name } : f)) });
-          showForm(existing, { answers: given, note: pageText('changed-note') });
+          showForm(existing, { answers: given, note });
+        };
+        // More people can read the answers than it said when they began.
+        if (latest && latest.readers > form.readers) {
+          if (maker === pageText('maker')) maker = await loadProfile(did).then(({ handle }) => (handle ? `@${handle}` : maker), () => maker);
+          use(latest);
+          again(pageText('readers-note'));
           return;
         }
+        if (latest && latest.shape !== form.shape) { use(latest); again(pageText('changed-note')); return; }
         // Hiding scores may have been switched on since the page opened: they
         // see the notice about the copy before anything is sent.
         const toldAlready = hidesScores(settings);
         if (latest) use(latest);
-        if (!toldAlready && hidesScores(settings)) {
-          const given = new Map(result.answers);
-          for (const [id, list] of result.files) given.set(id, { question: id, files: list.map((f) => (f instanceof File ? { file: f, name: f.name } : f)) });
-          showForm(existing, { answers: given, note: pageText('changed-note') });
-          return;
-        }
+        if (!toldAlready && hidesScores(settings)) { again(pageText('changed-note')); return; }
         if (keeping && hidesScores(settings)) await logToken(session, LOG_SEND);
         // What the owner allows may have changed too.
         const allowed = latest?.settings ?? settings;

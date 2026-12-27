@@ -11,7 +11,7 @@ export type DragOptions = {
   label: (id: string) => string;
   // Its new place, counted without it.
   drop: (id: string, to: number) => void;
-  // What's being dragged, or nothing any more.
+  // What's being dragged, or nothing any more: after it's dropped.
   dragging?: (id: string | undefined) => void;
 };
 
@@ -68,9 +68,9 @@ export function mountDrag({ list, scroller, label, drop, dragging }: DragOptions
       card.classList.remove('is-dragged');
       document.body.classList.remove('is-dragging');
       if (!started) return;
-      dragging?.(undefined);
       // Someone else may have deleted it meanwhile.
       if (drops && card.isConnected) drop(id, to);
+      dragging?.(undefined);
     };
 
     handle.setPointerCapture(down.pointerId);

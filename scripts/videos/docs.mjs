@@ -3,9 +3,9 @@
 
 import { browser } from '../../test/browser/harness.mjs';
 import {
-  ALICE, begin, BOB, BRING, db, fieldNotes, h, INTRO, leaflet, key, LINKS, minutesAgo, NOTES, openDocument, p, paste, picture, put, putDocument, TIDES, ul, visit,
+  ALICE, begin, BOB, BRING, db, fieldNotes, h, INTRO, leaflet, key, LINKS, minutesAgo, NOTES, openDocument, p, paste, PEOPLE, picture, put, putDocument, steady, TIDES, ul, visit, withLive,
 } from './app.mjs';
-import { captions, Take } from './film.mjs';
+import { captions, HALF, meet, Take, typeTogether } from './film.mjs';
 
 const EDITOR = '.doc-page__editor';
 const TRIP = { folder: 'travel', tags: ['t-ideas'] };
@@ -120,6 +120,141 @@ export const STORIES = {
     await page.close();
     await shared.close();
     return { takes: [owner, reader], words: until(reader.clock), length: reader.clock, still };
+  },
+
+  // The one film with two windows all the way, and longer than the others.
+  async live(scheme) {
+    const blobs = await begin(browser, scheme);
+    return withLive(async () => {
+      putDocument(NOTES, leaflet('Field notes', p('Three days on the coast, written up while they’re still fresh.'), picture(blobs.cove, 'The southern cove at sunset'), h('What to bring next time'), ul('Waterproof boots', 'A paper map'), h('Next time'), p('')));
+      [['Films from the headland', 90], ['Fish stew for six', 1500], ['Places to stay', 4000]].forEach(([title, minutes], index) => put('document', `3lsamsown${index}`, { title, document: leaflet(title, p('…')), updatedAt: minutesAgo(minutes) }, BOB));
+      const page = await openDocument(scheme, NOTES, { size: HALF });
+      const theirs = await visit(BOB, '/app/docs', scheme, { size: HALF });
+      await theirs.waitForSelector('.doc-list__item');
+      await theirs.waitForTimeout(600);
+      const { say, until } = captions();
+      const both = [[page, ALICE], [theirs, BOB]].map(([one, did]) => {
+        const { displayName, avatar } = PEOPLE[did];
+        return Object.assign(new Take(one, 0, HALF), { who: { name: displayName.split(' ')[0], avatar } });
+      });
+      const [owner, guest] = both;
+      const pause = (seconds) => both.forEach((take) => take.wait(seconds));
+      guest.hidden.push({ from: -1 });
+      await meet(both);
+
+      say('Add someone by their handle', 0.1);
+      owner.wait(0.5);
+      await owner.move('.doc-bar__share[data-action="share"]', { over: 0.8, x: 0.5 });
+      await owner.click();
+      await owner.look('[data-share-add]', { width: 500, y: 0.7, over: 0.8 });
+      await owner.move('[data-share-handle]', { over: 0.7 });
+      await owner.click({ settle: 150 });
+      await owner.type('sam.example', { each: 0.08 });
+      owner.wait(0.3);
+      await owner.move('[data-share-add] button[type="submit"]', { over: 0.6, x: 0.5 });
+      await owner.click({ act: async () => {
+        const { x, y } = owner.where();
+        await page.mouse.click(x, y);
+        // Adding the first person gives the document a new address.
+        await page.waitForURL('**/app/shared/**', { timeout: 20000 });
+        await page.waitForSelector('[data-share-dialog][open] .share-people .share-person img', { timeout: 15000 });
+        await steady(page);
+      }, settle: 700, fade: 0.25 });
+      await owner.look('.share-people .share-person', { width: 500, y: 1.2, over: 0.7 });
+      owner.wait(1);
+      say('Send them the link', owner.clock);
+      await owner.move('[data-share-people] .share-dialog__copy', { over: 0.7 });
+      await owner.click({ settle: 400 });
+      owner.wait(0.6);
+      const address = await page.evaluate(() => navigator.clipboard.readText());
+      await owner.move('[data-share-dialog] .share-dialog__footer .button--primary', { over: 0.6, x: 0.5 });
+      owner.away(0.8, owner.clock - 0.2);
+      await owner.click({ settle: 300 });
+
+      // Sam opens it.
+      guest.clock = owner.clock;
+      guest.quiet = guest.clock;
+      await theirs.goto(address);
+      await steady(theirs);
+      for (const one of both) {
+        // Names stay up while someone writes. Here that would depend on how
+        // long each picture takes. And there's room to scroll past the picture.
+        await one.page.addStyleTag({ content: '.live-cursor__name { animation: none; transition: opacity .1s; } .is-still .live-cursor__name { opacity: 0; } .ProseMirror { padding-bottom: 150px !important; }' });
+        await one.page.waitForSelector('.live-face img');
+        await one.page.waitForFunction((image) => document.querySelector(image)?.naturalWidth > 0, `${EDITOR} img`);
+        await one.page.evaluate(() => { document.body.classList.add('is-still'); window.scrollTo(0, 0); });
+      }
+      await page.waitForTimeout(700);
+      await guest.picture(0.35);
+      owner.wait(0.5);
+      await owner.picture(0.25);
+      say('See who’s here', owner.clock);
+      for (const take of both) await take.look('.live-face', { width: 330, x: 0.5, y: 0.5, over: 0.9, at: owner.clock + 0.2 });
+      owner.wait(2.3);
+      guest.clock = owner.clock;
+
+      const words = (one) => one.locator(EDITOR).evaluate((editor) => {
+        const copy = editor.cloneNode(true);
+        copy.querySelectorAll('.live-cursor').forEach((mark) => mark.remove());
+        return [...copy.querySelectorAll('h1, h2, p')].map((line) => line.textContent).join('\n');
+      });
+      const same = async () => {
+        for (const from = Date.now(); Date.now() - from < 8000;) {
+          if (await words(page) === await words(theirs)) return;
+          await page.waitForTimeout(25);
+        }
+        throw new Error('The two windows never had the same words');
+      };
+      say('Write at the same time', owner.clock);
+      const last = `${EDITOR} > p:last-child`;
+      const near = { width: 340, x: 0, y: 1.85, over: 1 };
+      for (const take of both) {
+        const at = take.clock;
+        await take.scroll('html', 412, 1);
+        await take.look(`${EDITOR} > h2:nth-of-type(2)`, { ...near, at });
+      }
+      await owner.move(last, { over: 0.7, x: 0.05 });
+      await owner.click({ settle: 100 });
+      owner.hide();
+      await endOf(guest, `${EDITOR} li:nth-child(2) p`, { over: 0.6 });
+      for (const take of both) await take.page.evaluate(() => document.body.classList.remove('is-still'));
+      await guest.press('Enter', { settle: 700 });
+      await meet(both);
+      await typeTogether(both, [[guest, 'Coffee, twice as much\nBinoculars for the seals'], [owner, 'Leave by seven, stay for sunset.', 0.5]], same, { each: 0.1 });
+      await page.waitForTimeout(700);
+      await meet(both);
+      pause(0.8);
+      const still = owner.clock - 0.2;
+
+      say('Change each other’s words', owner.clock);
+      const word = await guest.words(last, 'seven');
+      await guest.drag(word, word, 0.5);
+      await page.waitForSelector('.live-selection');
+      await page.waitForTimeout(200);
+      await meet(both);
+      pause(0.6);
+      await typeTogether(both, [[guest, 'six']], same, { each: 0.12 });
+      await page.waitForTimeout(700);
+      await meet(both);
+      pause(0.7);
+      await typeTogether(both, [[owner, ' Fine.']], same, { each: 0.1 });
+      await page.waitForTimeout(700);
+      await meet(both);
+      pause(0.9);
+
+      say('You both have the latest', owner.clock);
+      for (const take of both) {
+        const at = take.clock;
+        await take.page.evaluate(() => document.body.classList.add('is-still'));
+        await take.page.waitForTimeout(200);
+        await take.picture(0.4);
+        take.away(1.2, at);
+      }
+      pause(2.8);
+      const end = owner.clock;
+      await Promise.all([page, theirs].map((one) => one.close()));
+      return { takes: [both], words: until(end), length: end, still, least: 20, most: 30 };
+    });
   },
 
   async tour(scheme) {

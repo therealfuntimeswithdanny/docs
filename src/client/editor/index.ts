@@ -1675,7 +1675,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       },
     });
 
-    if (together!.leftBehind) offerCopy('Changes from an earlier session weren\'t saved, and the document has changed since.', { document: together!.leftBehind, title: together!.leftBehind.title, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    if (together!.leftBehind) offerCopy('Changes from an earlier session weren\'t saved, and the document has changed since.', { document: leafletDocument(together!.leftBehind, did), title: docTitle(together!.leftBehind), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
     const backup = loadBackup();
     if (!backup) return;
     const mine = docFromLeaflet(backup.record.document);

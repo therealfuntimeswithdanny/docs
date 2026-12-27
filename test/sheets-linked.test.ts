@@ -95,3 +95,17 @@ test('renaming a question to the owner’s heading leaves their column alone', (
   assert.deepEqual(after.column('D'), ['called', '', '', '', '']);
   assert.deepEqual(after.column('C'), ['Alicia', 'Bob', '', '', '']);
 });
+
+test('headings and the frozen row stay as someone made them', () => {
+  const { workbook, link } = start();
+  const [tab] = workbook.tabs;
+  assert.deepEqual([tab.cells.A1.s, tab.cells.C1.s, tab.frozenRows], [{ b: true }, { b: true }, 1]);
+  tab.cells.A1.s = { b: true, fill: '#ffcc00' };
+  delete tab.cells.C1.s;
+  delete tab.frozenRows;
+  const after = sync(workbook, link, [alice, bob, carol]).workbook.tabs[0];
+  assert.deepEqual([after.cells.A1.s, after.cells.C1.s, after.frozenRows, after.cells.C4.v], [{ b: true, fill: '#ffcc00' }, undefined, undefined, 'Carol']);
+  // Emptied, it's written again.
+  delete tab.cells.A1;
+  assert.deepEqual(sync(workbook, link, [alice, bob]).workbook.tabs[0].cells.A1, { v: 'Timestamp', s: { b: true } });
+});

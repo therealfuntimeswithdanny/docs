@@ -93,8 +93,8 @@ export type ShareOptions = {
   onCommentsChange?: (allowed: boolean) => void;
   // Whether it can be given a public link here. Without, only people are shown.
   general?: boolean;
-  // Sharing with people one by one, where the owner has that (documents only).
-  people?: { list: PeopleList; mayAdd: boolean };
+  // Sharing with people one by one, where the owner has that.
+  people?: { list: PeopleList; mayAdd: boolean; warning?: () => string };
   // Before the public copy is written with this document.
   beforePublish?: (document: Record<string, unknown>) => Promise<void>;
 };
@@ -114,7 +114,7 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
   const qrToggle = $<HTMLButtonElement>('[data-share-qr-toggle]');
   const qrBox = $('[data-share-qr]');
 
-  const peopleBox = people && mountPeople($('[data-share-people]'), people.list, (text, isError = false) => { setStatus(text, isError); if (!busy) render(); });
+  const peopleBox = people && mountPeople($('[data-share-people]'), people.list, (text, isError = false) => { setStatus(text, isError); if (!busy) render(); }, { noun, warning: people.warning });
 
   let shared: boolean | undefined;
   // When the public copy was last written.

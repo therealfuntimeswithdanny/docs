@@ -25,17 +25,18 @@ export function mountReadOnlyWorkbook(container: HTMLElement, workbook: Workbook
   tabsBar.setAttribute('role', 'tablist');
   tabsBar.setAttribute('aria-label', 'Sheets');
   container.replaceChildren(gridBox, tabsBar);
+  let book = workbook;
   const engine = new Engine(workbook);
   let active = 0;
   const grid = new Grid(gridBox, {
-    tab: () => workbook.tabs[active],
+    tab: () => book.tabs[active],
     tabIndex: () => active,
     engine: () => engine,
   }, { readOnly: true, onSelectionChange: () => onSelect?.(grid) });
   gridBox.setAttribute('aria-readonly', 'true');
   gridBox.addEventListener('keydown', (event) => { if (grid.handleNavKey(event)) event.preventDefault(); });
   const renderTabs = () => {
-    tabsBar.replaceChildren(...workbook.tabs.map((tab, i) => {
+    tabsBar.replaceChildren(...book.tabs.map((tab, i) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'sheet-tab';
@@ -51,10 +52,25 @@ export function mountReadOnlyWorkbook(container: HTMLElement, workbook: Workbook
       });
       return button;
     }));
-    tabsBar.hidden = workbook.tabs.length < 2;
+    tabsBar.hidden = book.tabs.length < 2;
+  };
+  // The same spreadsheet, changed by someone: whoever is reading stays on the
+  // tab they're on, where they are in it.
+  const update = (next: Workbook) => {
+    const { id } = book.tabs[active];
+    const tabsBefore = book.tabs.map((tab) => tab.id + tab.name).join('\n');
+    book = next;
+    const at = next.tabs.findIndex((tab) => tab.id === id);
+    active = at < 0 ? Math.min(active, next.tabs.length - 1) : at;
+    engine.reset(next);
+    if (at < 0) { grid.resetSize(); grid.container.scrollTo(0, 0); }
+    if (at < 0 || tabsBefore !== next.tabs.map((tab) => tab.id + tab.name).join('\n')) renderTabs();
+    grid.render();
+    onSelect?.(grid);
+    void ensureFonts(next);
   };
   renderTabs();
   grid.render();
   void ensureFonts(workbook);
-  return { grid, engine, activeTab: () => active };
+  return { grid, engine, activeTab: () => active, update };
 }

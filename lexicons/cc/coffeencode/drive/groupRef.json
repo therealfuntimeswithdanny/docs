@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "record",
-      "description": "A group this account belongs to, or a document shared with it or by it, kept in its private space so it can be listed.",
+      "description": "A group this account belongs to, or a file shared with it or by it, kept in its private space so it can be listed.",
       "key": "any",
       "record": {
         "type": "object",
@@ -30,12 +30,19 @@
           "document": {
             "type": "string",
             "format": "record-key",
-            "description": "Set for a shared document: its record key in the space."
+            "description": "Set for a shared file: its record key in the space."
+          },
+          "kind": {
+            "type": "string",
+            "knownValues": [
+              "sheet"
+            ],
+            "description": "What the shared file is: a cc.coffeencode.docs.sheet for sheet. Without it, a cc.coffeencode.docs.document."
           },
           "folder": {
             "type": "string",
             "format": "record-key",
-            "description": "The cc.coffeencode.docs.folder this account keeps the shared document in."
+            "description": "The cc.coffeencode.docs.folder this account keeps the shared file in."
           },
           "tags": {
             "type": "array",
@@ -44,7 +51,7 @@
               "type": "string",
               "format": "record-key"
             },
-            "description": "The cc.coffeencode.docs.tag records this account put on the shared document."
+            "description": "The cc.coffeencode.docs.tag records this account put on the shared file."
           }
         }
       }

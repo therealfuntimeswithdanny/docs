@@ -77,8 +77,9 @@ in `src/shared/features.ts`.
 - Import CSV, TSV or Excel (`.xlsx`) files; download as Excel (all sheets, with
   formulas and formatting) or the current sheet as CSV.
 - Share by link, read-only, like documents (below).
+- Edit one with other people at the same time (Live editing, below).
 
-Not yet: real-time collaboration, charts, and comments on spreadsheets.
+Not yet: charts, and comments on spreadsheets.
 
 ### AT Forms
 
@@ -393,16 +394,16 @@ creator's `cc.coffeencode.drive.group/self` record holds its name and people.
 **Not yet tried against real accounts.** Before release, two accounts on
 different hosts should check adding, reading, editing and removing a member.
 
-### One document, shared with people
+### One document or spreadsheet, shared with people
 
 With live editing (below) turned on in Settings (alpha, `liveEditing`), someone
-can share a single document from its Share dialog, by handle, as editor or
-viewer, without making a group. The people they add don't need any feature
-turned on, and get that document only. (`src/client/groups/shareDocument.ts`.)
+can share a single document or spreadsheet from its Share dialog, by handle, as
+editor or viewer, without making a group. The people they add don't need any
+feature turned on, and get that file only. (`src/client/groups/shareDocument.ts`.)
 
 - A personal space can't have members, so adding the first person moves the
-  document and its versions into a `groupSpace` of its own, whose `group` record
-  names the `document`. From there it is a group with one file, and everything
+  file and its versions into a `groupSpace` of its own, whose `group` record
+  names the `document`, with `kind: 'sheet'` for a spreadsheet. From there it is a group with one file, and everything
   above holds. The private copy is deleted last, so a failure leaves it as it was.
 - Its address is `/app/shared/{owner}/{key}`. The old one goes there.
 - Each person has a `groupRef` for it in their private space, with the folder and
@@ -414,12 +415,16 @@ turned on, and get that document only. (`src/client/groups/shareDocument.ts`.)
 - With nobody else added, it doesn't connect to the live server.
 - If a device that had it open since before the move writes to the private copy,
   that's kept as a document of its own when the owner opens the shared one.
+- A spreadsheet that collects a form's responses can be shared too. Only its
+  owner can read the responses, so their page adds new ones while they have it
+  open (`responsesFor` in `src/client/forms/linked.ts`). Adding someone says
+  first that they'll see them all.
 - Whoever is added gets a notification (below). The owner can also send them the
   link, for someone who doesn't use AT Drive yet.
 
 ### Notifications
 
-The bell beside the account menu lists documents people shared with you, groups
+The bell beside the account menu lists files people shared with you, groups
 they added you to, and answers about live editing hours; whoever runs the site
 also hears when someone asks for hours. It's on every page with that menu except
 the editors, for everyone. Nothing is sent outside the app.
@@ -442,16 +447,15 @@ the editors, for everyone. Nothing is sent outside the app.
 
 ### Live editing
 
-Several people can edit a document at the same time, in a group or in a document
-shared as above, once whoever made it has turned it on (alpha, `liveEditing`).
-Other groups work as above and show nothing about it. Spreadsheets are edited
-one at a time.
+Several people can edit a document or spreadsheet at the same time, in a group or
+in one shared as above, once whoever made it has turned it on (alpha,
+`liveEditing`). Other groups work as above and show nothing about it.
 
 It runs on a Durable Object, which costs money, so there are two limits, both in
 hours a UTC month (`src/worker/liveLimits.ts`):
 
 - Each person has 6 (`DEFAULT_USER_HOURS`), used up by whatever happens in the
-  groups they made and the documents they shared, whoever is writing. Settings
+  groups they made and the files they shared, whoever is writing. Settings
   shows how many they've used, and they can ask for more there.
 - Everyone together has 800, which is what keeps the cost down. Accounts are
   free to make, so someone could use that up with several: it protects the
@@ -462,9 +466,22 @@ hours a UTC month (`src/worker/liveLimits.ts`):
   everyone together. Only the account in the `LIVE_ADMIN_DID` secret can use it,
   and gets to it from Settings, which says how many people are waiting; the
   bell tells them too. Changes count right away.
-- One `LiveGroup` object per group or shared document (`src/worker/liveGroup.ts`) puts changes in
+- One `LiveGroup` object per group or shared file (`src/worker/liveGroup.ts`) puts changes in
   order, passes them on and keeps them until a while after they're saved. It has
   no timers, so it sleeps between messages with everyone still connected.
+- It doesn't know what kind of file it is. The page that talks to it
+  (`src/client/live/session.ts`) is the same for both; what a change is, and how
+  two at once go together, is in `src/client/live/doc.ts` for documents and
+  `src/client/sheets/changes.ts` and `live.ts` for spreadsheets.
+- A spreadsheet's changes are small steps: these cells, this tab's settings, rows
+  inserted, sorted. Every page applies them in the server's order, with its own
+  unsent ones on top, so two people in different cells never clash, and in the
+  same cell the last one stays. Each batch carries a checksum of what it was made
+  on, so a page that came out different stops instead of saving.
+- Protected cells (`locks` and `locked` on a tab) are for whoever made the group
+  or shared the spreadsheet. Every page leaves out other people's changes to
+  them. Like roles, that rests on the apps: it stops mistakes, not someone who
+  writes to their own account with other software.
 - It can't read them. Changes, cursors and save times are encrypted in the
   browser (`src/shared/live.ts`) with a key in the group's record, `live.keys`.
   The creator's app makes the key, and a new one when someone is removed. The

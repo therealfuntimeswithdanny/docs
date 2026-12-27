@@ -2,32 +2,35 @@ import { loadProfile } from '../auth.ts';
 import { hydrateIcons } from '../icons/kit.ts';
 import { documentToHtml, hydratePreviewImages } from '../editor/preview.ts';
 import { hydrateEmbeds } from '../editor/socialEmbed.ts';
-import { workbookFrom } from '../sheets/model.ts';
+import { sheetFrom } from '../sheets/changes.ts';
+import { type Workbook, workbookFrom } from '../sheets/model.ts';
 import { mountReadOnlyWorkbook } from '../sheets/viewer.ts';
 import { createTid, DOCUMENT_COLLECTION, errorMessage, SHEET_COLLECTION } from '../store.ts';
-import { canEdit, type Group, GROUP_FILE_ROUTE, type GroupRef, GROUPS_PATH, groupPath, type MyRole, roleOf, SHARED_DOCUMENT_ROUTE, sharedDocumentPath } from '../../shared/groups.ts';
+import { canEdit, type Group, GROUP_FILE_ROUTE, type GroupRef, GROUPS_PATH, groupPath, type GroupFileKind, type MyRole, roleOf, SHARED_DOCUMENT_ROUTE, sharedDocumentPath, sharedKind } from '../../shared/groups.ts';
 import { APP_PATH } from '../routes.ts';
 import { toast } from '../dialog.ts';
+import type { DocShape } from '../live/doc.ts';
 import type { Together } from '../live/open.ts';
 import type { Refused } from '../live/session.ts';
+import type { SheetShape } from '../sheets/live.ts';
 import type { Hold, SharedDocument } from './chrome.ts';
 import { bringFiles } from './listed.ts';
 import { EditLock } from './lock.ts';
 import { peopleIn } from './people.ts';
 import { peopleDialog, type PeopleList } from './peopleList.ts';
 import { forgetRef, remember } from './refs.ts';
-import { clearLeftover, deleteSharedDocument, maySharePeople } from './shareDocument.ts';
+import { clearLeftover, deleteSharedDocument, FORM_WARNING, maySharePeople } from './shareDocument.ts';
 import { GroupSpace, wrapGroup } from './spaces.ts';
 import { GroupStore } from './store.ts';
 import { button, el, type GroupPageOptions, icon } from './ui.ts';
 
 // A document or spreadsheet in a group. One person edits at a time, in the
 // same editor as their own files; everyone else reads it, and can start
-// editing once that person leaves. In a group that has live editing, documents
-// are edited together instead (live/).
+// editing once that person leaves. In a group that has live editing, they're
+// edited together instead (live/).
 //
-// The same page opens a document shared with people one by one, which is a
-// space of its own with that one file (shareDocument.ts).
+// The same page opens a file shared with people one by one, which is a space of
+// its own with that one file (shareDocument.ts).
 
 const POLL_MS = 10_000;
 
@@ -45,11 +48,14 @@ export async function mountGroupFile(options: GroupPageOptions) {
   const inGroup = pathname.match(GROUP_FILE_ROUTE);
   const match = inGroup ?? pathname.match(SHARED_DOCUMENT_ROUTE);
   if (!match) { window.location.replace(GROUPS_PATH); return; }
-  const [, owner, key, kind = 'document'] = match;
+  const [, owner, key] = match;
+  // For a shared file, its space says which it is.
+  let kind: GroupFileKind = match[3] === 'sheet' ? 'sheet' : 'document';
+  const noun = () => (kind === 'sheet' ? 'spreadsheet' : 'document');
   let rkey = match[4] ?? '';
   const back = inGroup ? groupPath(owner, key) : APP_PATH;
   const backLabel = inGroup ? ' Back to the group' : ' Back to your files';
-  const missing = inGroup ? 'This file isn\'t in the group. It may have been deleted.' : 'This document was deleted, or it isn\'t shared any more.';
+  const missing = inGroup ? 'This file isn\'t in the group. It may have been deleted.' : 'This file was deleted, or it isn\'t shared any more.';
   const space = new GroupSpace(store.oauthSession, owner, key, inGroup ? 'group' : 'document');
   const shared = new GroupStore(store.oauthSession, space);
   const read = () => (kind === 'sheet' ? shared.getSheet(rkey) : shared.getDocument(rkey));
@@ -74,21 +80,22 @@ export async function mountGroupFile(options: GroupPageOptions) {
     if (!inGroup) {
       if (!group.document) { window.location.replace(groupPath(owner, key)); return; }
       rkey = group.document;
+      kind = sharedKind(group);
     }
     role = roleOf(group, owner, store.did);
-    if (!role) { message(inGroup ? 'You aren\'t in this group. Ask the person who made it to add you.' : 'This document isn\'t shared with you. Ask whoever sent you the link to add you.', true); return; }
+    if (!role) { message(inGroup ? 'You aren\'t in this group. Ask the person who made it to add you.' : 'This file isn\'t shared with you. Ask whoever sent you the link to add you.', true); return; }
     record = await read();
     if (!record && !(fresh && canEdit(role))) { message(missing, !inGroup); return; }
   } catch (error) { message(errorMessage(wrapGroup(error, space.what)), !inGroup); return; }
 
-  // --- A document shared one by one ---
+  // --- A file shared one by one ---
   const mine = !inGroup && role === 'owner';
-  const titled = String(record?.title || 'Untitled document');
+  const titled = String(record?.title || `Untitled ${noun()}`);
   const entry: Promise<GroupRef | undefined> = inGroup ? Promise.resolve(undefined)
-    : remember(store, { owner, key, name: titled, document: rkey }).catch(() => undefined);
+    : remember(store, { owner, key, name: titled, document: rkey, ...(group.kind ? { kind: group.kind } : {}) }).catch(() => undefined);
   if (mine) {
     void entry.then((ref) => ref && clearLeftover(store, ref)).then((kept) => {
-      if (kept) toast('Changes made on another device after you shared this are in your files, as a document of their own.');
+      if (kept) toast('Changes made on another device after you shared this are in your files, on their own.');
     }).catch(() => { /* next time */ });
   }
   // `edited`: the editor is open here, with or without others.
@@ -123,12 +130,12 @@ export async function mountGroupFile(options: GroupPageOptions) {
 
   // After the first save it isn't a new file, so reloading won't make it again.
   shared.saved = () => { if (window.location.search) window.history.replaceState(null, '', window.location.pathname); };
-  const edit = async (saveWith: (save: () => Promise<void>) => void, live?: Together) => {
+  const edit = async (saveWith: (save: () => Promise<void>) => void, live?: Together<DocShape> | Together<SheetShape>) => {
     const document: SharedDocument | undefined = inGroup ? undefined : {
       personal: store, mine, entry, added,
       people: (hold) => peopleHere(hold, Boolean(live)),
       keepFiles: (record) => shared.keepFiles(record),
-      remove: async () => { await deleteSharedDocument(store, { rkey: (await entry)?.rkey ?? rkey, key, document: rkey }); },
+      remove: async () => { await deleteSharedDocument(store, { rkey: (await entry)?.rkey ?? rkey, key, document: rkey, kind: group.kind }); },
     };
     window.document.body.classList.add('is-editor', ...(kind === 'sheet' ? ['is-sheet'] : []));
     const saveMine = async (record: Record<string, unknown>) => {
@@ -137,26 +144,36 @@ export async function mountGroupFile(options: GroupPageOptions) {
       await (kind === 'sheet' ? store.putSheet(copy, record) : store.putDocument(copy, record));
       return copy;
     };
-    const common = { ...options, store: shared, rkey, group: { back, base: () => shared.base(), saveWith, saveMine, live, document } };
+    const common = { ...options, store: shared, rkey };
+    const file = { back, base: () => shared.base(), saveWith, saveMine, document };
     if (kind === 'sheet') {
       const { mountSheetEditor } = await import('../sheets/editor.ts');
-      await mountSheetEditor(common);
+      await mountSheetEditor({ ...common, group: { ...file, live: live as Together<SheetShape> | undefined, owner } });
     } else {
       const { mountEditor } = await import('../editor/index.ts');
-      await mountEditor(common);
+      await mountEditor({ ...common, group: { ...file, live: live as Together<DocShape> | undefined } });
     }
   };
 
   let holder: string | undefined;
   // With nobody to edit it with, it isn't worth connecting.
-  const keys = kind === 'document' && (inGroup || group.members.length) ? group.live?.keys : undefined;
+  const keys = inGroup || group.members.length ? group.live?.keys : undefined;
   if (canEdit(role) && keys) {
     try {
       const { openTogether } = await import('../live/open.ts');
-      const opened = await openTogether({ space, shared, keys, rkey, fresh });
+      const opening = { space, shared, keys, rkey, fresh, read };
+      const together = async () => {
+        if (kind === 'sheet') {
+          const { spreadsheets } = await import('../sheets/live.ts');
+          return openTogether({ ...opening, kind: spreadsheets, collection: SHEET_COLLECTION, contentOf: (value) => sheetFrom({ title: value?.title, ...workbookFrom(value?.workbook) }) });
+        }
+        const [{ documents }, { docFromLeaflet }] = await Promise.all([import('../live/doc.ts'), import('../editor/leaflet.ts')]);
+        return openTogether({ ...opening, kind: documents, collection: DOCUMENT_COLLECTION, contentOf: (value) => docFromLeaflet(value?.document ?? {}) });
+      };
+      const opened = await together();
       if ('together' in opened) { await edit(opened.together.hold, opened.together); return; }
       if ('missing' in opened) { message(missing, !inGroup); return; }
-      if ('changed' in opened) { message('This document changed while it was opening. Reload to try again.'); return; }
+      if ('changed' in opened) { message(`This ${noun()} changed while it was opening. Reload to try again.`); return; }
       if ('solo' in opened) holder = opened.solo;
       else {
         const why = NOT_TOGETHER[opened.refused];
@@ -186,10 +203,16 @@ export async function mountGroupFile(options: GroupPageOptions) {
   root.replaceChildren(el('main', { class: 'group-file' },
     el('p', {}, el('a', { href: back }, icon('fa-arrow-left'), backLabel)),
     el('div', { class: 'group-file__banner', role: 'status' }, icon('fa-eye'), note, action,
-      ...(mine ? [button('Share', () => peopleDialog(titled, peopleHere(undefined, false), maySharePeople()))] : [])),
+      ...(mine ? [button('Share', () => peopleDialog(titled, peopleHere(undefined, false), maySharePeople(), { noun: noun(), warning: () => (record?.form ? FORM_WARNING : '') }))] : [])),
     title, content,
   ));
 
+  let viewer: ReturnType<typeof mountReadOnlyWorkbook> | undefined;
+  const drawSheet = (workbook: Workbook) => {
+    if (viewer) { viewer.update(workbook); return; }
+    content.replaceChildren();
+    viewer = mountReadOnlyWorkbook(content, workbook);
+  };
   let drawn = '';
   const draw = (value: Record<string, unknown> | undefined) => {
     const next = JSON.stringify(value ?? null);
@@ -197,11 +220,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
     drawn = next;
     title.textContent = String(value?.title || 'Untitled');
     if (!value) { content.textContent = 'Nothing has been saved yet.'; return; }
-    if (kind === 'sheet') {
-      content.replaceChildren();
-      mountReadOnlyWorkbook(content, workbookFrom(value.workbook));
-      return;
-    }
+    if (kind === 'sheet') { drawSheet(workbookFrom(value.workbook)); return; }
     content.innerHTML = documentToHtml({ ...(value.document as Record<string, unknown>), title: String(value.title || '') });
     hydratePreviewImages(content, (cid) => shared.blobUrl(cid));
     hydrateEmbeds(content);
@@ -214,7 +233,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
   const say = async (who: string | undefined) => {
     if (following) return;
     if (!canEdit(role)) {
-      note.textContent = `You can read this ${kind === 'sheet' ? 'spreadsheet' : 'document'}. Only editors can change it.`;
+      note.textContent = `You can read this ${noun()}. Only editors can change it.`;
       return;
     }
     if (!who) {
@@ -243,23 +262,28 @@ export async function mountGroupFile(options: GroupPageOptions) {
   if (keys && !canEdit(role)) {
     const faces = el('span', { class: 'live-people', role: 'group', hidden: '', 'data-live-people': '' });
     action.before(faces);
-    const { followLive } = await import('../live/follow.ts');
-    followLive({
+    const showing = (name: string, who: string) => {
+      following = true;
+      // Not the saved copy any more, so the next one is drawn whatever it is.
+      drawn = '';
+      note.textContent = who;
+      title.textContent = name || 'Untitled';
+    };
+    const what = {
       where: { session: space.session, owner, group: key, file: rkey, keys },
       people: faces,
-      show: (document, who) => {
-        following = true;
-        // Not the saved copy any more, so the next one is drawn whatever it is.
-        drawn = '';
-        note.textContent = who;
-        title.textContent = String(document.title);
-        return { root: content, blobUrl: (cid) => shared.blobUrl(cid) };
-      },
-      over: (goneFor) => {
+      over: (goneFor: boolean) => {
         following = false;
         if (goneFor) { window.location.reload(); return; }
         void say(undefined);
       },
-    });
+    };
+    if (kind === 'sheet') {
+      const { followSheet } = await import('../sheets/follow.ts');
+      followSheet({ ...what, show: (name, who, workbook) => { showing(name, who); drawSheet(workbook); } });
+    } else {
+      const { followDocument } = await import('../live/followDoc.ts');
+      followDocument({ ...what, show: (name, who) => { showing(name, who); return content; }, blobUrl: (cid) => shared.blobUrl(cid) });
+    }
   }
 }

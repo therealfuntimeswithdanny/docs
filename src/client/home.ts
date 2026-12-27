@@ -19,7 +19,7 @@ import { copyOfRecord } from './copy.ts';
 import { createFileThumbs } from './fileThumbs.ts';
 import { featureOn, stageTag } from './features.ts';
 import type { FeatureId } from '../shared/features.ts';
-import { type GroupRef, sharedDocumentPath } from '../shared/groups.ts';
+import { type GroupRef, sharedDocumentPath, sharedKind } from '../shared/groups.ts';
 import { fileRef, listRefs } from './groups/refs.ts';
 import { mountTemplateRow } from './templates/row.ts';
 import { pageFor } from '../shared/pages.ts';
@@ -91,7 +91,7 @@ const rowFrom = ({ rkey, value }: StoredRecord): Row => {
 };
 
 // What's known before it's read.
-const sharedRowFrom = (ref: GroupRef): Row => ({ kind: 'document', rkey: ref.rkey, title: ref.name || 'Untitled document', updatedAt: ref.addedAt, record: {}, folder: ref.folder, tags: ref.tags, ref, label: 'Shared' });
+const sharedRowFrom = (ref: GroupRef): Row => ({ kind: sharedKind(ref), rkey: ref.rkey, title: ref.name || `Untitled ${sharedKind(ref) === 'sheet' ? 'spreadsheet' : 'document'}`, updatedAt: ref.addedAt, record: {}, folder: ref.folder, tags: ref.tags, ref, label: 'Shared' });
 
 const formatUpdated = (iso: string) => {
   const date = new Date(iso);
@@ -408,7 +408,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         <button type="button" class="doc-list__action" data-move title="Move to folder" aria-label="Move ${esc(row.title)} to a folder" aria-haspopup="dialog"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i></button>
         <button type="button" class="doc-list__action" data-tags title="Tags" aria-label="Tags for ${esc(row.title)}" aria-haspopup="dialog"><i class="fa-solid fa-tag" aria-hidden="true"></i></button>
         ${row.ref ? '' : `<button type="button" class="doc-list__action" data-rename title="Rename" aria-label="Rename ${esc(row.title)}"><i class="fa-solid fa-i-cursor" aria-hidden="true"></i></button>`}
-        <button type="button" class="doc-list__action" data-copy title="Make a copy" aria-label="Make a copy of ${esc(row.title)}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>
+        ${row.ref && row.kind === 'sheet' && !sheetsOn ? '' : `<button type="button" class="doc-list__action" data-copy title="Make a copy" aria-label="Make a copy of ${esc(row.title)}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>`}
         <button type="button" class="doc-list__action doc-list__action--danger" data-delete title="${gives(row)}" aria-label="${gives(row)}: ${esc(row.title)}"><i class="fa-solid ${row.ref && row.ref.owner !== store.did ? 'fa-xmark' : 'fa-trash'}" aria-hidden="true"></i></button>
       </span>`;
     const labels = item.querySelector<HTMLElement>('[data-labels]')!;
@@ -458,7 +458,8 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       });
     });
     item.querySelector('[data-rename]')?.addEventListener('click', () => void rename(row));
-    item.querySelector('[data-copy]')!.addEventListener('click', (event) => void makeCopy(row, event.currentTarget as HTMLButtonElement));
+    // Not there when it's a spreadsheet and AT Sheets is off: the copy wouldn't be listed.
+    item.querySelector('[data-copy]')?.addEventListener('click', (event) => void makeCopy(row, event.currentTarget as HTMLButtonElement));
     item.querySelector('[data-delete]')!.addEventListener('click', () => void remove(row, item));
     return item;
   };
@@ -764,8 +765,9 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       const rkey = createTid();
       const now = new Date().toISOString();
       if (row.kind === 'sheet') {
-        const { form: _form, ...latest } = await store.getSheet(row.rkey) || row.record;
-        const record = { ...latest, createdAt: now, updatedAt: now, title: `Copy of ${row.title}` };
+        const { folder, tags } = row;
+        const { form: _form, ...latest } = (row.ref ? await (await import('./groups/listed.ts')).takeCopy(store, row.ref) : await store.getSheet(row.rkey)) || row.record;
+        const record = { ...latest, ...(row.ref ? { folder, ...(tags.length ? { tags } : {}) } : {}), createdAt: now, updatedAt: now, title: `Copy of ${row.title}` };
         await store.putSheet(rkey, record);
         rows.unshift(sheetRowFrom({ rkey, value: record }));
       } else if (row.kind === 'form') {
@@ -796,7 +798,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
 
   const remove = async (row: Row, item: HTMLElement) => {
     if (row.ref && row.ref.owner !== store.did) {
-      if (!await confirmDialog('The document stays as it is for everyone else. You can open it again with its link.', { title: `Remove “${row.title}” from your list?`, confirmLabel: 'Remove' })) return;
+      if (!await confirmDialog('It stays as it is for everyone else. You can open it again with its link.', { title: `Remove “${row.title}” from your list?`, confirmLabel: 'Remove' })) return;
       await store.deleteGroupRef(row.rkey).then(() => { rows = rows.filter((other) => other !== row); render(); }, showError);
       return;
     }
@@ -848,14 +850,14 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   };
 
   // --- Load ---
-  // Each shared document is in a space of its own, so they come after the rest.
+  // Each shared file is in a space of its own, so they come after the rest.
   const readShared = async (shared: Row[]) => {
     const { readListed } = await import('./groups/listed.ts');
     await eachOf(shared, async (row) => {
       try {
         const { record, label, imageUrl } = await readListed(store, row.ref!);
         Object.assign(row, { label, imageUrl });
-        if (record) { const { title, updatedAt } = rowFrom({ rkey: row.rkey, value: record }); Object.assign(row, { record, title, updatedAt }); }
+        if (record) { const { title, updatedAt } = (row.kind === 'sheet' ? sheetRowFrom : rowFrom)({ rkey: row.rkey, value: record }); Object.assign(row, { record, title, updatedAt }); }
       } catch { /* its name is still there to open it by */ }
     });
     render();
@@ -869,7 +871,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         !formsOn ? [] : store.listForms().catch((error) => { notice = `Forms couldn't load: ${errorMessage(error)}`; return []; }),
         store.listFolders().catch((error) => { notice = `Folders couldn't load: ${errorMessage(error)}`; return undefined; }),
         store.listTags().catch((error) => { notice = `Tags couldn't load: ${errorMessage(error)}`; return undefined; }),
-        listRefs(store).catch((error) => { notice = `Documents shared with people couldn't load: ${errorMessage(error)}`; return []; }),
+        listRefs(store).catch((error) => { notice = `Files shared with people couldn't load: ${errorMessage(error)}`; return []; }),
       ]);
       if (folderRecords) {
         folders.clear();

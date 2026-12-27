@@ -79,9 +79,9 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'liveEditing',
-    name: 'Live editing in AT Docs',
+    name: 'Live editing in AT Docs and Sheets',
     icon: 'fa-solid fa-user-group',
-    description: 'Write in a document at the same time as other people: share one with a friend by their handle, or use it in groups you make. The people you add don\'t need to turn anything on. What you already edit together stays that way if you turn this off.',
+    description: 'Write in a document or spreadsheet at the same time as other people: share one with a friend by their handle, or use it in groups you make. The people you add don\'t need to turn anything on. What you already edit together stays that way if you turn this off.',
   },
   {
     id: 'customDomains',

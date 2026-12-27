@@ -2,10 +2,13 @@ import { Plugin, PluginKey, type Transaction } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import type { Person } from '../../shared/live.ts';
 import { loadProfile } from '../auth.ts';
-import type { Cursor } from './session.ts';
+import type { Selected } from './doc.ts';
+import type { Cursor as CursorAt } from './session.ts';
 
 // Who else is in a document: their pictures at the top, and where they are in
 // the text.
+
+type Cursor = CursorAt<Selected>;
 
 type Face = { name: string; avatar?: string };
 const faces = new Map<string, Promise<Face>>();
@@ -20,11 +23,12 @@ export function faceOf(did: string): Promise<Face> {
 
 // White text reads on each of these. The same person has the same one everywhere.
 const COLORS = ['#b4232c', '#1b6e3c', '#1f5fbf', '#8a3ab9', '#a04a00', '#0f6b78', '#b01e74', '#5a5f00'];
-const colorOf = (did: string) => COLORS[[...did].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length];
+export const colorOf = (did: string) => COLORS[[...did].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length];
 
 const SHOWN = 4;
-// Everyone else who has it open, once each however many tabs they have.
-export async function showPeople(box: HTMLElement, people: Person[], me: string) {
+// Everyone else who has it open, once each however many tabs they have. With
+// `go`, clicking someone who's writing goes to where they are.
+export async function showPeople(box: HTMLElement, people: Person[], me: string, go?: (did: string, name: string) => void) {
   const others = [...new Map(people.filter((p) => p.did !== me).map((p) => [p.did, p])).values()];
   box.dataset.for = others.map((p) => p.did + p.role).join();
   const key = box.dataset.for;
@@ -33,9 +37,15 @@ export async function showPeople(box: HTMLElement, people: Person[], me: string)
   box.hidden = !known.length;
   box.setAttribute('aria-label', known.length ? `Also here: ${known.map((p) => p.name).join(', ')}` : '');
   box.replaceChildren(...known.slice(0, SHOWN).map(({ did, name, avatar, role }) => {
-    const face = document.createElement('span');
+    const jump = go && role === 'editor';
+    const face = document.createElement(jump ? 'button' : 'span');
     face.className = 'live-face';
-    face.title = role === 'viewer' ? `${name} (viewing)` : name;
+    face.title = role === 'viewer' ? `${name} (viewing)` : jump ? `Go to where ${name} is` : name;
+    if (jump) {
+      (face as HTMLButtonElement).type = 'button';
+      face.setAttribute('aria-label', face.title);
+      face.addEventListener('click', () => go(did, name));
+    }
     face.style.setProperty('--live', colorOf(did));
     if (avatar) {
       const img = document.createElement('img');

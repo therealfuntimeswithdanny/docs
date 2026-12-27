@@ -53,12 +53,11 @@ export async function syncFormSheet(store: DocsStore, form: Record<string, unkno
   if (!link) return undefined;
   // An old link's rows are matched to responses once, so only with all of them.
   if (!link.salt && link.rows.length && failed.length) return undefined;
+  // Shared with people since: opening it there adds them (responsesFor). First,
+  // as a private copy can be left over, and what's added there is never seen.
+  if (await movedTo(store, link.rkey)) return undefined;
   const sheet = await store.getSheet(link.rkey);
-  if (!sheet) {
-    // Shared with people since: opening it there adds them (responsesFor).
-    if (await movedTo(store, link.rkey)) return undefined;
-    throw new LinkedSheetMissing('The linked spreadsheet was deleted.');
-  }
+  if (!sheet) throw new LinkedSheetMissing('The linked spreadsheet was deleted.');
   const result = (await filler(form, link, responses))(workbookFrom(sheet.workbook));
   if (result.added || result.updated || result.link.tab !== link.tab || headerChanged(sheet.workbook, result.workbook)) {
     const next = { ...sheet, workbook: result.workbook, updatedAt: new Date().toISOString() };

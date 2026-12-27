@@ -398,10 +398,14 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const protectedText = () => (tab()?.locked ? `This sheet is protected. Only ${ownerName} can change it.` : `Those cells are protected. Only ${ownerName} can change them.`);
   // Pasting or filling over a merge can't leave anything in the cells it hides.
   const tidy = () => { if (tab()?.merges) clearHiddenCells(tab()); };
+  // Editing together has stopped, or is about to: a change now could miss the
+  // last save.
+  let closing = false;
+  const shut = () => closing || Boolean(live?.ended);
   // Every change goes through here, as one undo step. `known`: rows or columns
   // it inserts, deletes or sorts, for whoever is working around them.
   const change = (mutate: () => void, known: Op[] = [], undoable = true): boolean => {
-    if (live?.ended || state.moving) return false;
+    if (shut() || state.moving) return false;
     if (side) return changeTogether(side, mutate, known, undoable);
     const before = snapshot();
     const undone = (why: string) => {
@@ -481,7 +485,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     return true;
   }
   function stepTogether(on: LiveSheet, which: 'undo' | 'redo') {
-    if (live?.ended) return;
+    if (shut()) return;
     const here = tab().id;
     const done = on[which]();
     if (!done) return;
@@ -603,7 +607,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
 
   const startEdit = (initial?: string, via: 'cell' | 'bar' = 'cell') => {
     if (editing) return;
-    if (versionsOpen() || live?.ended || state.moving) return;
+    if (versionsOpen() || shut() || state.moving) return;
     const p = grid.active;
     grid.select(p);
     if (group && !mayProtect && isLocked(tab(), p.row, p.col)) {
@@ -1414,6 +1418,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const commitTitle = () => {
     const title = titleInput.value.trim().slice(0, 500);
     if (title === state.title) return;
+    if (shut()) { titleInput.value = state.title; return; }
     state.title = title;
     // Together it's part of the spreadsheet, and undone like the rest of it.
     if (side) { change(() => {}); showTitle(); return; }
@@ -2422,6 +2427,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       },
       stopping: () => {
         finishEdit(true);
+        closing = true;
         page.classList.add('is-ended');
         setStatus('Editing together is stopping. Saving…');
       },
@@ -2468,8 +2474,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const RESPONSES_MS = 2 * 60_000;
   let askedForms = 0;
   let adding = false;
-  const mayAdd = () => Boolean(shared?.mine && state.form && !state.deleted && !state.moving
-    && (!live || (!live.ended && live.connected && live.people.find((p) => p.did === did && p.role === 'editor')?.id === live.tab)));
+  const mayAdd = () => Boolean(shared?.mine && state.form && !state.deleted && !state.moving && !shut()
+    && (!live || (live.connected && live.people.find((p) => p.did === did && p.role === 'editor')?.id === live.tab)));
   const addResponses = async () => {
     if (adding || !mayAdd()) return;
     adding = true;
@@ -2495,7 +2501,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     } catch (error) { setStatus(`New form responses weren't added: ${errorMessage(error)}`); } finally { adding = false; }
   };
   if (shared?.mine) {
-    window.setInterval(() => { if (document.visibilityState === 'visible') void addResponses(); }, RESPONSES_MS);
+    // Also while it's hidden: of the tabs its owner has open, that can be the one.
+    window.setInterval(() => void addResponses(), RESPONSES_MS);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - askedForms > 20_000) void addResponses(); });
   }
 

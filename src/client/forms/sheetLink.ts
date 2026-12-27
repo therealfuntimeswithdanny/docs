@@ -170,11 +170,14 @@ export function syncResponses(
     });
   }
 
-  // The header row, bold and frozen.
-  const bold = { b: true };
-  setCell(sheet, 0, 0, { v: 'Timestamp', s: bold });
-  setCell(sheet, 0, 1, { v: 'Respondent', s: bold });
-  sheet.frozenRows = 1;
+  // The header row, bold and frozen until someone wants it otherwise.
+  const heading = (at: number, v: string) => {
+    const now = sheet.cells[addr(0, at)];
+    setCell(sheet, 0, at, { v, s: now?.v ? now.s : { b: true } });
+  };
+  heading(0, 'Timestamp');
+  heading(1, 'Respondent');
+  if (fresh) sheet.frozenRows = 1;
   sheet.cols = { [colName(0)]: 160, [colName(1)]: 180, ...(sheet.cols || {}) };
 
   const colKeys = sheet.colKeys ??= {};
@@ -184,11 +187,11 @@ export function syncResponses(
   const filled = used();
   for (const [at, id] of Object.entries(colKeys)) {
     const title = titleOf(id);
-    const heading = title ? cellText(title) : '';
-    if (textAt(sheet, 0, Number(at)) === heading) continue;
+    const wanted = title ? cellText(title) : '';
+    if (textAt(sheet, 0, Number(at)) === wanted) continue;
     // With anything still in it, it's the same column under another heading.
     if (filled.has(Number(at))) continue;
-    const moved = heading ? [...filled].find((col) => col >= FIXED_COLUMNS && !colKeys[col] && textAt(sheet, 0, col) === heading) : undefined;
+    const moved = wanted ? [...filled].find((col) => col >= FIXED_COLUMNS && !colKeys[col] && textAt(sheet, 0, col) === wanted) : undefined;
     if (moved !== undefined) colKeys[moved] = id;
     delete colKeys[at];
   }
@@ -208,7 +211,7 @@ export function syncResponses(
   for (const [at, id] of Object.entries(colKeys)) {
     // A deleted question keeps its column and heading.
     const title = titleOf(id);
-    if (title) setCell(sheet, 0, Number(at), { v: cellText(title), s: bold });
+    if (title) heading(Number(at), cellText(title));
   }
 
   const writeRow = (row: number, response: FormResponse) => {

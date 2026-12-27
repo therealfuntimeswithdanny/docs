@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyOps, carry, changesBetween, cloneSheet, diff, inverse, type Op, opsFrom, over, type Sheet, sheetFrom, sumOf } from '../src/client/sheets/changes.ts';
-import { clearHiddenCells, emptyTab } from '../src/client/sheets/model.ts';
+import { applyOps, carry, carryCells, changesBetween, cloneSheet, diff, inverse, type Op, opsFrom, over, type Sheet, sheetFrom, sumOf } from '../src/client/sheets/changes.ts';
+import { clearHiddenCells, emptyTab, locksWithout, withoutLocks } from '../src/client/sheets/model.ts';
 import { insertRows } from '../src/client/sheets/ops.ts';
 import { act, randomOf, randomSheet } from './sheets-random.ts';
 
@@ -139,4 +139,24 @@ test('nonsense from someone else changes nothing', () => {
     [{ t: 'remove', tab: 'a' }, { t: 'remove', tab: 'nope' }, { t: 'zap', tab: 'a' }],
   ]) same(after(start, opsFrom(bad)), start, JSON.stringify(bad));
   assert.deepEqual(after(start, opsFrom([{ t: 'set', tab: 'a', cells: { a1: { v: '2', s: { color: '#FF0000', b: null } } } }])).tabs[0].cells.A1, { v: '2', s: { color: '#ff0000' } });
+});
+
+test('a copied block goes along with what others do, or is let go', () => {
+  const before = sheet(cells({ A1: '1', B1: '=A1*2', A2: '3', B2: '=A2*2' }));
+  const ops = (mutate: (s: Sheet) => void, known: Op[] = []) => { const now = cloneSheet(before); mutate(now); return changesBetween(before, now, known); };
+  const block = [[{ v: '=A1*2', s: { b: true } }], [{ v: '=A2*2' }]];
+  const above = ops((s) => insertRows(s, 0, 0, 2), [{ t: 'shift', tab: 'a', name: 'One', axis: 'row', at: 0, count: 2 }]);
+  assert.deepEqual(carryCells(above, 'a', { row: 0, col: 1 }, block), { from: { row: 2, col: 1 }, cells: [[{ v: '=A3*2', s: { b: true } }], [{ v: '=A4*2' }]] });
+  // In another tab, or only typed next to it: nothing moves.
+  assert.deepEqual(carryCells(above, 'b', { row: 0, col: 1 }, block), { from: { row: 0, col: 1 }, cells: block });
+  assert.deepEqual(carryCells(ops((s) => { s.tabs[0].cells.D1 = { v: 'x' }; }), 'a', { row: 0, col: 1 }, block), { from: { row: 0, col: 1 }, cells: block });
+  const between = ops((s) => insertRows(s, 0, 1, 1), [{ t: 'shift', tab: 'a', name: 'One', axis: 'row', at: 1, count: 1 }]);
+  assert.equal(carryCells(between, 'a', { row: 0, col: 1 }, block), undefined);
+});
+
+test('taking cells out of what is protected, and copies without any of it', () => {
+  const tab = { ...cells({ A1: 'x' }), locks: ['B2:D4', 'F1:F1'] };
+  assert.deepEqual(locksWithout(tab, { r1: 2, c1: 2, r2: 2, c2: 2 })?.sort(), ['B2:D2', 'B3:B3', 'B4:D4', 'D3:D3', 'F1:F1']);
+  assert.equal(locksWithout(tab, { r1: 0, c1: 0, r2: 9, c2: 9 }), undefined);
+  assert.deepEqual(withoutLocks({ tabs: [{ ...tab, locked: true }] }), { tabs: [cells({ A1: 'x' })] });
 });

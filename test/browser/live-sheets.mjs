@@ -174,6 +174,18 @@ await step('opened again, it is all there', async () => {
   await until(async () => await shows(alice, 'A9') === 'written offline' && await shows(bob, 'C9') === 'also offline', 'for both');
 });
 
+await step('on a phone', async () => {
+  await bob.setViewportSize({ width: 390, height: 780 });
+  await until(async () => await bob.locator('.live-face').count() > 0, 'who else is there still shows');
+  await pick(alice, 'B3');
+  await type(bob, 'A10', 'from a phone');
+  await until(async () => await shows(alice, 'A10') === 'from a phone', 'and writing works');
+  ok(await bob.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing sticks out at the side');
+  const box = await bob.locator('.live-face').first().boundingBox();
+  ok(box && box.x >= 0 && box.x + box.width <= 390, 'the faces are on the screen', box);
+  await shot(bob, 'live-sheets-phone');
+});
+
 for (const page of [alice, bob, carol]) ok(!page.errors.length, 'no errors on the page', page.errors);
 await live.worker.stop();
 await finish();

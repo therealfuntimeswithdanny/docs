@@ -408,7 +408,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         <button type="button" class="doc-list__action" data-move title="Move to folder" aria-label="Move ${esc(row.title)} to a folder" aria-haspopup="dialog"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i></button>
         <button type="button" class="doc-list__action" data-tags title="Tags" aria-label="Tags for ${esc(row.title)}" aria-haspopup="dialog"><i class="fa-solid fa-tag" aria-hidden="true"></i></button>
         ${row.ref ? '' : `<button type="button" class="doc-list__action" data-rename title="Rename" aria-label="Rename ${esc(row.title)}"><i class="fa-solid fa-i-cursor" aria-hidden="true"></i></button>`}
-        <button type="button" class="doc-list__action" data-copy title="Make a copy" aria-label="Make a copy of ${esc(row.title)}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>
+        ${row.ref && row.kind === 'sheet' && !sheetsOn ? '' : `<button type="button" class="doc-list__action" data-copy title="Make a copy" aria-label="Make a copy of ${esc(row.title)}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>`}
         <button type="button" class="doc-list__action doc-list__action--danger" data-delete title="${gives(row)}" aria-label="${gives(row)}: ${esc(row.title)}"><i class="fa-solid ${row.ref && row.ref.owner !== store.did ? 'fa-xmark' : 'fa-trash'}" aria-hidden="true"></i></button>
       </span>`;
     const labels = item.querySelector<HTMLElement>('[data-labels]')!;
@@ -458,7 +458,8 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       });
     });
     item.querySelector('[data-rename]')?.addEventListener('click', () => void rename(row));
-    item.querySelector('[data-copy]')!.addEventListener('click', (event) => void makeCopy(row, event.currentTarget as HTMLButtonElement));
+    // Not there when it's a spreadsheet and AT Sheets is off: the copy wouldn't be listed.
+    item.querySelector('[data-copy]')?.addEventListener('click', (event) => void makeCopy(row, event.currentTarget as HTMLButtonElement));
     item.querySelector('[data-delete]')!.addEventListener('click', () => void remove(row, item));
     return item;
   };

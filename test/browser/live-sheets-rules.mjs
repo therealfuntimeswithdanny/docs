@@ -98,11 +98,26 @@ await step('more than can be saved', async () => {
 
 await step('the hours run out while it is open', async () => {
   await type(bob, 'F2', 'last words');
+  await pick(bob, 'F1');
+  // Keys pressed the moment it starts to stop, while the last save is being made.
+  await bob.evaluate(() => {
+    const watch = new MutationObserver(() => {
+      if (!document.querySelector('.is-ended') || window.duringStop) return;
+      watch.disconnect();
+      const press = (key) => document.querySelector('[data-sheet-grid]').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      press('Delete');
+      press('x');
+      window.duringStop = { status: document.querySelector('[data-doc-status]').textContent, over: Boolean(document.querySelector('.live-ended')), open: Boolean(document.querySelector('.sheet-cell-editor')?.checkVisibility()), cell: document.querySelector('.sheet-grid td[data-r="0"][data-c="5"]').textContent };
+    });
+    watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  });
   await used(ALICE, 6);
   await limit(ALICE, 6);
   await until(async () => await alice.locator('.live-ended').count() === 1 && await bob.locator('.live-ended').count() === 1, 'both are told', 40000);
   ok(/one person edits at a time/.test(await alice.locator('.live-ended').textContent()), 'what happens now', await alice.locator('.live-ended').textContent());
   await until(() => copies(rkey())[0].workbook.tabs[0].cells.F2?.v === 'last words', 'everything was saved');
+  const during = await bob.evaluate(() => window.duringStop);
+  ok(during && !during.over && !during.open && during.cell === 'small' && copies(rkey())[0].workbook.tabs[0].cells.F1?.v === 'small', 'nothing can be changed while it is being saved', during);
   await pick(bob, 'F3');
   await bob.keyboard.type('x');
   ok(!await editorOpen(bob), 'and nothing can be typed that would be lost');

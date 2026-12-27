@@ -3,11 +3,12 @@
 import { alice, bob, carol, dialog, until } from './live-setup.mjs';
 import { ALICE, BOB, CAROL, db, finish, key, live, ok, origin, priv, pub, shot, step } from './harness.mjs';
 import { add, REF, SETTINGS, status } from './live-documents-setup.mjs';
-import { cell, copies, line, menu, pick, ready, SHEETS, shows, type } from './live-sheets-setup.mjs';
+import { copies, menu, pick, ready, SHEETS, shows, type } from './live-sheets-setup.mjs';
 
 const VERSION = 'cc.coffeencode.docs.sheetVersion', SHARE = 'cc.coffeencode.docs.sheetShare', FORM = 'cc.coffeencode.drive.form', RESPONSE = 'cc.coffeencode.drive.formResponse';
+// Bob has nothing turned on, like most people who are sent one.
 const old = '2026-12-20T10:00:00.000Z', SHEET = '3lbudgetbudge', F = '3laaaaaaaaaaa';
-for (const [did, features] of [[ALICE, ['liveEditing', 'sheets', 'forms']], [BOB, ['sheets']], [CAROL, ['sheets']]]) db.space.set(key(did, SETTINGS, 'self'), { features, updatedAt: old });
+for (const [did, features] of [[ALICE, ['liveEditing', 'sheets', 'forms']], [BOB, []], [CAROL, ['sheets']]]) db.space.set(key(did, SETTINGS, 'self'), { features, updatedAt: old });
 const budget = { tabs: [{ id: 'one', name: 'Costs', cells: { A1: { v: 'Gloves' }, B1: { v: '12' }, B3: { v: '=SUM(B1:B2)' } } }] };
 db.space.set(key(ALICE, SHEETS, SHEET), { createdAt: old, updatedAt: old, title: 'Cleanup budget', folder: '3lfolderfolde', workbook: budget });
 for (const n of ['a', 'b', 'c']) db.space.set(key(ALICE, VERSION, `3lversionver${n}`), { sheet: SHEET, createdAt: old, kind: 'auto', title: 'Cleanup budget', content: budget });
@@ -61,12 +62,21 @@ await step('they hear about it, and both write at once', async () => {
 
 await step('it is in everyone\'s files', async () => {
   await until(() => priv(BOB, REF).length === 1 && priv(CAROL, REF).length === 1 && priv(BOB, REF)[0].value.kind === 'sheet', 'opening it put it in their lists');
-  const list = await bob.context().newPage();
+  const all = await bob.context().newPage();
+  await all.goto(`${origin}/app`);
+  const his = all.locator('.doc-list__item', { hasText: 'Cleanup budget' });
+  await until(async () => /Shared by @alice\.test/.test(await his.innerText().catch(() => '')), 'with AT Sheets off, it is still among all files');
+  ok(await his.locator('[data-copy]').count() === 0 && await his.locator('[data-move]').count() === 1, 'without a copy button, as that copy would not be listed');
+  await all.click('[data-home-layout="grid"]');
+  await until(async () => (await his.innerText().catch(() => '')).includes('Cleanup budget'), 'as a card too');
+  await shot(all, 'live-sheets-card');
+  await all.close();
+  const list = await carol.context().newPage();
   await list.goto(`${origin}/app/sheets`);
   await until(async () => (await list.locator('.doc-list__item').allInnerTexts()).some((t) => t.includes('Cleanup budget') && t.includes('Shared by @alice.test')), 'under Sheets, with who shared it');
   const item = list.locator('.doc-list__item', { hasText: 'Cleanup budget' });
   await item.locator('[data-copy]').click();
-  await until(() => priv(BOB, SHEETS).some((s) => s.value.title === 'Copy of Cleanup budget' && s.value.workbook.tabs[0].cells.C1?.v === 'From Alice'), 'and they can make a copy of their own');
+  await until(() => priv(CAROL, SHEETS).some((s) => s.value.title === 'Copy of Cleanup budget' && s.value.workbook.tabs[0].cells.C1?.v === 'From Alice'), 'and they can make a copy of their own');
   await list.goto(`${origin}/app/docs`);
   await list.waitForTimeout(600);
   ok(!(await list.locator('.doc-list__item').allInnerTexts()).some((t) => t.includes('Cleanup budget')), 'not under Documents');
@@ -92,6 +102,10 @@ await step('its public link keeps up with what others write', async () => {
 await step('a copy, and version history', async () => {
   await menu(bob, 'File', 'Make a copy');
   await bob.waitForURL(/\/app\/sheets\/3/);
+  await bob.getByText('AT Sheets is off').waitFor();
+  ok(await bob.getByRole('link', { name: 'Open Settings' }).isVisible() && priv(BOB, SHEETS).length === 1, 'with AT Sheets off, the copy says where to turn it on');
+  db.space.set(key(BOB, SETTINGS, 'self'), { features: ['sheets'], updatedAt: old });
+  await bob.reload();
   await ready(bob);
   ok(await shows(bob, 'C1') === 'From Alice', 'a copy from inside is their own');
   await bob.goto(shared);
@@ -161,14 +175,18 @@ await step('new responses come in while it is open', async () => {
   await alice.keyboard.press('ControlOrMeta+z');
   await until(async () => await shows(bob, 'E2') === '', 'undo takes back the note');
   ok(await shows(bob, 'C3') === 'Bob too', 'not the responses');
+  // As if deleting the private copy had failed when it was shared.
+  db.space.set(key(ALICE, SHEETS, rkey), { ...copies(rkey)[0], title: 'Left over' });
+  db.space.set(key(CAROL, RESPONSE, 'self'), answer('Carol as well', '2026-12-22T10:00:00.000Z'));
   await alice.goto(`${origin}/app/forms/${F}?tab=responses`);
-  await alice.waitForSelector('text=2 responses');
+  await alice.waitForSelector('text=3 responses');
   await alice.waitForTimeout(800);
   ok(link()?.rkey === rkey && await alice.getByText('was deleted').count() === 0, 'the form is still linked to it');
+  ok(link().rows.length === 2 && !JSON.stringify(db.space.get(key(ALICE, SHEETS, rkey))).includes('Carol as well'), 'nothing is added to a private copy left over');
   await alice.getByRole('link', { name: 'View in Sheets' }).click();
   await alice.waitForURL(shared, { timeout: 15000 });
   await ready(alice);
-  ok(await line(alice) !== null && await cell(alice, 'C3').count() === 1, 'and its link leads there');
+  await until(async () => await shows(alice, 'C4') === 'Carol as well' && link().rows.length === 3, 'its link leads there, where the newest is added');
 });
 
 for (const page of [alice, bob, carol]) ok(!page.errors.length, 'no errors on the page', page.errors);

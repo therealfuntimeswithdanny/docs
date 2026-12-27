@@ -250,14 +250,18 @@ export class DocsStore {
   }
   async deleteSheet(rkey: string) {
     await this.deleteShare(rkey, 'sheet').catch((error) => { if (!(error instanceof PermissionError)) throw error; });
+    await this.removeMovedSheet(rkey);
+  }
+  // As removeMovedDocument, for a spreadsheet.
+  async removeMovedSheet(rkey: string) {
     await this.remove(SHEET_COLLECTION, rkey);
     try {
-      const versions = await this.listAll(SHEET_VERSION_COLLECTION);
-      for (const version of versions) {
+      for (const version of await this.listAllSheetVersions()) {
         if (version.value.sheet === rkey) await this.remove(SHEET_VERSION_COLLECTION, version.rkey);
       }
     } catch { /* orphaned versions are harmless */ }
   }
+  listAllSheetVersions() { return this.listAll(SHEET_VERSION_COLLECTION); }
   listSheetVersions(cursor?: string) { return this.list(SHEET_VERSION_COLLECTION, cursor); }
   putSheetVersion(rkey: string, record: Record<string, unknown>) {
     return this.put({ ...record, $type: SHEET_VERSION_COLLECTION }, rkey);

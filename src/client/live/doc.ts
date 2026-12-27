@@ -3,13 +3,13 @@ import { Node as PMNode } from 'prosemirror-model';
 import { type EditorState, Plugin, Selection, type Transaction } from 'prosemirror-state';
 import { fixTables, isInTable, selectedRect, tableEditing } from 'prosemirror-tables';
 import { Mapping, ReplaceStep, Step, type StepMap } from 'prosemirror-transform';
-import { bound, type Entry, MAX_DATA, type Sealer } from '../../shared/live.ts';
+import { bound, type Entry, type Sealer } from '../../shared/live.ts';
 import { schema } from '../editor/schema.ts';
+import { type Kind, type Side, Turns } from './turns.ts';
 
-// One person's side of a document edited together. The server only puts changes
-// in order: each is made after a certain number of others, and is taken if that
-// is still the latest. If someone else got there first, theirs is applied here,
-// what's unsent is redone on top of it (prosemirror-collab), and it's sent again.
+// One person's side of a document edited together (see turns.ts). Changes are
+// ProseMirror steps, and prosemirror-collab redoes what's unsent on top of
+// someone else's.
 
 // Set on a transaction that brings someone else's changes.
 export const REMOTE = 'ccLiveRemote';
@@ -41,24 +41,13 @@ export function keepSelection(tr: Transaction, before: Selection) {
 const MAX_STEPS = 400;
 const KEEP_MAPS = 100;
 
-export class LiveDoc {
-  readonly client = crypto.getRandomValues(new Uint32Array(1))[0];
-  // A batch is on its way, and hasn't come back yet.
-  private waiting = false;
-  private sending = false;
+export class LiveDoc extends Turns<Batch> implements Side<Selected> {
   private maps: Array<{ seq: number; maps: StepMap[] }> = [];
-
-  private readonly sealer: Sealer;
-  private readonly me: string;
   private readonly host: DocHost;
-  // How many changes are in the document so far.
-  seq: number;
 
   constructor(sealer: Sealer, me: string, host: DocHost, seq: number) {
-    this.sealer = sealer;
-    this.me = me;
+    super(sealer, me, host.send, seq);
     this.host = host;
-    this.seq = seq;
     // What's unsent stays before something added at the same spot, as the cursor
     // does. Otherwise two people typing there end up inside each other's words.
     ReplaceStep.MAP_BIAS = -1;
@@ -87,47 +76,26 @@ export class LiveDoc {
     return { doc, seq, at };
   }
 
-  // Applies one change from the server: someone else's, or this one's own,
-  // coming back in its place. Call for each in turn.
-  async receive(entry: Entry): Promise<void> {
-    if (entry.seq <= this.seq) return;
-    if (entry.seq !== this.seq + 1) throw new Error('A change is missing.');
-    const batch = await this.sealer.open<Batch>(bound.steps(this.seq, entry.by), entry.data);
+  protected take(batch: Batch, mine: boolean, by: string) {
     const steps = batch.steps.map((json) => Step.fromJSON(schema, json));
-    const mine = batch.client === this.client;
     const tr = receiveTransaction(this.host.state(), steps, steps.map(() => batch.client), { mapSelectionBackward: true });
     if (!mine) tr.setMeta(REMOTE, true);
     keepSelection(tr, this.host.state().selection);
-    this.seq = entry.seq;
-    if (mine) this.waiting = false;
-    this.maps.push({ seq: entry.seq, maps: steps.map((step) => step.getMap()) });
+    this.maps.push({ seq: this.seq, maps: steps.map((step) => step.getMap()) });
     if (this.maps.length > KEEP_MAPS) this.maps.shift();
     this.host.dispatch(tr);
-    if (!mine && batch.at && batch.page) this.host.cursor?.(entry.by, batch.page, this.here(this.seq, batch.at));
+    if (!mine && batch.at && batch.page) this.host.cursor?.(by, batch.page, this.here(this.seq, batch.at));
   }
 
-  // Sends what's new here, one batch at a time.
-  async push(): Promise<void> {
-    if (this.waiting || this.sending) return;
+  protected next(): Batch | undefined {
     const unsent = sendableSteps(this.host.state());
-    if (!unsent) return;
+    if (!unsent) return undefined;
     const steps = unsent.steps.slice(0, MAX_STEPS);
-    const after = this.seq;
     const { anchor, head } = this.host.state().selection;
-    const batch: Batch = { client: this.client, page: this.host.page, steps: steps.map((step) => step.toJSON()), ...(steps.length === unsent.steps.length ? { at: { a: anchor, h: head } } : {}) };
-    this.sending = true;
-    let data: string;
-    try { data = await this.sealer.seal(bound.steps(after, this.me), batch); } finally { this.sending = false; }
-    if (data.length > MAX_DATA) throw new Error('That change is too large to send. Undo it, or add it in smaller parts.');
-    // Something arrived while encrypting, so these are made after the wrong one.
-    if (after !== this.seq) return this.push();
-    this.waiting = true;
-    this.host.send(after, data);
+    return { client: this.client, page: this.host.page, steps: steps.map((step) => step.toJSON()), ...(steps.length === unsent.steps.length ? { at: { a: anchor, h: head } } : {}) };
   }
 
-  // The last batch wasn't taken, or the connection dropped: it's sent again
-  // once everything before it has arrived.
-  refused() { this.waiting = false; }
+  content() { return this.host.state().doc.toJSON() as unknown; }
 
   // This person's selection, if it's the same for everyone (nothing unsent).
   selected(): (Selected & { seq: number }) | undefined {
@@ -145,6 +113,14 @@ export class LiveDoc {
     return { a: move(a), h: move(h) };
   }
 }
+
+export type DocShape = { content: PMNode; view: Pick<DocHost, 'state' | 'dispatch'>; at: Selected; side: LiveDoc };
+export const documents: Kind<DocShape> = {
+  open: (sealer, snapshot, entries) => LiveDoc.open(sealer, snapshot, entries),
+  json: (doc) => doc.toJSON() as unknown,
+  side: ({ sealer, me, joined, page, view, send, cursor }) =>
+    new LiveDoc(sealer, me, { state: () => view().state(), dispatch: (tr) => view().dispatch(tr), page, send, cursor }, joined.seq),
+};
 
 // Tables repair themselves after a change that leaves rows uneven. If everyone
 // did that for the same change, the repairs would add up, so for changes that

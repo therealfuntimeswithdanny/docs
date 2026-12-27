@@ -1844,15 +1844,27 @@ button.home__tab { background: none; border-width: 0 0 3px; border-style: solid;
 .live-people[hidden] { display: none; }
 .live-people.is-away { opacity: .35; }
 .live-face { align-items: center; background: var(--live, var(--muted)); border: 2px solid var(--live, var(--muted)); border-radius: 50%; box-shadow: 0 0 0 2px var(--paper); color: #fff; display: inline-flex; font: 700 12px var(--ui-font); height: 28px; justify-content: center; margin-left: -6px; overflow: hidden; width: 28px; }
+button.live-face { cursor: pointer; padding: 0; }
+button.live-face:hover { filter: brightness(1.08); }
 .live-face img { height: 100%; object-fit: cover; width: 100%; }
 .live-face--more { background: var(--paper-deep); border-color: var(--line); color: var(--ink); font-size: 11px; }
 .live-cursor { border-left: 2px solid var(--live); margin-left: -1px; margin-right: -1px; pointer-events: none; position: relative; }
 .live-cursor__name { animation: live-name 2.5s forwards; background: var(--live); border-radius: 3px 3px 3px 0; bottom: 100%; color: #fff; font: 600 11px/1.5 var(--ui-font); left: -2px; padding: 0 5px; position: absolute; user-select: none; white-space: nowrap; z-index: 5; }
 .live-selection { background: color-mix(in srgb, var(--live) 24%, transparent); }
 @keyframes live-name { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+/* The same in a spreadsheet (sheets/presence.ts). Outlines are drawn inside the cells. */
+.live-cell-name { background: var(--live); border-radius: 3px 3px 3px 0; color: #fff; font: 600 11px/16px var(--ui-font); max-width: 160px; overflow: hidden; padding: 0 5px; pointer-events: none; position: absolute; text-overflow: ellipsis; user-select: none; white-space: nowrap; z-index: 5; }
+.live-cell-name[hidden] { display: none; }
+.sheet-grid td.is-flash { animation: live-flash 1.6s ease-out; }
+@keyframes live-flash { 0%, 25% { background-color: color-mix(in srgb, var(--live) 38%, var(--paper)); } }
+@media (prefers-reduced-motion: reduce) { .sheet-grid td.is-flash { animation-timing-function: step-end; } }
+.sheet-tab__people { display: inline-flex; gap: 3px; }
+.sheet-tab__people:empty { display: none; }
+.sheet-tab__people i { border-radius: 50%; height: 8px; width: 8px; }
+.is-ended .doc-toolbar, .is-ended .sheet-tabs__add { opacity: .5; pointer-events: none; }
 .live-ended { align-items: center; background: var(--paper); border: 1px solid var(--accent); border-radius: var(--radius-lg); box-shadow: 0 6px 24px rgb(0 0 0 / 18%); display: flex; flex-wrap: wrap; font: 14px var(--ui-font); gap: 10px; left: 50%; max-width: min(680px, calc(100vw - 24px)); padding: 12px 16px; position: fixed; top: calc(var(--doc-bar-h) + 56px); transform: translateX(-50%); width: max-content; z-index: 320; }
 .live-ended > span { flex: 1 1 260px; }
-@media print { .live-cursor, .live-ended, .live-people { display: none; } .live-selection { background: none; } }
+@media print { .live-cursor, .live-cell-name, .live-ended, .live-people { display: none; } .live-selection { background: none; } }
 .live-admin { margin: 0 auto; max-width: 680px; }
 .live-admin h1 { font: 600 30px var(--heading-font); margin: 10px 0 4px; }
 .live-admin h2 { font: 600 18px var(--heading-font); margin: 28px 0 6px; }

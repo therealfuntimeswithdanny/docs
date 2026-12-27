@@ -44,7 +44,7 @@ export async function mountGroups(options: GroupPageOptions) {
   });
 
   try {
-    // Documents shared one by one are with your files (home.ts).
+    // Files shared one by one are with your files (home.ts).
     const refs = (await listRefs(store)).filter((ref) => !ref.document);
     status.textContent = refs.length ? '' : 'You\'re not in any groups yet. Make one, or open the link someone sent you.';
     list.replaceChildren(...refs.map((ref) => el('li', { class: 'group-row' },
@@ -252,7 +252,7 @@ export async function mountGroup(options: GroupPageOptions) {
           await act('Removing…', async () => {
             const done = await members.remove({ did: member.did, role: member.role as Role });
             group = done.group;
-            if (!done.shut) toast('They\'re removed, but if they have a document open they may still see changes to it. Open this page again in a minute to stop that.');
+            if (!done.shut) toast('They\'re removed, but if they have a file open they may still see changes to it. Open this page again in a minute to stop that.');
           });
         }, 'button--danger'),
       ] : []),

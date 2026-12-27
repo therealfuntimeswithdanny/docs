@@ -60,7 +60,7 @@ export function mountBell(account: HTMLElement, session: OAuthSession) {
   document.addEventListener('visibilitychange', askAgain);
   window.addEventListener('focus', askAgain);
 
-  const none = () => { if (!list.children.length) say('Nothing new. You\'ll see it here when someone shares a document with you.'); };
+  const none = () => { if (!list.children.length) say('Nothing new. You\'ll see it here when someone shares a file with you.'); };
   const gone = (item: HTMLElement) => { item.remove(); none(); };
   // Something done to one of them, and what went wrong if it did.
   const act = async (work: () => Promise<unknown>) => { say(''); try { await work(); } catch (error) { say(errorMessage(error)); } };
@@ -80,7 +80,7 @@ export function mountBell(account: HTMLElement, session: OAuthSession) {
     const who = handle ? `@${handle}` : 'Someone';
     if (kind !== 'document' && kind !== 'group') return { text: hoursText(notice, who), href: kind === 'hours-asked' ? LIVE_ADMIN_PATH : `${SETTINGS_PATH}#feature-liveEditing`, avatar };
     // Until their account's host can be reached. Opening it says more.
-    let text = kind === 'document' ? `${who} shared a document with you.` : `${who} added you to a group.`;
+    let text = kind === 'document' ? `${who} shared a file with you.` : `${who} added you to a group.`;
     try {
       const group = await new GroupSpace(session, from!, key!, kind).group();
       const role = roleOf(group, from!, session.did);
@@ -116,7 +116,7 @@ export function mountBell(account: HTMLElement, session: OAuthSession) {
       );
       if (who && notice.from) {
         actions.append(button('Block', () => act(async () => {
-          if (!await confirmDialog('You won\'t get notifications from them any more, and the ones they sent go. They aren\'t told, and can still share documents with you.', { title: `Block ${who === 'Someone' ? 'this person' : who}?`, confirmLabel: 'Block', danger: true })) return;
+          if (!await confirmDialog('You won\'t get notifications from them any more, and the ones they sent go. They aren\'t told, and can still share files with you.', { title: `Block ${who === 'Someone' ? 'this person' : who}?`, confirmLabel: 'Block', danger: true })) return;
           await call('PUT', blockPath(notice.from!));
           await show();
         }), 'bell__action'));

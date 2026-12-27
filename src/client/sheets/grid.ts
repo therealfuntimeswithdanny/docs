@@ -37,7 +37,11 @@ export type GridOptions = {
   capturePointer?: (at: Point, phase: 'down' | 'move' | 'up', event: MouseEvent) => boolean;
   // Extra classes for a cell, such as find matches.
   cellClass?: (row: number, col: number) => string;
+  // How others being there shows on a cell, or on all those merged into it.
+  cellMark?: (r1: number, c1: number, r2: number, c2: number, active: boolean) => CellMark | undefined;
+  onRender?: () => void;
 };
+export type CellMark = { css: string; className: string; title: string };
 
 const esc = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -272,6 +276,20 @@ export class Grid {
     return this.table.querySelector<HTMLElement>(`td[data-r="${p.row}"][data-c="${p.col}"]`);
   }
 
+  // Where a cell is on screen, unless it's scrolled away or under what's frozen.
+  // `edge`: where the cells begin, below the headings.
+  visibleRect(p: Point): { left: number; top: number; bottom: number; edge: number } | undefined {
+    const rect = this.cellElement(p)?.getBoundingClientRect();
+    if (!rect) return undefined;
+    const tab = this.model.tab();
+    const box = this.container.getBoundingClientRect();
+    const [fr, fc] = [tab.frozenRows || 0, tab.frozenCols || 0];
+    const edge = box.top + HEADER_HEIGHT + (p.row >= fr ? this.rows.top(fr) : 0);
+    const side = box.left + (p.col >= fc ? this.colLeft(fc) : ROW_HEADER_WIDTH);
+    if (rect.top < edge - 1 || rect.left < side - 1 || rect.top > box.bottom || rect.left > box.right) return undefined;
+    return { left: rect.left, top: rect.top, bottom: rect.bottom, edge };
+  }
+
   render() {
     this.fit();
     const tab = this.model.tab();
@@ -335,9 +353,11 @@ export class Grid {
       if (lastRow === fr - 1) classes.push('is-frozen-edge-row');
       const more = extra?.(r, c);
       if (more) classes.push(more);
+      const mark = this.options.cellMark?.(r, c, span?.merge.r2 ?? r, span?.merge.c2 ?? c, r === this.anchor.row && c === this.anchor.col);
+      if (mark?.className) classes.push(mark.className);
       let text = '';
       let css = '';
-      let title = '';
+      let title = mark?.title ?? '';
       if (stored) {
         if (showFormulas && stored.v.startsWith('=')) {
           text = stored.v;
@@ -350,7 +370,7 @@ export class Grid {
         }
       }
       const sticky = [col < fc ? `left:${lefts[col]}px` : '', top !== undefined ? `top:${top}px` : ''].filter(Boolean).join(';');
-      const style = [css, sticky].filter(Boolean).join(';');
+      const style = [css, sticky, mark?.css].filter(Boolean).join(';');
       const spanAttrs = `${span && span.rows > 1 ? ` rowspan="${span.rows}"` : ''}${span && span.cols > 1 ? ` colspan="${span.cols}"` : ''}`;
       return `<td data-r="${r}" data-c="${c}"${spanAttrs}${classes.length ? ` class="${classes.join(' ')}"` : ''}${style ? ` style="${esc(style)}"` : ''}${title ? ` title="${esc(title)}"` : ''}>${esc(text)}</td>`;
     };
@@ -376,6 +396,7 @@ export class Grid {
     html += '</tbody>';
     this.table.style.width = `${totalWidth}px`;
     this.table.innerHTML = html;
+    this.options.onRender?.();
   }
 
   refresh() { this.render(); }
@@ -472,9 +493,13 @@ export class Grid {
     window.addEventListener('mouseup', up);
   }
 
+  // The column being made wider or narrower. Others can add and delete some
+  // meanwhile, so whoever has the grid says when it's another one.
+  resizing: { col: number } | undefined;
   private startResize(event: MouseEvent, col: number) {
     event.preventDefault();
     event.stopPropagation();
+    const resizing = this.resizing = { col };
     const tab = this.model.tab();
     const startX = event.clientX;
     const startWidth = colWidth(tab, col);
@@ -490,7 +515,8 @@ export class Grid {
       document.body.classList.remove('is-resizing-col');
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);
-      if (width !== startWidth) this.options.onResizeColumn?.(col, width);
+      if (width !== startWidth && this.resizing === resizing) this.options.onResizeColumn?.(resizing.col, width);
+      this.resizing = undefined;
     };
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);

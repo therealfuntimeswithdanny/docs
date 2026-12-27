@@ -5,13 +5,13 @@ import { errorMessage } from '../store.ts';
 import { didOf } from './people.ts';
 import { button, el, icon } from './ui.ts';
 
-// Who a document is shared with, in the Share dialog: add someone by their
+// Who a file is shared with, in the Share dialog: add someone by their
 // handle, change what they can do, or take them off. Only its owner sees this.
 
 export type PeopleList = {
-  // Nobody, for a document that's still only yours.
+  // Nobody, for one that's still only yours.
   members: () => Promise<Member[]>;
-  // The first one moves the document, and the page goes with it. `say` tells how
+  // The first one moves the file, and the page goes with it. `say` tells how
   // far it is. Gives whether they got a notification.
   add: (did: string, role: Role, say: (text: string) => void) => Promise<boolean>;
   setRole: (did: string, role: Role) => Promise<void>;
@@ -20,10 +20,12 @@ export type PeopleList = {
 };
 
 export type Say = (text: string, isError?: boolean) => void;
+// `warning`: something they'll see that you may not expect, asked about first.
+export type Sharing = { noun: string; warning?: () => string };
 
 const option = (value: string, label: string) => el('option', { value }, label);
 
-export function mountPeople(box: HTMLElement, people: PeopleList, say: Say) {
+export function mountPeople(box: HTMLElement, people: PeopleList, say: Say, { noun, warning }: Sharing = { noun: 'document' }) {
   const list = el('ul', { class: 'share-people' });
   const handle = el('input', { type: 'text', class: 'app-dialog__input', placeholder: 'name.bsky.social', 'aria-label': 'Their handle', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', 'data-share-handle': '' });
   const role = el('select', { class: 'share-access__select', 'aria-label': 'What they can do' }, option('editor', 'Editor'), option('viewer', 'Viewer'));
@@ -86,7 +88,7 @@ export function mountPeople(box: HTMLElement, people: PeopleList, say: Say) {
   const change = async (member: Member, next: string, name: string) => {
     if (next === member.role) return;
     if (next === 'remove') {
-      if (!await confirmDialog('They can\'t open the document any more. What they wrote stays in it.', { title: `Remove ${name}?`, confirmLabel: 'Remove', danger: true })) return;
+      if (!await confirmDialog(`They can\'t open the ${noun} any more. What they wrote stays in it.`, { title: `Remove ${name}?`, confirmLabel: 'Remove', danger: true })) return;
       await act('Removing…', async () => { await people.remove(member); return `${name} can't open it any more.`; });
       return;
     }
@@ -99,13 +101,20 @@ export function mountPeople(box: HTMLElement, people: PeopleList, say: Say) {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (!handle.value.trim()) { handle.focus(); return; }
+    const careful = busy ? '' : warning?.();
+    void (async () => {
+      if (careful && !await confirmDialog(careful, { title: `Add @${handle.value.trim().replace(/^@/, '')}?`, confirmLabel: 'Add them' })) return;
+      add();
+    })();
+  });
+  const add = () => {
     void act('Adding…', async () => {
       const { did, handle: name } = await didOf(handle.value);
       const told = await people.add(did, role.value as Role, say);
       handle.value = '';
       return `@${name} can ${role.value === 'viewer' ? 'read' : 'edit'} it now${told ? ', and has a notification about it' : '. Send them the link'}.`;
     });
-  });
+  };
 
   return {
     get busy() { return busy; },
@@ -120,15 +129,15 @@ export function mountPeople(box: HTMLElement, people: PeopleList, say: Say) {
   };
 }
 
-// On its own, for a page that shows the document without the editor.
-export function peopleDialog(title: string, people: PeopleList, mayAdd: boolean) {
+// On its own, for a page that shows the file without the editor.
+export function peopleDialog(title: string, people: PeopleList, mayAdd: boolean, sharing: Sharing) {
   const status = el('p', { class: 'share-dialog__status', role: 'status' });
   const box = el('div', {});
   const dialog: HTMLDialogElement = el('dialog', { class: 'doc-dialog share-dialog', 'aria-label': `Share ${title}` },
     el('div', { class: 'doc-dialog__card share-dialog__card' },
       el('h1', {}, `Share “${title}”`), el('h2', { class: 'share-dialog__heading' }, 'People with access'), box, status,
       el('div', { class: 'share-dialog__footer' }, el('span', { class: 'share-dialog__spacer' }), button('Done', () => dialog.close(), 'button--primary'))));
-  const list = mountPeople(box, people, (text, isError = false) => { status.textContent = text; status.classList.toggle('is-error', isError); });
+  const list = mountPeople(box, people, (text, isError = false) => { status.textContent = text; status.classList.toggle('is-error', isError); }, sharing);
   dialog.addEventListener('cancel', (event) => { if (list.busy) event.preventDefault(); });
   dialog.addEventListener('close', () => dialog.remove());
   document.body.append(dialog);

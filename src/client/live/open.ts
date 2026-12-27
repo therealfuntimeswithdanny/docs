@@ -1,22 +1,23 @@
 import { LOCK_MS, LOCK_RENEW_MS, UPLOAD_COLLECTION, writtenAt } from '../../shared/groups.ts';
 import type { LiveKey } from '../../shared/live.ts';
-import { docFromLeaflet, leafletDocument } from '../editor/leaflet.ts';
 import { letGoOnLeaving } from '../groups/lock.ts';
 import { GroupError, type GroupSpace } from '../groups/spaces.ts';
 import type { GroupStore } from '../groups/store.ts';
-import { createTid, DOCUMENT_COLLECTION } from '../store.ts';
+import { createTid } from '../store.ts';
 import { LiveRefused, LiveSession, type Refused } from './session.ts';
+import type { Kind, Shape } from './turns.ts';
 
-// Opening a group's document together with whoever else has it open. The saved
+// Opening a group's file together with whoever else has it open. The saved
 // copy and the session have to agree: a session carries on from the copy it
 // began with and the ones saved since, and is left behind by any other.
 
-export type Together = {
-  session: LiveSession;
-  // The saved copy, or none yet for a new document.
+export type Together<T extends Shape> = {
+  session: LiveSession<T>;
+  // The saved copy, or none yet for a new file.
   record?: Record<string, unknown>;
-  // Changes an earlier session never saved, when that had to be left behind.
-  leftBehind?: Record<string, unknown>;
+  // What was in an earlier session that never got saved, when that had to be
+  // left behind.
+  leftBehind?: T['content'];
   // Holds the file for the group while this page is the one saving, so people
   // who can't join don't edit it at the same time.
   hold: (save: () => Promise<void>) => void;
@@ -28,14 +29,20 @@ type Uploads = { add: (blob: unknown) => Promise<void>; saved: (inDocument: Set<
 
 // `solo`: someone has it to themselves. `refused`: it's edited one at a time.
 // `changed`: the saved copy isn't the one being edited, and stayed that way.
-export type Opened = { together: Together } | { solo: string } | { refused: Refused } | { missing: true } | { changed: true };
+export type Opened<T extends Shape> = { together: Together<T> } | { solo: string } | { refused: Refused } | { missing: true } | { changed: true };
 
 const wait = (ms: number) => new Promise((resolve) => { window.setTimeout(resolve, ms); });
 
-type Opening = { space: GroupSpace; shared: GroupStore; keys: LiveKey[]; rkey: string; fresh: boolean };
+type Opening<T extends Shape> = {
+  space: GroupSpace; shared: GroupStore; keys: LiveKey[]; rkey: string; fresh: boolean;
+  // Which kind of file, and how its records are read.
+  kind: Kind<T>; collection: string;
+  read: () => Promise<Record<string, unknown> | undefined>;
+  contentOf: (record: Record<string, unknown> | undefined) => T['content'];
+};
 const TRIES = 5;
 
-export async function openTogether(opening: Opening): Promise<Opened> {
+export async function openTogether<T extends Shape>(opening: Opening<T>): Promise<Opened<T>> {
   for (let i = 0; i < TRIES; i += 1) {
     const opened = await tryOpening(opening);
     if (opened) return opened;
@@ -47,38 +54,38 @@ export async function openTogether(opening: Opening): Promise<Opened> {
 }
 
 // Nothing back: the session isn't the saved copy's, and someone else is in it.
-async function tryOpening({ space, shared, keys, rkey, fresh }: Opening): Promise<Opened | undefined> {
+async function tryOpening<T extends Shape>({ space, shared, keys, rkey, fresh, kind, collection, read, contentOf }: Opening<T>): Promise<Opened<T> | undefined> {
   const solo = await space.soloEditor(rkey);
   if (solo) return { solo };
-  let session: LiveSession;
+  let session: LiveSession<T>;
   try {
-    session = await LiveSession.join({ session: space.session, owner: space.owner, group: space.key, file: rkey, keys });
+    session = await LiveSession.join({ session: space.session, owner: space.owner, group: space.key, file: rkey, keys }, kind);
   } catch (error) { return { refused: error instanceof LiveRefused ? error.why : 'unreachable' }; }
 
   try {
     shared.shared = session.times;
     session.onSaved = () => shared.saved?.();
     shared.editing = {
-      collection: DOCUMENT_COLLECTION, rkey,
+      collection, rkey,
       check: async () => { if (session.ended) throw new GroupError('Editing has stopped here, so this wasn\'t saved. Reload to carry on.'); },
       before: (at) => session.beforeSave(at),
       after: (at) => { void session.afterSave(at); },
     };
-    const record = await shared.getDocument(rkey);
+    const record = await read();
     const at = record && writtenAt(record);
-    let leftBehind: Record<string, unknown> | undefined;
+    let leftBehind: T['content'] | undefined;
     const fits = () => (at === undefined ? session.info?.savedSeq === -1 : session.times.has(at));
     if (session.info) {
       // A save may be going on right now: hearing about it can take a moment.
       for (let i = 0; i < 20 && !fits(); i += 1) await wait(100);
       if (!fits() && session.alone) {
-        if (session.unsaved && session.joined) leftBehind = leafletDocument(session.joined.doc, space.me);
+        if (session.unsaved && session.joined) leftBehind = session.joined.doc;
         await session.reset();
       }
     }
     if (!session.info) {
       if (!record && !fresh) { session.leave(); return { missing: true }; }
-      await session.begin(docFromLeaflet(record?.document ?? {}), at ?? null);
+      await session.begin(contentOf(record), at ?? null);
     }
     // Saving from here would write over a copy whose changes nobody in it has.
     if (!fits()) {
@@ -99,7 +106,7 @@ async function tryOpening({ space, shared, keys, rkey, fresh }: Opening): Promis
 
 const SETTLE_MS = 1500;
 
-function holdFile(space: GroupSpace, rkey: string, session: LiveSession): Together['hold'] {
+function holdFile<T extends Shape>(space: GroupSpace, rkey: string, session: LiveSession<T>): Together<T>['hold'] {
   // From when this page joined, so it comes before anyone who sees the file
   // free for the moment it takes to change hands.
   let since = new Date().toISOString();

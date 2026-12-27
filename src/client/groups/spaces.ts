@@ -28,7 +28,8 @@ const errorText = (error: unknown) => {
 };
 const isMissing = (error: unknown) => /RecordNotFound|RepoNotFound/i.test(errorText(error));
 
-// A space holds a group's files, or one document shared with people.
+// A space holds a group's files, or one document or spreadsheet shared with
+// people.
 export type SpaceOf = 'group' | 'document';
 const SAID: Record<SpaceOf, { gone: string; scope: string; refused: string }> = {
   group: {
@@ -37,9 +38,9 @@ const SAID: Record<SpaceOf, { gone: string; scope: string; refused: string }> = 
     refused: 'You aren\'t in this group, or you can only view it.',
   },
   document: {
-    gone: 'This document was deleted, or it isn\'t shared any more.',
-    scope: 'AT Drive doesn\'t have permission for shared documents yet. Sign out, then sign in again and approve the permissions.',
-    refused: 'This document isn\'t shared with you, or you can only view it. Ask whoever sent you the link to add you.',
+    gone: 'This file was deleted, or it isn\'t shared any more.',
+    scope: 'AT Drive doesn\'t have permission for shared files yet. Sign out, then sign in again and approve the permissions.',
+    refused: 'This file isn\'t shared with you, or you can only view it. Ask whoever sent you the link to add you.',
   },
 };
 
@@ -68,16 +69,16 @@ export class GroupSpace {
     return new SpaceManager(this.client.agent as ConstructorParameters<typeof SpaceManager>[0], this.uri as ConstructorParameters<typeof SpaceManager>[1]);
   }
 
-  // `document`: it's for sharing that one document.
-  static async create(session: OAuthSession, key: string, name: string, document?: string): Promise<GroupSpace> {
-    const what = document ? 'document' : 'group';
+  // `file`: it's for sharing that one document or spreadsheet.
+  static async create(session: OAuthSession, key: string, name: string, file?: Pick<Group, 'document' | 'kind'>): Promise<GroupSpace> {
+    const what = file ? 'document' : 'group';
     const group = new GroupSpace(session, session.did, key, what);
     try {
       group.space = await SpaceClient.createSpace(group.client.agent, groupSpace.main, {
         skey: key, policy: memberspace.policy.$build({ publicRead: false, publicWrite: false }),
       });
       const now = new Date().toISOString();
-      await group.writeGroup({ name, members: [], createdAt: now, ...(document ? { document } : {}) });
+      await group.writeGroup({ name, members: [], createdAt: now, ...file });
     } catch (error) { throw wrapGroup(error, what); }
     return group;
   }

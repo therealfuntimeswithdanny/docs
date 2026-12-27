@@ -1,4 +1,5 @@
 import { toast } from '../dialog.ts';
+import { movedTo } from '../groups/refs.ts';
 import { type DocsStore, createTid, RECORD_BYTE_BUDGET } from '../store.ts';
 import { cdnAvatar } from '../../shared/cdn.ts';
 import { workbookFrom, type Workbook } from '../sheets/model.ts';
@@ -53,16 +54,25 @@ export async function syncFormSheet(store: DocsStore, form: Record<string, unkno
   // An old link's rows are matched to responses once, so only with all of them.
   if (!link.salt && link.rows.length && failed.length) return undefined;
   const sheet = await store.getSheet(link.rkey);
-  if (!sheet) throw new LinkedSheetMissing('The linked spreadsheet was deleted.');
-  const profiles = await loadProfiles(responses.map((r) => r.did));
-  const hidden = new Set(Array.isArray(form.hiddenResponses) ? form.hiddenResponses.filter((k): k is string => typeof k === 'string') : []);
-  const result = syncResponses(workbookFrom(sheet.workbook), link, itemsFrom(form.items), responses, whoLabel(profiles), hidden, undefined, settingsFrom(form.settings));
+  if (!sheet) {
+    // Shared with people since: opening it there adds them (responsesFor).
+    if (await movedTo(store, link.rkey)) return undefined;
+    throw new LinkedSheetMissing('The linked spreadsheet was deleted.');
+  }
+  const result = (await filler(form, link, responses))(workbookFrom(sheet.workbook));
   if (result.added || result.updated || result.link.tab !== link.tab || headerChanged(sheet.workbook, result.workbook)) {
     const next = { ...sheet, workbook: result.workbook, updatedAt: new Date().toISOString() };
     checkSize(next);
     await store.putSheet(link.rkey, next);
   }
   return result;
+}
+
+// Puts a form's responses into a workbook, once their names are known.
+async function filler(form: Record<string, unknown>, link: SheetLink, responses: FormResponse[]) {
+  const profiles = await loadProfiles(responses.map((r) => r.did));
+  const hidden = new Set(Array.isArray(form.hiddenResponses) ? form.hiddenResponses.filter((k): k is string => typeof k === 'string') : []);
+  return (workbook: Workbook) => syncResponses(workbook, link, itemsFrom(form.items), responses, whoLabel(profiles), hidden, undefined, settingsFrom(form.settings));
 }
 
 export class LinkedSheetMissing extends Error {}
@@ -84,9 +94,7 @@ export async function createFormSheet(store: DocsStore, formRkey: string, form: 
   const record: Record<string, unknown> = { createdAt: now, updatedAt: now, title, workbook: { tabs: [] }, form: formRkey };
   if (typeof form.folder === 'string') record.folder = form.folder;
   const linked = { ...form, sheet: { rkey, tab: '', columns: [], rows: [] } };
-  const profiles = await loadProfiles(responses.map((r) => r.did));
-  const hidden = new Set(Array.isArray(form.hiddenResponses) ? form.hiddenResponses.filter((k): k is string => typeof k === 'string') : []);
-  const result = syncResponses({ tabs: [] }, sheetLinkFrom(linked.sheet)!, itemsFrom(form.items), responses, whoLabel(profiles), hidden, undefined, settingsFrom(form.settings));
+  const result = (await filler(linked, sheetLinkFrom(linked.sheet)!, responses))({ tabs: [] });
   const next = { ...record, workbook: result.workbook };
   checkSize(next);
   await store.putSheet(rkey, next);
@@ -98,15 +106,44 @@ export async function createFormSheet(store: DocsStore, formRkey: string, form: 
 export async function syncSheetForForm(store: DocsStore, sheetRkey: string, sheet: Record<string, unknown>): Promise<Record<string, unknown>> {
   const formRkey = typeof sheet.form === 'string' ? sheet.form : undefined;
   if (!formRkey) return sheet;
-  const form = await store.getForm(formRkey);
-  const link = sheetLinkFrom(form?.sheet);
-  if (!form || !form.published || link?.rkey !== sheetRkey) return sheet;
-  const { responses, failed, unchecked, unsafe } = await checkedResponses(store.formSpaces(), formRkey, form);
-  // Never filled with answers that might have been changed.
-  if (unsafe) { toast(unchecked!); return sheet; }
+  const found = await responsesTo(store, sheetRkey, formRkey);
+  if (!found) return sheet;
+  const { form, responses, failed } = found;
   const result = await syncFormSheet(store, form, responses, failed);
   if (!result) return sheet;
   await store.patchForm(formRkey, { sheet: result.link });
   if (result.unmatched) toast(unmatchedNote(result.unmatched));
   return await store.getSheet(sheetRkey) || sheet;
+}
+
+// The responses to a form, if it fills in this spreadsheet.
+async function responsesTo(store: DocsStore, sheetRkey: string, formRkey: string) {
+  const form = await store.getForm(formRkey);
+  const link = sheetLinkFrom(form?.sheet);
+  if (!form || !form.published || link?.rkey !== sheetRkey) return undefined;
+  const { responses, failed, unchecked, unsafe } = await checkedResponses(store.formSpaces(), formRkey, form);
+  // Never filled with answers that might have been changed.
+  if (unsafe) { warnOnce(unchecked!); return undefined; }
+  return { form, link, responses, failed };
+}
+let warned = '';
+const warnOnce = (text: string) => { if (text !== warned) { warned = text; toast(text); } };
+
+// The same for a spreadsheet shared with people, which others can be changing
+// too. Only its owner can read the responses, so their page adds them as a
+// change like any other. `fill` makes it; `done` remembers what was added, once
+// that's saved.
+export async function responsesFor(store: DocsStore, sheetRkey: string, formRkey: string) {
+  const found = await responsesTo(store, sheetRkey, formRkey);
+  if (!found || (!found.link.salt && found.link.rows.length && found.failed.length)) return undefined;
+  const fill = await filler(found.form, found.link, found.responses);
+  const said = (link: SheetLink) => JSON.stringify({ ...link, syncedAt: undefined });
+  return {
+    fill,
+    done: async ({ link, unmatched }: ReturnType<typeof fill>) => {
+      if (said(link) === said(found.link)) return;
+      await store.patchForm(formRkey, { sheet: link });
+      if (unmatched) toast(unmatchedNote(unmatched));
+    },
+  };
 }

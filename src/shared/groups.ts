@@ -15,9 +15,10 @@ export const MAX_MEMBERS = 100;
 export type Role = 'editor' | 'viewer';
 export type Member = { did: string; role: Role };
 // `live`: the keys for editing documents together, if its creator has that.
-// `document`: this isn't a group people made, but one document shared with
-// people, in a space of its own. Its record key.
-export type Group = { name: string; members: Member[]; createdAt: string; live?: { keys: LiveKey[] }; document?: string };
+// `document`: this isn't a group people made, but one file shared with people,
+// in a space of its own. Its record key; `kind` says when it's a spreadsheet.
+export type Group = { name: string; members: Member[]; createdAt: string; live?: { keys: LiveKey[] }; document?: string; kind?: 'sheet' };
+export const sharedKind = ({ kind }: { kind?: 'sheet' }): GroupFileKind => kind ?? 'document';
 
 export const GROUPS_PATH = '/app/groups';
 export const GROUPS_ROUTE = /^\/app\/groups\/?$/;
@@ -38,7 +39,7 @@ export function groupFrom(value: unknown): Group {
   const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
   const keys = liveKeysFrom(raw.live);
   return {
-    ...(isRecordKey(raw.document) ? { document: raw.document } : {}),
+    ...(isRecordKey(raw.document) ? { document: raw.document, ...(raw.kind === 'sheet' ? { kind: raw.kind } : {}) } : {}),
     ...(keys.length ? { live: { keys } } : {}),
     name: text(raw.name).trim() || 'Untitled group',
     members: list(raw.members).flatMap((m) => (text(m?.did).startsWith('did:') ? [{ did: text(m.did), role: m.role === 'editor' ? 'editor' as const : 'viewer' as const }] : [])),
@@ -46,13 +47,13 @@ export function groupFrom(value: unknown): Group {
   };
 }
 
-// An entry in someone's list of groups and shared documents, in their private
-// space. For a shared document it also says where they keep it.
-export type GroupRef = { rkey: string; owner: string; key: string; name: string; document?: string; folder?: string; tags: string[]; addedAt: string };
+// An entry in someone's list of groups and shared files, in their private
+// space. For a shared file it also says where they keep it.
+export type GroupRef = { rkey: string; owner: string; key: string; name: string; document?: string; kind?: 'sheet'; folder?: string; tags: string[]; addedAt: string };
 export function groupRefFrom({ rkey, value }: { rkey: string; value: Record<string, unknown> }): GroupRef {
   return {
     rkey, owner: text(value.owner), key: text(value.key), name: text(value.name), addedAt: text(value.addedAt),
-    ...(isRecordKey(value.document) ? { document: value.document } : {}),
+    ...(isRecordKey(value.document) ? { document: value.document, ...(value.kind === 'sheet' ? { kind: value.kind } : {}) } : {}),
     ...(isRecordKey(value.folder) ? { folder: value.folder } : {}),
     tags: Array.isArray(value.tags) ? value.tags.filter(isRecordKey) : [],
   };

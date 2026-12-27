@@ -20,8 +20,8 @@ const SHARED: Partial<typeof WHY> = {
 };
 const GONE = new Set<string>(['removed', 'deleted', 'group-deleted']);
 
-export function endedNotice(page: HTMLElement, why: EndReason | 'broken', { unsaved, back, copy, shared }: { unsaved: boolean; back: string; copy: () => Promise<void>; shared: boolean }) {
-  const said = (shared && SHARED[why]) || WHY[why];
+export function endedNotice(page: HTMLElement, why: EndReason | 'broken', { unsaved, back, copy, shared, noun = 'document' }: { unsaved: boolean; back: string; copy: () => Promise<void>; shared: boolean; noun?: string }) {
+  const said = ((shared && SHARED[why]) || WHY[why]).replace('this document', `this ${noun}`).replace('This document', `This ${noun}`);
   const box = document.createElement('div');
   box.className = 'live-ended';
   box.setAttribute('role', 'alert');

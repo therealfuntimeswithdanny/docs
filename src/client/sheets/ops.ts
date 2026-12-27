@@ -2,7 +2,7 @@ import {
   adjustFormula, CellError, dropSheetInFormula, isFormula, renameSheetInFormula, shiftFormula, type Engine, type Scalar, type Structural,
 } from './engine.ts';
 import {
-  addr, cleanTabName, colIndex, colName, MAX_COLS, MAX_ROWS, mergeRects, newTabId, parseAddr, rectAddr, rectsOverlap,
+  addr, cleanLocks, cleanMerges, cleanTabName, colIndex, colName, lockRects, MAX_COLS, MAX_ROWS, mergeRects, newTabId, parseAddr, rectAddr, rectsOverlap,
   type Cell, type CellStyle, type Rect, type Tab, type Workbook,
 } from './model.ts';
 
@@ -40,78 +40,76 @@ function eachFormula(workbook: Workbook, rewrite: (formula: string, tab: Tab) =>
   }
 }
 
-function structural(workbook: Workbook, tabIndex: number, axis: 'row' | 'col', at: number, count: number) {
+// Where a row or column ends up when some are inserted (count > 0) or deleted
+// at `at`. Undefined: it was one of those deleted, or went past the end.
+export function moveLine(index: number, axis: 'row' | 'col', at: number, count: number): number | undefined {
+  if (index < at) return index;
+  if (count < 0 && index < at - count) return undefined;
+  const moved = index + count;
+  return moved < (axis === 'row' ? MAX_ROWS : MAX_COLS) ? moved : undefined;
+}
+
+export function structural(workbook: Workbook, tabIndex: number, axis: 'row' | 'col', at: number, count: number) {
   const tab = workbook.tabs[tabIndex];
   const change: Structural = { tab: tab.name, axis, at, count };
   eachFormula(workbook, (formula, owner) => adjustFormula(formula, owner.name, change));
-  const limit = axis === 'row' ? MAX_ROWS : MAX_COLS;
   const moved: Record<string, Cell> = {};
   for (const [key, cell] of Object.entries(tab.cells)) {
     const p = parseAddr(key)!;
-    let index = axis === 'row' ? p.row : p.col;
-    if (count > 0) { if (index >= at) index += count; } else if (index >= at) {
-      if (index < at - count) continue;
-      index += count;
-    }
-    if (index >= limit) continue;
-    moved[axis === 'row' ? addr(index, p.col) : addr(p.row, index)] = cell;
+    const index = moveLine(axis === 'row' ? p.row : p.col, axis, at, count);
+    if (index !== undefined) moved[axis === 'row' ? addr(index, p.col) : addr(p.row, index)] = cell;
   }
   tab.cells = moved;
   const field = axis === 'row' ? 'rowKeys' : 'colKeys';
   if (tab[field]) {
     const keys: Record<string, string> = {};
     for (const [name, key] of Object.entries(tab[field]!)) {
-      let index = Number(name);
-      if (count > 0) { if (index >= at) index += count; } else if (index >= at) {
-        if (index < at - count) continue;
-        index += count;
-      }
-      if (index < limit) keys[index] = key;
+      const index = moveLine(Number(name), axis, at, count);
+      if (index !== undefined) keys[index] = key;
     }
     if (Object.keys(keys).length) tab[field] = keys; else delete tab[field];
   }
-  if (tab.merges) moveMerges(tab, axis, at, count, limit);
+  // Merges go once they're down to a single cell; a protected one stays.
+  if (tab.merges) {
+    const merges = mergeRects(tab).flatMap((m) => moveRect(m, axis, at, count) ?? []).filter((m) => m.r1 !== m.r2 || m.c1 !== m.c2);
+    const kept = cleanMerges(merges.map(rectAddr));
+    if (kept) tab.merges = kept; else delete tab.merges;
+  }
+  if (tab.locks) {
+    const kept = cleanLocks(lockRects(tab).flatMap((r) => moveRect(r, axis, at, count) ?? []).map(rectAddr));
+    if (kept) tab.locks = kept; else delete tab.locks;
+  }
   if (axis === 'col' && tab.cols) {
     const cols: Record<string, number> = {};
     for (const [name, width] of Object.entries(tab.cols)) {
-      let index = colIndex(name);
-      if (count > 0) { if (index >= at) index += count; } else if (index >= at) {
-        if (index < at - count) continue;
-        index += count;
-      }
-      if (index < MAX_COLS) cols[colName(index)] = width;
+      const index = moveLine(colIndex(name), axis, at, count);
+      if (index !== undefined) cols[colName(index)] = width;
     }
-    tab.cols = Object.keys(cols).length ? cols : undefined;
-    if (!tab.cols) delete tab.cols;
+    if (Object.keys(cols).length) tab.cols = cols; else delete tab.cols;
   }
 }
 
-// Merges follow an insert or delete: they move with the cells beside them,
-// grow when rows or columns are inserted inside them, shrink when some of
-// theirs are deleted, and go once they're down to a single cell.
-function moveMerges(tab: Tab, axis: 'row' | 'col', at: number, count: number, limit: number) {
-  const merges: Rect[] = [];
-  for (const m of mergeRects(tab)) {
-    const [from, to] = axis === 'row' ? [m.r1, m.r2] : [m.c1, m.c2];
-    let start = from;
-    let end = to;
-    if (count > 0) {
-      if (at <= from) { start += count; end += count; } else if (at <= to) end += count;
-    } else {
-      const removed = -count;
-      const overlap = Math.max(0, Math.min(to, at + removed - 1) - Math.max(from, at) + 1);
-      const length = to - from + 1 - overlap;
-      if (length <= 0) continue;
-      start = from - Math.max(0, Math.min(at + removed, from) - at);
-      end = start + length - 1;
-    }
-    if (start >= limit) continue;
-    end = Math.min(end, limit - 1);
-    const moved = axis === 'row' ? { ...m, r1: start, r2: end } : { ...m, c1: start, c2: end };
-    if (moved.r1 === moved.r2 && moved.c1 === moved.c2) continue;
-    merges.push(moved);
+// A block of cells follows an insert or delete: it moves with the cells beside
+// it, grows when rows or columns are inserted inside it, and shrinks when some
+// of its own are deleted. Undefined once nothing is left.
+export function moveRect(rect: Rect, axis: 'row' | 'col', at: number, count: number): Rect | undefined {
+  const limit = axis === 'row' ? MAX_ROWS : MAX_COLS;
+  const [from, to] = axis === 'row' ? [rect.r1, rect.r2] : [rect.c1, rect.c2];
+  let start = from;
+  let end = to;
+  if (count > 0) {
+    if (at <= from) { start += count; end += count; } else if (at <= to) end += count;
+  } else {
+    const removed = -count;
+    const overlap = Math.max(0, Math.min(to, at + removed - 1) - Math.max(from, at) + 1);
+    const length = to - from + 1 - overlap;
+    if (length <= 0) return undefined;
+    start = from - Math.max(0, Math.min(at + removed, from) - at);
+    end = start + length - 1;
   }
-  if (merges.length) tab.merges = merges.map(rectAddr); else delete tab.merges;
+  if (start >= limit) return undefined;
+  end = Math.min(end, limit - 1);
+  return axis === 'row' ? { ...rect, r1: start, r2: end } : { ...rect, c1: start, c2: end };
 }
 
 export const insertRows = (wb: Workbook, tab: number, at: number, count = 1) => structural(wb, tab, 'row', at, count);
@@ -136,27 +134,29 @@ export function sortBlocker(tab: Tab, range: Range): string | undefined {
     ? 'Can\u2019t sort a range that has merged cells. Unmerge them first, or sort below them.' : undefined;
 }
 
-// Sorts the rows of a range by the values in one of its columns. Blanks go
-// last either way. Formulas move with their rows.
-export function sortRange(wb: Workbook, tabIndex: number, range: Range, byCol: number, ascending: boolean, engine: Engine) {
-  const tab = wb.tabs[tabIndex];
-  const { r1, r2, c1, c2 } = normalize(range);
-  const blocked = sortBlocker(tab, { r1, r2, c1, c2 });
-  if (blocked) throw new Error(blocked);
-  const rows = [];
-  for (let r = r1; r <= r2; r += 1) {
-    const cells: Array<Cell | undefined> = [];
-    for (let c = c1; c <= c2; c += 1) cells.push(tab.cells[addr(r, c)]);
-    rows.push({ from: r, key: engine.value(tabIndex, r, byCol), cells, mark: tab.rowKeys?.[r] });
-  }
+// The rows of a range in the order they go in when sorted by the values in one
+// of its columns. Blanks go last either way.
+export function sortOrder(tabIndex: number, range: Range, byCol: number, ascending: boolean, engine: Engine): number[] {
+  const { r1, r2 } = normalize(range);
+  const rows = Array.from({ length: r2 - r1 + 1 }, (_, i) => ({ from: r1 + i, key: engine.value(tabIndex, r1 + i, byCol) }));
   rows.sort((a, b) => {
     const blankA = sortRank(a.key) === 3;
     const blankB = sortRank(b.key) === 3;
     if (blankA || blankB) return Number(blankA) - Number(blankB) || a.from - b.from;
     return (ascending ? sortCompare(a.key, b.key) : sortCompare(b.key, a.key)) || a.from - b.from;
   });
-  rows.forEach((row, i) => {
-    const r = r1 + i;
+  return rows.map(({ from }) => from);
+}
+
+// Puts what's in these rows, between two columns, in this order: the first goes
+// in the topmost of them, and so on. Formulas move with their rows.
+export function moveRows(tab: Tab, order: number[], c1: number, c2: number) {
+  const rows = order.map((from) => ({
+    from, mark: tab.rowKeys?.[from],
+    cells: Array.from({ length: c2 - c1 + 1 }, (_, j) => tab.cells[addr(from, c1 + j)]),
+  }));
+  [...order].sort((a, b) => a - b).forEach((r, i) => {
+    const row = rows[i];
     // What says which response a row holds goes with its first column.
     if (c1 === 0 && tab.rowKeys) {
       if (row.mark === undefined) delete tab.rowKeys[r]; else tab.rowKeys[r] = row.mark;
@@ -166,6 +166,14 @@ export function sortRange(wb: Workbook, tabIndex: number, range: Range, byCol: n
       setCell(tab, r, c1 + j, moved);
     });
   });
+}
+
+export function sortRange(wb: Workbook, tabIndex: number, range: Range, byCol: number, ascending: boolean, engine: Engine) {
+  const tab = wb.tabs[tabIndex];
+  const { c1, c2 } = normalize(range);
+  const blocked = sortBlocker(tab, range);
+  if (blocked) throw new Error(blocked);
+  moveRows(tab, sortOrder(tabIndex, range, byCol, ascending, engine), c1, c2);
 }
 
 // --- Merging cells ---
@@ -236,7 +244,9 @@ export function uniqueTabName(wb: Workbook, name: string, except?: number): stri
   const base = cleanTabName(name);
   if (!taken.has(base.toLowerCase())) return base;
   for (let n = 2; ; n += 1) {
-    const candidate = `${base.slice(0, 27)} (${n})`;
+    // Still a name cleanTabName leaves as it is.
+    const end = ` (${n})`;
+    const candidate = base.slice(0, 31 - end.length).trimEnd() + end;
     if (!taken.has(candidate.toLowerCase())) return candidate;
   }
 }

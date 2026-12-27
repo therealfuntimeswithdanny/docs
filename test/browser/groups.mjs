@@ -21,6 +21,8 @@ let group, file;
 
 await step('make a group and add someone', async () => {
   await alice.goto(`${origin}/app/groups`);
+  // The button is in the page's HTML, and works once the page has loaded.
+  await alice.getByText('not in any groups yet').waitFor();
   await alice.click('[data-group-new]');
   await dialog(alice).locator('input').fill('Coast crew');
   await dialog(alice).getByRole('button', { name: 'Create' }).click();

@@ -15,3 +15,4 @@ export * as groupLock from "./drive/groupLock.ts";
 export * as groupRef from "./drive/groupRef.ts";
 export * as groupSpace from "./drive/groupSpace.ts";
 export * as groupTombstone from "./drive/groupTombstone.ts";
+export * as groupUpload from "./drive/groupUpload.ts";

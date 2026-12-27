@@ -11,6 +11,7 @@
         "cc.coffeencode.drive.group",
         "cc.coffeencode.drive.groupLock",
         "cc.coffeencode.drive.groupTombstone",
+        "cc.coffeencode.drive.groupUpload",
         "cc.coffeencode.docs.document",
         "cc.coffeencode.docs.version",
         "cc.coffeencode.docs.sheet",

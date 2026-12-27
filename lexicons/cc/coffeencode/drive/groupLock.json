@@ -20,6 +20,11 @@
           "until": {
             "type": "string",
             "format": "datetime"
+          },
+          "live": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The live editing session this lock is held for: several people are editing."
           }
         }
       }

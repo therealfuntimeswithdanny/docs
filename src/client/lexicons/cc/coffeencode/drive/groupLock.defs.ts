@@ -11,12 +11,17 @@ type $nsid = typeof $nsid;
 export { $nsid };
 
 /** Says its author is editing a group file, until it expires. Keyed by the file. */
-type Main = { $type: "cc.coffeencode.drive.groupLock";"since":l.DatetimeString;"until":l.DatetimeString };
+type Main = { $type: "cc.coffeencode.drive.groupLock";"since":l.DatetimeString;"until":l.DatetimeString;
+
+  /**
+   * The live editing session this lock is held for: several people are editing.
+   */
+  "live"?:string };
 
 export type { Main };
 
 /** Says its author is editing a group file, until it expires. Keyed by the file. */
-const main = /*#__PURE__*/ l.record<"any", Main>("any", $nsid, /*#__PURE__*/ l.object({"since":/*#__PURE__*/ l.string({"format":"datetime"}),"until":/*#__PURE__*/ l.string({"format":"datetime"})}));
+const main = /*#__PURE__*/ l.record<"any", Main>("any", $nsid, /*#__PURE__*/ l.object({"since":/*#__PURE__*/ l.string({"format":"datetime"}),"until":/*#__PURE__*/ l.string({"format":"datetime"}),"live":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":64}))}));
 
 export { main };
 

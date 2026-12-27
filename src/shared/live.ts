@@ -42,12 +42,16 @@ export const KEEP_ENTRIES = 500;
 export const INCLUDED_HOURS = Math.floor(400_000 / 0.125 / 3600);
 export const DEFAULT_CAP_HOURS = 800;
 export const MAX_MESSAGES = 15_000_000;
+// How much use an object adds up before it's added to the month's.
+export const REPORT_USE_S = 60;
 export const monthOf = (now: number) => new Date(now).toISOString().slice(0, 7);
 
 export type LiveRole = 'editor' | 'viewer';
 export type Person = { id: string; did: string; role: LiveRole };
 export type Entry = { seq: number; by: string; data: string };
-export type EndReason = 'cap' | 'withdrawn' | 'removed' | 'deleted' | 'group-deleted';
+// Why editing stops. For `cap` and `withdrawn` there's a moment to save first.
+export type EndReason = 'cap' | 'withdrawn' | 'removed' | 'role' | 'deleted' | 'group-deleted';
+export const hasTimeToSave = (why: EndReason) => why === 'cap' || why === 'withdrawn';
 
 // A file being edited. `head` is the number of changes so far; `savedSeq` how
 // many of them are in the saved copy (-1: it has never been saved).

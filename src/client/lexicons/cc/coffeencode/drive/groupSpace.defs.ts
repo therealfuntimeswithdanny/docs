@@ -6,6 +6,7 @@ import { l } from "@atproto/lex";
 import * as DriveGroup from "./group.defs.ts";
 import * as DriveGroupLock from "./groupLock.defs.ts";
 import * as DriveGroupTombstone from "./groupTombstone.defs.ts";
+import * as DriveGroupUpload from "./groupUpload.defs.ts";
 import * as DocsDocument from "../docs/document.defs.ts";
 import * as DocsVersion from "../docs/version.defs.ts";
 import * as DocsSheet from "../docs/sheet.defs.ts";
@@ -22,7 +23,7 @@ type $nsid = typeof $nsid;
 export { $nsid };
 
 /** A group's shared files, on its creator's account. Governed by a memberspace policy: editors read and write, viewers read. Each member writes only to their own repo; the newest copy of a file is the one shown. */
-const main = /*#__PURE__*/ l.space("tid", $nsid, [/*#__PURE__*/ l.typedRef(() => DriveGroup.main),/*#__PURE__*/ l.typedRef(() => DriveGroupLock.main),/*#__PURE__*/ l.typedRef(() => DriveGroupTombstone.main),/*#__PURE__*/ l.typedRef(() => DocsDocument.main),/*#__PURE__*/ l.typedRef(() => DocsVersion.main),/*#__PURE__*/ l.typedRef(() => DocsSheet.main),/*#__PURE__*/ l.typedRef(() => DocsSheetVersion.main),/*#__PURE__*/ l.typedRef(() => DocsTemplate.main),/*#__PURE__*/ l.typedRef(() => DocsSheetTemplate.main),/*#__PURE__*/ l.typedRef(() => DriveFormTemplate.main),/*#__PURE__*/ l.typedRef(() => DriveBrandKit.main)]);
+const main = /*#__PURE__*/ l.space("tid", $nsid, [/*#__PURE__*/ l.typedRef(() => DriveGroup.main),/*#__PURE__*/ l.typedRef(() => DriveGroupLock.main),/*#__PURE__*/ l.typedRef(() => DriveGroupTombstone.main),/*#__PURE__*/ l.typedRef(() => DriveGroupUpload.main),/*#__PURE__*/ l.typedRef(() => DocsDocument.main),/*#__PURE__*/ l.typedRef(() => DocsVersion.main),/*#__PURE__*/ l.typedRef(() => DocsSheet.main),/*#__PURE__*/ l.typedRef(() => DocsSheetVersion.main),/*#__PURE__*/ l.typedRef(() => DocsTemplate.main),/*#__PURE__*/ l.typedRef(() => DocsSheetTemplate.main),/*#__PURE__*/ l.typedRef(() => DriveFormTemplate.main),/*#__PURE__*/ l.typedRef(() => DriveBrandKit.main)]);
 
 export { main };
 

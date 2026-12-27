@@ -33,6 +33,11 @@
           "updatedAt": {
             "type": "string",
             "format": "datetime"
+          },
+          "live": {
+            "type": "ref",
+            "ref": "#live",
+            "description": "Set when documents here can be edited together."
           }
         }
       }
@@ -54,6 +59,41 @@
             "editor",
             "viewer"
           ]
+        }
+      }
+    },
+    "live": {
+      "type": "object",
+      "description": "The keys that encrypt what goes through the live editing server, newest first. Anyone who can read this record can read those messages.",
+      "required": [
+        "keys"
+      ],
+      "properties": {
+        "keys": {
+          "type": "array",
+          "maxLength": 5,
+          "items": {
+            "type": "ref",
+            "ref": "#liveKey"
+          }
+        }
+      }
+    },
+    "liveKey": {
+      "type": "object",
+      "required": [
+        "id",
+        "key"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "key": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "256 random bits, base64url."
         }
       }
     }

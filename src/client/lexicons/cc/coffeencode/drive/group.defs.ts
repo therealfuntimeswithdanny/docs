@@ -11,12 +11,17 @@ type $nsid = typeof $nsid;
 export { $nsid };
 
 /** A group's name and members, written by its creator in the group's space. */
-type Main = { $type: "cc.coffeencode.drive.group";"name":string;"members":(Member)[];"createdAt"?:l.DatetimeString;"updatedAt"?:l.DatetimeString };
+type Main = { $type: "cc.coffeencode.drive.group";"name":string;"members":(Member)[];"createdAt"?:l.DatetimeString;"updatedAt"?:l.DatetimeString;
+
+  /**
+   * Set when documents here can be edited together.
+   */
+  "live"?:Live };
 
 export type { Main };
 
 /** A group's name and members, written by its creator in the group's space. */
-const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":800,"maxGraphemes":80}),"members":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<Member>((() => member) as any), {"maxLength":100}),"createdAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"updatedAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"}))}));
+const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":800,"maxGraphemes":80}),"members":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<Member>((() => member) as any), {"maxLength":100}),"createdAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"updatedAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"live":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Live>((() => live) as any))}));
 
 export { main };
 
@@ -45,3 +50,26 @@ export type { Member };
 const member = /*#__PURE__*/ l.typedObject<Member>($nsid, "member", /*#__PURE__*/ l.object({"did":/*#__PURE__*/ l.string({"format":"did"}),"role":/*#__PURE__*/ l.string<{"knownValues":["editor","viewer"]}>()}));
 
 export { member };
+
+/** The keys that encrypt what goes through the live editing server, newest first. Anyone who can read this record can read those messages. */
+type Live = { $type?: "cc.coffeencode.drive.group#live";"keys":(LiveKey)[] };
+
+export type { Live };
+
+/** The keys that encrypt what goes through the live editing server, newest first. Anyone who can read this record can read those messages. */
+const live = /*#__PURE__*/ l.typedObject<Live>($nsid, "live", /*#__PURE__*/ l.object({"keys":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<LiveKey>((() => liveKey) as any), {"maxLength":5})}));
+
+export { live };
+
+type LiveKey = { $type?: "cc.coffeencode.drive.group#liveKey";"id":string;
+
+  /**
+   * 256 random bits, base64url.
+   */
+  "key":string };
+
+export type { LiveKey };
+
+const liveKey = /*#__PURE__*/ l.typedObject<LiveKey>($nsid, "liveKey", /*#__PURE__*/ l.object({"id":/*#__PURE__*/ l.string({"maxLength":32}),"key":/*#__PURE__*/ l.string({"maxLength":64})}));
+
+export { liveKey };

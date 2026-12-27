@@ -428,7 +428,7 @@ Spreadsheets are edited one at a time.
 
 - `/app/live-admin` approves creators by handle, sets the monthly limit and
   shows what's been used. Only the account in the `LIVE_ADMIN_DID` secret can
-  use it; changes count right away.
+  use it, and gets to it from Settings; changes count right away.
 - One `LiveGroup` object per group or shared document (`src/worker/liveGroup.ts`) puts changes in
   order, passes them on and keeps them until a while after they're saved. It has
   no timers, so it sleeps between messages with everyone still connected.

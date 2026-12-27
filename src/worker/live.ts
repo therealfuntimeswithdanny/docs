@@ -79,8 +79,11 @@ live.on(['GET', 'PUT', 'DELETE'], [`${LIVE_STATUS_PATH}/*`, `${LIVE_ADMIN_API}/*
 
 const approved = async (env: Ready, did: string) => Boolean(await env.LIVE_DB.prepare('SELECT 1 FROM live_creators WHERE did = ?').bind(did).first());
 
-// Whether the caller's own groups have it.
-live.get(LIVE_STATUS_PATH, async (c) => c.json({ approved: await approved(c.get('env'), c.get('did')) }));
+// Whether the caller's own groups have it, and whether they decide who does.
+live.get(LIVE_STATUS_PATH, async (c) => c.json({
+  approved: await approved(c.get('env'), c.get('did')),
+  ...(c.get('did') === c.get('env').LIVE_ADMIN_DID ? { admin: true } : {}),
+}));
 
 // Who is in a group, from its creator: the group itself is private to its
 // members, so this server can't look.

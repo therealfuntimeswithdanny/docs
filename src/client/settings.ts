@@ -2,7 +2,7 @@ import { wireAccountMenu } from './accountMenu.ts';
 import { wireLinks } from './links.ts';
 import { currentSettings, featureOn, saveSettings, STAGES, stageTag } from './features.ts';
 import { errorMessage, type DocsStore } from './store.ts';
-import { forgetApproval, liveApproved } from './live/api.ts';
+import { forgetApproval, liveStatus } from './live/api.ts';
 import { FEATURES, type FeatureId, type Theme, togglable, withFeature } from '../shared/features.ts';
 
 // Settings at /app/settings (public/app/settings.html): the account, the theme, and the alpha and beta
@@ -59,7 +59,11 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
       // Asked now, not remembered: they may have just been approved.
       card.hidden = true;
       forgetApproval(store.did);
-      void liveApproved(store.oauthSession).then((approved) => { card.hidden = !approved; count(); });
+      void liveStatus(store.oauthSession).then(({ approved, admin }) => {
+        card.hidden = !approved;
+        root.querySelector<HTMLElement>('[data-live-manage]')!.hidden = !admin;
+        count();
+      }).catch(() => { /* a sign-in from before it, or offline: not shown */ });
     }
     count();
   }

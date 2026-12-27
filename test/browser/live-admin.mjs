@@ -50,6 +50,14 @@ await step('anyone else', async () => {
   await bob.getByText('This page isn\'t available.').waitFor();
   ok(!await bob.locator('[data-live-body]').isVisible(), 'sees nothing on it');
 });
+
+await step('getting to it from Settings', async () => {
+  for (const page of [alice, bob]) { await page.goto(`${origin}/app/settings`); await page.locator('[data-feature-card="groups"]').waitFor(); }
+  await alice.getByRole('link', { name: 'manage live editing' }).click();
+  await alice.getByText('Nobody yet.').waitFor();
+  await bob.waitForTimeout(600);
+  ok(!await bob.locator('[data-live-manage]').isVisible(), 'only whoever runs it sees the link');
+});
 for (const page of [alice, bob]) ok(!page.errors.length, 'no errors on the page', page.errors);
 await live.worker.stop();
 await finish();

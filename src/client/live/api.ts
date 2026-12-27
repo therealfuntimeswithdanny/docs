@@ -30,13 +30,18 @@ export async function liveCall(session: OAuthSession, method: string, path: stri
 const notKey = (did: string) => `docs:live-not-approved:${did}`;
 const NOT_MS = 5 * 60_000;
 export const forgetApproval = (did: string) => { try { localStorage.removeItem(notKey(did)); } catch { /* asked again in a few minutes */ } };
+// Asked now, whatever was remembered. `admin`: they choose who has it.
+export async function liveStatus(session: OAuthSession): Promise<{ approved: boolean; admin: boolean }> {
+  const response = await liveCall(session, 'GET', LIVE_STATUS_PATH);
+  const said = response.ok ? await response.json() as { approved?: unknown; admin?: unknown } : {};
+  return { approved: said.approved === true, admin: said.admin === true };
+}
 export async function liveApproved(session: OAuthSession): Promise<boolean> {
   try {
     if (Date.now() - Number(localStorage.getItem(notKey(session.did)) || 0) < NOT_MS) return false;
   } catch { /* ask */ }
   try {
-    const response = await liveCall(session, 'GET', LIVE_STATUS_PATH);
-    const approved = response.ok && (await response.json() as { approved?: unknown }).approved === true;
+    const { approved } = await liveStatus(session);
     if (!approved) { try { localStorage.setItem(notKey(session.did), String(Date.now())); } catch { /* asked again next time */ } }
     return approved;
   } catch { return false; }

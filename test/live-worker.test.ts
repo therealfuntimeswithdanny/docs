@@ -69,6 +69,7 @@ test('only the admin account manages who has it', async () => {
   assert.equal(admin.cap, 800);
   assert.deepEqual(admin.creators.map((c) => c.did), [ANN]);
   assert.deepEqual(await (await call(ANN, 'GET', '/api/live')).json(), { approved: true });
+  assert.deepEqual(await (await call(ADMIN, 'GET', '/api/live')).json(), { approved: false, admin: true });
   assert.deepEqual(await (await call(EVE, 'GET', '/api/live')).json(), { approved: false });
 });
 

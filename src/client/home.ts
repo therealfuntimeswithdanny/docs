@@ -18,10 +18,12 @@ import { copyOfRecord } from './copy.ts';
 import { createFileThumbs } from './fileThumbs.ts';
 import { featureOn, stageTag } from './features.ts';
 import type { FeatureId } from '../shared/features.ts';
+import { type GroupRef, sharedDocumentPath } from '../shared/groups.ts';
+import { fileRef, listRefs } from './groups/refs.ts';
 import { mountTemplateRow } from './templates/row.ts';
 import { pageFor } from '../shared/pages.ts';
 import { documentText, highlightHtml, parseQuery, searchDocument, type SearchQuery } from './search.ts';
-import { createTid, errorMessage, PermissionError, type DocsStore, type StoredRecord } from './store.ts';
+import { createTid, eachOf, errorMessage, PermissionError, type DocsStore, type StoredRecord } from './store.ts';
 
 // The home page, in tabs. Documents: every document in the person's
 // private space, newest first (or by title, or by date created), with search
@@ -34,6 +36,9 @@ type Kind = 'document' | 'sheet' | 'form';
 type Row = {
   kind: Kind; rkey: string; title: string; updatedAt: string; record: Record<string, unknown>;
   folder: string | undefined; tags: string[]; saving?: Promise<unknown>;
+  // A document shared with people one by one: it isn't in your own space, only
+  // this entry for it is. `imageUrl` finds its pictures.
+  ref?: GroupRef; label?: string; imageUrl?: (cid: string) => Promise<string | undefined>;
 };
 
 const sheetRowFrom = ({ rkey, value }: StoredRecord): Row => {
@@ -69,7 +74,7 @@ const sheetText = (workbook: unknown) => {
   return parts.join(' ');
 };
 
-const linkOf = (row: Row) => (row.kind === 'sheet' ? sheetPath(row.rkey) : row.kind === 'form' ? formPath(row.rkey) : documentPath(row.rkey));
+const linkOf = (row: Row) => (row.ref ? sharedDocumentPath(row.ref.owner, row.ref.key) : row.kind === 'sheet' ? sheetPath(row.rkey) : row.kind === 'form' ? formPath(row.rkey) : documentPath(row.rkey));
 const backupKeyOf = (did: string, row: Row) => (row.kind === 'sheet' ? `docs:sheet-backup:${did}:${row.rkey}`
   : row.kind === 'form' ? `docs:form-backup:${did}:${row.rkey}` : `docs:backup:${did}:${row.rkey}`);
 
@@ -83,6 +88,9 @@ const rowFrom = ({ rkey, value }: StoredRecord): Row => {
     : typeof value.createdAt === 'string' ? value.createdAt : '';
   return { kind: 'document', rkey, title, updatedAt, record: value, folder: docFolder(value), tags: docTags(value) };
 };
+
+// What's known before it's read.
+const sharedRowFrom = (ref: GroupRef): Row => ({ kind: 'document', rkey: ref.rkey, title: ref.name || 'Untitled document', updatedAt: ref.addedAt, record: {}, folder: ref.folder, tags: ref.tags, ref, label: 'Shared' });
 
 const formatUpdated = (iso: string) => {
   const date = new Date(iso);
@@ -329,6 +337,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   // row's latest folder and tags, so quick clicks never undo each other.
   const saveRow = (row: Row) => {
     row.saving = (row.saving || Promise.resolve()).catch(() => {}).then(async () => {
+      if (row.ref) { await fileRef(store, row.rkey, row); return; }
       const patch = { folder: row.folder, tags: row.tags.length ? row.tags : undefined };
       row.record = row.kind === 'sheet' ? await store.patchSheet(row.rkey, patch)
         : row.kind === 'form' ? await store.patchForm(row.rkey, patch) : await store.patchDocument(row.rkey, patch);
@@ -375,6 +384,8 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   };
 
   // --- Rendering ---
+  // Someone else's document can only leave your list.
+  const gives = (row: Row) => (row.ref && row.ref.owner !== store.did ? 'Remove from your list' : 'Delete');
   const docItem = (row: Row, query: SearchQuery, snippet = '') => {
     const item = document.createElement('li');
     item.className = 'doc-list__item';
@@ -394,11 +405,17 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       <span class="doc-list__actions">
         <button type="button" class="doc-list__action" data-move title="Move to folder" aria-label="Move ${esc(row.title)} to a folder" aria-haspopup="dialog"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i></button>
         <button type="button" class="doc-list__action" data-tags title="Tags" aria-label="Tags for ${esc(row.title)}" aria-haspopup="dialog"><i class="fa-solid fa-tag" aria-hidden="true"></i></button>
-        <button type="button" class="doc-list__action" data-rename title="Rename" aria-label="Rename ${esc(row.title)}"><i class="fa-solid fa-i-cursor" aria-hidden="true"></i></button>
+        ${row.ref ? '' : `<button type="button" class="doc-list__action" data-rename title="Rename" aria-label="Rename ${esc(row.title)}"><i class="fa-solid fa-i-cursor" aria-hidden="true"></i></button>`}
         <button type="button" class="doc-list__action" data-copy title="Make a copy" aria-label="Make a copy of ${esc(row.title)}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>
-        <button type="button" class="doc-list__action doc-list__action--danger" data-delete title="Delete" aria-label="Delete ${esc(row.title)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+        <button type="button" class="doc-list__action doc-list__action--danger" data-delete title="${gives(row)}" aria-label="${gives(row)}: ${esc(row.title)}"><i class="fa-solid ${row.ref && row.ref.owner !== store.did ? 'fa-xmark' : 'fa-trash'}" aria-hidden="true"></i></button>
       </span>`;
     const labels = item.querySelector<HTMLElement>('[data-labels]')!;
+    if (row.label) {
+      const shared = document.createElement('span');
+      shared.className = 'doc-list__shared';
+      shared.textContent = row.label;
+      labels.append(shared);
+    }
     // The Documents and Sheets tabs say where each file is; inside a folder that's obvious.
     if (folder && view.tab !== 'folders') {
       const where = document.createElement('span');
@@ -438,7 +455,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         onError: showError,
       });
     });
-    item.querySelector('[data-rename]')!.addEventListener('click', () => void rename(row));
+    item.querySelector('[data-rename]')?.addEventListener('click', () => void rename(row));
     item.querySelector('[data-copy]')!.addEventListener('click', (event) => void makeCopy(row, event.currentTarget as HTMLButtonElement));
     item.querySelector('[data-delete]')!.addEventListener('click', () => void remove(row, item));
     return item;
@@ -756,8 +773,9 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         await store.putForm(rkey, record);
         rows.unshift(formRowFrom({ rkey, value: record }));
       } else {
-        const latest = await store.getDocument(row.rkey) || row.record;
-        const record = copyOfRecord(latest, now);
+        const latest = (row.ref ? await (await import('./groups/listed.ts')).takeCopy(store, row.ref) : await store.getDocument(row.rkey)) || row.record;
+        const { folder, tags } = row;
+        const record = copyOfRecord(row.ref ? { ...latest, folder, ...(tags.length ? { tags } : {}) } : latest, now);
         await store.putDocument(rkey, record);
         rows.unshift(rowFrom({ rkey, value: record }));
       }
@@ -775,13 +793,19 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   };
 
   const remove = async (row: Row, item: HTMLElement) => {
-    const question = row.kind === 'form'
+    if (row.ref && row.ref.owner !== store.did) {
+      if (!await confirmDialog('The document stays as it is for everyone else. You can open it again with its link.', { title: `Remove “${row.title}” from your list?`, confirmLabel: 'Remove' })) return;
+      await store.deleteGroupRef(row.rkey).then(() => { rows = rows.filter((other) => other !== row); render(); }, showError);
+      return;
+    }
+    const question = row.ref ? 'This deletes it, with its version history, for everyone it\'s shared with. This cannot be undone.' : row.kind === 'form'
       ? `${row.record.published ? 'Its link stops working and its responses can no longer be read here. A linked spreadsheet is kept. ' : ''}This cannot be undone.`
       : 'This also deletes its version history. This cannot be undone.';
     if (!await confirmDialog(question, { title: `Delete “${row.title}”?`, confirmLabel: 'Delete', danger: true })) return;
     item.querySelectorAll('button').forEach((button) => { button.disabled = true; });
     try {
-      if (row.kind === 'sheet') await store.deleteSheet(row.rkey);
+      if (row.ref) await (await import('./groups/shareDocument.ts')).deleteSharedDocument(store, row.ref);
+      else if (row.kind === 'sheet') await store.deleteSheet(row.rkey);
       else if (row.kind === 'form') await store.deleteForm(row.rkey);
       else await store.deleteDocument(row.rkey);
       try { localStorage.removeItem(backupKeyOf(store.did, row)); } catch { /* best effort */ }
@@ -822,15 +846,28 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   };
 
   // --- Load ---
+  // Each shared document is in a space of its own, so they come after the rest.
+  const readShared = async (shared: Row[]) => {
+    const { readListed } = await import('./groups/listed.ts');
+    await eachOf(shared, async (row) => {
+      try {
+        const { record, label, imageUrl } = await readListed(store, row.ref!);
+        Object.assign(row, { label, imageUrl });
+        if (record) { const { title, updatedAt } = rowFrom({ rkey: row.rkey, value: record }); Object.assign(row, { record, title, updatedAt }); }
+      } catch { /* its name is still there to open it by */ }
+    });
+    render();
+  };
   const load = async () => {
     try {
       // Spreadsheets, folders and tags are extras: if they can't load, the documents still do.
-      const [docs, sheetRecords, formRecords, folderRecords, tagRecords] = await Promise.all([
+      const [docs, sheetRecords, formRecords, folderRecords, tagRecords, refs] = await Promise.all([
         store.listDocuments(),
         !sheetsOn ? [] : store.listSheets().catch((error) => { notice = `Spreadsheets couldn't load: ${errorMessage(error)}`; return []; }),
         !formsOn ? [] : store.listForms().catch((error) => { notice = `Forms couldn't load: ${errorMessage(error)}`; return []; }),
         store.listFolders().catch((error) => { notice = `Folders couldn't load: ${errorMessage(error)}`; return undefined; }),
         store.listTags().catch((error) => { notice = `Tags couldn't load: ${errorMessage(error)}`; return undefined; }),
+        listRefs(store).catch((error) => { notice = `Documents shared with people couldn't load: ${errorMessage(error)}`; return []; }),
       ]);
       if (folderRecords) {
         folders.clear();
@@ -840,9 +877,11 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         tags.clear();
         for (const tag of tagRecords.map(tagFrom)) tags.set(tag.rkey, tag);
       }
-      rows = [...docs.map(rowFrom), ...sheetRecords.map(sheetRowFrom), ...formRecords.map(formRowFrom)].sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+      const shared = refs.filter((ref) => ref.document).map(sharedRowFrom);
+      rows = [...docs.map(rowFrom), ...sheetRecords.map(sheetRowFrom), ...formRecords.map(formRowFrom), ...shared].sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
       loaded = true;
       render();
+      if (shared.length) void readShared(shared);
     } catch (error) {
       loaded = true;
       render();

@@ -1,0 +1,33 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.drive.groupUpload",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "Holds an image or video just added to a document others are editing too, until the saved document names it.",
+      "key": "tid",
+      "record": {
+        "type": "object",
+        "required": [
+          "file",
+          "blob",
+          "createdAt"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "The record key of the document."
+          },
+          "blob": {
+            "type": "blob"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}

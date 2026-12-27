@@ -1,0 +1,26 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.drive.groupSpace",
+  "defs": {
+    "main": {
+      "type": "space",
+      "key": "tid",
+      "title": "AT Drive: groups",
+      "description": "A group's shared files, on its creator's account. Governed by a memberspace policy: editors read and write, viewers read. Each member writes only to their own repo; the newest copy of a file is the one shown.",
+      "collections": [
+        "cc.coffeencode.drive.group",
+        "cc.coffeencode.drive.groupLock",
+        "cc.coffeencode.drive.groupTombstone",
+        "cc.coffeencode.drive.groupUpload",
+        "cc.coffeencode.docs.document",
+        "cc.coffeencode.docs.version",
+        "cc.coffeencode.docs.sheet",
+        "cc.coffeencode.docs.sheetVersion",
+        "cc.coffeencode.docs.template",
+        "cc.coffeencode.docs.sheetTemplate",
+        "cc.coffeencode.drive.formTemplate",
+        "cc.coffeencode.drive.brandKit"
+      ]
+    }
+  }
+}

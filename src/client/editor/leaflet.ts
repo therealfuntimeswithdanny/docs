@@ -571,3 +571,11 @@ export function leafletBlocksFromDoc(doc: PMNode): LeafletBlockWrapper[] {
 }
 
 export const docTitle = (doc: PMNode) => doc.firstChild?.type.name === 'title' ? doc.firstChild.textContent.trim() : '';
+
+// The document as it's saved.
+export const leafletDocument = (doc: PMNode, author: string): Record<string, unknown> => ({
+  $type: 'pub.leaflet.document',
+  author,
+  title: docTitle(doc) || 'Untitled',
+  pages: [{ $type: 'pub.leaflet.pages.linearDocument', blocks: leafletBlocksFromDoc(doc) }],
+});

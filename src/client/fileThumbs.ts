@@ -8,7 +8,7 @@ import type { TemplateKind } from '../shared/templates.ts';
 // card comes near the screen, and kept until the file changes, so searching and
 // sorting don't draw them again.
 
-type File = { kind: TemplateKind; rkey: string; title: string; updatedAt: string; record: Record<string, unknown> };
+type File = { kind: TemplateKind; rkey: string; title: string; updatedAt: string; record: Record<string, unknown>; imageUrl?: (cid: string) => Promise<string | undefined> };
 
 export function createFileThumbs(store: DocsStore) {
   const drawn = new Map<string, { stamp: string; element: HTMLElement }>();
@@ -22,7 +22,7 @@ export function createFileThumbs(store: DocsStore) {
     }
   }, { rootMargin: '300px' });
 
-  const draw = async (place: HTMLElement, { kind, rkey, title, updatedAt, record }: File) => {
+  const draw = async (place: HTMLElement, { kind, rkey, title, updatedAt, record, imageUrl }: File) => {
     const key = `${kind}:${rkey}`;
     const stamp = `${updatedAt}\n${title}`;
     try {
@@ -30,7 +30,7 @@ export function createFileThumbs(store: DocsStore) {
       // Another card for this file may have drawn it while the code loaded.
       let done = drawn.get(key);
       if (done?.stamp !== stamp) {
-        done = { stamp, element: view.thumb({ title, body: fileBody(kind, record) }, (cid) => store.imageUrl(cid)) };
+        done = { stamp, element: view.thumb({ title, body: fileBody(kind, record) }, imageUrl ?? ((cid) => store.imageUrl(cid))) };
         drawn.set(key, done);
       }
       place.replaceWith(done.element);

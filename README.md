@@ -363,6 +363,106 @@ this, so you only need it to send people through the sign-in page first. Someone
 signed in with `forms` who then opens AT Drive is asked to sign in again with
 the full set.
 
+## Groups
+
+A group is a `cc.coffeencode.drive.groupSpace` memberspace on its creator's
+account (alpha, `groups`). Editors have read and write, viewers read. The
+creator's `cc.coffeencode.drive.group/self` record holds its name and people.
+
+- Everyone writes only to their own repo in the space, so a file can have a
+  copy in several. The newest copy by the creator or an editor is the file.
+  Deleting writes a `groupTombstone`, since nobody can delete from another
+  account. (`src/shared/groups.ts`.)
+- Before someone stops being an editor, the creator's app copies what they
+  saved onto the creator's account, since a host stops listing them.
+- A save is refused if someone else's copy appeared since the file was opened,
+  and is always dated after the copy it replaces.
+- A file moved into a group can't be moved back out yet.
+- Saving copies any image someone else added into your account first.
+- One person edits a file at a time, unless the group has live editing (below):
+  the editor holds a
+  `cc.coffeencode.drive.groupLock`, renewed while open, which lapses after 90
+  seconds if it isn't let go. Others get a read-only view that refreshes.
+- Editors, lock and roles rest on each member's own host and on this app's
+  reading rules; it is not a server that could refuse a late save.
+- A file lives on the account of whoever last saved it. If that account is
+  deleted, the group falls back to an older copy, or loses the file.
+- Deploying: run `npm run publish-lexicons` first, then people sign out and in
+  again for the new permission.
+
+**Not yet tried against real accounts.** Before release, two accounts on
+different hosts should check adding, reading, editing and removing a member.
+
+### One document, shared with people
+
+Someone approved for live editing (below) can share a single document from its
+Share dialog, by handle, as editor or viewer, without making a group. They turn
+it on in Settings (alpha, `sharedEditing`), which shows the switch only to
+people who are approved. The people they add need no approval and no feature
+turned on, and get that document only. (`src/client/groups/shareDocument.ts`.)
+
+- A personal space can't have members, so adding the first person moves the
+  document and its versions into a `groupSpace` of its own, whose `group` record
+  names the `document`. From there it is a group with one file, and everything
+  above holds. The private copy is deleted last, so a failure leaves it as it was.
+- Its address is `/app/shared/{owner}/{key}`. The old one goes there.
+- Each person has a `groupRef` for it in their private space, with the folder and
+  tags they keep it in, so it's listed with their files. The owner's has the
+  document's own record key.
+- A public link keeps working. Only the owner's account can write the public
+  copy, so what others write reaches it while the owner has the document open,
+  or when they next open it.
+- With nobody else added, it doesn't connect to the live server.
+- If a device that had it open since before the move writes to the private copy,
+  that's kept as a document of its own when the owner opens the shared one.
+- Nobody is told they were added: the owner sends them the link.
+
+### Live editing
+
+Several people can edit a document at the same time, in a group or in a document
+shared as above. It runs on a Durable Object, which costs money, so it's only
+for groups and documents whose creator has been approved, up to a number of
+hours a month. Everyone else's groups work as above and show nothing about it.
+Spreadsheets are edited one at a time.
+
+- `/app/live-admin` approves creators by handle, sets the monthly limit and
+  shows what's been used. Only the account in the `LIVE_ADMIN_DID` secret can
+  use it; changes count right away.
+- One `LiveGroup` object per group or shared document (`src/worker/liveGroup.ts`) puts changes in
+  order, passes them on and keeps them until a while after they're saved. It has
+  no timers, so it sleeps between messages with everyone still connected.
+- It can't read them. Changes, cursors and save times are encrypted in the
+  browser (`src/shared/live.ts`) with a key in the group's record, `live.keys`.
+  The creator's app makes the key, and a new one when someone is removed. The
+  object sees account IDs, file IDs, times and sizes.
+- One editor at a time saves, to their own account as in any group, and holds
+  the group lock so nobody edits it the other way. When they leave or go quiet,
+  the server picks another. Before each save the server is asked, so someone
+  who was away can't save over the rest (`src/client/live/session.ts`).
+- An image is uploaded by whoever adds it, and held by a small `groupUpload`
+  record on their account until the document is saved with it.
+- At the limit, or when approval is withdrawn, people get 30 seconds to save,
+  then edit one at a time. Time is estimated a little high from when messages
+  arrive, and added up in D1 every minute.
+- The creator's app tells the server who is in the group, as the server can't
+  read it. Removing someone disconnects them before anything else.
+
+To turn it on, after what Groups needs:
+
+1. `npm run publish-lexicons` (`group`, `groupLock`, `groupRef` and `groupSpace`
+   changed, and `groupUpload` is new).
+2. `npx wrangler d1 migrations apply docs-forms --remote`.
+3. `npx wrangler secret put LIVE_ADMIN_DID`, with your account's DID.
+4. `npm run deploy`. The first deploy has to be this: uploading a version
+   without deploying it can't add a Durable Object, so a preview build of a
+   branch may fail until then.
+5. Sign out and in again for the new permission, then approve yourself at
+   `/app/live-admin`.
+
+Without the secret or the database it's off, and preview deployments don't have
+it. The tests run the real Worker locally (`test/liveWorker.mjs`), in
+`test/live-worker.test.ts` and the `live*` browser tests.
+
 ## Sharing
 
 **Share** (in the editor's top bar, or File → Share) works like Google Docs'
@@ -627,6 +727,13 @@ src/client/        browser app (every page starts in boot.ts)
                    (renders a form to answer), respond.ts (the respondent
                    page), logic.ts and walk.ts (rules and endings), results.ts, linked.ts and sheetLink.ts (the linked
                    sheet)
+  groups/          groups: spaces.ts (a group's records), store.ts, lock.ts,
+                   pages.ts and file.ts (opening a file); shareDocument.ts,
+                   people.ts, peopleList.ts and refs.ts (sharing one document
+                   with people, and your list of them)
+  live/            editing together: open.ts, session.ts (the connection and
+                   who saves), doc.ts (merging changes), presence.ts,
+                   follow.ts (viewers), admin.ts
   auth.ts          atproto OAuth in the browser
 src/worker/        Cloudflare Worker (Hono); share.ts writes link previews,
                    range.ts sends the site's videos in parts

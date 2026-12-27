@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 const AT_ONCE = 3;
 const all = (await readdir(import.meta.dirname))
-  .filter((file) => file.endsWith('.mjs') && !['index.mjs', 'harness.mjs'].includes(file))
+  .filter((file) => file.endsWith('.mjs') && !['index.mjs', 'harness.mjs'].includes(file) && !file.endsWith('-setup.mjs'))
   .map((file) => file.slice(0, -4));
 const asked = process.argv.slice(2);
 const unknown = asked.filter((name) => !all.includes(name));

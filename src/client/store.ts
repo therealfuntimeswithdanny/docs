@@ -8,6 +8,7 @@ import * as docsSpace from './lexicons/cc/coffeencode/docs/space.ts';
 import { FormSpaces } from './forms/spaces.ts';
 import { eraseLog } from './forms/formLogClient.ts';
 import { cdnBlobUrl, isPublicBlob } from '../shared/cdn.ts';
+import { GROUP_REF_COLLECTION } from '../shared/groups.ts';
 import { previewImagePath, SHARE_COLLECTION } from '../shared/share.ts';
 import { SHEET_SHARE_COLLECTION, sheetPreviewImagePath } from '../shared/sheetShare.ts';
 import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, type TemplateKind, templatePreviewImagePath, type TemplateShareKind } from '../shared/templates.ts';
@@ -86,13 +87,13 @@ export class DocsStore {
   private readonly repoCall: RepoCall;
   private readonly dictionary: RepoDictionary;
   private spacePromise: Promise<SpaceClient<typeof docsSpace.main>> | undefined;
-  private blobUrls = new Map<string, Promise<string | undefined>>();
+  protected blobUrls = new Map<string, Promise<string | undefined>>();
   private publicBlobs = new Map<string, Promise<boolean>>();
 
   // The sign-in session, for calls outside the space (comments).
   get oauthSession(): OAuthSession { return this.session; }
 
-  constructor(private readonly session: OAuthSession) {
+  constructor(protected readonly session: OAuthSession) {
     this.did = session.did;
     this.client = new Client(session);
     this.repoCall = repoCaller(session);
@@ -120,7 +121,7 @@ export class DocsStore {
     });
   }
 
-  private async list(collection: string, cursor?: string, limit = 100): Promise<ListPage> {
+  protected async list(collection: string, cursor?: string, limit = 100): Promise<ListPage> {
     const space = await this.space();
     try {
       const response = await space.listRecords({ collection, limit, ...(cursor ? { cursor } : {}) } as Parameters<typeof space.listRecords>[0]);
@@ -137,7 +138,7 @@ export class DocsStore {
     } catch (error) { throw wrap(error); }
   }
 
-  private async listAll(collection: string): Promise<StoredRecord[]> {
+  protected async listAll(collection: string): Promise<StoredRecord[]> {
     const all: StoredRecord[] = [];
     const seen = new Set<string>();
     let cursor: string | undefined;
@@ -151,7 +152,7 @@ export class DocsStore {
     return all;
   }
 
-  private async get(collection: string, rkey: string): Promise<Record<string, unknown> | undefined> {
+  protected async get(collection: string, rkey: string): Promise<Record<string, unknown> | undefined> {
     const space = await this.space();
     try {
       const response = await space.getRecord(collection as `${string}.${string}.${string}`, rkey);
@@ -163,14 +164,14 @@ export class DocsStore {
     }
   }
 
-  private async put(record: AnyRecord, rkey: string) {
+  protected async put(record: AnyRecord, rkey: string) {
     const space = await this.space();
     try {
       await space.putRecord(record as Parameters<typeof space.putRecord>[0], rkey);
     } catch (error) { throw wrap(error); }
   }
 
-  private async remove(collection: string, rkey: string) {
+  protected async remove(collection: string, rkey: string) {
     const space = await this.space();
     try {
       await space.deleteRecord(collection as `${string}.${string}.${string}`, rkey);
@@ -197,10 +198,16 @@ export class DocsStore {
 
   private async deleteVersions(document: string) {
     try {
-      for (const version of await this.listAllVersions()) {
-        if (version.value.document === document) await this.remove(VERSION_COLLECTION, version.rkey);
-      }
+      const own = (await this.listAllVersions()).filter((version) => version.value.document === document);
+      await eachOf(own, (version) => this.remove(VERSION_COLLECTION, version.rkey));
     } catch { /* orphaned versions are harmless */ }
+  }
+
+  // Once a document has moved into a space of its own (groups/shareDocument.ts).
+  // Unlike deleting it, its public copy stays.
+  async removeMovedDocument(rkey: string) {
+    await this.remove(DOCUMENT_COLLECTION, rkey);
+    await this.deleteVersions(rkey);
   }
 
   // Change some fields of a saved document (its folder or tags) without
@@ -310,6 +317,14 @@ export class DocsStore {
     return this.put({ ...record, $type: TAG_COLLECTION }, rkey);
   }
   deleteTag(rkey: string) { return this.remove(TAG_COLLECTION, rkey); }
+
+  // --- Groups you belong to (shared/groups.ts) ---
+  listGroupRefs() { return this.listAll(GROUP_REF_COLLECTION); }
+  getGroupRef(rkey: string) { return this.get(GROUP_REF_COLLECTION, rkey); }
+  putGroupRef(rkey: string, record: Record<string, unknown>) {
+    return this.put({ ...record, $type: GROUP_REF_COLLECTION }, rkey);
+  }
+  deleteGroupRef(rkey: string) { return this.remove(GROUP_REF_COLLECTION, rkey); }
 
   // --- Settings ---
   getSettings() { return this.get(SETTINGS_COLLECTION, 'self'); }
@@ -435,6 +450,19 @@ export class DocsStore {
   async imageUrl(cid: string): Promise<string | undefined> {
     return (await this.isPublicBlob(cid)) ? cdnBlobUrl(this.did, cid) : this.blobUrl(cid);
   }
+}
+
+// A few at a time, stopping at the first that fails.
+export async function eachOf<T>(items: T[], work: (item: T) => Promise<unknown>, atOnce = 4): Promise<void> {
+  let next = 0;
+  let failed = false;
+  await Promise.all(Array.from({ length: atOnce }, async () => {
+    while (next < items.length && !failed) {
+      const item = items[next];
+      next += 1;
+      try { await work(item); } catch (error) { failed = true; throw error; }
+    }
+  }));
 }
 
 export type ShareKind = 'document' | 'sheet' | TemplateShareKind;

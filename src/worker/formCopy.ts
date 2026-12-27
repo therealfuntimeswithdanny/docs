@@ -1,0 +1,137 @@
+// Emails someone a copy of the response they just sent to a form, from
+// forms-response-copy@. Nothing is stored: the answers pass through to
+// Cloudflare's email service.
+//
+// The server can't read the response (it's in the sender's private space) or
+// check that the address is theirs: both come from the browser. So the sender
+// is known by a token their account's host signs, the email is plain text in a
+// fixed layout with a link this server builds, and the daily limits are strict.
+// Off where there's no email binding (preview deployments).
+
+import { Hono, type Context } from 'hono';
+import config from '../../app.config.json' with { type: 'json' };
+import { COPIES_PER_ADDRESS, COPIES_PER_SENDER, COPY_FROM, COPY_PATH, COPY_SEND, type CopyRequest } from '../shared/formCopy.ts';
+import { logAudience } from '../shared/formLog.ts';
+import { caller } from './formLog.ts';
+
+export type FormCopyEnv = { EMAIL?: SendEmail; MAIL_LIMIT?: DurableObjectNamespace };
+
+const MAX_BODY = 500_000;
+// The longest answer a form takes (MAX_ANSWER_LENGTH in the client).
+const MAX_ANSWER = 20_000;
+const DID = /^did:(plc:[a-z2-7]{24}|web:[a-zA-Z0-9.-]{1,253})$/;
+const KEY = /^[a-zA-Z0-9._~-]{1,512}$/;
+// One plain address: nothing that could add a second one, or a header.
+const ADDRESS = /^[^\s@<>(),;:"\\[\]]{1,64}@[a-zA-Z0-9-]{1,63}(\.[a-zA-Z0-9-]{1,63})+$/;
+
+const clean = (value: unknown, max: number) => (typeof value === 'string' ? value : '')
+  .replace(/[\u0000-\u0008\u000b-\u001f\u007f\u2028\u2029‪-‮⁦-⁩]/g, '')
+  .slice(0, max)
+  .trim();
+// Said when text doesn't fit, so a copy never passes for whole when it isn't.
+const whole = (value: unknown, max: number) => {
+  const all = clean(value, Infinity);
+  return all.length > max ? `${all.slice(0, max)}… (cut short)` : all;
+};
+const line = (value: unknown, max: number) => clean(value, max).replace(/\s+/g, ' ');
+const list = (value: unknown, max: number) => (Array.isArray(value) ? value.slice(0, max) : []) as Array<Record<string, unknown> | null>;
+// Indented, so an answer can't pass itself off as part of the email.
+const indent = (value: string) => value.split('\n').map((part) => `    ${part}`).join('\n');
+
+export function copyRequest(body: unknown): CopyRequest | undefined {
+  const raw = body && typeof body === 'object' ? body as Record<string, unknown> : {};
+  const to = typeof raw.to === 'string' && raw.to.length <= 254 && ADDRESS.test(raw.to) ? raw.to : '';
+  if (!to) return undefined;
+  return {
+    to,
+    title: line(raw.title, 200) || 'Untitled form',
+    heading: line(raw.heading, 200),
+    message: clean(raw.message, 5000),
+    scores: list(raw.scores, 20).map((score) => ({ name: line(score?.name, 100), text: line(score?.text, 100) })),
+    answers: list(raw.answers, 300).map((item) => ({ question: line(item?.question, 500), answer: whole(item?.answer, MAX_ANSWER) })),
+  };
+}
+
+export function copyEmail(copy: CopyRequest, link: string, sender: string) {
+  const parts = [
+    `Your response to “${copy.title}”`,
+    [copy.heading, copy.message].filter(Boolean).join('\n'),
+    copy.scores.map(({ name, text }) => `${name}: ${text}`).join('\n'),
+    copy.answers.map(({ question, answer }) => `${question}\n${indent(answer || 'No answer')}`).join('\n\n'),
+    `The form: ${link}`,
+    `Sent by AT Forms because someone signed in as ${sender} asked for a copy. If that wasn't you, you can ignore this email.`,
+  ];
+  return {
+    to: copy.to,
+    from: { email: COPY_FROM, name: 'AT Forms' },
+    subject: `Your response to “${copy.title}”`,
+    text: parts.filter(Boolean).join('\n\n'),
+  };
+}
+
+const hash = async (value: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))]
+  .map((byte) => byte.toString(16).padStart(2, '0')).join('');
+
+// The day's counts, all in one object so that requests sent at once can't each
+// read the count from before the others.
+export class MailLimit {
+  private state: DurableObjectState;
+  constructor(state: DurableObjectState) { this.state = state; }
+
+  async fetch(request: Request) {
+    const { sender, address } = await request.json() as { sender: string; address: string };
+    const { storage } = this.state;
+    const today = new Date().toISOString().slice(0, 10);
+    if (await storage.get('day') !== today) {
+      await storage.deleteAll();
+      await storage.put('day', today);
+    }
+    const bySender = (await storage.get<number>(`s:${sender}`)) ?? 0;
+    const byAddress = (await storage.get<number>(`a:${address}`)) ?? 0;
+    if (bySender >= COPIES_PER_SENDER || byAddress >= COPIES_PER_ADDRESS) return new Response(null, { status: 429 });
+    // Gone when the day is over, whether or not anyone asks again.
+    await storage.setAlarm(Date.parse(`${today}T00:00:00Z`) + 86_400_000);
+    await storage.put({ [`s:${sender}`]: bySender + 1, [`a:${address}`]: byAddress + 1 });
+    return new Response(null, { status: 204 });
+  }
+
+  async alarm() {
+    await this.state.storage.deleteAll();
+  }
+}
+
+export const formCopy = new Hono<{ Bindings: FormCopyEnv }>();
+
+const ready = (c: Context<{ Bindings: FormCopyEnv }>) => Boolean(c.env.EMAIL && c.env.MAIL_LIMIT);
+
+formCopy.use(`${COPY_PATH}/*`, async (c, next) => {
+  c.header('Cache-Control', 'no-store');
+  return next();
+});
+
+formCopy.get(COPY_PATH, (c) => c.json({ available: ready(c) }, 200, { 'Cache-Control': 'no-store' }));
+
+formCopy.post(`${COPY_PATH}/:owner/:form`, async (c) => {
+  if (!ready(c)) return c.json({ error: 'NotConfigured' }, 503);
+  const { owner, form } = c.req.param();
+  const sender = await caller(c.req.header('Authorization'), COPY_SEND, logAudience(config.origin));
+  if (!sender) return c.json({ error: 'Unauthorized' }, 401);
+  if (!DID.test(owner) || !KEY.test(form)) return c.json({ error: 'InvalidRequest' }, 400);
+  if (Number(c.req.header('Content-Length') || 0) > MAX_BODY) return c.json({ error: 'TooLarge' }, 413);
+  const text = await c.req.text();
+  if (text.length > MAX_BODY) return c.json({ error: 'TooLarge' }, 413);
+  let copy: CopyRequest | undefined;
+  try { copy = copyRequest(JSON.parse(text)); } catch { /* not JSON */ }
+  if (!copy) return c.json({ error: 'InvalidRequest' }, 400);
+  const limit = c.env.MAIL_LIMIT!.get(c.env.MAIL_LIMIT!.idFromName('copies'));
+  const allowed = await limit.fetch('https://limit/', { method: 'POST', body: JSON.stringify({ sender, address: await hash(copy.to.toLowerCase()) }) });
+  if (!allowed.ok) return c.json({ error: 'TooMany' }, 429);
+  try {
+    await c.env.EMAIL!.send(copyEmail(copy, `${config.origin}/app/forms/${owner}/${form}`, sender));
+  } catch (error) {
+    // The code only: the message can name the address.
+    console.error('form copy not sent', (error as { code?: string }).code);
+    return c.json({ error: 'NotSent' }, 502);
+  }
+  return c.json({ ok: true });
+});

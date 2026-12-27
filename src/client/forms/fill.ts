@@ -20,7 +20,7 @@ import { itemName, nextFrom, outcomeOf, pageName, planOf, scoreName, scoreText, 
 
 export type PendingFile = File | AnswerFile;
 // Only what's on the path the person ended up taking.
-export type FillResult = { answers: Map<string, Answer>; files: Map<string, PendingFile[]>; ending: Ending; outcome?: Outcome; linkValues: LinkValue[] };
+export type FillResult = { answers: Map<string, Answer>; files: Map<string, PendingFile[]>; ending: Ending; outcome?: Outcome; linkValues: LinkValue[]; sendCopy?: boolean };
 
 export type FillOptions = {
   title: string;
@@ -34,6 +34,9 @@ export type FillOptions = {
   // Shown above the form (who's answering, or a preview notice).
   banner?: HTMLElement;
   submitLabel?: string;
+  // Offers a copy by email beside Submit: to `email`, or, when the sign-in
+  // can't say what it is, with a button to sign in again.
+  copy?: { email?: string; checked?: boolean; signIn?: () => void };
   // Said on an ending that turns people away, after their answers not being sent.
   unsavedNote?: string;
   // Told when such an ending is shown.
@@ -367,6 +370,8 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     const sends = next.to === undefined && !keptUnsaved(settings, at.ending);
     form.querySelector('[data-fill-next]')!.textContent = sends ? options.submitLabel || settings?.submitLabel || 'Submit' : 'Next';
     form.querySelector<HTMLElement>('[data-fill-links]')!.hidden = !links.size || !sends;
+    const copyBox = form.querySelector<HTMLElement>('[data-fill-copy]');
+    if (copyBox) copyBox.hidden = !sends;
     const why = form.querySelector<HTMLElement>('[data-fill-why]');
     if (!why) return;
     const lead = next.to !== undefined ? pageName(pages[next.to]) : targetText(plan, { ending: at.ending.id });
@@ -391,6 +396,9 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
   // Said by Submit: these came with the link, and they're sent too.
   const showLinks = () => { form.querySelector('[data-fill-links]')!.textContent = `Also sent: ${[...links].map(([name, value]) => `${name}: ${value}`).join(', ')}`; };
 
+  // Kept while they go back and forth between pages.
+  let wantsCopy = Boolean(options.copy?.checked);
+
   const render = (onward = false) => {
     const current = pages[page];
     form.replaceChildren();
@@ -411,6 +419,21 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     const nav = document.createElement('div');
     nav.className = 'form-fill__nav';
     const position = at.path.indexOf(page);
+    if (options.copy) {
+      const box = document.createElement('div');
+      box.className = 'form-fill__copy';
+      box.dataset.fillCopy = '';
+      if (options.copy.email) {
+        box.innerHTML = `<label><input type="checkbox"> <span>Send a copy of my responses to my email <small>${esc(options.copy.email)}</small></span></label>`;
+        const input = box.querySelector('input')!;
+        input.checked = wantsCopy;
+        input.addEventListener('change', () => { wantsCopy = input.checked; });
+      } else {
+        box.innerHTML = '<button type="button" class="form-link-button">Sign in again to email yourself a copy</button>';
+        box.querySelector('button')!.addEventListener('click', () => options.copy!.signIn?.());
+      }
+      form.append(box);
+    }
     nav.innerHTML = `
       ${position > 0 ? '<button type="button" class="button" data-fill-back>Back</button>' : ''}
       <button type="submit" class="button button--primary" data-fill-next></button>
@@ -514,7 +537,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     const only = <T>(all: Map<string, T>) => new Map([...all].filter(([id]) => seen.has(id)));
     const result: FillResult = {
       answers: only(answers), files: only(files), ending: at.ending,
-      ...(reacts ? { outcome: outcomeOf(plan, at) } : {}), linkValues: [...links].map(([name, value]) => ({ name, value })),
+      ...(reacts ? { outcome: outcomeOf(plan, at) } : {}), ...(wantsCopy && options.copy?.email ? { sendCopy: true } : {}), linkValues: [...links].map(([name, value]) => ({ name, value })),
     };
     const unsaved = keptUnsaved(settings, at.ending);
     if (options.tryOut || unsaved || !options.onSubmit) {

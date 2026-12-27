@@ -94,7 +94,7 @@ const putWithBlobs = (records, k, record) => {
 const QUESTIONS = 'cc.coffeencode.drive.formQuestions';
 const formOf = (space) => String(space ?? '').split('/').pop();
 const spaceOwner = (space) => String(space ?? '').split('/')[1];
-export const db = { blobs: undefined, space: new Map(), questions: new Map(), repo: new Map(), fail: new Set(), uploads: 0, log: [], sent: [], blobGone: false };
+export const db = { blobs: undefined, space: new Map(), questions: new Map(), repo: new Map(), fail: new Set(), uploads: 0, log: [], sent: [], blobGone: false, mail: false, email: undefined, mails: [] };
 const key = (did, c, r) => `${did}|${c}|${r}`;
 export const priv = (did, c) => [...db.space].filter(([k]) => k.startsWith(`${did}|${c}|`)).map(([k, v]) => ({ rkey: k.split('|')[2], value: v }));
 export const pub = (did, c) => [...db.repo].filter(([k]) => k.startsWith(`${did}|${c}|`)).map(([k, v]) => ({ rkey: k.split('|')[2], value: v }));
@@ -108,6 +108,9 @@ const xrpc = (as, nsid, q, body, raw, type) => {
     // Not signed: the pretend log below takes its word for who is asking.
     case 'com.atproto.server.getServiceAuth':
       return [200, { token: `${as}|${q.get('lxm')}` }];
+    // db.email: the address, where the sign-in was allowed to read it.
+    case 'com.atproto.server.getSession':
+      return [200, { did: as, ...(db.email ? { email: db.email, emailConfirmed: true } : {}) }];
     case 'com.atproto.space.listSpaces':
       return [200, { spaces: [{ space: `at:space/${as}/cc.coffeencode.docs.space/self` }] }];
     // A form's own spaces. Everyone's records are kept together here, whatever
@@ -243,6 +246,14 @@ const server = createServer(async (req, res) => {
     }
     if (who !== owner) return json(401, {});
     return json(200, { entries: db.sent.filter((e) => e.owner === owner && e.form === form && e.id > Number(url.searchParams.get('after') || 0)) });
+  }
+  // The Worker's emailed copies, in db.mails. Off unless db.mail is set.
+  if (url.pathname.startsWith('/api/form-copy')) {
+    const post = req.method === 'POST';
+    res.writeHead(post && db.fail.has('mail') ? 502 : 200, { 'content-type': 'application/json' });
+    if (post && !db.fail.has('mail')) db.mails.push({ path: url.pathname, ...JSON.parse(raw.toString()) });
+    res.end(JSON.stringify(post ? {} : { available: db.mail }));
+    return;
   }
   const page = pageFor(decodeURIComponent(url.pathname));
   const file = page ? pageAsset(page) + '.html' : url.pathname.replace('/assets/harper_', '/harper_');

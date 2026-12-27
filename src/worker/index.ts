@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
 import { clientMetadata } from '../shared/metadata.ts';
 import { auth } from './auth/index.ts';
+import { formCopy, type FormCopyEnv } from './formCopy.ts';
 import { formLog, type FormLogEnv } from './formLog.ts';
 import type { AuthEnv } from './auth/util.ts';
 import { withRanges } from './range.ts';
@@ -16,10 +17,11 @@ import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, templateRoute } from '../shared/temp
 // live in each person's own PDS; the one thing kept here from them is a copy of
 // responses to forms that hide their scores (see formLog.ts). It also
 // creates accounts and remembers Google and GitHub links (see auth/).
+// It emails people copies of their form responses when they ask (formCopy.ts).
 // Shared documents and published templates are public records it reads to write link previews, and
 // their preview images are kept in R2 (see share.ts).
 
-type Env = ShareEnv & AuthEnv & FormLogEnv;
+type Env = ShareEnv & AuthEnv & FormLogEnv & FormCopyEnv;
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -61,6 +63,7 @@ app.get('/healthz', (c) => c.text('ok'));
 
 app.route('/', auth);
 app.route('/', formLog);
+app.route('/', formCopy);
 
 app.get('/og/:did/:file', (c) => {
   const did = c.req.param('did');
@@ -130,3 +133,5 @@ app.all('*', async (c) => {
 });
 
 export default app;
+
+export { MailLimit } from './formCopy.ts';

@@ -1,11 +1,12 @@
 import { alertDialog, confirmDialog } from '../dialog.ts';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
-import { loadProfile, signOut } from '../auth.ts';
-import { RESPONDENT_SCOPE } from '../config.ts';
+import { hasDriveAccess, loadProfile, signIn, signOut } from '../auth.ts';
+import { OAUTH_SCOPE, RESPONDENT_SCOPE } from '../config.ts';
 import { wireLogin } from '../login.ts';
 import { pageTemplate, pageText } from '../pageText.ts';
 import { createTid, errorMessage } from '../store.ts';
 import { type Answered, endingBody, endingHeading, hasExtras } from './endingView.ts';
+import { copyContent, copyOffer, type CopyOffer, sendCopy } from './formCopyClient.ts';
 import { clearDraft, draftKey, readDraft, saveDraft, sweepDrafts } from './draft.ts';
 import { mountFill, paragraphs, type FillResult } from './fill.ts';
 import { logAvailable, logResponse, logToken, serverNow } from './formLogClient.ts';
@@ -113,6 +114,18 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   let form = formFrom(questions);
   let { title, description, items, settings } = form;
   const use = (next: typeof form) => { form = next; ({ title, description, items, settings } = next); };
+  // Asked once: who a copy would go to.
+  const offer: CopyOffer = settings.emailCopy ? await copyOffer(session) : undefined;
+  // To approve reading their address, asking for no more than they had.
+  const allowEmail = async () => {
+    try {
+      flushDraft();
+      unsent = false;
+      await signIn(session.did, window.location.pathname + window.location.search, await hasDriveAccess(session) ? OAUTH_SCOPE : RESPONDENT_SCOPE);
+    } catch (error) {
+      await alertDialog(errorMessage(error), { title: 'Couldn’t sign in again' });
+    }
+  };
   const imageUrl = (blob: unknown) => spaces.imageUrl(did, rkey, blob);
   const spelling = answerSpelling(session, { title, description, items });
   // This page is only the form, so all of it takes the form's look.
@@ -229,7 +242,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   // The form itself, filled in with `existing` when editing a response. Answers
   // typed before and not sent come back over it. `carry` keeps what's on the
   // page when the form has to be shown again.
-  const showForm = (existing?: FormResponse, carry?: { answers: Map<string, Answer>; note: string }) => {
+  const showForm = (existing?: FormResponse, carry?: { answers: Map<string, Answer>; note: string; sendCopy?: boolean }) => {
     flushDraft();
     main.replaceChildren();
     const box = document.createElement('div');
@@ -258,6 +271,9 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
       },
       linkValues: linkValuesFor(existing),
       banner: banner(profile),
+      copy: offer && settings.emailCopy
+        ? { ...('email' in offer ? { email: offer.email } : {}), checked: carry?.sendCopy, signIn: () => void allowEmail() }
+        : undefined,
       submitLabel: existing ? pageText('save-changes') : settings.submitLabel || pageText('submit'),
       unsavedNote: existing ? pageText('unsaved-earlier') : undefined,
       // An ending that turns people away: there's nothing left to lose.
@@ -279,7 +295,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
           use(latest);
           const given = new Map(result.answers);
           for (const [id, list] of result.files) given.set(id, { question: id, files: list.map((f) => (f instanceof File ? { file: f, name: f.name } : f)) });
-          showForm(existing, { answers: given, note: pageText('changed-note') });
+          showForm(existing, { answers: given, note: pageText('changed-note'), sendCopy: result.sendCopy });
           return;
         }
         // Hiding scores may have been switched on since the page opened: they
@@ -289,7 +305,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
         if (!toldAlready && hidesScores(settings)) {
           const given = new Map(result.answers);
           for (const [id, list] of result.files) given.set(id, { question: id, files: list.map((f) => (f instanceof File ? { file: f, name: f.name } : f)) });
-          showForm(existing, { answers: given, note: pageText('changed-note') });
+          showForm(existing, { answers: given, note: pageText('changed-note'), sendCopy: result.sendCopy });
           return;
         }
         if (keeping && hidesScores(settings)) await logToken(session, LOG_SEND);
@@ -322,7 +338,19 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
         const saved: FormResponse = { did: session.did, rkey: responseRkey, key: '', createdAt: existing?.createdAt || now, updatedAt: now, answers, record: stored, ...extra };
         own = [saved, ...own.filter((r) => r.rkey !== responseRkey)];
         dropDraft(existing);
-        showDone(saved, result.ending);
+        // After it's safely sent: a copy that fails doesn't undo that.
+        let copied: string | undefined;
+        if (result.sendCopy && allowed.emailCopy && offer && 'email' in offer) {
+          try {
+            await sendCopy(session, did, rkey, offer.email, copyContent({
+              title, items, answers, seen: result.outcome?.seen, scores: result.outcome?.scores, ending: shownEnding(result.ending), settings,
+            }));
+            copied = pageText('copy-sent', { email: offer.email });
+          } catch (error) {
+            copied = pageText('copy-failed', { reason: errorMessage(error) });
+          }
+        }
+        showDone(saved, result.ending, copied);
         if (shownEnding(result.ending).confetti) celebrate(settings.look);
       },
     });
@@ -379,13 +407,13 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     },
   });
 
-  const showDone = (response: FormResponse, reached: Ending) => {
+  const showDone = (response: FormResponse, reached: Ending, copied?: string) => {
     const ending = shownEnding(reached);
     const actions: Array<{ label: string; primary?: boolean; run: () => void | Promise<void> }> = [];
     if (settings.allowEdit && isOpen(settings)) actions.push({ label: pageText('edit-action'), run: () => showForm(response) });
     if (!settings.limitOne && isOpen(settings)) actions.push({ label: pageText('another-action'), primary: true, run: () => showForm() });
     actions.push(deleteAction(response));
-    messageCard(endingHeading(ending), [endingBody(ending, imageUrl, answered(response))], actions);
+    messageCard(endingHeading(ending), [endingBody(ending, imageUrl, answered(response))], actions, copied ? [notice(copied)] : []);
   };
 
   // One response each: offer to edit it, if the owner allows that.

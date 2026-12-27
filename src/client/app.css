@@ -1525,6 +1525,9 @@ body.has-look::before, body.has-look::after, .form-panel.has-watermark::after, .
 .form-why--links p { margin: 0 0 8px; }
 .form-why--links label, .form-send__values label { align-items: baseline; display: grid; gap: 10px; grid-template-columns: minmax(60px, auto) minmax(0, 1fr); }
 .form-fill__links { color: var(--muted); flex-basis: 100%; font-size: 13px; margin: 0; overflow-wrap: anywhere; }
+.form-fill__copy { font-size: 14px; margin: 0 0 12px; overflow-wrap: anywhere; }
+.form-fill__copy label { align-items: baseline; cursor: pointer; display: flex; gap: 8px; }
+.form-fill__copy small { color: var(--muted); display: block; }
 .form-score { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; margin: 0; }
 .form-score__name { font-weight: 600; }
 .form-score__value { font: 600 calc(22px * var(--form-scale, 1)) var(--heading-font); margin: 0; overflow-wrap: anywhere; }

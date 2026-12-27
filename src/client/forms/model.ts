@@ -68,6 +68,9 @@ export type FormSettings = {
   hideScores?: boolean;
   // Set once scores have been hidden, so deleting the form erases its copies.
   hadLog?: boolean;
+  // Whether people can have a copy of their response emailed to them. Unset
+  // until the owner has the feature on and opens the form.
+  emailCopy?: boolean;
   // When the owner switched accepting off (an ISO time).
   closedAt?: string;
 };
@@ -220,6 +223,7 @@ export function settingsFrom(value: unknown): FormSettings {
   if (submitLabel) optional.submitLabel = submitLabel;
   if (thanksHeading) optional.thanksHeading = thanksHeading;
   for (const key of ['progressBar', 'numbers', 'celebrate', 'hideScores', 'hadLog'] as const) if (raw[key] === true) optional[key] = true;
+  if (typeof raw.emailCopy === 'boolean') optional.emailCopy = raw.emailCopy;
   const look = lookFrom(raw.look);
   if (look) optional.look = look;
   const logic = logicFrom(raw.logic);

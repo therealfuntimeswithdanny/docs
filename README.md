@@ -527,6 +527,26 @@ can't be checked. The two `rpc:` permissions this needs are part of signing in,
 so anyone signed in from before has to sign in again to answer, or check, a form
 that hides scores.
 
+## Email copies
+
+A form can offer **Send a copy of my responses to my email** beside Submit, in
+beta: turn on **Email copies in AT Forms** in Settings, then open the form once
+(each form also has its own switch). The copy comes from
+`forms-response-copy@docs.coffeencode.cc`, through a Cloudflare `send_email`
+binding (`src/worker/formCopy.ts`), with the answers, the ending as the
+respondent saw it and a link to the form. Uploaded files are listed by name.
+
+The address is the respondent's account email, which needs the `account:email`
+permission, so anyone signed in from before has to sign in again. The server
+can't check the address, because it comes from the browser: someone with a
+script and any account could have it sent to another address. Each account gets
+10 copies a day and each address 5, counted in a Durable Object.
+
+To send, `docs.coffeencode.cc` has to be set up for Cloudflare Email Sending,
+and the account needs Workers Paid. Without the `EMAIL` and `MAIL_LIMIT`
+bindings (preview deployments) the box doesn't appear. `npm run dev` doesn't
+send: Wrangler prints the message instead.
+
 ## Development
 
 You need Node 24 or later.

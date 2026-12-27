@@ -51,6 +51,22 @@ id = "1f5d662df18341c4839265d22dc46e47"
 # database_id = ""
 # migrations_dir = "migrations"
 
+# Emailed copies of form responses (src/worker/formCopy.ts). The domain must be
+# set up for Email Sending, and sending to any address needs Workers Paid.
+# Previews have neither binding, so they don't offer copies.
+[[send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["forms-response-copy@docs.coffeencode.cc"]
+
+# Counts the day's copies, for the limits.
+[[durable_objects.bindings]]
+name = "MAIL_LIMIT"
+class_name = "MailLimit"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MailLimit"]
+
 [previews.browser]
 binding = "BROWSER"
 

@@ -8,7 +8,6 @@ import { createTid, DOCUMENT_COLLECTION, errorMessage, SHEET_COLLECTION } from '
 import { canEdit, type Group, GROUP_FILE_ROUTE, type GroupRef, GROUPS_PATH, groupPath, type MyRole, roleOf, SHARED_DOCUMENT_ROUTE, sharedDocumentPath } from '../../shared/groups.ts';
 import { APP_PATH } from '../routes.ts';
 import { toast } from '../dialog.ts';
-import { liveApproved } from '../live/api.ts';
 import type { Together } from '../live/open.ts';
 import type { Refused } from '../live/session.ts';
 import type { Hold, SharedDocument } from './chrome.ts';
@@ -17,7 +16,7 @@ import { EditLock } from './lock.ts';
 import { peopleIn } from './people.ts';
 import { peopleDialog, type PeopleList } from './peopleList.ts';
 import { forgetRef, remember } from './refs.ts';
-import { clearLeftover, deleteSharedDocument } from './shareDocument.ts';
+import { clearLeftover, deleteSharedDocument, maySharePeople } from './shareDocument.ts';
 import { GroupSpace, wrapGroup } from './spaces.ts';
 import { GroupStore } from './store.ts';
 import { button, el, type GroupPageOptions, icon } from './ui.ts';
@@ -187,7 +186,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
   root.replaceChildren(el('main', { class: 'group-file' },
     el('p', {}, el('a', { href: back }, icon('fa-arrow-left'), backLabel)),
     el('div', { class: 'group-file__banner', role: 'status' }, icon('fa-eye'), note, action,
-      ...(mine ? [button('Share', () => peopleDialog(titled, peopleHere(undefined, false), () => liveApproved(store.oauthSession)))] : [])),
+      ...(mine ? [button('Share', () => peopleDialog(titled, peopleHere(undefined, false), () => maySharePeople(store.oauthSession)))] : [])),
     title, content,
   ));
 

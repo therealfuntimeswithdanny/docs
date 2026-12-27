@@ -10,10 +10,12 @@
 // and opening a shared link work for everyone, whatever the owner has chosen.
 
 export type Stage = 'off' | 'alpha' | 'beta' | 'on';
-export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'icons' | 'groups';
+export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'icons' | 'groups' | 'sharedEditing';
 export type Theme = 'system' | 'light' | 'dark';
 
-export type Feature = { id: FeatureId; name: string; icon: string; description: string };
+// `approval`: only for people who have live editing (/app/live-admin). Settings
+// doesn't show it to anyone else.
+export type Feature = { id: FeatureId; name: string; icon: string; description: string; approval?: true };
 
 // In the order Settings lists them.
 export const FEATURES: Feature[] = [
@@ -76,6 +78,13 @@ export const FEATURES: Feature[] = [
     name: 'Groups',
     icon: 'fa-solid fa-users',
     description: 'Work on documents and spreadsheets with other people, and share templates and brand kits. You add people by their handle.',
+  },
+  {
+    id: 'sharedEditing',
+    name: 'Shared editing in AT Docs',
+    icon: 'fa-solid fa-user-group',
+    description: 'Share a document with a friend by their handle, without making a group, and write in it at the same time. They can open only that document, and don\'t need to turn anything on.',
+    approval: true,
   },
 ];
 

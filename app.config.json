@@ -14,7 +14,8 @@
     "formLogic": "alpha",
     "hiddenScores": "beta",
     "icons": "beta",
-    "groups": "alpha"
+    "groups": "alpha",
+    "sharedEditing": "alpha"
   },
   "fontAwesome": {
     "kit": "https://kit.fontawesome.com/8f1701cd51.js",

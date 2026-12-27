@@ -1,4 +1,7 @@
 import { type GroupRef, type Role, sharedDocumentPath } from '../../shared/groups.ts';
+import type { OAuthSession } from '@atproto/oauth-client-browser';
+import { featureOn } from '../features.ts';
+import { liveApproved } from '../live/api.ts';
 import { forgetLive, prepareLive } from '../live/manage.ts';
 import { type DocsStore, eachOf, PermissionError } from '../store.ts';
 import { createTid } from '../tid.ts';
@@ -9,6 +12,10 @@ import { GroupStore } from './store.ts';
 // Sharing one of your documents with people. Your private space is only yours,
 // so adding the first person moves the document into a space of its own. After
 // that it's a group with one file.
+
+// Whether you can add people to a document: it's turned on in Settings, which
+// only shows it to people with live editing. Those you add need neither.
+export const maySharePeople = async (session: OAuthSession) => featureOn('sharedEditing') && liveApproved(session);
 
 const titleOf = (record: Record<string, unknown>) => (typeof record.title === 'string' && record.title.trim() ? record.title.trim() : 'Untitled document');
 

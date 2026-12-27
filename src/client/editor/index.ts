@@ -56,8 +56,7 @@ import { createShare } from './share.ts';
 import type { Role } from '../../shared/groups.ts';
 import { ChangedError } from '../groups/store.ts';
 import { fileRef, movedTo } from '../groups/refs.ts';
-import { shareDocument } from '../groups/shareDocument.ts';
-import { liveApproved } from '../live/api.ts';
+import { maySharePeople, shareDocument } from '../groups/shareDocument.ts';
 import { hiddenActions, groupChrome, type GroupFile } from '../groups/chrome.ts';
 import { changeTo, isRemote, keepSelection, liveTableEditing, repairFirst } from '../live/doc.ts';
 import { endedNotice } from '../live/notice.ts';
@@ -1475,7 +1474,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       members: async () => [], add: shareWith,
       setRole: async () => {}, remove: async () => {},
     },
-    mayAdd: () => liveApproved(personal.oauthSession),
+    mayAdd: () => maySharePeople(personal.oauthSession),
   };
   share = createShare({
     store: shared?.mine ? personal : store,
@@ -1532,7 +1531,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     void share.load().then(() => { if (shared && state.exists && share.behind(savedStamp)) void publishShared(); });
     if (shared) void shared.entry.then((entry) => { state.folder = entry?.folder; state.tags = entry?.tags ?? []; renderOrganize(); });
     // Sharing with people is by approval, so the button may come a moment later.
-    else if (!group && !sharingOn) void liveApproved(store.oauthSession).then((may) => { if (may) { mayShare = true; if (shareButton) shareButton.hidden = false; } });
+    else if (!group && !sharingOn) void maySharePeople(store.oauthSession).then((may) => { if (may) { mayShare = true; if (shareButton) shareButton.hidden = false; } });
     void loadOrganize().catch(() => { /* the pickers retry and report it */ });
   }
   versionsPanel?.querySelector('[data-version-close]')?.addEventListener('click', () => {

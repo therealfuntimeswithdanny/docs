@@ -1,10 +1,16 @@
 // Sharing one of your own documents with people, and editing it together: from
 // the Share dialog, for someone who has live editing.
-import { alice, approve, bob, carol, dialog, DOCS, has, text, typeAtEnd, until } from './live-setup.mjs';
-import { ALICE, BOB, CAROL, db, finish, live, ok, origin, priv, pub, shot, step } from './harness.mjs';
-import { add, all, at, editorOn, newest, old, REF, share, SHARE, pasteImage, slowUploads, status, VERSION } from './live-documents-setup.mjs';
+import { alice, bob, carol, dialog, DOCS, has, text, typeAtEnd, until } from './live-setup.mjs';
+import { ALICE, BOB, CAROL, db, finish, key, live, ok, origin, priv, pub, shot, step } from './harness.mjs';
+import { add, all, at, editorOn, newest, old, REF, share, SHARE, pasteImage, SETTINGS, slowUploads, status, VERSION } from './live-documents-setup.mjs';
+
+// The switch for it, in Settings.
+const card = (page) => page.locator('[data-settings-stage="alpha"] [data-feature-card="sharedEditing"]');
+const settingsOf = async (page) => { await page.goto(`${origin}/app/settings`); await page.locator('[data-feature-card="groups"]').waitFor(); await page.waitForTimeout(600); };
 
 await step('without approval there is nothing new', async () => {
+  await settingsOf(alice);
+  ok(await card(alice).count() === 1 && !await card(alice).isVisible(), 'not in Settings');
   await alice.goto(at.own);
   await editorOn(alice);
   await share(alice);
@@ -17,8 +23,26 @@ await step('without approval there is nothing new', async () => {
   ok(!await bob.locator('.doc-bar__share[data-action=share]').isVisible(), 'and without public links either, there is no Share button');
 });
 
+await step('someone approved turns it on in Settings', async () => {
+  db.space.set(key(ALICE, SETTINGS, 'self'), { ...db.space.get(key(ALICE, SETTINGS, 'self')), features: ['docSharing'] });
+  await live.worker.call(ALICE, 'PUT', `/api/live-admin/creators/${ALICE}`);
+  await alice.goto(at.own);
+  await editorOn(alice);
+  await share(alice);
+  await alice.waitForTimeout(600);
+  ok(!await alice.locator('[data-share-people]').isVisible(), 'until then the Share dialog is as it was');
+  await alice.keyboard.press('Escape');
+  await settingsOf(alice);
+  await card(alice).waitFor();
+  await card(alice).scrollIntoViewIfNeeded();
+  await shot(alice, 'live-settings');
+  await card(alice).getByRole('switch').click();
+  await until(() => db.space.get(key(ALICE, SETTINGS, 'self')).features.includes('sharedEditing'), 'she turns it on, without waiting for the approval to show');
+  await settingsOf(bob);
+  ok(!await card(bob).isVisible(), 'nobody else sees it');
+});
+
 await step('sharing it with someone by handle', async () => {
-  await approve();
   await alice.goto(at.own);
   await editorOn(alice);
   await typeAtEnd(alice, ' Typed just before.');
@@ -37,6 +61,7 @@ await step('sharing it with someone by handle', async () => {
   ok(!moved.folder && !newest().includes('TAKEN OUT'), 'without the folder, or text taken out before', Object.keys(moved));
   ok([...db.group.keys()].filter((k) => k.includes(`|${VERSION}|3lversionver`)).length === 3, 'with its versions');
   ok(priv(ALICE, REF)[0]?.value.folder === '3lfolderfolde', 'the folder is kept in her list', priv(ALICE, REF)[0]);
+  ok([...db.members].filter(([, people]) => people.has(BOB)).length === 1, 'he was let into that document only');
   await alice.keyboard.press('Escape');
 });
 

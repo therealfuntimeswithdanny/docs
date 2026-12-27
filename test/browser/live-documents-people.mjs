@@ -7,7 +7,7 @@ import { add, all, at, DOC, editorOn, line, newest, old, pasteImage, REF, SETTIN
 await step('for someone approved who hasn\'t turned on public links', async () => {
   await approve();
   const settings = db.space.get(key(ALICE, SETTINGS, 'self'));
-  db.space.set(key(ALICE, SETTINGS, 'self'), { ...settings, features: [] });
+  db.space.set(key(ALICE, SETTINGS, 'self'), { ...settings, features: ['sharedEditing'] });
   db.blobs = new Map();
   await alice.goto(at.own);
   await editorOn(alice);

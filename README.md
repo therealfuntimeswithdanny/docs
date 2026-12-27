@@ -396,8 +396,10 @@ different hosts should check adding, reading, editing and removing a member.
 ### One document, shared with people
 
 Someone approved for live editing (below) can share a single document from its
-Share dialog, by handle, as editor or viewer. The people they add need no
-approval and no feature turned on. (`src/client/groups/shareDocument.ts`.)
+Share dialog, by handle, as editor or viewer, without making a group. They turn
+it on in Settings (alpha, `sharedEditing`), which shows the switch only to
+people who are approved. The people they add need no approval and no feature
+turned on, and get that document only. (`src/client/groups/shareDocument.ts`.)
 
 - A personal space can't have members, so adding the first person moves the
   document and its versions into a `groupSpace` of its own, whose `group` record

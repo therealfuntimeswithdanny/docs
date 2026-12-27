@@ -1,6 +1,8 @@
 import { draftEscapeHtml as esc } from '../html.ts';
 import { mountPeople, type PeopleList } from '../groups/peopleList.ts';
 import { errorMessage, PermissionError, type DocsStore, type ShareKind } from '../store.ts';
+import { createDomainPicker } from '../domains/picker.ts';
+import { featureOn } from '../features.ts';
 import { hiddenCommentsOf, SHARE_COLLECTION, sharedPath } from '../../shared/share.ts';
 import { SHEET_SHARE_COLLECTION, sharedSheetPath } from '../../shared/sheetShare.ts';
 
@@ -41,6 +43,7 @@ export const shareDialogFor = (kind: DialogKind) => `
             <option value="commenter">Commenter</option>
           </select>
         </div>
+        <div class="domain-pick" data-share-domain hidden></div>
         <div class="share-dialog__qr" data-share-qr hidden>
           <div data-share-qr-code></div>
           <p>Scan to open the shared ${kind === 'sheet' ? 'spreadsheet' : 'document'}.</p>
@@ -136,7 +139,10 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
     return run;
   };
 
-  const link = () => `${window.location.origin}${kind === 'sheet' ? sharedSheetPath(store.did, rkey) : sharedPath(store.did, rkey)}`;
+  const domain = featureOn('customDomains')
+    ? createDomainPicker({ session: store.oauthSession, kind, rkey, box: $('[data-share-domain]'), onChange: () => render() })
+    : undefined;
+  const link = () => domain?.url() ?? `${window.location.origin}${kind === 'sheet' ? sharedSheetPath(store.did, rkey) : sharedPath(store.did, rkey)}`;
   const setStatus = (text: string, isError = false) => {
     status.textContent = text;
     status.classList.toggle('is-error', isError);
@@ -165,6 +171,9 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
     // These are for the public link: the people it's shared with have their own.
     if (!isShared && peopleBox?.count) copyButton.hidden = qrToggle.hidden = true;
     if (!isShared) { qrBox.hidden = true; qrToggle.setAttribute('aria-pressed', 'false'); }
+    else if (!qrBox.hidden) void drawQr();
+    // Only a shared file can be on a domain.
+    if (!isShared) $('[data-share-domain]').hidden = true;
   };
 
   const showConfirm = (open: boolean) => {
@@ -215,6 +224,7 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
       publishedAt = now;
       setShared(true);
       setStatus(`Anyone with the link can now view this ${noun}.${peopleBox?.count ? ' What others write is added to the public copy while you have it open.' : ''}`);
+      void domain?.load();
     } catch (error) {
       createdAt = undefined;
       setStatus(`Could not share: ${errorMessage(error)}`, true);
@@ -294,16 +304,18 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
     );
   });
 
+  const drawQr = async () => {
+    const { default: qrcode } = await import('qrcode-generator');
+    const code = qrcode(0, 'M');
+    code.addData(link());
+    code.make();
+    $('[data-share-qr-code]').innerHTML = code.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+  };
+
   qrToggle.addEventListener('click', async () => {
     const show = qrBox.hidden;
     qrToggle.setAttribute('aria-pressed', String(show));
-    if (show) {
-      const { default: qrcode } = await import('qrcode-generator');
-      const code = qrcode(0, 'M');
-      code.addData(link());
-      code.make();
-      $('[data-share-qr-code]').innerHTML = code.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
-    }
+    if (show) await drawQr();
     qrBox.hidden = !show;
   });
 
@@ -344,7 +356,8 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
       render();
       showConfirm(false);
       dialog.showModal();
-      if (shared === undefined) void this.load();
+      if (shared === undefined) void this.load().then(() => { if (shared) void domain?.load(); });
+      else if (shared) void domain?.load();
       if (people) void peopleBox!.show(people.mayAdd).then(render);
     },
     // Called after every successful save while shared.

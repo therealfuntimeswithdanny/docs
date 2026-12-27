@@ -1,4 +1,5 @@
 import config from '../../app.config.json' with { type: 'json' };
+import type { DomainPage } from '../shared/domains.ts';
 import { pageAsset, type PageId, TEMPLATE_PAGES } from '../shared/pages.ts';
 import {
   fetchSharedDocument, previewImagePath, sharedPath, shareDescription,
@@ -84,12 +85,13 @@ const KINDS: Record<ShareKind, KindInfo> = {
   formTemplate: templateInfo('form', FORMS_NAME),
 };
 
-export function previewTags(shared: Shared, origin: string, kind: ShareKind = 'document'): string {
+// `canonical` is the file's address on its owner's domain, if it has one.
+export function previewTags(shared: Shared, origin: string, kind: ShareKind = 'document', canonical?: string): string {
   const info = KINDS[kind];
   const description = info.describe(shared);
   const version = shared.cid ? `?v=${encodeURIComponent(shared.cid.slice(-12))}` : '';
   const image = `${origin}${info.imagePath(shared.did, shared.rkey)}${version}`;
-  const url = `${origin}${info.path(shared.did, shared.rkey)}`;
+  const url = canonical ?? `${origin}${info.path(shared.did, shared.rkey)}`;
   const tags: Array<[string, string, string]> = [
     ['property', 'og:type', 'article'],
     ['property', 'og:site_name', info.siteName],
@@ -111,7 +113,14 @@ export function previewTags(shared: Shared, origin: string, kind: ShareKind = 'd
   ].join('\n  ');
 }
 
-export async function sharedPage(env: ShareEnv, request: Request, did: string, rkey: string, kind: ShareKind = 'document'): Promise<Response> {
+export type SharedPageOptions = {
+  canonical?: string;
+  // Served on a custom domain: the preview image stays the app's (one copy to
+  // delete when sharing stops), and the page is told whose file it is.
+  domain?: DomainPage;
+};
+
+export async function sharedPage(env: ShareEnv, request: Request, did: string, rkey: string, kind: ShareKind = 'document', { canonical, domain }: SharedPageOptions = {}): Promise<Response> {
   const url = new URL(request.url);
   const info = KINDS[kind];
   const [shared, shell] = await Promise.all([
@@ -122,7 +131,8 @@ export async function sharedPage(env: ShareEnv, request: Request, did: string, r
   let rewriter = new HTMLRewriter().on('head', {
     element(head) {
       head.append(`<script type="application/json" id="docs-shared">${inlineJson(data)}</script>`, { html: true });
-      if (shared) head.append(previewTags(shared, url.origin, kind), { html: true });
+      if (domain) head.append(`<script type="application/json" id="docs-domain">${inlineJson(domain)}</script>`, { html: true });
+      if (shared) head.append(previewTags(shared, domain?.app ?? url.origin, kind, canonical), { html: true });
     },
   });
   if (shared) {

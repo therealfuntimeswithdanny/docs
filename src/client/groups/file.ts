@@ -160,7 +160,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
       if ('solo' in opened) holder = opened.solo;
       else {
         const why = NOT_TOGETHER[opened.refused];
-        if (why) toast(why);
+        if (why) toast(opened.refused === 'cap' && role === 'owner' ? `${why} You can see your hours in Settings.` : why);
       }
     } catch (error) { message(errorMessage(wrapGroup(error, space.what))); return; }
   }
@@ -186,7 +186,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
   root.replaceChildren(el('main', { class: 'group-file' },
     el('p', {}, el('a', { href: back }, icon('fa-arrow-left'), backLabel)),
     el('div', { class: 'group-file__banner', role: 'status' }, icon('fa-eye'), note, action,
-      ...(mine ? [button('Share', () => peopleDialog(titled, peopleHere(undefined, false), () => maySharePeople(store.oauthSession)))] : [])),
+      ...(mine ? [button('Share', () => peopleDialog(titled, peopleHere(undefined, false), maySharePeople()))] : [])),
     title, content,
   ));
 

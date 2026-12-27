@@ -2,7 +2,7 @@ import { wireAccountMenu } from './accountMenu.ts';
 import { wireLinks } from './links.ts';
 import { currentSettings, featureOn, saveSettings, STAGES, stageTag } from './features.ts';
 import { errorMessage, type DocsStore } from './store.ts';
-import { forgetApproval, liveApproved } from './live/api.ts';
+import { mountUsage } from './live/usage.ts';
 import { FEATURES, type FeatureId, type Theme, togglable, withFeature } from '../shared/features.ts';
 
 // Settings at /app/settings (public/app/settings.html): the account, the theme, and the alpha and beta
@@ -49,19 +49,14 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
   for (const stage of ['beta', 'alpha'] as const) {
     const section = root.querySelector<HTMLElement>(`[data-settings-stage="${stage}"]`)!;
     const features = togglable(STAGES, stage);
-    const count = () => { section.hidden = !section.querySelector('ul > li:not([hidden])'); };
-    for (const { id, approval } of features) {
+    section.hidden = !features.length;
+    for (const { id } of features) {
       const card = cards.content.querySelector<HTMLElement>(`[data-feature-card="${id}"]`)!.cloneNode(true) as HTMLElement;
       card.querySelector<HTMLElement>('[data-stage]')!.innerHTML = stageTag(id);
       card.querySelector('[data-feature]')!.setAttribute('aria-checked', String(on(id)));
       section.querySelector('ul')!.append(card);
-      if (!approval) continue;
-      // Asked now, not remembered: they may have just been approved.
-      card.hidden = true;
-      forgetApproval(store.did);
-      void liveApproved(store.oauthSession).then((approved) => { card.hidden = !approved; count(); });
+      if (id === 'liveEditing') void mountUsage(card, root.querySelector<HTMLElement>('[data-live-manage]')!, store.oauthSession);
     }
-    count();
   }
 
   const status = root.querySelector<HTMLElement>('[data-settings-status]')!;

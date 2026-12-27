@@ -395,10 +395,9 @@ different hosts should check adding, reading, editing and removing a member.
 
 ### One document, shared with people
 
-Someone approved for live editing (below) can share a single document from its
-Share dialog, by handle, as editor or viewer, without making a group. They turn
-it on in Settings (alpha, `liveEditing`), which shows the switch only to
-people who are approved. The people they add need no approval and no feature
+With live editing (below) turned on in Settings (alpha, `liveEditing`), someone
+can share a single document from its Share dialog, by handle, as editor or
+viewer, without making a group. The people they add don't need any feature
 turned on, and get that document only. (`src/client/groups/shareDocument.ts`.)
 
 - A personal space can't have members, so adding the first person moves the
@@ -420,15 +419,25 @@ turned on, and get that document only. (`src/client/groups/shareDocument.ts`.)
 ### Live editing
 
 Several people can edit a document at the same time, in a group or in a document
-shared as above. It runs on a Durable Object, which costs money, so it's only
-for groups and documents whose creator has been approved and has turned it on
-(alpha, `liveEditing`), up to a number of hours a month. Everyone else's groups
-work as above and show nothing about it.
-Spreadsheets are edited one at a time.
+shared as above, once whoever made it has turned it on (alpha, `liveEditing`).
+Other groups work as above and show nothing about it. Spreadsheets are edited
+one at a time.
 
-- `/app/live-admin` approves creators by handle, sets the monthly limit and
-  shows what's been used. Only the account in the `LIVE_ADMIN_DID` secret can
-  use it; changes count right away.
+It runs on a Durable Object, which costs money, so there are two limits, both in
+hours a UTC month (`src/worker/liveLimits.ts`):
+
+- Each person has 6 (`DEFAULT_USER_HOURS`), used up by whatever happens in the
+  groups they made and the documents they shared, whoever is writing. Settings
+  shows how many they've used, and they can ask for more there.
+- Everyone together has 800, which is what keeps the cost down. Accounts are
+  free to make, so someone could use that up with several: it protects the
+  bill, not everyone's hours.
+
+- `/app/live-admin` shows what everyone has used and who asked for more, gives
+  someone a limit of their own (0 turns it off for them), and sets the one for
+  everyone together. Only the account in the `LIVE_ADMIN_DID` secret can use it,
+  and gets to it from Settings, which says how many people are waiting. Nothing
+  else tells you. Changes count right away.
 - One `LiveGroup` object per group or shared document (`src/worker/liveGroup.ts`) puts changes in
   order, passes them on and keeps them until a while after they're saved. It has
   no timers, so it sleeps between messages with everyone still connected.
@@ -442,8 +451,8 @@ Spreadsheets are edited one at a time.
   who was away can't save over the rest (`src/client/live/session.ts`).
 - An image is uploaded by whoever adds it, and held by a small `groupUpload`
   record on their account until the document is saved with it.
-- At the limit, or when approval is withdrawn, people get 30 seconds to save,
-  then edit one at a time. Time is estimated a little high from when messages
+- At either limit, or when it's turned off for whoever made the group, people
+  get 30 seconds to save, then edit one at a time. Time is estimated a little high from when messages
   arrive, and added up in D1 every minute.
 - The creator's app tells the server who is in the group, as the server can't
   read it. Removing someone disconnects them before anything else.
@@ -457,8 +466,10 @@ To turn it on, after what Groups needs:
 4. `npm run deploy`. The first deploy has to be this: uploading a version
    without deploying it can't add a Durable Object, so a preview build of a
    branch may fail until then.
-5. Sign out and in again for the new permission, then approve yourself at
-   `/app/live-admin`.
+5. Sign out and in again for the new permission.
+
+A deploy with a new file in `migrations/` needs step 2 first: until then nobody
+can edit together.
 
 Without the secret or the database it's off, and preview deployments don't have
 it. The tests run the real Worker locally (`test/liveWorker.mjs`), in

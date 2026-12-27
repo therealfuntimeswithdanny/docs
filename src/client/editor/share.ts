@@ -91,7 +91,7 @@ export type ShareOptions = {
   // Whether it can be given a public link here. Without, only people are shown.
   general?: boolean;
   // Sharing with people one by one, where the owner has that (documents only).
-  people?: { list: PeopleList; mayAdd: () => Promise<boolean> };
+  people?: { list: PeopleList; mayAdd: boolean };
   // Before the public copy is written with this document.
   beforePublish?: (document: Record<string, unknown>) => Promise<void>;
 };
@@ -345,7 +345,7 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
       showConfirm(false);
       dialog.showModal();
       if (shared === undefined) void this.load();
-      if (people) void people.mayAdd().then((may) => peopleBox!.show(may)).then(render);
+      if (people) void peopleBox!.show(people.mayAdd).then(render);
     },
     // Called after every successful save while shared.
     async publish(document: Record<string, unknown>, now: string) {

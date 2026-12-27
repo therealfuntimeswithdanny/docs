@@ -1,6 +1,7 @@
-// Who may edit together, and how much. Live editing costs money, so it's only
-// for groups whose creator the site's owner has approved, up to a number of
-// hours a month. The editing itself is in liveGroup.ts, one object per group.
+// Who may edit together, and how much. Live editing costs money, so everyone
+// has a number of hours a month for the groups they make and the documents they
+// share, and can ask for more (liveLimits.ts). The site's owner answers that on
+// the admin page. The editing itself is in liveGroup.ts, one object per group.
 //
 // Every call is signed by the caller's own account (atproto service auth, as in
 // formLog.ts). Off where it isn't set up, and in preview deployments.
@@ -9,10 +10,12 @@ import { Hono } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
 import { logAudience } from '../shared/formLog.ts';
 import {
-  DEFAULT_CAP_HOURS, INCLUDED_HOURS, LIVE_ADMIN_API, LIVE_METHOD, LIVE_PROTOCOL, LIVE_STATUS_PATH, LIVE_VERSION, type LiveRole, MAX_MESSAGES, monthOf,
+  DEFAULT_CAP_HOURS, DEFAULT_USER_HOURS, INCLUDED_HOURS, LIVE_ADMIN_API, LIVE_METHOD, LIVE_PROTOCOL, LIVE_REQUEST_PATH, LIVE_STATUS_PATH, LIVE_VERSION,
+  type LiveOverview, type LiveRole, type LiveStatus, MAX_ASK_HOURS, MAX_MESSAGES, MAX_NOTE, monthOf,
 } from '../shared/live.ts';
 import { caller } from './formLog.ts';
 import type { LiveGroup } from './liveGroup.ts';
+import { secondsOf, useOf, useQuery } from './liveLimits.ts';
 
 export type LiveEnv = {
   LIVE?: DurableObjectNamespace<LiveGroup>;
@@ -27,12 +30,20 @@ const DID = /^did:(plc:[a-z2-7]{24}|web:[a-zA-Z0-9.-]{1,253})$/;
 const KEY = /^[a-zA-Z0-9._~-]{1,200}$/;
 const TAB = /^[A-Za-z0-9_-]{8,32}$/;
 const MAX_MEMBERS = 100;
+// How many groups and shared documents of one person's are kept track of. Past
+// that, new ones are edited one person at a time.
+const MAX_GROUPS = 500;
+// The admin page shows whoever used the most, up to this many.
+const MAX_PEOPLE = 1000;
 
 export const groupObject = (env: Ready, owner: string, group: string) => env.LIVE.getByName(`${owner}/${group}`);
 
 const signedBy = (authorization: string | undefined) => caller(authorization, LIVE_METHOD, logAudience(config.origin));
 
 export const live = new Hono<{ Bindings: LiveEnv; Variables: { env: Ready; did: string } }>();
+
+const hasRoom = async (env: Ready, owner: string) => (await env.LIVE_DB.prepare('SELECT COUNT(*) AS n FROM live_members WHERE owner = ?1 AND did = ?1')
+  .bind(owner).first<{ n: number }>())!.n < MAX_GROUPS;
 
 // A page can't read why a WebSocket was refused, only how it was closed.
 function refuse(code: number, reason: string): Response {
@@ -52,18 +63,22 @@ live.get('/api/live/:owner/:group/:file', async (c) => {
   if (Number(v) !== LIVE_VERSION) return refuse(4426, 'old page');
   const did = await signedBy(token && `Bearer ${token}`);
   if (!did) return refuse(4401, 'not signed in');
-  const now = await c.env.LIVE_DB.prepare(`SELECT
-      EXISTS (SELECT 1 FROM live_creators WHERE did = ?1) AS approved,
-      CASE WHEN ?1 = ?3 THEN 'editor' ELSE (SELECT role FROM live_members WHERE owner = ?1 AND grp = ?2 AND did = ?3) END AS role,
-      (SELECT COALESCE(SUM(seconds), 0) FROM live_usage WHERE month = ?4) AS seconds,
-      (SELECT COALESCE(SUM(messages), 0) FROM live_usage WHERE month = ?4) AS messages,
-      (SELECT cap_hours FROM live_settings WHERE id = 1) AS cap`)
-    .bind(owner, group, did, monthOf(Date.now())).first<{ approved: number; role: LiveRole | null; seconds: number; messages: number; cap: number | null }>();
-  if (!now?.approved || !now.role) return refuse(4403, 'not allowed');
-  if (now.seconds >= (now.cap ?? DEFAULT_CAP_HOURS) * 3600 || now.messages >= MAX_MESSAGES) return refuse(4429, 'cap');
+  const [member, usage] = await c.env.LIVE_DB.batch<Record<string, unknown>>([
+    c.env.LIVE_DB.prepare('SELECT role FROM live_members WHERE owner = ? AND grp = ? AND did = ?').bind(owner, group, did),
+    useQuery(c.env.LIVE_DB, owner),
+  ]);
+  let role = member.results[0]?.role as LiveRole | undefined;
+  const { stop } = useOf(usage);
+  // Their app may not have said who's in it yet. They always are.
+  if (!role && did === owner && !stop && await hasRoom(c.env, owner)) {
+    await c.env.LIVE_DB.prepare("INSERT OR IGNORE INTO live_members (owner, grp, did, role) VALUES (?, ?, ?, 'editor')").bind(owner, group, owner).run();
+    role = 'editor';
+  }
+  if (stop === 'cap' && (role || did === owner)) return refuse(4429, 'cap');
+  if (!role || stop) return refuse(4403, 'not allowed');
   // Only what was checked here goes on: the token stays behind.
   return groupObject(c.env, owner, group).fetch('https://live/', {
-    headers: { Upgrade: 'websocket', 'X-Live': JSON.stringify({ owner, group, file, did, role: now.role, tab, epoch, from: Number(from) || 0 }) },
+    headers: { Upgrade: 'websocket', 'X-Live': JSON.stringify({ owner, group, file, did, role, tab, epoch, from: Number(from) || 0 }) },
   });
 });
 
@@ -77,18 +92,44 @@ live.on(['GET', 'PUT', 'DELETE'], [`${LIVE_STATUS_PATH}/*`, `${LIVE_ADMIN_API}/*
   return next();
 });
 
-const approved = async (env: Ready, did: string) => Boolean(await env.LIVE_DB.prepare('SELECT 1 FROM live_creators WHERE did = ?').bind(did).first());
+// What the caller has used and may use this month. Shown in Settings.
+live.get(LIVE_STATUS_PATH, async (c) => {
+  const { LIVE_DB: db, LIVE_ADMIN_DID } = c.get('env');
+  const did = c.get('did');
+  const [usage, asked, waiting] = await db.batch<Record<string, unknown>>([
+    useQuery(db, did),
+    db.prepare('SELECT hours, asked_at, declined_at FROM live_requests WHERE did = ?').bind(did),
+    ...(did === LIVE_ADMIN_DID ? [db.prepare('SELECT COUNT(*) AS n FROM live_requests WHERE declined_at IS NULL')] : []),
+  ]);
+  const { seconds, hours, everyone } = useOf(usage);
+  const request = asked.results[0] as { hours: number; asked_at: number; declined_at: number | null } | undefined;
+  return c.json({
+    month: monthOf(Date.now()), seconds, hours, everyone,
+    ...(request && { request: { hours: request.hours, askedAt: request.asked_at, declined: request.declined_at !== null } }),
+    ...(waiting && { admin: { waiting: Number(waiting.results[0].n) } }),
+  } satisfies LiveStatus);
+});
 
-// Whether the caller's own groups have it.
-live.get(LIVE_STATUS_PATH, async (c) => c.json({ approved: await approved(c.get('env'), c.get('did')) }));
+const isHours = (value: unknown, from: number, to: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= from && value <= to;
+
+// Asking for more hours. One request each: a new one takes the old one's place.
+live.put(LIVE_REQUEST_PATH, async (c) => {
+  const { LIVE_DB: db } = c.get('env');
+  const did = c.get('did');
+  const { hours, note = '' } = await c.req.json().catch(() => ({})) as { hours?: unknown; note?: unknown };
+  const has = useOf(await useQuery(db, did).all()).hours;
+  if (!isHours(hours, has + 1, MAX_ASK_HOURS) || typeof note !== 'string' || note.trim().length > MAX_NOTE) return c.json({ error: 'InvalidRequest' }, 400);
+  await db.prepare('INSERT OR REPLACE INTO live_requests (did, hours, note, asked_at, declined_at) VALUES (?, ?, ?, ?, NULL)').bind(did, hours, note.trim(), Date.now()).run();
+  return c.json({ ok: true });
+});
 
 // Who is in a group, from its creator: the group itself is private to its
-// members, so this server can't look.
+// members, so this server can't look. Taken whatever hours are left: someone
+// removed now mustn't be let in when there are more.
 live.put('/api/live/:owner/:group', async (c) => {
   const env = c.get('env');
   const { owner, group } = c.req.param();
   if (c.get('did') !== owner || !KEY.test(group)) return c.json({ error: 'NotAllowed' }, 403);
-  if (!await approved(env, owner)) return c.json({ error: 'NotApproved' }, 403);
   const body = await c.req.json().catch(() => undefined) as { members?: Array<{ did?: unknown; role?: unknown }> } | undefined;
   if (!Array.isArray(body?.members) || body.members.length > MAX_MEMBERS) return c.json({ error: 'InvalidRequest' }, 400);
   const members = new Map<string, LiveRole>([[owner, 'editor']]);
@@ -98,6 +139,7 @@ live.put('/api/live/:owner/:group', async (c) => {
   }
   const before = (await env.LIVE_DB.prepare('SELECT did, role FROM live_members WHERE owner = ? AND grp = ?').bind(owner, group).all<{ did: string; role: string }>()).results;
   if (before.length === members.size && before.every((m) => members.get(m.did) === m.role)) return c.json({ ok: true });
+  if (!before.length && !await hasRoom(env, owner)) return c.json({ error: 'TooMany' }, 409);
   const add = env.LIVE_DB.prepare('INSERT INTO live_members (owner, grp, did, role) VALUES (?, ?, ?, ?)');
   await env.LIVE_DB.batch([
     env.LIVE_DB.prepare('DELETE FROM live_members WHERE owner = ? AND grp = ?').bind(owner, group),
@@ -122,43 +164,58 @@ live.use(`${LIVE_ADMIN_API}/*`, async (c, next) => (c.get('did') === c.get('env'
 live.get(LIVE_ADMIN_API, async (c) => {
   const { LIVE_DB: db } = c.get('env');
   const month = monthOf(Date.now());
-  const [creators, usage, settings] = await db.batch<Record<string, never>>([
-    db.prepare('SELECT did, added_at FROM live_creators ORDER BY added_at'),
-    db.prepare('SELECT owner, seconds, messages FROM live_usage WHERE month = ?').bind(month),
+  const [total, settings, requests, people] = await db.batch<Record<string, unknown>>([
+    db.prepare('SELECT COALESCE(SUM(seconds), 0) AS seconds, COALESCE(SUM(messages), 0) AS messages FROM live_usage WHERE month = ?').bind(month),
     db.prepare('SELECT cap_hours FROM live_settings WHERE id = 1'),
-  ]) as unknown as [D1Result<{ did: string; added_at: number }>, D1Result<{ owner: string; seconds: number; messages: number }>, D1Result<{ cap_hours: number }>];
-  const used = new Map(usage.results.map((u) => [u.owner, u]));
+    db.prepare(`SELECT r.did, r.hours, r.note, r.asked_at AS askedAt, COALESCE(u.seconds, 0) AS seconds, COALESCE(u.messages, 0) AS messages, COALESCE(l.hours, ?2) AS has
+      FROM live_requests r LEFT JOIN live_usage u ON u.month = ?1 AND u.owner = r.did LEFT JOIN live_limits l ON l.did = r.did
+      WHERE r.declined_at IS NULL ORDER BY r.asked_at LIMIT ?3`).bind(month, DEFAULT_USER_HOURS, MAX_PEOPLE),
+    db.prepare(`SELECT did, MAX(seconds) AS seconds, MAX(messages) AS messages, MAX(hours) AS hours FROM (
+        SELECT owner AS did, seconds, messages, NULL AS hours FROM live_usage WHERE month = ?1
+        UNION ALL SELECT did, 0, 0, hours FROM live_limits)
+      GROUP BY did ORDER BY 2 DESC, did LIMIT ?2`).bind(month, MAX_PEOPLE),
+  ]);
+  const { seconds, messages } = total.results[0] as { seconds: number; messages: number };
+  const inTime = <T extends { seconds: number; messages: number }>({ messages: sent, ...rest }: T) => ({ ...rest, seconds: secondsOf(rest.seconds, sent) });
   return c.json({
-    month,
-    cap: settings.results[0]?.cap_hours ?? DEFAULT_CAP_HOURS,
-    included: INCLUDED_HOURS,
-    seconds: usage.results.reduce((sum, u) => sum + u.seconds, 0),
-    messages: usage.results.reduce((sum, u) => sum + u.messages, 0),
-    maxMessages: MAX_MESSAGES,
-    creators: creators.results.map(({ did, added_at }) => ({ did, addedAt: added_at, seconds: used.get(did)?.seconds ?? 0 })),
-  });
+    month, seconds, messages, maxMessages: MAX_MESSAGES, included: INCLUDED_HOURS, each: DEFAULT_USER_HOURS,
+    cap: (settings.results[0]?.cap_hours as number | undefined) ?? DEFAULT_CAP_HOURS,
+    requests: (requests.results as Array<LiveOverview['requests'][number] & { messages: number }>).map(inTime),
+    people: (people.results as Array<{ did: string; seconds: number; messages: number; hours: number | null }>).map(inTime)
+      .map(({ hours, ...person }) => (hours === null ? person : { ...person, hours })),
+  } satisfies LiveOverview);
 });
 
-live.put(`${LIVE_ADMIN_API}/creators/:did`, async (c) => {
+// A limit of someone's own, every month until it's changed. Null is the usual
+// one again. It also answers what they asked for.
+live.put(`${LIVE_ADMIN_API}/people/:did`, async (c) => {
+  const env = c.get('env'), db = env.LIVE_DB;
   const did = c.req.param('did');
-  if (!DID.test(did)) return c.json({ error: 'InvalidRequest' }, 400);
-  await c.get('env').LIVE_DB.prepare('INSERT OR IGNORE INTO live_creators (did, added_at) VALUES (?, ?)').bind(did, Date.now()).run();
+  const { hours } = await c.req.json().catch(() => ({})) as { hours?: unknown };
+  if (!DID.test(did) || (hours !== null && !isHours(hours, 0, 10_000))) return c.json({ error: 'InvalidRequest' }, 400);
+  const [,, usage, groups] = await db.batch<Record<string, unknown>>([
+    hours === null
+      ? db.prepare('DELETE FROM live_limits WHERE did = ?').bind(did)
+      : db.prepare('INSERT OR REPLACE INTO live_limits (did, hours) VALUES (?, ?)').bind(did, hours),
+    db.prepare('DELETE FROM live_requests WHERE did = ?').bind(did),
+    useQuery(db, did),
+    db.prepare('SELECT DISTINCT grp FROM live_members WHERE owner = ?').bind(did),
+  ]);
+  // Lowered to what they've used, anyone editing now gets a moment to save.
+  const { stop } = useOf(usage);
+  if (stop) await Promise.all(groups.results.map(({ grp }) => groupObject(env, did, String(grp)).end(stop)));
   return c.json({ ok: true });
 });
 
-live.delete(`${LIVE_ADMIN_API}/creators/:did`, async (c) => {
-  const env = c.get('env');
-  const did = c.req.param('did');
-  await env.LIVE_DB.prepare('DELETE FROM live_creators WHERE did = ?').bind(did).run();
-  // Anyone editing in their groups now gets a moment to save.
-  const groups = (await env.LIVE_DB.prepare('SELECT DISTINCT grp FROM live_members WHERE owner = ?').bind(did).all<{ grp: string }>()).results;
-  await Promise.all(groups.map(({ grp }) => groupObject(env, did, grp).end('withdrawn')));
+// Not now. They see that in Settings, and can ask again. What they wrote goes.
+live.delete(`${LIVE_ADMIN_API}/requests/:did`, async (c) => {
+  await c.get('env').LIVE_DB.prepare("UPDATE live_requests SET declined_at = ?, note = '' WHERE did = ?").bind(Date.now(), c.req.param('did')).run();
   return c.json({ ok: true });
 });
 
 live.put(`${LIVE_ADMIN_API}/cap`, async (c) => {
   const { hours } = await c.req.json().catch(() => ({})) as { hours?: unknown };
-  if (typeof hours !== 'number' || !Number.isInteger(hours) || hours < 0 || hours > 10_000) return c.json({ error: 'InvalidRequest' }, 400);
+  if (!isHours(hours, 0, 10_000)) return c.json({ error: 'InvalidRequest' }, 400);
   await c.get('env').LIVE_DB.prepare('INSERT INTO live_settings (id, cap_hours) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET cap_hours = excluded.cap_hours').bind(hours).run();
   return c.json({ ok: true });
 });

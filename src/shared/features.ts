@@ -13,9 +13,7 @@ export type Stage = 'off' | 'alpha' | 'beta' | 'on';
 export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'icons' | 'groups' | 'liveEditing';
 export type Theme = 'system' | 'light' | 'dark';
 
-// `approval`: only for people who have live editing (/app/live-admin). Settings
-// doesn't show it to anyone else.
-export type Feature = { id: FeatureId; name: string; icon: string; description: string; approval?: true };
+export type Feature = { id: FeatureId; name: string; icon: string; description: string };
 
 // In the order Settings lists them.
 export const FEATURES: Feature[] = [
@@ -84,7 +82,6 @@ export const FEATURES: Feature[] = [
     name: 'Live editing in AT Docs',
     icon: 'fa-solid fa-user-group',
     description: 'Write in a document at the same time as other people: share one with a friend by their handle, or use it in groups you make. The people you add don\'t need to turn anything on. What you already edit together stays that way if you turn this off.',
-    approval: true,
   },
 ];
 

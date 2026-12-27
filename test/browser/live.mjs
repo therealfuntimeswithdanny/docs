@@ -1,7 +1,7 @@
 // Editing a group's document together: who gets it, typing at the same time,
 // cursors, undo, images, and someone watching.
 // First: it sets the waits the pages are built with.
-import { addPerson, alice, approve, at, bob, carol, has, makeGroup, newDocument, png, saved, text, typeAtEnd, until } from './live-setup.mjs';
+import { addPerson, alice, at, bob, carol, has, makeGroup, newDocument, png, saved, text, typeAtEnd, until } from './live-setup.mjs';
 import { ALICE, BOB, db, finish, key, live, ok, shot, step } from './harness.mjs';
 
 // Everything the server is sent, to look for anything it could read.
@@ -11,21 +11,17 @@ for (const page of [alice, bob, carol]) {
   page.on('request', (request) => { if (new URL(request.url()).pathname.startsWith('/api/live')) sent.push(`${request.url()} ${request.postData() ?? ''}`); });
 }
 
-await step('without approval, nothing changes', async () => {
+await step('until it is turned on in Settings, nothing changes', async () => {
+  const settings = key(ALICE, 'cc.coffeencode.docs.settings', 'self'), on = db.space.get(settings);
+  db.space.set(settings, { ...on, features: ['groups'] });
   await makeGroup();
   await newDocument('Before');
   ok(![...db.group].some(([k, v]) => k.includes('drive.group|') && v.live), 'no key is made');
   ok(live.sockets.size === 0 && await alice.locator('[data-live-people]').count() === 0, 'and nothing connects');
   await alice.click('.doc-bar__home');
   await alice.waitForURL(at.group);
-});
-
-await step('approved, but not turned on in Settings, nothing changes either', async () => {
-  await approve();
-  const settings = key(ALICE, 'cc.coffeencode.docs.settings', 'self'), on = db.space.get(settings);
-  db.space.set(settings, { ...on, features: ['groups'] });
   await addPerson('bob.test', /^Editor/);
-  ok(![...db.group].some(([k, v]) => k.includes('drive.group|') && v.live), 'no key is made');
+  ok(![...db.group].some(([k, v]) => k.includes('drive.group|') && v.live), 'nor when someone is added');
   db.space.set(settings, on);
 });
 

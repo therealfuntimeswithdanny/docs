@@ -41,21 +41,28 @@
             <progress data-live-bar max="1" value="0" aria-label="Hours used this month"></progress>
             <p class="group-empty" data-live-note></p>
             <form class="live-admin__row" data-live-limit>
-              <label for="live-limit">Monthly limit, in hours</label>
+              <label for="live-limit">Monthly limit for everyone together, in hours</label>
               <input id="live-limit" type="number" min="0" max="10000" step="1" inputmode="numeric" required>
               <button type="submit" class="button">Save</button>
             </form>
-            <p class="group-empty">At the limit, documents go back to one person editing at a time until next month. Cloudflare's paid plan includes about <span data-live-included></span> hours a month, shared with anything else on your Cloudflare account that uses Durable Objects.</p>
+            <p class="group-empty">At this limit it stops for everyone, whatever they have left, and documents go back to one person editing at a time until <span data-live-reset></span>. Cloudflare's paid plan includes about <span data-live-included></span> hours a month, shared with anything else on your Cloudflare account that uses Durable Objects.</p>
           </section>
           <section>
-            <h2>Who has it</h2>
-            <p class="group-empty">Once they turn on Live editing in their Settings (it's an alpha feature), these people can share a document with others by handle and edit it together. So can every group they make. The people they add don't need to be listed, or to turn anything on.</p>
-            <form class="live-admin__row" data-live-add>
-              <label for="live-handle">Handle</label>
-              <input id="live-handle" type="text" placeholder="name.bsky.social" autocapitalize="none" autocomplete="off" spellcheck="false" required>
-              <button type="submit" class="button button--primary">Add</button>
+            <h2>Requests</h2>
+            <p class="group-empty">People ask for more hours in their Settings, and see your answer there.</p>
+            <ul class="group-list" data-live-requests></ul>
+          </section>
+          <section>
+            <h2>People</h2>
+            <p class="group-empty">Everyone gets <span data-live-each></span> hours a month, for the groups they made and the documents they shared, whoever is writing in them. A limit you set stays until you change it.</p>
+            <form class="live-admin__row" data-live-person>
+              <label for="live-handle">Set someone's limit</label>
+              <input id="live-handle" type="text" placeholder="name.bsky.social" autocapitalize="none" autocomplete="off" spellcheck="false" aria-label="Handle" required>
+              <input class="live-admin__hours" type="number" min="0" max="10000" step="1" inputmode="numeric" placeholder="Hours" aria-label="Hours a month" required>
+              <button type="submit" class="button">Save</button>
             </form>
-            <ul class="group-list" data-live-people-list></ul>
+            <ul class="group-list" data-live-people></ul>
+            <button type="button" class="button" data-live-more hidden>Show more</button>
           </section>
         </div>
       </main>

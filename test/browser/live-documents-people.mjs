@@ -1,11 +1,10 @@
 // A document shared with people: when sharing it fails, taking people off,
 // having nobody left, and deleting it.
-import { alice, approve, bob, carol, dialog, DOCS, has, typeAtEnd, until } from './live-setup.mjs';
+import { alice, bob, carol, dialog, DOCS, has, limit, typeAtEnd, until, used } from './live-setup.mjs';
 import { ALICE, db, finish, key, live, ok, origin, priv, pub, shot, step } from './harness.mjs';
 import { add, all, at, DOC, editorOn, line, newest, old, pasteImage, REF, SETTINGS, slowUploads, setRole, share, SHARE, shareWithBob, spaces, reset, status, VERSION } from './live-documents-setup.mjs';
 
 await step('an image still on its way up when it is shared', async () => {
-  await approve();
   const settings = db.space.get(key(ALICE, SETTINGS, 'self'));
   db.space.set(key(ALICE, SETTINGS, 'self'), { ...settings, features: ['liveEditing'] });
   db.blobs = new Map();
@@ -33,7 +32,6 @@ await step('an image still on its way up when it is shared', async () => {
 });
 
 await step('if sharing it fails, it stays as it was', async () => {
-  await approve();
   await alice.goto(at.own);
   await editorOn(alice);
   await share(alice);
@@ -150,11 +148,13 @@ await step('reading it while someone edits it alone', async () => {
   await bob.getByText('Only editors can change it').waitFor();
 });
 
-await step('without approval any more', async () => {
+await step('turned off in Settings, and for her account', async () => {
   // With nobody connected there's nothing to wind down first.
   await bob.goto(`${origin}/app`);
   await until(() => live.sockets.size === 0, 'nobody is connected');
-  await live.worker.call(ALICE, 'DELETE', `/api/live-admin/creators/${ALICE}`);
+  const settings = db.space.get(key(ALICE, SETTINGS, 'self'));
+  db.space.set(key(ALICE, SETTINGS, 'self'), { ...settings, features: [] });
+  await limit(ALICE, 0);
   await alice.goto(at.shared);
   await editorOn(alice);
   await typeAtEnd(alice, ' On her own.');
@@ -165,7 +165,21 @@ await step('without approval any more', async () => {
   await setRole(alice, 'bob.test', 'editor');
   await until(async () => /can edit it now/.test(await status(alice)), 'or can change what they do');
   await alice.goto(`${origin}/app`);
-  await approve();
+  db.space.set(key(ALICE, SETTINGS, 'self'), settings);
+  await limit(ALICE, null);
+});
+
+await step('out of hours, one at a time', async () => {
+  await used(ALICE, 6);
+  await alice.goto(at.shared);
+  await editorOn(alice);
+  await alice.getByText('has reached its limit for this month, so one person edits at a time. You can see your hours in Settings.').waitFor();
+  await typeAtEnd(alice, ' Past six hours.');
+  await until(() => newest().includes('Past six hours.'), 'she can still edit it');
+  await share(alice);
+  ok(await alice.locator('[data-share-add]').isVisible(), 'and share it');
+  await alice.goto(`${origin}/app`);
+  await used(ALICE, 0);
 });
 
 await step('a copy left in another tab', async () => {

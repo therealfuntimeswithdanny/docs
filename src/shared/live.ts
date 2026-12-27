@@ -18,11 +18,17 @@ export const LIVE_METHOD = 'cc.coffeencode.drive.liveEditing';
 export const livePath = (owner: string, group: string, file?: string) =>
   `/api/live/${encodeURIComponent(owner)}/${encodeURIComponent(group)}${file ? `/${encodeURIComponent(file)}` : ''}`;
 export const LIVE_STATUS_PATH = '/api/live';
+export const LIVE_REQUEST_PATH = '/api/live/request';
 export const LIVE_ADMIN_API = '/api/live-admin';
 
 // The longest a message's encrypted part may be, in characters. A document is
 // at most 140 KB when saved.
 export const MAX_DATA = 1_500_000;
+// The same for a save's time, which is short.
+export const MAX_TIME_DATA = 2_000;
+// The most one group's object keeps, in bytes. Far more than it needs: each
+// document has a snapshot and its latest changes there, and no images.
+export const MAX_STORED = 50_000_000;
 export const PING = 'ping', PONG = 'pong';
 export const PING_MS = 25_000;
 // How often whoever saves does, while there are changes.
@@ -44,9 +50,34 @@ export const KEEP_ENTRIES = 500;
 export const INCLUDED_HOURS = Math.floor(400_000 / 0.125 / 3600);
 export const DEFAULT_CAP_HOURS = 800;
 export const MAX_MESSAGES = 15_000_000;
+// What each person gets a month, unless the admin page says otherwise. Sending
+// more messages than this in an hour, far more than people writing do, counts as
+// more time, so one account can't use up everyone's.
+export const DEFAULT_USER_HOURS = 6;
+export const MESSAGES_PER_HOUR = 100_000;
+// Asking for more, in Settings.
+export const MAX_ASK_HOURS = 500;
+export const MAX_NOTE = 300;
 // How much use an object adds up before it's added to the month's.
 export const REPORT_USE_S = 60;
+// Months are in UTC. A new one starts everyone from nothing.
 export const monthOf = (now: number) => new Date(now).toISOString().slice(0, 7);
+export const monthAfter = (month: string) => { const [year, number] = month.split('-').map(Number); return new Date(Date.UTC(year, number, 1)); };
+
+// What Settings shows someone: the hours they've used and have, whether
+// everyone's together are used up, and what they asked for. `admin`: they run
+// the site, and this many people are waiting for an answer.
+export type LiveStatus = {
+  month: string; seconds: number; hours: number; everyone: boolean;
+  request?: { hours: number; askedAt: number; declined: boolean };
+  admin?: { waiting: number };
+};
+// And the admin page. `hours` is only there for people with a limit of their own.
+export type LiveOverview = {
+  month: string; cap: number; included: number; each: number; seconds: number; messages: number; maxMessages: number;
+  requests: Array<{ did: string; hours: number; note: string; askedAt: number; seconds: number; has: number }>;
+  people: Array<{ did: string; seconds: number; hours?: number }>;
+};
 
 export type LiveRole = 'editor' | 'viewer';
 export type Person = { id: string; did: string; role: LiveRole };

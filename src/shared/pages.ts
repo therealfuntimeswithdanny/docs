@@ -12,7 +12,7 @@ import { type TemplateKind, templateRoute } from './templates.ts';
 export type PageId =
   | 'all' | 'docs' | 'folders' | 'sheets' | 'forms' | 'settings' | 'login' | 'signup' | 'new'
   | 'document' | 'sheet' | 'form' | 'respond' | 'shared-document' | 'shared-sheet'
-  | 'groups' | 'group' | 'group-document' | 'group-sheet'
+  | 'groups' | 'group' | 'group-document' | 'group-sheet' | 'live-admin'
   | 'template' | 'template-edit' | 'shared-template'
   | 'sheet-template' | 'sheet-template-edit' | 'shared-sheet-template'
   | 'form-template' | 'form-template-edit' | 'shared-form-template';
@@ -37,6 +37,7 @@ export const PAGES: Page[] = [
   { id: 'group', title: 'Group – AT Drive', bodyClass: 'app-shell' },
   { id: 'group-document', title: 'AT Drive: Docs', bodyClass: 'app-shell' },
   { id: 'group-sheet', title: 'AT Drive: Sheets', bodyClass: 'app-shell' },
+  { id: 'live-admin', title: 'Live editing – AT Drive', bodyClass: 'app-shell' },
   { id: 'document', title: 'AT Drive: Docs', bodyClass: 'app-shell is-editor' },
   { id: 'sheet', title: 'AT Drive: Sheets', bodyClass: 'app-shell is-editor is-sheet' },
   { id: 'form', title: 'AT Forms', bodyClass: 'app-shell is-form' },
@@ -86,6 +87,7 @@ export function pageFor(pathname: string): PageId | undefined {
   if (/^\/app\/sheets\/?$/.test(pathname)) return 'sheets';
   if (/^\/app\/forms\/?$/.test(pathname)) return 'forms';
   if (/^\/app\/settings\/?$/.test(pathname)) return 'settings';
+  if (/^\/app\/live-admin\/?$/.test(pathname)) return 'live-admin';
   if (/^\/app\/login\/?$/.test(pathname)) return 'login';
   if (/^\/app\/signup\/?$/.test(pathname)) return 'signup';
   if (/^\/new\/?$/.test(pathname)) return 'new';

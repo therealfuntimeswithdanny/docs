@@ -172,6 +172,11 @@ async function showApp(page: PageId, session: OAuthSession) {
     mountFeatureOff(root, feature);
     return;
   }
+  if (page === 'live-admin') {
+    const { mountLiveAdmin } = await import('./live/admin.ts');
+    await mountLiveAdmin(common);
+    return;
+  }
   if (page === 'groups' || page === 'group') {
     const { mountGroups, mountGroup } = await import('./groups/pages.ts');
     await (page === 'groups' ? mountGroups(common) : mountGroup(common));

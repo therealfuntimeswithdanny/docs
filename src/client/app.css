@@ -1822,3 +1822,12 @@ button.home__tab { background: none; border-width: 0 0 3px; border-style: solid;
 .live-ended { align-items: center; background: var(--paper); border: 1px solid var(--accent); border-radius: var(--radius-lg); box-shadow: 0 6px 24px rgb(0 0 0 / 18%); display: flex; flex-wrap: wrap; font: 14px var(--ui-font); gap: 10px; left: 50%; max-width: min(680px, calc(100vw - 24px)); padding: 12px 16px; position: fixed; top: calc(var(--doc-bar-h) + 56px); transform: translateX(-50%); width: max-content; z-index: 320; }
 .live-ended > span { flex: 1 1 260px; }
 @media print { .live-cursor, .live-ended, .live-people { display: none; } .live-selection { background: none; } }
+.live-admin { margin: 0 auto; max-width: 680px; }
+.live-admin h1 { font: 600 30px var(--heading-font); margin: 10px 0 4px; }
+.live-admin h2 { font: 600 18px var(--heading-font); margin: 28px 0 6px; }
+.live-admin__used { font-size: 16px; margin: 0 0 8px; }
+.live-admin__used strong { font-size: 26px; }
+.live-admin progress { accent-color: var(--accent); height: 10px; width: 100%; }
+.live-admin__row { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+.live-admin__row label { font-weight: 600; }
+.live-admin__row input { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); flex: 1 1 160px; font: 15px var(--ui-font); max-width: 300px; min-width: 0; padding: 8px 10px; }

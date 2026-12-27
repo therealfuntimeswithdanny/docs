@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="AT Drive: documents, spreadsheets and forms in a private space on your Atmosphere account.">
+  <title>Live editing – AT Drive</title>
+  <link rel="icon" href="/favicons/drive.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;1,400&family=Merriweather+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/pages/live-admin.js"></script>
+</head>
+<body class="app-shell">
+  <div id="app">
+    <div class="home">
+      <header class="home__bar">
+        <a class="home__brand" href="/app"><i class="fa-solid fa-hard-drive" aria-hidden="true"></i> <span>AT Drive</span></a>
+        <span class="settings-page__spacer"></span>
+        <span class="menu-wrap">
+          <button type="button" class="home__account" data-group-account aria-label="Account"><i class="fa-solid fa-circle-user" aria-hidden="true"></i></button>
+          <ul class="menu-wrap__menu account-menu" role="menu" hidden>
+            <li class="account-menu__who" role="none" data-account-who hidden></li>
+            <li role="none"><a role="menuitem" href="/app/settings"><i class="fa-solid fa-gear" aria-hidden="true"></i> Settings</a></li>
+            <li role="none"><button type="button" role="menuitem" data-account-logout><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Log out</button></li>
+          </ul>
+        </span>
+      </header>
+      <main class="live-admin">
+        <p class="group-back"><a href="/app"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> All files</a></p>
+        <h1>Live editing</h1>
+        <p class="group-empty" data-live-status role="status">Loading…</p>
+        <div data-live-body hidden>
+          <section>
+            <h2>This month</h2>
+            <p class="live-admin__used"><strong data-live-used></strong> of <span data-live-cap></span> hours used</p>
+            <progress data-live-bar max="1" value="0" aria-label="Hours used this month"></progress>
+            <p class="group-empty" data-live-note></p>
+            <form class="live-admin__row" data-live-limit>
+              <label for="live-limit">Monthly limit, in hours</label>
+              <input id="live-limit" type="number" min="0" max="10000" step="1" inputmode="numeric" required>
+              <button type="submit" class="button">Save</button>
+            </form>
+            <p class="group-empty">At the limit, documents go back to one person editing at a time until next month. Cloudflare's paid plan includes about <span data-live-included></span> hours a month, shared with anything else on your Cloudflare account that uses Durable Objects.</p>
+          </section>
+          <section>
+            <h2>Who has it</h2>
+            <p class="group-empty">Every group these people make can edit documents together. The others in their groups don't need to be listed.</p>
+            <form class="live-admin__row" data-live-add>
+              <label for="live-handle">Handle</label>
+              <input id="live-handle" type="text" placeholder="name.bsky.social" autocapitalize="none" autocomplete="off" spellcheck="false" required>
+              <button type="submit" class="button button--primary">Add</button>
+            </form>
+            <ul class="group-list" data-live-people-list></ul>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

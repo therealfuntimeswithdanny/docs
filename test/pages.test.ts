@@ -10,6 +10,7 @@ const cases: Array<[string, PageId]> = [
   ['/app/groups/did:plc:abc/3abc', 'group'],
   ['/app/groups/did:plc:abc/3abc/document/3def', 'group-document'],
   ['/app/groups/did:plc:abc/3abc/sheet/3def', 'group-sheet'],
+  ['/app/live-admin', 'live-admin'],
   ['/app', 'all'],
   ['/app/', 'all'],
   ['/app/docs', 'docs'],

@@ -379,7 +379,8 @@ creator's `cc.coffeencode.drive.group/self` record holds its name and people.
   and is always dated after the copy it replaces.
 - A file moved into a group can't be moved back out yet.
 - Saving copies any image someone else added into your account first.
-- One person edits a file at a time: the editor holds a
+- One person edits a file at a time, unless the group has live editing (below):
+  the editor holds a
   `cc.coffeencode.drive.groupLock`, renewed while open, which lapses after 90
   seconds if it isn't let go. Others get a read-only view that refreshes.
 - Editors, lock and roles rest on each member's own host and on this app's
@@ -391,6 +392,51 @@ creator's `cc.coffeencode.drive.group/self` record holds its name and people.
 
 **Not yet tried against real accounts.** Before release, two accounts on
 different hosts should check adding, reading, editing and removing a member.
+
+### Live editing
+
+In some groups several people can edit a document at the same time. It runs on
+a Durable Object, which costs money, so it's only for groups whose creator has
+been approved, up to a number of hours a month. Everyone else's groups work as
+above and show nothing about it. Spreadsheets are edited one at a time.
+
+- `/app/live-admin` approves creators by handle, sets the monthly limit and
+  shows what's been used. Only the account in the `LIVE_ADMIN_DID` secret can
+  use it; changes count right away.
+- One `LiveGroup` object per group (`src/worker/liveGroup.ts`) puts changes in
+  order, passes them on and keeps them until a while after they're saved. It has
+  no timers, so it sleeps between messages with everyone still connected.
+- It can't read them. Changes, cursors and save times are encrypted in the
+  browser (`src/shared/live.ts`) with a key in the group's record, `live.keys`.
+  The creator's app makes the key, and a new one when someone is removed. The
+  object sees account IDs, file IDs, times and sizes.
+- One editor at a time saves, to their own account as in any group, and holds
+  the group lock so nobody edits it the other way. When they leave or go quiet,
+  the server picks another. Before each save the server is asked, so someone
+  who was away can't save over the rest (`src/client/live/session.ts`).
+- An image is uploaded by whoever adds it, and held by a small `groupUpload`
+  record on their account until the document is saved with it.
+- At the limit, or when approval is withdrawn, people get 30 seconds to save,
+  then edit one at a time. Time is estimated a little high from when messages
+  arrive, and added up in D1 every minute.
+- The creator's app tells the server who is in the group, as the server can't
+  read it. Removing someone disconnects them before anything else.
+
+To turn it on, after what Groups needs:
+
+1. `npm run publish-lexicons` (`group`, `groupLock` and `groupSpace` changed,
+   and `groupUpload` is new).
+2. `npx wrangler d1 migrations apply docs-forms --remote`.
+3. `npx wrangler secret put LIVE_ADMIN_DID`, with your account's DID.
+4. `npm run deploy`. The first deploy has to be this: uploading a version
+   without deploying it can't add a Durable Object, so a preview build of a
+   branch may fail until then.
+5. Sign out and in again for the new permission, then approve yourself at
+   `/app/live-admin`.
+
+Without the secret or the database it's off, and preview deployments don't have
+it. The tests run the real Worker locally (`test/liveWorker.mjs`), in
+`test/live-worker.test.ts` and the `live*` browser tests.
 
 ## Sharing
 
@@ -656,6 +702,11 @@ src/client/        browser app (every page starts in boot.ts)
                    (renders a form to answer), respond.ts (the respondent
                    page), logic.ts and walk.ts (rules and endings), results.ts, linked.ts and sheetLink.ts (the linked
                    sheet)
+  groups/          groups: spaces.ts (a group's records), store.ts, lock.ts,
+                   pages.ts and file.ts (opening a file)
+  live/            editing together: open.ts, session.ts (the connection and
+                   who saves), doc.ts (merging changes), presence.ts,
+                   follow.ts (viewers), admin.ts
   auth.ts          atproto OAuth in the browser
 src/worker/        Cloudflare Worker (Hono); share.ts writes link previews,
                    range.ts sends the site's videos in parts

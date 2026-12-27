@@ -21,10 +21,12 @@ export const FPS = 60;
 export const SIZE = { width: 1600, height: 1000 };
 export const WINDOW = { width: 1120, height: 640 };
 export const PHONE = { width: 330, height: 532 };
+// One of two windows, side by side.
+export const HALF = { width: 640, height: 676 };
 const BITS = 1_500_000;
 // In seconds. A film can ask for longer, up to MOST.
 const LENGTH = [10, 15];
-const MOST = 20;
+const MOST = 30;
 const MOST_BYTES = 5_000_000;
 
 // What differs between the sets: where the files go, and the colors.
@@ -225,6 +227,32 @@ export class Take {
   away(over = 0.9, at = this.clock) { this.camera.push({ at, over, x: 0, y: 0, width: this.size.width }); }
 }
 
+// Brings takes of the same moment to the same time, and photographs them all.
+export async function meet(takes, fade) {
+  const now = Math.max(...takes.map(({ clock }) => clock));
+  for (const take of takes) { take.clock = now; await take.picture(fade); }
+}
+
+// People writing at the same time, each in their own window: `parts` is who,
+// what they type (a new line is Enter) and how long they wait first. After each
+// letter, `same` waits until every window has it, and all are photographed.
+export async function typeTogether(takes, parts, same, { each = 0.06 } = {}) {
+  const from = Math.max(...takes.map(({ clock }) => clock));
+  const letters = parts.flatMap(([take, text, after = 0]) => {
+    let at = from + after;
+    return [...text].map((letter) => {
+      at += each * (0.65 + 0.7 * take.random()) * (letter === ' ' ? 1.25 : /[.,\n]/.test(letter) ? 2 : 1);
+      return { take, letter, at };
+    });
+  }).sort((a, b) => a.at - b.at);
+  for (const { take, letter, at } of letters) {
+    take.hide();
+    if (letter === '\n') await take.page.keyboard.press('Enter'); else await take.page.keyboard.type(letter);
+    await same();
+    for (const one of takes) { one.clock = at; await one.picture(0); }
+  }
+}
+
 // The captions: each stays until the next, or until the end.
 export function captions() {
   const words = [];
@@ -288,14 +316,45 @@ function stage({ film, scheme, size, set }) {
   // A phone is as tall as the window, with its frame.
   const HIGH = (HOME.width * 640) / 1120;
   const FRAME = 13;
-  const isPhone = (take) => take.size.height > take.size.width;
+  const isPhone = (take) => take.size.width < 480;
+  // Two windows leave this much between them.
+  const GAP = 32;
+  const HALF = 744;
+  // Whose window it is, on its top edge.
+  const faces = new Map();
+  const drawWho = async ({ name, avatar }, x, y) => {
+    if (!faces.has(name)) {
+      const face = new Image();
+      face.src = avatar;
+      faces.set(name, face.decode().then(() => face));
+    }
+    const face = await faces.get(name);
+    const [back, words] = scheme === 'dark' ? [colors.key, colors.keyWords] : [colors.keyWords, colors.key];
+    paint.save();
+    paint.font = '700 30px Lato';
+    const width = paint.measureText(name).width + 90;
+    paint.beginPath();
+    paint.roundRect(x - width / 2, y - 29, width, 58, 29);
+    paint.fillStyle = back;
+    paint.fill();
+    paint.fillStyle = words;
+    paint.textAlign = 'left';
+    paint.textBaseline = 'middle';
+    paint.fillText(name, x - width / 2 + 64, y + 1);
+    paint.beginPath();
+    paint.arc(x - width / 2 + 30, y, 23, 0, Math.PI * 2);
+    paint.clip();
+    paint.drawImage(face, x - width / 2 + 7, y - 23, 46, 46);
+    paint.restore();
+  };
+
   // One window: the page and its cursor. `shift` is how far it is from the middle.
-  const drawTake = async (take, time, shift = 0, dim = 0) => {
+  const drawTake = async (take, time, shift = 0, dim = 0, half = false) => {
     const phone = isPhone(take);
     const view = cameraAt(take, time);
     const near = 1 - (view.width / take.size.width);
-    const home = phone ? ((HIGH - FRAME * 2) * take.size.width) / take.size.height : HOME.width;
-    const width = home * (1 + (phone ? 0 : GROW * clamp(near * 1.8)));
+    const home = phone ? ((HIGH - FRAME * 2) * take.size.width) / take.size.height : half ? HALF : HOME.width;
+    const width = home * (1 + (phone || half ? 0 : GROW * clamp(near * 1.8)));
     const height = (width * take.size.height) / take.size.width;
     const full = (home * take.size.height) / take.size.width;
     const x = (size.width - width) / 2 + shift;
@@ -376,10 +435,13 @@ function stage({ film, scheme, size, set }) {
     paint.restore();
     paint.beginPath();
     paint.roundRect(x, y, width, height, corner);
+    // Dimmed until something happens in it.
+    if (take.quiet) dim = Math.max(dim, 0.32 * (1 - ease(clamp((time - take.quiet) / 0.5))));
     if (dim) { paint.fillStyle = `rgba(${set.dim}, ${dim})`; paint.fill(); }
     paint.lineWidth = 2;
     paint.strokeStyle = colors.edge;
     paint.stroke();
+    if (take.who) await drawWho(take.who, x + width / 2, y);
   };
 
   // Files that were downloaded, as they land on top of the window.
@@ -477,8 +539,9 @@ function stage({ film, scheme, size, set }) {
     const before = film.scenes[at - 1];
     const drawScene = async (takes, shift, dim) => {
       // Two people, side by side.
-      const apart = takes.length > 1 ? 570 : 0;
-      for (const [index, take] of takes.entries()) await drawTake(take, time, shift + (index - (takes.length - 1) / 2) * apart, dim);
+      const half = takes.length > 1 && !takes.some(isPhone);
+      const apart = half ? HALF + GAP : takes.length > 1 ? 570 : 0;
+      for (const [index, take] of takes.entries()) await drawTake(take, time, shift + (index - (takes.length - 1) / 2) * apart, dim, half);
     };
     // One window slides over the other, or pushes it away if it wouldn't cover it.
     const n = at ? ease(clamp((time - scene[0].from) / 0.7)) : 1;
@@ -508,22 +571,23 @@ function stage({ film, scheme, size, set }) {
   return { draw, widest: widest() };
 }
 
-// Draws a film: { takes, words, length, still, files?, most? }. One of its takes
-// can be a pair of them, shown side by side. With `stills`, only those seconds,
+// Draws a film: { takes, words, length, still, files?, least?, most? }. One of its
+// takes can be a pair of them, shown side by side, each with `who` it belongs to and how
+// long it's `quiet`. With `stills`, only those seconds,
 // as PNGs to look at, or 'poster' for its still alone.
 export async function make(kind, name, scheme, { takes, ...film }, stills) {
   const set = SETS[kind];
   const pictures = [];
   const plain = {
     ...film,
-    scenes: takes.map((scene) => [scene].flat().map(({ size, from, cursor, camera, clicks, hidden, pictures: taken }) => ({
-      size, from, cursor, camera, clicks, hidden,
+    scenes: takes.map((scene) => [scene].flat().map(({ size, from, cursor, camera, clicks, hidden, who, quiet, pictures: taken }) => ({
+      size, from, cursor, camera, clicks, hidden, who, quiet,
       pictures: taken.map(({ at, fade, bytes }) => ({ at, fade, id: pictures.push(bytes) - 1 })),
     }))),
   };
   console.log(`${name} ${scheme}: ${film.length.toFixed(1)} seconds, ${pictures.length} pictures of the app`);
-  const most = Math.min(film.most ?? LENGTH[1], MOST);
-  if (film.length < LENGTH[0] || film.length > most) throw new Error(`${name} is ${film.length.toFixed(1)} seconds long, not ${LENGTH[0]} to ${most}`);
+  const [least, most] = [film.least ?? LENGTH[0], Math.min(film.most ?? LENGTH[1], MOST)];
+  if (film.length < least || film.length > most) throw new Error(`${name} is ${film.length.toFixed(1)} seconds long, not ${least} to ${most}`);
   const work = await mkdtemp(join(tmpdir(), 'site-video-'));
   const page = await browser.newPage({ viewport: SIZE });
   try {

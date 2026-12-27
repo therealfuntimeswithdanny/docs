@@ -664,6 +664,50 @@ can't be checked. The two `rpc:` permissions this needs are part of signing in,
 so anyone signed in from before has to sign in again to answer, or check, a form
 that hides scores.
 
+
+## Custom domains
+
+People can serve shared documents, spreadsheets and forms from their own domain
+(`src/worker/domains.ts`), through
+[Cloudflare for SaaS](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/).
+The owner adds two DNS records:
+
+- `TXT _atdrive.<domain>` → `did=<their DID>`, proving the domain is theirs.
+  Only then is it registered with Cloudflare.
+- `CNAME <domain>` → `docs-dns.coffeencode.cc`.
+
+Documents and spreadsheets are read on the domain. Forms need signing in, which
+works only on the app's own address, so their links redirect there. The home
+page and unknown paths redirect there too. Cloudflare includes 100 domains and
+charges for each one after that; there's no limit per account.
+
+### Turning it on
+
+Do these in order. The catch-all route in step 6 sees **every request on the
+zone**, which also holds the PDS, handles and other services.
+
+1. `npx wrangler d1 migrations apply docs-forms --remote`
+2. Enable Cloudflare for SaaS on the `coffeencode.cc` zone. Add a proxied DNS
+   record `docs-dns` (`AAAA 100::`) and set it as the fallback origin.
+3. Create an API token for that zone with **SSL and Certificates: Edit**.
+   `npx wrangler secret put CF_API_TOKEN`, and set `CF_ZONE_ID` under `[vars]`
+   in `wrangler.toml`.
+4. `npm run publish-lexicons`. People sign in again to approve the new
+   permission the first time they use custom domains.
+5. Deploy. Check in the Font Awesome kit's settings that it isn't limited to
+   certain domains, or icons won't load on custom ones. Then, in the dashboard, list the zone's existing Worker routes, and
+   add a route with **no Worker** for one unimportant subdomain that is a
+   Workers custom domain. Check it still works: Cloudflare's docs don't say how
+   such a route treats custom domains. If it does, add no-Worker routes for
+   `*.coffeencode.cc/*` and `coffeencode.cc/*`. If it breaks, remove the route
+   and add neither the exclusions nor `*/*`: either rely on the Worker passing
+   other hosts on, or use a separate zone for custom domains.
+6. In `wrangler.toml`, change `routes` as its comment shows and deploy that
+   change by itself. Then check the PDS, a handle, the CDN and this app. To roll
+   back, remove the `*/*` route.
+
+After a deploy, check that the no-Worker routes are still in the dashboard.
+
 ## Development
 
 You need Node 24 or later.

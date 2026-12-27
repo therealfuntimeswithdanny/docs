@@ -10,7 +10,7 @@
 // and opening a shared link work for everyone, whatever the owner has chosen.
 
 export type Stage = 'off' | 'alpha' | 'beta' | 'on';
-export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'icons' | 'groups' | 'liveEditing';
+export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'icons' | 'groups' | 'liveEditing' | 'customDomains';
 export type Theme = 'system' | 'light' | 'dark';
 
 export type Feature = { id: FeatureId; name: string; icon: string; description: string };
@@ -82,6 +82,12 @@ export const FEATURES: Feature[] = [
     name: 'Live editing in AT Docs',
     icon: 'fa-solid fa-user-group',
     description: 'Write in a document at the same time as other people: share one with a friend by their handle, or use it in groups you make. The people you add don\'t need to turn anything on. What you already edit together stays that way if you turn this off.',
+  },
+  {
+    id: 'customDomains',
+    name: 'Custom domains',
+    icon: 'fa-solid fa-globe',
+    description: 'Serve shared documents, spreadsheets and forms from your own domain. Domains you\'ve added keep working if you turn this off.',
   },
 ];
 

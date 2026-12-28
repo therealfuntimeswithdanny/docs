@@ -730,7 +730,9 @@ The address is the respondent's account email, which needs the `account:email`
 permission, so anyone signed in from before has to sign in again. The server
 can't check the address, because it comes from the browser: someone with a
 script and any account could have it sent to another address. Each account gets
-10 copies a day and each address 5, counted in a Durable Object.
+10 copies a day and each address 5. Accounts are free to make, so there's also a
+limit of 300 a day for everyone together (`src/shared/formCopy.ts`). A Durable
+Object keeps the counts. Past a limit the response is still sent, without a copy.
 
 Without the `EMAIL` and `MAIL_LIMIT` bindings (preview deployments) the box
 doesn't appear. `npm run dev` doesn't send: Wrangler prints the message instead.

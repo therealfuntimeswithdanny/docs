@@ -10,7 +10,7 @@
 
 import { Hono, type Context } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
-import { COPIES_PER_ADDRESS, COPIES_PER_SENDER, COPY_FROM, COPY_PATH, COPY_SEND, type CopyRequest } from '../shared/formCopy.ts';
+import { COPIES_PER_ADDRESS, COPIES_PER_DAY, COPIES_PER_SENDER, COPY_FROM, COPY_PATH, COPY_SEND, type CopyRequest } from '../shared/formCopy.ts';
 import { logAudience } from '../shared/formLog.ts';
 import { caller } from './formLog.ts';
 
@@ -23,6 +23,9 @@ const DID = /^did:(plc:[a-z2-7]{24}|web:[a-zA-Z0-9.-]{1,253})$/;
 const KEY = /^[a-zA-Z0-9._~-]{1,512}$/;
 // One plain address: nothing that could add a second one, or a header.
 const ADDRESS = /^[^\s@<>(),;:"\\[\]]{1,64}@[a-zA-Z0-9-]{1,63}(\.[a-zA-Z0-9-]{1,63})+$/;
+
+// name+anything@ reaches the same person as name@, so they count as one.
+export const inbox = (address: string) => address.toLowerCase().replace(/\+[^@]*@/, '@');
 
 const clean = (value: unknown, max: number) => (typeof value === 'string' ? value : '')
   .replace(/[\u0000-\u0008\u000b-\u001f\u007f\u2028\u2029‪-‮⁦-⁩]/g, '')
@@ -88,10 +91,11 @@ export class MailLimit {
     }
     const bySender = (await storage.get<number>(`s:${sender}`)) ?? 0;
     const byAddress = (await storage.get<number>(`a:${address}`)) ?? 0;
-    if (bySender >= COPIES_PER_SENDER || byAddress >= COPIES_PER_ADDRESS) return new Response(null, { status: 429 });
+    const all = (await storage.get<number>('all')) ?? 0;
+    if (bySender >= COPIES_PER_SENDER || byAddress >= COPIES_PER_ADDRESS || all >= COPIES_PER_DAY) return new Response(null, { status: 429 });
     // Gone when the day is over, whether or not anyone asks again.
     await storage.setAlarm(Date.parse(`${today}T00:00:00Z`) + 86_400_000);
-    await storage.put({ [`s:${sender}`]: bySender + 1, [`a:${address}`]: byAddress + 1 });
+    await storage.put({ [`s:${sender}`]: bySender + 1, [`a:${address}`]: byAddress + 1, all: all + 1 });
     return new Response(null, { status: 204 });
   }
 
@@ -124,7 +128,7 @@ formCopy.post(`${COPY_PATH}/:owner/:form`, async (c) => {
   try { copy = copyRequest(JSON.parse(text)); } catch { /* not JSON */ }
   if (!copy) return c.json({ error: 'InvalidRequest' }, 400);
   const limit = c.env.MAIL_LIMIT!.get(c.env.MAIL_LIMIT!.idFromName('copies'));
-  const allowed = await limit.fetch('https://limit/', { method: 'POST', body: JSON.stringify({ sender, address: await hash(copy.to.toLowerCase()) }) });
+  const allowed = await limit.fetch('https://limit/', { method: 'POST', body: JSON.stringify({ sender, address: await hash(inbox(copy.to)) }) });
   if (!allowed.ok) return c.json({ error: 'TooMany' }, 429);
   try {
     await c.env.EMAIL!.send(copyEmail(copy, `${config.origin}/app/forms/${owner}/${form}`, sender));

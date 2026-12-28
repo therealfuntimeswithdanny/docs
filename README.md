@@ -741,7 +741,8 @@ Turning them on, in this order:
 
 1. Set up `docs.coffeencode.cc` for Cloudflare Email Sending, which adds DNS
    records. Sending to any address needs Workers Paid.
-2. Take the email part of `wrangler.toml` out of its comment.
+2. Take the email part of `wrangler.toml` out of its comment, and the
+   `MailLimit` line in `src/worker/main.ts`.
 3. In `app.config.json`, set `responseCopy` to `beta` and add these to `scope`:
    `account:email` and
    `rpc:cc.coffeencode.drive.emailFormResponse?aud=did:web:docs.coffeencode.cc%23docs_forms`.

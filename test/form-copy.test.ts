@@ -101,6 +101,7 @@ test('email copies are switched on everywhere, or nowhere', () => {
   assert.equal(scope.includes('account:email'), on, 'asks to read the address');
   assert.equal(scope.some((part) => part.startsWith(`rpc:${COPY_SEND}?`)), on, 'asks to send one');
   for (const name of ['EMAIL', 'MAIL_LIMIT']) assert.equal(new RegExp(`^name = "${name}"`, 'm').test(page('wrangler.toml')), on, `${name} in wrangler.toml`);
+  assert.equal(/^export \{ MailLimit \}/m.test(page('src/worker/main.ts')), on, 'the counter in main.ts');
   assert.equal(page('public/legal/privacy.html').includes('If a form offers email copies'), on, 'the privacy policy');
   for (const path of ['public/app/login.html', 'public/app/respond.html']) assert.equal(page(path).includes('read your email address'), on, path);
 });

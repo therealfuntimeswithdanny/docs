@@ -167,6 +167,14 @@ test('nothing is offered where it is not set up, and unrelated paths are left al
   assert.equal((await call('/app/docs')).headers.get('Cache-Control'), null);
 });
 
+test('a preview deployment offers what can come back to it, to its own pages', async () => {
+  const preview = 'https://0a1b2c3d-atdocs.example.workers.dev';
+  assert.deepEqual(await (await call(`${preview}/api/auth/options`)).json(), { create: true, google: false, github: false });
+  assert.equal((await call(`${preview}/api/invite-ticket`, { method: 'POST', origin: preview })).status, 201);
+  assert.equal((await call(`${preview}/api/invite-ticket`, { method: 'POST', origin: 'https://other.workers.dev' })).status, 403);
+  assert.equal((await call('/api/invite-ticket', { method: 'POST', origin: preview })).status, 403, 'nor may a preview use production\'s');
+});
+
 test('handles are suggested and numbered within 18 characters', () => {
   assert.equal(suggestHandle({ provider: 'github', id: '1', email: 'x@y.z', login: 'Zoë_Q' }), 'zoe-q');
   assert.equal(suggestHandle({ provider: 'google', id: '1', email: 'al@y.z' }), 'al-reader');

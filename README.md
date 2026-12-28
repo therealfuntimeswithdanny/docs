@@ -920,7 +920,11 @@ AT Drive: Docs deploys as its own Cloudflare Worker with static assets.
    sign in again, and can say not now (`src/client/deckAccess.ts`).
 
 The OAuth `client_id` is `https://<origin>/oauth-client-metadata.json`,
-served by the Worker from the same config.
+served by the Worker from the same config. A preview deployment
+(`https://<version>-atdocs.<account>.workers.dev`) is a client of its own, at its
+own address, so people can sign in there with their handle. Google and GitHub
+aren't offered on previews, because they only send people back to production.
+A preview uses the same accounts and data as production.
 
 ## Project layout
 

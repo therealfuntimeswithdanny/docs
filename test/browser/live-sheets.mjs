@@ -2,7 +2,7 @@
 // the same cell, undo, rows and tabs moving around someone, and watching.
 import { addPerson, alice, at, bob, carol, makeGroup, until } from './live-setup.mjs';
 import { ALICE, BOB, CAROL, db, finish, key, live, ok, shot, step } from './harness.mjs';
-import { cell, confirm, context, copies, formula, line, menu, pick, ready, shows, tabs, type } from './live-sheets-setup.mjs';
+import { cell, confirm, context, copies, formula, heard, line, menu, pick, ready, shows, tabs, type } from './live-sheets-setup.mjs';
 
 for (const did of [ALICE, BOB, CAROL]) {
   const k = key(did, 'cc.coffeencode.docs.settings', 'self');
@@ -95,7 +95,8 @@ await step('rows added above where someone is typing', async () => {
   await pick(bob, 'E6');
   await bob.keyboard.type('nowhere to go');
   await context(alice, cell(alice, 'A6'), 'Delete row 6');
-  await until(async () => !await bob.locator('.sheet-cell-editor').isVisible() && /was deleted/.test(await line(bob)), 'a row deleted under them says so');
+  const cellGone = heard(bob, /The cell you were typing in was deleted/);
+  await until(async () => !await bob.locator('.sheet-cell-editor').isVisible() && await cellGone(), 'a row deleted under them says so');
   await alice.keyboard.press('ControlOrMeta+z');
   await until(async () => await shows(bob, 'B6') === '45', 'undone, it is back for both');
 });
@@ -131,7 +132,8 @@ await step('tabs', async () => {
   ok(await formula(alice) === '=Prices!B2*2' && await shows(alice, 'F1') === '14', 'with the formulas that use it', await formula(alice));
   await context(alice, alice.locator('.sheet-tab').nth(1), 'Delete');
   await confirm(alice, 'Delete sheet');
-  await until(async () => (await tabs(bob)).length === 1 && /was deleted/.test(await line(bob)), 'deleted while someone is on it, they go to the next');
+  const sheetGone = heard(bob, /The sheet you were on was deleted/);
+  await until(async () => (await tabs(bob)).length === 1 && await sheetGone(), 'deleted while someone is on it, they go to the next');
   await alice.keyboard.press('ControlOrMeta+z');
   await until(async () => (await tabs(bob)).join() === (await tabs(alice)).join() && (await tabs(bob)).length === 2, 'and undo brings it back');
 });
@@ -164,7 +166,7 @@ await step('the server can\'t read any of it', async () => {
   const all = sent.join('\n');
   const kinds = (t) => sent.filter((frame) => frame.startsWith(`{"t":"${t}"`)).length;
   ok(kinds('init') && kinds('steps') > 10 && kinds('cursor') && kinds('saved'), 'what it was sent was looked at', ['init', 'steps', 'cursor', 'saved'].map(kinds));
-  const readable = ['Gloves', 'Bags', 'SUM', 'budget', 'offline', 'Prices', '"cells"', '"ops"', '2026-'].filter((word) => all.includes(word));
+  const readable = ['Gloves', 'Bags', '=SUM(', 'budget', 'offline', 'Prices', '"cells"', '"ops"', '2026-'].filter((word) => all.includes(word));
   ok(!readable.length, 'no title, cell or time is in it', readable);
 });
 

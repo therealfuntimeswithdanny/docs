@@ -2,11 +2,11 @@
 // editing one at a time.
 import { addPerson, alice, at, bob, limit, makeGroup, until, used } from './live-setup.mjs';
 import { ALICE, BOB, CAROL, db, finish, key, live, ok, shot, step } from './harness.mjs';
-import { cell, confirm, context, copies, line, menu, pick, ready, shows, tabs, type } from './live-sheets-setup.mjs';
+import { cell, confirm, context, copies, heard, menu, pick, ready, shows, tabs, type } from './live-sheets-setup.mjs';
 
 for (const did of [ALICE, BOB, CAROL]) db.space.set(key(did, 'cc.coffeencode.docs.settings', 'self'), { features: ['groups', 'sheets', ...(did === ALICE ? ['liveEditing'] : [])], updatedAt: '2026-12-20T10:00:00.000Z' });
 const rkey = () => at.file.split('/').pop();
-const says = (page, words) => until(async () => words.test(await line(page)), `it says “${words.source}”`);
+const says = (page, words) => until(heard(page, words), `it says “${words.source}”`);
 const editorOpen = (page) => page.locator('.sheet-cell-editor').isVisible();
 
 await step('protecting cells', async () => {

@@ -90,6 +90,13 @@ test('each page is a plain HTML file that loads its own script', async () => {
   }
 });
 
+test('sign-in has a top-level back link with an app fallback', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../public/app/login.html', import.meta.url), 'utf8');
+  assert.match(html, /<a class="signin__back" href="\/app" data-login-back>/);
+  assert.match(html, /class="fa-solid fa-arrow-left" aria-hidden="true"><\/i> Back<\/a>/);
+});
+
 test('sign-in can return to /new, but not to the sign-in page or another site', async () => {
   const { safeNext } = await import('../src/client/routes.ts');
   assert.equal(safeNext('/new'), '/new');

@@ -268,7 +268,11 @@ body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(
    firm outlines on buttons and the privacy card, and heavier headings. No washes, glows or tinted fills. */
 body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) { --ink: #111111; --muted: #262626; --line: #7a7f84; --line-strong: #171717; --accent: #7a4300; --accent-rgb: 122, 67, 0; }
 body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__hero h1, body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__showcase h3, body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__privacy h2 { font-weight: 700; }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker { color: #6b4600; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker { color: var(--kicker-accent, #6b4600); }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker--docs { --kicker-accent: #1a73e8; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker--sheets { --kicker-accent: #188038; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker--forms { --kicker-accent: #7248b9; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker--decks { --kicker-accent: #b4306f; }
 body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .button { border-width: 2px; }
 body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .button:not(.button--primary) { border-color: var(--ink); color: var(--ink); }
 body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__showcase-shot img, body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__shot img, body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__video video { border: 2px solid var(--ink); }
@@ -276,7 +280,11 @@ body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(
 body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__privacy a { color: var(--ink); text-decoration: underline; text-decoration-thickness: 2px; }
 @media (prefers-color-scheme: dark) {
   body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) { --ink: #ffffff; --muted: #e7e7e7; --line: #aeb3b7; --line-strong: #f0f0f0; --accent: #fdd663; --accent-rgb: 253, 214, 99; }
-  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker { color: #fdd663; }
+  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker { color: var(--kicker-accent, #fdd663); }
+  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker--docs { --kicker-accent: #8ab4f8; }
+  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker--sheets { --kicker-accent: #81c995; }
+  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker--forms { --kicker-accent: #c58af9; }
+  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker--decks { --kicker-accent: #f7a1c8; }
 }
 
 /* Pricing: three plans side by side, one above the other on a narrow screen. */

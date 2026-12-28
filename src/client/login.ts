@@ -55,6 +55,12 @@ export type LoginOptions = {
 export function wireLogin(root: HTMLElement, { next, variant = 'full', notice, message = '', scope }: LoginOptions) {
   const card = root.querySelector<HTMLElement>('.signin')!;
   card.hidden = false;
+  root.querySelector<HTMLAnchorElement>('[data-login-back]')?.addEventListener('click', (event) => {
+    if (window.history.length > 1) {
+      event.preventDefault();
+      window.history.back();
+    }
+  });
   root.querySelectorAll<HTMLElement>('[data-login-variant]').forEach((part) => { part.hidden = part.dataset.loginVariant !== variant; });
   root.querySelectorAll<HTMLElement>('[data-login-notice]').forEach((part) => { part.hidden = part.dataset.loginNotice !== notice; });
   document.title = root.querySelector<HTMLElement>(`[data-login-variant="${variant}"]`)?.dataset.title ?? document.title;

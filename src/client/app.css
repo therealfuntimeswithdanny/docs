@@ -35,7 +35,9 @@ a { color: var(--accent); }
 
 /* Sign-in */
 .signin[hidden] { display: none; }
-.signin { display: grid; min-height: 100vh; place-items: center; padding: 24px; }
+.signin { display: grid; min-height: 100vh; place-items: center; padding: 24px; position: relative; }
+.signin__back { align-items: center; color: var(--muted); display: inline-flex; font: 600 14px var(--ui-font); gap: 8px; left: 24px; position: absolute; text-decoration: none; top: 24px; }
+.signin__back:hover { color: var(--ink); text-decoration: underline; }
 .signin__card { max-width: 460px; text-align: center; width: 100%; }
 .signin__home { text-decoration: none; }
 .signin__logo { color: var(--accent); font-size: 42px; }

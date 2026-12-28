@@ -21,7 +21,8 @@ type SlideSpec = {
 
 const parasOf = (words: Words): Para[] => (typeof words === 'string' ? [para(words)] : words.map((line) => (typeof line === 'string' ? para(line) : para(line[0], { level: line[1] }))));
 
-function deck(theme: string, slides: SlideSpec[], footer?: Deck['footer']): Record<string, unknown> {
+// The picture for the website is made with these too (scripts/screenshots).
+export function deck(theme: string, slides: SlideSpec[], footer?: Deck['footer']): Record<string, unknown> {
   const made: Deck = { size: { w: 1920, h: 1080 }, ...themed(theme), slides: [], ...(footer ? { footer } : {}) };
   made.slides = slides.map(({ layout, text = {}, items = [], notes, transition, anims, bare }, index): Slide => {
     const slide = newSlide(made, layout);
@@ -40,21 +41,21 @@ function deck(theme: string, slides: SlideSpec[], footer?: Deck['footer']): Reco
 
 // --- Pieces ---
 type Style = NonNullable<TextBody['style']>;
-const box = (id: string, x: number, y: number, w: number, h: number, words: Words, style: Style, more: Partial<ShapeItem> = {}, valign: TextBody['valign'] = 'top'): ShapeItem => ({
+export const box = (id: string, x: number, y: number, w: number, h: number, words: Words, style: Style, more: Partial<ShapeItem> = {}, valign: TextBody['valign'] = 'top'): ShapeItem => ({
   id, type: 'shape', geom: 'rect', x, y, w, h, text: { paras: parasOf(words), style, valign, inset: 12 }, ...more,
 });
-const card = (id: string, x: number, y: number, w: number, h: number, color: Color, more: Partial<ShapeItem> = {}): ShapeItem => ({ id, type: 'shape', geom: 'round', adj: 6, x, y, w, h, fill: { type: 'solid', color }, ...more });
-const diagram = (id: string, kind: DiagramItem['kind'], nodes: Array<string | [string, number]>, [x, y, w, h]: number[], look: DiagramItem['look'] = 'solid', colors: DiagramItem['colors'] = 'many'): DiagramItem => ({
+const card = (id: string, x: number, y: number, w: number, h: number, color: Color, more: Partial<ShapeItem> = {}): ShapeItem => ({ id, type: 'shape', geom: 'roundRect', adj: 60, x, y, w, h, fill: { type: 'solid', color }, ...more });
+export const diagram = (id: string, kind: DiagramItem['kind'], nodes: Array<string | [string, number]>, [x, y, w, h]: number[], look: DiagramItem['look'] = 'solid', colors: DiagramItem['colors'] = 'many'): DiagramItem => ({
   id, type: 'diagram', kind, x, y, w, h, look, colors, nodes: nodes.map((node) => (typeof node === 'string' ? { t: node, level: 0 } : { t: node[0], level: node[1] })),
 });
-const table = (id: string, [x, y]: number[], cols: number[], row: number, rows: string[][], look: TableItem['look'] = 'minimal'): TableItem => ({
+export const table = (id: string, [x, y]: number[], cols: number[], row: number, rows: string[][], look: TableItem['look'] = 'minimal'): TableItem => ({
   id, type: 'table', x, y, w: cols.reduce((sum, width) => sum + width, 0), h: row * rows.length, cols, rows: rows.map(() => row), look, header: true,
   cells: rows.map((cells) => cells.map((words): Cell => ({ text: { paras: [para(words)], style: { size: 30 }, valign: 'middle' } }))),
 });
-const chart = (id: string, kind: ChartItem['kind'], [x, y, w, h]: number[], cats: string[], series: ChartItem['series'], more: Partial<ChartItem> = {}): ChartItem => ({ id, type: 'chart', kind, x, y, w, h, cats, series, ...(series.length > 1 ? { legend: true } : {}), ...more });
+export const chart = (id: string, kind: ChartItem['kind'], [x, y, w, h]: number[], cats: string[], series: ChartItem['series'], more: Partial<ChartItem> = {}): ChartItem => ({ id, type: 'chart', kind, x, y, w, h, cats, series, ...(series.length > 1 ? { legend: true } : {}), ...more });
 
 const FADE: Transition = { type: 'fade', ms: 500 };
-const come = (item: string, effect = 'fade', start: Anim['start'] = 'click', more: Partial<Anim> = {}): Omit<Anim, 'id'> => ({ item, cls: 'in', effect, start, ms: 500, ...more });
+export const come = (item: string, effect = 'fade', start: Anim['start'] = 'click', more: Partial<Anim> = {}): Omit<Anim, 'id'> => ({ item, cls: 'in', effect, start, ms: 500, ...more });
 
 // --- Pitch ---
 const pitch = deck('orbit-dark', [
@@ -64,7 +65,7 @@ const pitch = deck('orbit-dark', [
     layout: 'three', text: { title: 'What we do about it' }, bare: true, transition: { type: 'push', dir: 'left', ms: 600 },
     items: ['a1', 'a2', 'a3'].flatMap((color, i): Item[] => [
       card(`c${i}`, 120 + i * 580, 300, 520, 560, 'bg2', { group: `g${i}` }),
-      { id: `b${i}`, type: 'shape', geom: 'oval', x: 170 + i * 580, y: 350, w: 100, h: 100, fill: { type: 'solid', color }, group: `g${i}`, text: { paras: [para(String(i + 1), { align: 'center' })], style: { size: 48, b: true, color: 'bg' }, valign: 'middle', inset: 0 } },
+      { id: `b${i}`, type: 'shape', geom: 'ellipse', x: 170 + i * 580, y: 350, w: 100, h: 100, fill: { type: 'solid', color }, group: `g${i}`, text: { paras: [para(String(i + 1), { align: 'center' })], style: { size: 48, b: true, color: 'bg' }, valign: 'middle', inset: 0 } },
       box(`h${i}`, 158 + i * 580, 490, 450, 90, `[Benefit ${['one', 'two', 'three'][i]}]`, { size: 44, b: true, font: '+heading' }, { group: `g${i}` }, 'middle'),
       box(`t${i}`, 158 + i * 580, 590, 450, 220, '[What it means for the person using it]', { size: 32, color: 'text2' }, { group: `g${i}` }),
     ]),
@@ -84,7 +85,7 @@ const pitch = deck('orbit-dark', [
   {
     layout: 'heading', text: { title: 'Who we are' }, transition: FADE,
     items: [0, 1, 2].flatMap((i): Item[] => [
-      { id: `p${i}`, type: 'shape', geom: 'oval', x: 260 + i * 550, y: 310, w: 300, h: 300, fill: { type: 'solid', color: `a${i + 1}` }, text: { paras: [para('[Photo]', { align: 'center' })], style: { size: 32, color: 'bg' }, valign: 'middle' } },
+      { id: `p${i}`, type: 'shape', geom: 'ellipse', x: 260 + i * 550, y: 310, w: 300, h: 300, fill: { type: 'solid', color: `a${i + 1}` }, text: { paras: [para('[Photo]', { align: 'center' })], style: { size: 32, color: 'bg' }, valign: 'middle' } },
       box(`n${i}`, 160 + i * 550, 640, 500, 80, '[Name]', { size: 44, b: true, align: 'center' }, {}, 'middle'),
       box(`r${i}`, 160 + i * 550, 720, 500, 130, '[What they do, and what they did before]', { size: 30, color: 'text2', align: 'center' }),
     ]),
@@ -109,7 +110,7 @@ const lesson = deck('fern', [
     items: [
       box('q', 120, 280, 1680, 150, '[A question about today’s lesson]', { size: 56 }, {}, 'middle'),
       ...['[An answer]', '[The right answer]', '[Another answer]'].map((words, i) => ({ ...card(`o${i}`, 120 + i * 580, 500, 520, 300, 'bg2'), text: { paras: [para(words, { align: 'center' })], style: { size: 44, b: true }, valign: 'middle' as const } })),
-      { id: 'right', type: 'shape', geom: 'round', adj: 6, x: 700, y: 500, w: 520, h: 300, line: { color: 'a1', w: 14 } },
+      { id: 'right', type: 'shape', geom: 'roundRect', adj: 60, x: 700, y: 500, w: 520, h: 300, line: { color: 'a1', w: 14 } },
     ],
     notes: 'The ring shows the right answer when you click. Drag it to the right one.',
     anims: [come('right', 'zoom'), { item: 'o1', cls: 'em', effect: 'pulse', start: 'with', ms: 700 }],

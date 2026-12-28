@@ -218,7 +218,8 @@ export function fitOne(holder: HTMLElement, remember = true) {
     flow.style.setProperty('--fit', String(scale));
   }
   flow.style.overflowWrap = '';
-  if (!remember) return;
+  // Only sizes in this page are kept: in another window the fonts may still be on their way.
+  if (!remember || holder.ownerDocument !== document) return;
   if (fits.size > 3000) fits.clear();
   fits.set(key, scale);
 }

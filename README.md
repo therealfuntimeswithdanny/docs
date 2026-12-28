@@ -10,6 +10,7 @@ is at `/app/docs`, with `/app` listing every file and folder, and documents at `
 the spreadsheet side, lists your spreadsheets at `/app/sheets` and opens one at
 `/app/sheets/<rkey>`. **AT Forms** builds forms at `/app/forms` and
 `/app/forms/<rkey>`; people answer one at `/app/forms/<owner DID>/<rkey>`.
+**AT Deck** makes presentations, at `/app/decks` and `/app/decks/<rkey>`.
 
 ## Feature flags and Settings
 
@@ -23,7 +24,7 @@ Each feature that isn't finished has a stage in [`app.config.json`](app.config.j
 | `beta` | The same, under "Beta features" |
 | `on` | Shipped to everyone; the toggle is gone |
 
-Today AT Sheets, templates and logic in forms are alpha, and AT Forms, sharing documents,
+Today AT Sheets, AT Deck, templates and logic in forms are alpha, and AT Forms, sharing documents,
 merged cells and social embeds are beta; the document editor itself has no flag. A feature that's off is hidden from its
 owner only: answering a form and opening a shared link always work, and
 nothing is deleted. A form that already has logic keeps its logic controls. Choices are saved in the `cc.coffeencode.docs.settings`
@@ -80,6 +81,29 @@ in `src/shared/features.ts`.
 - Edit one with other people at the same time (Live editing, below).
 
 Not yet: charts, and comments on spreadsheets.
+
+### AT Deck
+
+- A Decks tab on the home page with the same new, import, move, tag, rename,
+  copy, delete and search as documents. Presentations share folders, tags,
+  versions, templates, groups (one person editing at a time) and spelling.
+- Slides with text, pictures, shapes, connectors, tables, drawings (pen,
+  highlighter and eraser), video and sound. Ten themes, each light and dark,
+  and an editor for the master and its layouts.
+- Charts with typed-in numbers, or linked to a range in AT Sheets and updated
+  when asked. Diagrams such as steps, cycles and timelines, made from a list.
+- Transitions, with morph (things on both slides move to their new places), and
+  entrance, emphasis, exit and motion path animations with timing and triggers.
+- Presenting, with a presenter view in a second window: notes, the next slide,
+  a timer, a laser and pens.
+- Import PowerPoint (`.pptx`) files, with a list of what was simplified.
+  Download as PowerPoint, PDF (through the print dialog), a PNG or SVG of one
+  slide, or a web page that plays offline.
+- View-only sharing by link. Skipped slides are left out, and so are speaker
+  notes unless the owner includes them.
+
+Phones can view and present, but not edit. Not yet: comments, editing with
+others at the same time, and showing a presentation on a domain of your own.
 
 ### AT Forms
 
@@ -167,6 +191,9 @@ on your PDS. Its records:
 | `cc.coffeencode.docs.sheetTemplate` | TID | A spreadsheet template: title, description, `workbook`, and `source` |
 | `cc.coffeencode.drive.formTemplate` | TID | A form template: title, description, `form` (the form's own description, items and settings), and `source` |
 | `cc.coffeencode.drive.brandKit` | TID | A brand kit for forms: its name, `look` (in the shape of a form's `settings.look`) and `include`, what it sets besides the brand, logo, main color and fonts |
+| `cc.coffeencode.drive.deck` | TID | A presentation: title, `folder`, `tags` and the `deck` (its size, theme, master, layouts and slides), which is packed once it's over 90 KB, beside the `files` it uses |
+| `cc.coffeencode.drive.deckVersion` | TID | A saved version of one presentation |
+| `cc.coffeencode.drive.deckTemplate` | TID | A presentation template: title, description, `deck`, and `source` |
 | `cc.coffeencode.docs.settings` | `self` | Settings: `theme`, the alpha and beta `features` turned on, and which Templates rows are closed (`hideTemplates` for documents, `hideSheetTemplates`, `hideFormTemplates`) |
 | `cc.coffeencode.drive.form` | TID | A form's draft: title, description, items (questions, text, images, sections), settings, `folder`, `tags`, whether it's published, hidden responses, the linked sheet and the `brandKit` used last |
 
@@ -190,11 +217,11 @@ person answering one. Treat AT Drive: Docs as private from the public, not from 
 
 The Worker only serves the app and the OAuth client metadata. Every page of the
 app is its own static HTML file with its own script: all files (`/app`),
-documents (`/app/docs`), folders, sheets, forms, settings, sign-in, the three
+documents (`/app/docs`), folders, sheets, decks, forms, settings, sign-in, the four
 editors and the pages for shared files and for answering a form. The table in
 [`src/shared/pages.ts`](src/shared/pages.ts) lists them. They are plain HTML files in
 [`public/app/`](public/app) (the public site's own pages are in
-[`public/landing/`](public/landing)), and every page except the editors holds its layout and wording as HTML: the file browser (all files, folders, documents, sheets, forms), sign-in, settings, shared files, answering a form, and the "feature is off" pages. Scripts only fill in your data and switch which part shows; words they need live in a `<template id="page-text">` (see `src/client/pageText.ts`). The Worker maps every URL to its file. Sign-in happens
+[`public/landing/`](public/landing)), and every page except the editors holds its layout and wording as HTML: the file browser (all files, folders, documents, sheets, decks, forms), sign-in, settings, shared files, answering a form, and the "feature is off" pages. Scripts only fill in your data and switch which part shows; words they need live in a `<template id="page-text">` (see `src/client/pageText.ts`). The Worker maps every URL to its file. Sign-in happens
 in the browser (atproto OAuth with DPoP), and the browser talks to your PDS
 directly.
 
@@ -564,6 +591,8 @@ record, outside the private space, to your ordinary repo:
 | `cc.coffeencode.docs.templateShare` | the template's rkey | Title, description and content of a published document template |
 | `cc.coffeencode.docs.sheetTemplateShare` | the template's rkey | The same for a spreadsheet template |
 | `cc.coffeencode.drive.formTemplateShare` | the template's rkey | The same for a form template |
+| `cc.coffeencode.drive.deckShare` | the presentation's rkey | Title and slides of a shared presentation, and whether its speaker notes are in it (`notes`) |
+| `cc.coffeencode.drive.deckTemplateShare` | the template's rkey | The same as `templateShare`, for a presentation template |
 
 Every save updates it while sharing is on. Choosing **Restricted**, or deleting
 the document, deletes it. Version history stays private. Before sharing, the
@@ -595,6 +624,11 @@ page's `?view=og` layout (1200×630), and the result is kept in the R2 bucket
 `docs-previews` at `sessions/{host}/app/document/{did}/{rkey}/{cid}.png` (the
 shared page's URL without `https://`), one object per record CID, so an edit
 gets a fresh image.
+
+Shared presentations work the same way, view only, at
+`/app/decks/{did}/{rkey}`. The public record holds no skipped slides, no link
+to a spreadsheet a chart came from (only its numbers), and speaker notes only if the
+owner ticks the box.
 
 Shared spreadsheets work the same way, view only: the link is
 `/app/sheets/{did}/{rkey}`, readers can download it as Excel or CSV and make a
@@ -810,10 +844,11 @@ Other scripts:
 - `npm run test:browser`: opens the template pages in Chromium with a pretend PDS and a stand-in for signing in, so no account is used. Add names to run some (`npm run test:browser -- row blanks`). Needs `npx playwright install chromium` once; CI doesn't run it. Screenshots go in `test/browser/.out/`
 - `npm run build`: bundles the client into `dist/`
 - `npm run lex`: regenerates `src/client/lexicons/` from `lexicons/`
-- `npm run screenshots -- --post <bsky.app post link>`: retakes the landing page screenshots (light and dark) from the real editor with demo documents; needs `npx playwright install chromium` once. It then runs `npm run image-urls`
+- `npm run screenshots -- --post <bsky.app post link>`: retakes the landing page screenshots (light and dark) from the real editors with demo files; `--only decks-editor` retakes the named ones. The pictures on `/decks` use the presentation in `scripts/screenshots/demoDeck.ts`. It needs `npx playwright install chromium` once. It then runs `npm run image-urls`
 - `npm run docs-videos`: remakes the 13 videos on `/docs`, a tour (also on the homepage) and one for each feature, in light and dark (`public/videos/docs-*.mp4`, and a still of each), from the real app with the browser tests' pretend PDS. Needs a Mac and the network, and takes about a minute and a half for each file. Name some to make only those (`-- icons sharing dark`); `-- icons light --stills all` draws a picture every 0.75 seconds instead, to check it first. To go faster, run two at once with `--later`, then `npm run image-urls`. `live`, about a team editing together, runs the real live server (`test/liveWorker.mjs`) with three people's windows, is about 45 seconds long and takes longer to make; its story is in `scripts/videos/team.mjs`. What happens in the others is in `scripts/videos/docs.mjs`, the look they share in `film.mjs`, and the made-up people, posts and pictures in `coast.mjs`. Run it again for a feature whose look has changed.
 - `npm run forms-videos`: the same for the 16 videos on `/forms` (`public/videos/forms-*.mp4`), whose tour is on the homepage too. What happens in each one is in `scripts/videos/forms.mjs`, and the made-up form and answers in `cleanup.mjs`
 - `npm run sheets-videos`: the same for the 17 videos on `/sheets` (`public/videos/sheets-*.mp4`), whose tour is on the homepage too. What happens in each one is in `scripts/videos/sheets.mjs`, and the made-up budget in `budget.mjs`
+- `npm run og-images`: remakes the link previews of the site pages (`public/social/`) from the light screenshots
 - `npm run image-urls`: points the site pages' screenshots at IMRS (`imrs.coffeencode.cc/?url=`, AVIF, with the local PNG as the fallback) and refreshes the `?v=` hash in each URL. IMRS fetches the live copy and caches it for a year, so deploy changed screenshots in the same release as the HTML this writes
 
 ## Deploying
@@ -864,6 +899,10 @@ AT Drive: Docs deploys as its own Cloudflare Worker with static assets.
    now also asks to add words to the dictionary, so someone who signed in that
    way before has their added words kept in the browser until they sign out
    and in again. Nobody else signs in again.
+   AT Deck adds `cc.coffeencode.drive.deck`, `deckVersion`, `deckTemplate`,
+   `deckShare` and `deckTemplateShare` to the spaces and the scopes: publish the
+   lexicons, then deploy. People who are already signed in are asked once to
+   sign in again, and can say not now (`src/client/deckAccess.ts`).
 
 The OAuth `client_id` is `https://<origin>/oauth-client-metadata.json`,
 served by the Worker from the same config.
@@ -884,6 +923,12 @@ src/client/        browser app (every page starts in boot.ts)
   sheets/          AT Drive: Sheets: engine.ts (formulas), grid.ts, editor.ts,
                    ops.ts (rows, columns, tabs, paste), xlsx.ts and csv.ts,
                    shared.ts (the public page for a shared spreadsheet)
+  decks/           AT Deck: model.ts (what a deck is made of), render.ts,
+                   canvas.ts and editor.ts, panels.ts, drawing.ts (pen and
+                   eraser), charts.ts, diagrams.ts, themes.ts, player.ts with
+                   transitions.ts and animate.ts, show.ts and presenter.ts
+                   (presenting), pptxIn.ts and pptxOut.ts, exports.ts,
+                   shared.ts (the public page)
   forms/           AT Forms: model.ts (questions and answers), spaces.ts
                    (the question and response spaces), editor.ts, fill.ts
                    (renders a form to answer), respond.ts (the respondent

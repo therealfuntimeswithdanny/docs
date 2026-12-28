@@ -163,7 +163,7 @@ export function layoutsFor(info: ThemeInfo): Layout[] {
   const covered = { ...(cover.length ? { hideMaster: true } : {}), ...(info.coverFill ? { bg: info.coverFill } : {}) };
   return [
     { id: 'title', name: 'Title slide', ...covered, items: [...cover, holder(T, x, 270, w, 330, { size: big, valign: 'bottom', align }), holder(SUB, x, 630, w, 150, { align })] },
-    { id: 'section', name: 'Section', ...covered, items: [...cover, holder(T, x, 380, w, 260, { size: Math.min(big, 104), valign: 'middle', align }), holder(B(), x, 660, w, 120, { size: 36, align, color: 'text2' })] },
+    { id: 'section', name: 'Section', ...covered, items: [...cover, holder(T, x, 320, w, 260, { size: Math.min(big, 104), valign: 'middle', align }), holder(B(), x, 600, w, 120, { size: 36, align, color: 'text2' })] },
     { id: 'content', name: 'Title and text', items: [holder(T, 120, 90, 1680, 150), holder(B(), 120, 280, 1680, 680)] },
     { id: 'two', name: 'Two columns', items: [holder(T, 120, 90, 1680, 150), holder(B(), 120, 280, 810, 680, { size: 40 }), holder(B(1), 990, 280, 810, 680, { size: 40 })] },
     { id: 'compare', name: 'Comparison', items: [

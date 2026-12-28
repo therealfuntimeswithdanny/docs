@@ -40,6 +40,10 @@ export function openPresenter(show: Show, url: FileUrl): boolean {
   const popup = window.open('', 'at-deck-presenter', 'popup,width=1100,height=720');
   if (!popup) return false;
   const doc = popup.document;
+  // Without this it would lay out pages as the oldest browsers did.
+  doc.open();
+  doc.write('<!DOCTYPE html><html><head></head><body></body></html>');
+  doc.close();
   doc.title = 'Presenter view – AT Deck';
   doc.documentElement.lang = 'en';
   doc.head.replaceChildren();
@@ -88,6 +92,9 @@ export function openPresenter(show: Show, url: FileUrl): boolean {
     for (const button of doc.querySelectorAll<HTMLElement>('[data-tool]')) button.setAttribute('aria-pressed', String(button.dataset.tool === show.tool));
     $('[data-do="black"]').setAttribute('aria-pressed', String(show.blanked === 'black'));
   };
+
+  // Words that are made to fit are measured again once their fonts are here.
+  void Promise.all([...doc.querySelectorAll<HTMLLinkElement>('link')].map((link) => (link.sheet ? undefined : new Promise((done) => { link.onload = done; link.onerror = done; })))).then(() => doc.fonts.ready).then(() => { if (!popup.closed) { shown = ''; follow(); } });
 
   // --- Time ---
   let spent = 0;

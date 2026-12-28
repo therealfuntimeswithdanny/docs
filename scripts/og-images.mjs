@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 
 // Makes the link-preview images for the site pages: 1200x630 cards for the
-// homepage and for /docs, /sheets and /forms, written to public/social/<page>.png.
+// homepage and for /docs, /sheets, /forms and /decks, written to public/social/<page>.png.
 // (Not /og/, which the Worker uses for the previews of shared documents.)
 //
 //   npm run og-images
@@ -21,6 +21,7 @@ const cards = [
   { file: 'docs', title: 'AT Docs', line: 'Write documents in your own private space.', url: 'docs.coffeencode.cc/docs', shots: ['editor'] },
   { file: 'sheets', title: 'AT Sheets', stage: 'Alpha', line: 'Spreadsheets in your own private space.', url: 'docs.coffeencode.cc/sheets', shots: ['sheets-editor'] },
   { file: 'forms', title: 'AT Forms', stage: 'Beta', line: 'Forms and surveys with private answers.', url: 'docs.coffeencode.cc/forms', shots: ['forms-editor'] },
+  { file: 'decks', title: 'AT Deck', stage: 'Alpha', line: 'Presentations in your own private space.', url: 'docs.coffeencode.cc/decks', shots: ['decks-editor'] },
 ];
 
 const html = async (card) => {

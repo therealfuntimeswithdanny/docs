@@ -242,6 +242,7 @@ test('presentation starters are stored as they are written, and have blanks to f
     const places = deckBlanks(deck).map((b) => b.at);
     assert.ok(places.length > 5, id);
     for (let i = 1; i < places.length; i += 1) assert.ok(comparePlaces(places[i - 1], places[i]) < 0, id);
+    for (const slide of deck.slides) for (const item of slide.items) if (item.type === 'shape') assert.ok(GEOMS.some((g) => g.id === item.geom), `${id}: ${item.geom}`);
     for (const slide of deck.slides) for (const item of slide.items) if (item.type === 'line') for (const end of [item.from, item.to]) if (end) assert.ok(slide.items.some((i) => i.id === end.item));
   }
 });

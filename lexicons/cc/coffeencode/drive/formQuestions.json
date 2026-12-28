@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "literal:self",
-      "description": "What respondents see of a published form, in its cc.coffeencode.drive.formSpace. AT Forms keeps it in step with every save of the owner's cc.coffeencode.drive.form.",
+      "description": "What respondents see of a published form, in its cc.coffeencode.drive.formSpace. AT Forms keeps it in step with every save of the owner's cc.coffeencode.drive.form, or for a form shared with people, updates it when its owner says so.",
       "record": {
         "type": "object",
         "required": ["updatedAt", "items"],
@@ -14,7 +14,8 @@
           "title": { "type": "string", "maxLength": 5000, "maxGraphemes": 500 },
           "description": { "type": "string", "maxLength": 20000, "maxGraphemes": 5000 },
           "items": { "type": "unknown", "description": "The same shape as cc.coffeencode.drive.form#items." },
-          "settings": { "type": "unknown", "description": "The same shape as cc.coffeencode.drive.form#settings." }
+          "settings": { "type": "unknown", "description": "The same shape as cc.coffeencode.drive.form#settings." },
+          "readers": { "type": "integer", "minimum": 0, "description": "How many accounts besides the owner can read the answers. People are told before they answer." }
         }
       }
     }

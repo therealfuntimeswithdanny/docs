@@ -1,10 +1,11 @@
 import { Client } from '@atproto/lex';
-import { memberspace, SpaceClient, SpaceManager } from '@atproto/lex-space';
+import { memberspace, MemberspacePolicyManager, SpaceClient, SpaceManager } from '@atproto/lex-space';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import * as formSpace from '../lexicons/cc/coffeencode/drive/formSpace.ts';
 import * as responseSpace from '../lexicons/cc/coffeencode/drive/formResponseSpace.ts';
 import { blobCid, blobMime } from './blobRef.ts';
 import { responseFrom, type FormResponse } from './model.ts';
+import { plainRecord } from '../plainRecord.ts';
 
 // The two spaces of a published form, both with the form owner as their
 // authority and the form's rkey as their key:
@@ -16,14 +17,16 @@ import { responseFrom, type FormResponse } from './model.ts';
 // - at:space/{owner}/cc.coffeencode.drive.formResponseSpace/{rkey} holds the
 //   answers. Its policy has publicWrite and not publicRead: any account can
 //   add a cc.coffeencode.drive.formResponse to its own repo in the space, and
-//   only the owner can read them. Each person writes only to their own repo,
-//   so nobody can change anyone else's response.
+//   only the owner can read them, with the reviewers they add as its members.
+//   Each person writes only to their own repo, so nobody can change anyone
+//   else's response.
 //
 // Space records never reach the public firehose, so neither the questions
 // nor the answers can be listed by anyone else.
 
 export const QUESTIONS_COLLECTION = 'cc.coffeencode.drive.formQuestions';
 export const RESPONSE_COLLECTION = 'cc.coffeencode.drive.formResponse';
+export const REVIEW_COLLECTION = 'cc.coffeencode.drive.formReview';
 
 type Did = `did:${string}:${string}`;
 type Nsid = `${string}.${string}.${string}`;
@@ -117,9 +120,54 @@ export class FormSpaces {
   async publish(rkey: string, questions: Record<string, unknown>) {
     try {
       await this.createSpace(formSpace.main, rkey, memberspace.policy.$build({ publicRead: true, publicWrite: false }));
+    } catch (error) { throw wrap(error); }
+    await this.openResponses(rkey);
+    await this.putQuestions(rkey, questions);
+  }
+  // The space for its answers, which reviewers can be added to before it's sent.
+  async openResponses(rkey: string) {
+    try {
       await this.createSpace(responseSpace.main, rkey, memberspace.policy.$build({ publicRead: false, publicWrite: true }));
     } catch (error) { throw wrap(error); }
-    await this.putQuestions(rkey, questions);
+  }
+
+  // --- Reviewers: who else can read the answers ---
+  private manager(type: string, rkey: string) {
+    const uri = `at:space/${this.did}/${type}/${rkey}`;
+    return new SpaceManager(this.client.agent as ConstructorParameters<typeof SpaceManager>[0], uri as ConstructorParameters<typeof SpaceManager>[1]);
+  }
+  private readers(rkey: string) { return this.manager(responseSpace.$spaceType, rkey).managePolicy({ policies: [MemberspacePolicyManager] }); }
+  // Everyone who isn't a member can write here, so that they can answer. A
+  // member has to be given that, or a reviewer couldn't.
+  async addReader(rkey: string, did: string) {
+    try { await (await this.readers(rkey)).putMembers([{ did: did as Did, read: true, write: true }]); } catch (error) { throw wrap(error); }
+  }
+  async removeReader(rkey: string, did: string) {
+    try {
+      await (await this.readers(rkey)).removeMembers([did as Did]);
+    } catch (error) { if (!/SpaceNotFound|SpaceDeleted/i.test(errorText(error))) throw wrap(error); }
+  }
+  // What they need besides the answers. Being able to read it is also how
+  // someone's page finds out that they're a reviewer.
+  async putReview(rkey: string, hidden: string[]) {
+    const space = this.responses(this.did, rkey);
+    try {
+      await space.putRecord({ $type: REVIEW_COLLECTION, updatedAt: new Date().toISOString(), hidden } as unknown as Parameters<typeof space.putRecord>[0], 'self');
+    } catch (error) { throw wrap(error); }
+  }
+  // Nothing if they may not read it. A sign-in from before that needed a
+  // permission of its own can't either, and looks the same from here.
+  async getReview(authority: string, rkey: string): Promise<{ hidden: string[] } | undefined> {
+    const space = this.responses(authority, rkey);
+    try {
+      const response = await space.getRecord(REVIEW_COLLECTION as Nsid, 'self', { repo: authority as Did } as Parameters<typeof space.getRecord>[2]);
+      const { hidden } = ((response.body as { value?: unknown }).value ?? {}) as { hidden?: unknown };
+      return { hidden: Array.isArray(hidden) ? hidden.filter((key): key is string => typeof key === 'string') : [] };
+    } catch (error) {
+      const wrapped = wrap(error);
+      if (isNotFound(error) || wrapped instanceof FormPermissionError || wrapped instanceof FormNotFoundError) return undefined;
+      throw wrapped;
+    }
   }
 
   private async createSpace(ns: typeof formSpace.main | typeof responseSpace.main, rkey: string, policy: ReturnType<typeof memberspace.policy.$build>) {
@@ -145,8 +193,7 @@ export class FormSpaces {
   async deleteSpaces(rkey: string) {
     for (const type of [formSpace.$spaceType, responseSpace.$spaceType]) {
       try {
-        const uri = `at:space/${this.did}/${type}/${rkey}`;
-        await new SpaceManager(this.client.agent as ConstructorParameters<typeof SpaceManager>[0], uri as ConstructorParameters<typeof SpaceManager>[1]).deleteSpace();
+        await this.manager(type, rkey).deleteSpace();
       } catch (error) {
         if (!/SpaceNotFound|SpaceDeleted|not found/i.test(errorText(error))) throw wrap(error);
       }
@@ -156,9 +203,9 @@ export class FormSpaces {
   }
 
   // Every response in the form's response space: each account in its writer
-  // set, and the responses in its repo there.
-  async listResponses(rkey: string): Promise<ResponseList> {
-    const space = this.responses(this.did, rkey);
+  // set, and the responses in its repo there. A reviewer says whose form it is.
+  async listResponses(rkey: string, authority = this.did): Promise<ResponseList> {
+    const space = this.responses(authority, rkey);
     const repos: string[] = [];
     try {
       for await (const writer of space.writers()) {
@@ -204,11 +251,11 @@ export class FormSpaces {
     return { responses: all.sort((a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0)), failed };
   }
 
-  // A file someone attached to their response, for the owner.
-  responseFileUrl(rkey: string, repo: string, blob: unknown) {
+  // A file someone attached to their response, for the owner and reviewers.
+  responseFileUrl(rkey: string, repo: string, blob: unknown, authority = this.did) {
     const cid = blobCid(blob);
     if (!cid) return Promise.resolve(undefined);
-    return this.cachedBlob(`r ${rkey} ${repo} ${cid}`, () => this.responses(this.did, rkey).getBlob({ repo: repo as Did, cid } as Parameters<SpaceClient['getBlob']>[0]), blobMime(blob));
+    return this.cachedBlob(`r ${rkey} ${repo} ${cid}`, () => this.responses(authority, rkey).getBlob({ repo: repo as Did, cid } as Parameters<SpaceClient['getBlob']>[0]), blobMime(blob));
   }
 
   // --- Everyone with the link ---
@@ -219,7 +266,7 @@ export class FormSpaces {
       const response = await space.getRecord(QUESTIONS_COLLECTION as Nsid, 'self', { repo: authority as Did } as Parameters<typeof space.getRecord>[2]);
       const value = (response.body as { value?: unknown }).value;
       if (!value || typeof value !== 'object') throw new FormNotFoundError('This form has no questions yet.');
-      return value as Record<string, unknown>;
+      return plainRecord(value);
     } catch (error) {
       if (error instanceof FormNotFoundError) throw error;
       if (isNotFound(error)) throw new FormNotFoundError('This form doesn\'t exist, or its owner deleted it.');

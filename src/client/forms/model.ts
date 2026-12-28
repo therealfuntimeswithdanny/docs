@@ -520,7 +520,7 @@ export const questionsRecord = (form: { title: string; description: string; item
 // A copy of a form: its questions and settings only, never its link,
 // responses or linked spreadsheet.
 export function copyOfForm(record: Record<string, unknown>, now: string, title: string): Record<string, unknown> {
-  const { published: _p, hiddenResponses: _h, sheet: _s, ...rest } = record;
+  const { published: _p, hiddenResponses: _h, sheet: _s, owner: _o, group: _g, reviewers: _r, ...rest } = record;
   // A copy starts open: the original's closing time may already have passed.
   if (rest.settings && typeof rest.settings === 'object') {
     const { closesAt: _c, ...settings } = rest.settings as Record<string, unknown>;

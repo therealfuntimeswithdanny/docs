@@ -1,6 +1,6 @@
 import type { EndReason } from '../../shared/live.ts';
 import { showPeople } from './presence.ts';
-import { LiveRefused, LiveSession, type Where } from './session.ts';
+import { type Cursor, LiveRefused, LiveSession, type Where } from './session.ts';
 import type { Kind, Shape } from './turns.ts';
 
 // For someone who can only read a group's file: it changes in front of them as
@@ -22,7 +22,11 @@ export function followLive<T extends Shape>({ where, kind, people, noun, begin, 
   noun: string;
   // Takes on what's being edited. `changed` is for when there's something to
   // draw, which `draw` then does; `who` says who is writing.
-  begin: (live: LiveSession<T>, changed: () => void) => { view: T['view']; draw: (who: string) => void };
+  begin: (live: LiveSession<T>, changed: () => void) => {
+    view: T['view']; draw: (who: string) => void;
+    // Where everyone is in it, for something that shows that to someone reading.
+    cursor?: (cursor: Cursor<T['at']>) => void; people?: (ids: string[]) => void;
+  };
 }) {
   const watch = async () => {
     let live: LiveSession<T>;
@@ -48,14 +52,15 @@ export function followLive<T extends Shape>({ where, kind, people, noun, begin, 
       };
       live.attach({
         ...page.view,
-        people: () => { void names(); },
+        people: () => { void names(); page.people?.(live.people.map(({ id }) => id)); },
         ended: (why) => {
+          page.people?.([]);
           // Out of the group, or able to edit now: the page finds out by loading again.
           const reload = !STAYS.has(why);
           over(reload);
           if (!reload) again();
         },
-        save: () => {}, saved: () => {}, cursor: () => {}, connection: () => {}, stopping: () => {},
+        save: () => {}, saved: () => {}, cursor: (cursor) => page.cursor?.(cursor), connection: () => {}, stopping: () => {},
       });
       queue();
     };

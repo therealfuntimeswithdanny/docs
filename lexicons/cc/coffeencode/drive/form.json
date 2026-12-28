@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "tid",
-      "description": "A form in a person's private AT Drive space (AT Forms): the owner's working copy of its questions and settings. Publishing it creates two spaces keyed by the same rkey: a cc.coffeencode.drive.formSpace that anyone with the link can read (the questions) and a cc.coffeencode.drive.formResponseSpace that anyone can write to but only the owner can read (the answers).",
+      "description": "A form in a person's private AT Drive space (AT Forms): the owner's working copy of its questions and settings. Publishing it creates two spaces keyed by the same rkey: a cc.coffeencode.drive.formSpace that anyone with the link can read (the questions) and a cc.coffeencode.drive.formResponseSpace that anyone can write to but only the owner, and any reviewers they add, can read (the answers). A form shared with people is kept in a cc.coffeencode.drive.groupSpace instead, without hiddenResponses, sheet, folder and tags, and its owner's private space holds what's left: see group.",
       "record": {
         "type": "object",
         "required": ["createdAt", "updatedAt", "items"],
@@ -33,6 +33,18 @@
             "type": "unknown",
             "description": "The linked spreadsheet: { rkey, tab, columns, rows, updated, salt, syncedAt }. rkey is the cc.coffeencode.docs.sheet, tab the id of its responses tab, columns the question ids in the order their columns were added, rows the responses ('{did} {rkey}') written so far, updated each one's updatedAt as written, salt what is mixed into the row keys kept in the sheet, and syncedAt when it was last brought up to date."
           },
+          "owner": { "type": "string", "format": "did", "description": "On a form in a cc.coffeencode.drive.groupSpace: the account that made it. Its link and its answers are that account's, and only it sends the form." },
+          "group": {
+            "type": "ref",
+            "ref": "#place",
+            "description": "Set when the form is shared with people: this record then has no items, and only holds what is its owner's alone (published, hiddenResponses, sheet, reviewers, folder and tags)."
+          },
+          "reviewers": {
+            "type": "array",
+            "maxLength": 100,
+            "items": { "type": "string", "format": "did" },
+            "description": "On the owner's record of a shared form: the accounts that can read its answers too."
+          },
           "brandKit": { "type": "string", "format": "record-key", "description": "Record key of the cc.coffeencode.drive.brandKit last applied to this form. The form holds its own copy of the branding, in settings.look." },
           "folder": { "type": "string", "format": "record-key", "description": "Record key of the cc.coffeencode.docs.folder this form sits in." },
           "tags": {
@@ -42,6 +54,16 @@
             "description": "Record keys of the cc.coffeencode.docs.tag records on this form."
           }
         }
+      }
+    },
+    "place": {
+      "type": "object",
+      "description": "Where a shared form is: the cc.coffeencode.drive.groupSpace of this account and key, under the same record key.",
+      "required": ["owner", "key"],
+      "properties": {
+        "owner": { "type": "string", "format": "did" },
+        "key": { "type": "string" },
+        "shared": { "type": "boolean", "description": "True when that space is for this one form, rather than a group's." }
       }
     }
   }

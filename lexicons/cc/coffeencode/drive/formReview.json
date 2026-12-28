@@ -1,0 +1,24 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.drive.formReview",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "What the reviewers of a shared form need besides its answers, written by the form's owner in its cc.coffeencode.drive.formResponseSpace, where only the owner and the reviewers can read it.",
+      "record": {
+        "type": "object",
+        "required": ["updatedAt"],
+        "properties": {
+          "updatedAt": { "type": "string", "format": "datetime" },
+          "hidden": {
+            "type": "array",
+            "maxLength": 10000,
+            "items": { "type": "string", "maxLength": 600 },
+            "description": "Responses the owner removed, as in cc.coffeencode.drive.form#hiddenResponses."
+          }
+        }
+      }
+    }
+  }
+}

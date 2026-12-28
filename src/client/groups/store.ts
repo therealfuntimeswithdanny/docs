@@ -1,5 +1,6 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
-import { BRAND_KIT_COLLECTION, DOCUMENT_COLLECTION, DocsStore, DICTIONARY_COLLECTION, SHEET_COLLECTION, SHEET_VERSION_COLLECTION, VERSION_COLLECTION, type ListPage, SETTINGS_COLLECTION, type ShareKind, type StoredRecord } from '../store.ts';
+import { forEveryone } from '../forms/place.ts';
+import { BRAND_KIT_COLLECTION, DOCUMENT_COLLECTION, DocsStore, DICTIONARY_COLLECTION, FORM_COLLECTION, SHEET_COLLECTION, SHEET_VERSION_COLLECTION, VERSION_COLLECTION, type ListPage, SETTINGS_COLLECTION, type ShareKind, type StoredRecord } from '../store.ts';
 import { blobsIn, TOMBSTONE_COLLECTION, writtenAt } from '../../shared/groups.ts';
 import { TEMPLATE_KINDS } from '../../shared/templates.ts';
 import type { GroupSpace } from './spaces.ts';
@@ -11,7 +12,7 @@ import type { GroupSpace } from './spaces.ts';
 
 type AnyRecord = Record<string, unknown> & { $type: string };
 const PERSONAL = new Set([SETTINGS_COLLECTION, DICTIONARY_COLLECTION]);
-const FILES = new Set([DOCUMENT_COLLECTION, SHEET_COLLECTION]);
+const FILES = new Set([DOCUMENT_COLLECTION, SHEET_COLLECTION, FORM_COLLECTION]);
 // What a group holds one newest copy of, so when it was written matters.
 const SHELVED = new Set([BRAND_KIT_COLLECTION, ...Object.values(TEMPLATE_KINDS).map((kind) => kind.collection)]);
 const CONTENT = [...FILES, ...SHELVED, VERSION_COLLECTION, SHEET_VERSION_COLLECTION];
@@ -59,13 +60,14 @@ export class GroupStore extends DocsStore {
       if (current) this.remember(current.value);
       else this.opened = null;
     }
-    return current?.value;
+    return current && collection === FORM_COLLECTION ? forEveryone(current.value) : current?.value;
   }
   protected override async put(record: AnyRecord, rkey: string) {
     const collection = record.$type;
     if (PERSONAL.has(collection)) return super.put(record, rkey);
     await this.editing?.check();
-    let written: Record<string, unknown> = record;
+    // Whatever a page hands over, what's only its maker's never gets here.
+    let written: Record<string, unknown> = collection === FORM_COLLECTION ? forEveryone(record) : record;
     if (FILES.has(collection) || SHELVED.has(collection)) {
       const { current, deletedAt } = await this.group.record(collection, rkey);
       // Someone else's copy, other than the one being edited, would be lost.
@@ -85,7 +87,7 @@ export class GroupStore extends DocsStore {
       // The newest copy wins, by clocks that may not agree: never go backwards.
       const asked = FILES.has(collection) ? Date.parse(String(record.updatedAt)) || Date.now() : Date.now();
       const at = Math.max(asked, current ? writtenAt(current.value) + 1 : 0, deletedAt + 1, ...(this.isEditing(collection, rkey) ? [...this.shared].map((t) => t + 1) : []));
-      written = { ...record, updatedAt: new Date(at).toISOString() };
+      written = { ...written, updatedAt: new Date(at).toISOString() };
     }
     await this.keepFiles(written);
     if (this.isEditing(collection, rkey)) await this.editing!.before?.(writtenAt(written));
@@ -149,6 +151,11 @@ export class GroupStore extends DocsStore {
   }
   override isPublicBlob(): Promise<boolean> { return Promise.resolve(false); }
   override imageUrl(cid: string) { return this.blobUrl(cid); }
+
+  // The link and the answers of a form are its maker's, on their own account
+  // (forms/shared.ts): nothing that has the group's store may reach for them.
+  override formSpaces(): never { throw new Error('A form\'s answers aren\'t in the group.'); }
+  override deleteForm(rkey: string) { return this.removeOwnForm(rkey); }
 
   override getShare(): Promise<Record<string, unknown> | undefined> { return Promise.resolve(undefined); }
   override listShares(_kind: ShareKind) { return Promise.resolve(new Map<string, Record<string, unknown>>()); }

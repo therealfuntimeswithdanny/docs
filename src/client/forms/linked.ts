@@ -5,6 +5,7 @@ import { cdnAvatar } from '../../shared/cdn.ts';
 import { workbookFrom, type Workbook } from '../sheets/model.ts';
 import { itemsFrom, settingsFrom, type FormResponse } from './model.ts';
 import { checkedResponses } from './formLogClient.ts';
+import { placeOf } from './place.ts';
 import { sheetLinkFrom, syncResponses, type SheetLink } from './sheetLink.ts';
 
 // Keeps a form's linked spreadsheet up to date. AT Drive has no server that
@@ -117,9 +118,12 @@ export async function syncSheetForForm(store: DocsStore, sheetRkey: string, shee
 
 // The responses to a form, if it fills in this spreadsheet.
 async function responsesTo(store: DocsStore, sheetRkey: string, formRkey: string) {
-  const form = await store.getForm(formRkey);
-  const link = sheetLinkFrom(form?.sheet);
-  if (!form || !form.published || link?.rkey !== sheetRkey) return undefined;
+  const own = await store.getOwnForm(formRkey);
+  const link = sheetLinkFrom(own?.sheet);
+  if (!own?.published || link?.rkey !== sheetRkey) return undefined;
+  // One that's shared with people was answered as it's live, whatever they've
+  // changed since. The link and what was removed are only here.
+  const form: Record<string, unknown> = placeOf(own) ? { ...await store.formSpaces().getQuestions(store.did, formRkey), published: true, sheet: own.sheet, hiddenResponses: own.hiddenResponses } : own;
   const { responses, failed, unchecked, unsafe } = await checkedResponses(store.formSpaces(), formRkey, form);
   // Never filled with answers that might have been changed.
   if (unsafe) { warnOnce(unchecked!); return undefined; }

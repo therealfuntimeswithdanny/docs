@@ -82,6 +82,8 @@ export interface Side<At> {
   here(seq: number, at: At): At | undefined;
 }
 export type Kind<T extends Shape> = {
+  // The least time between two places sent, if it's not the usual.
+  cursorMs?: number;
   // What a session's snapshot and the changes since add up to, and when the
   // saved copy it began with was saved (null: there was none).
   open: (sealer: Sealer, snapshot: { seq: number; data: string }, entries: Entry[], owner: string) => Promise<{ doc: T['content']; seq: number; at: number | null }>;

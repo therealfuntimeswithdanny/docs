@@ -168,7 +168,7 @@ app.all('*', async (c) => {
       : sharedDeck ? { kind: 'deck' as const, did: sharedDeck[1], rkey: decodeURIComponent(sharedDeck[2]) }
         : template?.view === 'shared' ? { kind: TEMPLATE_KINDS[template.kind].share, did: template.did, rkey: template.rkey } : undefined;
   if (shared) {
-    const canonical = shared.kind === 'document' || shared.kind === 'sheet' ? await canonicalFor(c.env ?? {}, shared.did, shared.kind, shared.rkey) : undefined;
+    const canonical = shared.kind === 'document' || shared.kind === 'sheet' || shared.kind === 'deck' ? await canonicalFor(c.env ?? {}, shared.did, shared.kind, shared.rkey) : undefined;
     const response = await sharedPage(c.env, c.req.raw, shared.did, shared.rkey, shared.kind, { canonical });
     return new Response(response.body, { status: response.status, headers: securityHeaders(new Headers(response.headers)) });
   }

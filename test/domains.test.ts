@@ -126,6 +126,14 @@ test('a domain serves only what its proved owner puts on it', async () => {
   assert.equal((await as(ALICE, 'PUT', '@/items/sheet/3lother', { hostname: 'my.example', slug: 'numbers', replace: true })).status, 200, 'an address can be moved');
   assert.equal(((await at('https://my.example/numbers')) as { rkey: string }).rkey, '3lother');
 
+  assert.equal((await as(ALICE, 'PUT', '@/items/deck/3ldeck', { hostname: 'my.example', slug: 'talk' })).status, 200);
+  assert.deepEqual(await at('https://my.example/talk'), { kind: 'deck', did: ALICE, rkey: '3ldeck', canonical: 'https://my.example/talk' });
+  assert.equal(((await at('https://my.example/deck/3ldeck')) as { rkey: string }).rkey, '3ldeck');
+  // Addresses that were taken before presentations had /deck/.
+  assert.equal((await as(ALICE, 'PUT', '@/items/document/3lold', { hostname: 'my.example', slug: 'deck/intro' })).status, 400);
+  await env.DOMAINS!.prepare('INSERT INTO domain_items (did, kind, rkey, hostname, slug) VALUES (?, ?, ?, ?, ?)').bind(ALICE, 'document', '3lold', 'my.example', 'deck/intro').run();
+  assert.equal(((await at('https://my.example/deck/intro')) as { rkey: string }).rkey, '3lold');
+
   const form = { redirect: `${config.origin}/app/forms/${ALICE}/3lform?ref=x` };
   for (const path of ['survey', 'Survey/', 'form/survey', 'form/3lform']) assert.deepEqual(await at(`https://my.example/${path}?ref=x`), form, path);
   assert.deepEqual(await at('https://my.example/document/3labc'), { kind: 'document', did: ALICE, rkey: '3labc', canonical: 'https://my.example/document/3labc' });

@@ -299,6 +299,9 @@ async function showOnDomain({ kind, did, rkey, app }: DomainPage) {
   if (kind === 'sheet') {
     const { mountSharedSheet } = await import('./sheets/shared.ts');
     await mountSharedSheet({ root, did, rkey });
+  } else if (kind === 'deck') {
+    const { mountSharedDeck } = await import('./decks/shared.ts');
+    await mountSharedDeck({ root, did, rkey });
   } else {
     const { mountShared } = await import('./shared.ts');
     await mountShared({ root, did, rkey });

@@ -102,8 +102,8 @@ Not yet: charts, and comments on spreadsheets.
 - View-only sharing by link. Skipped slides are left out, and so are speaker
   notes unless the owner includes them.
 
-Phones can view and present, but not edit. Not yet: comments, editing with
-others at the same time, and showing a presentation on a domain of your own.
+Phones can view and present, but not edit. Not yet: comments, and editing
+with others at the same time.
 
 ### AT Forms
 
@@ -783,7 +783,7 @@ and the `MailLimit` export stay: Cloudflare keeps the class.
 
 ## Custom domains
 
-People can serve shared documents, spreadsheets and forms from their own domain
+People can serve shared documents, spreadsheets, presentations and forms from their own domain
 (`src/worker/domains.ts`), through
 [Cloudflare for SaaS](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/).
 The owner adds two DNS records:
@@ -792,7 +792,7 @@ The owner adds two DNS records:
   Only then is it registered with Cloudflare.
 - `CNAME <domain>` → `docs-dns.coffeencode.cc`.
 
-Documents and spreadsheets are read on the domain. Forms need signing in, which
+Documents, spreadsheets and presentations are read on the domain. Forms need signing in, which
 works only on the app's own address, so their links redirect there. The home
 page and unknown paths redirect there too. Cloudflare includes 100 domains and
 charges for each one after that; there's no limit per account.

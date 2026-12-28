@@ -1,5 +1,5 @@
 // Custom domains: people point their own domain at AT Drive and serve shared
-// documents, spreadsheets and forms from it (see worker/domains.ts). The app
+// documents, spreadsheets, presentations and forms from it (see worker/domains.ts). The app
 // and the Worker both name things as here.
 
 // Service auth, as for the form log: the caller's own account signs each call.
@@ -19,8 +19,11 @@ export const txtValue = (did: string) => `did=${did}`;
 export type DomainStatus = 'pending' | 'verified' | 'active';
 export type Domain = { hostname: string; status: DomainStatus; createdAt: number };
 
-export const ITEM_KINDS = ['document', 'sheet', 'form'] as const;
+export const ITEM_KINDS = ['document', 'sheet', 'deck', 'form'] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
+// Those shown on the domain itself. Answering a form needs signing in, which
+// only works on the app's own address.
+export type ServedKind = Exclude<ItemKind, 'form'>;
 export type DomainItem = { kind: ItemKind; rkey: string; hostname: string; slug?: string };
 export type DomainList = { domains: Domain[]; items: DomainItem[] };
 
@@ -46,7 +49,7 @@ export function normalizeHostname(input: string): string | undefined {
 export const looksLikeRoot = (hostname: string) => hostname.split('.').length === 2;
 
 // Paths a custom domain uses itself, so no slug may start with them.
-const RESERVED = ['document', 'sheet', 'form', 'app', 'assets', 'og', 'api', 'favicons', 'favicon.ico', 'theme.js', 'robots.txt', 'cdn-cgi', 'oauth-client-metadata.json'];
+const RESERVED = [...ITEM_KINDS, 'app', 'assets', 'og', 'api', 'favicons', 'favicon.ico', 'theme.js', 'robots.txt', 'cdn-cgi', 'oauth-client-metadata.json'];
 
 // "/Team/Survey/" → "team/survey". Undefined if it can't be an address.
 export function normalizeSlug(input: string): string | undefined {
@@ -57,12 +60,12 @@ export function normalizeSlug(input: string): string | undefined {
 }
 
 // What a path on a custom domain asks for: /document/{rkey or slug} (and sheet,
-// form), or /{slug}. Undefined for the home page and anything unreadable.
+// deck, form), or /{slug}. Undefined for the home page and anything unreadable.
 export function customPath(pathname: string): { kind?: ItemKind; key: string } | undefined {
   let path: string;
   try { path = decodeURIComponent(pathname).replace(/^\/+|\/+$/g, ''); } catch { return undefined; }
   if (!path) return undefined;
-  const typed = path.match(/^(document|sheet|form)\/(.+)$/);
+  const typed = path.match(/^(document|sheet|deck|form)\/(.+)$/);
   return typed ? { kind: typed[1] as ItemKind, key: typed[2] } : { key: path };
 }
 
@@ -72,4 +75,4 @@ export const customUrl = ({ hostname, slug, kind, rkey }: DomainItem) =>
 
 // What the Worker inlines into a page served on a custom domain, since the
 // path there doesn't say whose file it is.
-export type DomainPage = { kind: 'document' | 'sheet'; did: string; rkey: string; app: string };
+export type DomainPage = { kind: ServedKind; did: string; rkey: string; app: string };

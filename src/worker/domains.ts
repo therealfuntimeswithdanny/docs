@@ -4,7 +4,7 @@
 // DID, and only then is it registered with Cloudflare, so an unproved name
 // costs nothing and can't be squatted. They point it at DNS_TARGET with a
 // CNAME. On such a domain the Worker serves only the public files they chose:
-// documents and spreadsheets are shown there; a form, which needs signing in,
+// documents, spreadsheets and presentations are shown there; a form, which needs signing in,
 // sends people on to the app. Everything else goes to the app too.
 //
 // Off (503) without the database, the zone and an API token.
@@ -13,7 +13,7 @@ import { Hono } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
 import {
   customPath, DNS_TARGET, type Domain, type DomainItem, type DomainList, DOMAINS_MANAGE, DOMAINS_SERVICE, domainsAudience,
-  type DomainStatus, isItemKind, type ItemKind, normalizeHostname, normalizeSlug, OWN_ZONE, txtName, txtValue,
+  type DomainStatus, isItemKind, type ItemKind, type ServedKind, normalizeHostname, normalizeSlug, OWN_ZONE, txtName, txtValue,
 } from '../shared/domains.ts';
 import { caller } from './formLog.ts';
 
@@ -54,7 +54,7 @@ export function hostRole(hostname: string, env: DomainsEnv): HostRole {
 
 // --- Serving ---
 
-export type Served = { kind: 'document' | 'sheet'; did: string; rkey: string; canonical: string };
+export type Served = { kind: ServedKind; did: string; rkey: string; canonical: string };
 
 // What a request on a custom domain gets: a file to show, or somewhere else to
 // go. Only files the domain's proved owner put on it are ever found.
@@ -66,7 +66,13 @@ export async function customTarget(env: DomainsEnv, url: URL): Promise<Served | 
     `SELECT i.* FROM domain_items i JOIN domains d ON d.hostname = i.hostname AND d.did = i.did
      WHERE i.hostname = ? AND d.status <> 'pending' AND i.${column} = ?${asked.kind ? ' AND i.kind = ?' : ''} LIMIT 1`,
   ).bind(...[url.hostname, value, ...(asked.kind ? [asked.kind] : [])]).first<ItemRow>();
-  const item = (asked.kind ? await byKey('rkey', asked.key) : null) ?? await byKey('slug', asked.key.toLowerCase());
+  const slugOf = (slug: string) => env.DOMAINS!.prepare(
+    `SELECT i.* FROM domain_items i JOIN domains d ON d.hostname = i.hostname AND d.did = i.did
+     WHERE i.hostname = ? AND d.status <> 'pending' AND i.slug = ? LIMIT 1`,
+  ).bind(url.hostname, slug).first<ItemRow>();
+  const item = (asked.kind ? await byKey('rkey', asked.key) : null) ?? await byKey('slug', asked.key.toLowerCase())
+    // An address like "deck/intro" from before presentations had that place.
+    ?? (asked.kind === 'deck' ? await slugOf(`deck/${asked.key}`.toLowerCase()) : null);
   if (!item) return home;
   // The query string is the form's link values.
   if (item.kind === 'form') return { redirect: `${appOrigin(env)}/app/forms/${item.did}/${encodeURIComponent(item.rkey)}${url.search}` };

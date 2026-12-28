@@ -152,8 +152,7 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
     return run;
   };
 
-  // A presentation can't be put on a domain of your own (yet).
-  const domain = kind !== 'deck' && featureOn('customDomains')
+  const domain = featureOn('customDomains')
     ? createDomainPicker({ session: store.oauthSession, kind, rkey, box: $('[data-share-domain]'), onChange: () => render() })
     : undefined;
   const link = () => domain?.url() ?? `${window.location.origin}${PATHS[kind](store.did, rkey)}`;

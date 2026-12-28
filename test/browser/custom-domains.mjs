@@ -95,6 +95,40 @@ await step('read on the domain', async () => {
   ok(signin.startsWith('https://docs.coffeencode.cc/app/login?redirectUrl='), 'signing in goes to the app', signin);
 });
 
+await step('a presentation', async () => {
+  const drive = 'cc.coffeencode.drive.';
+  const { newDeck } = await import('../../src/client/decks/themes.ts');
+  const deck = newDeck();
+  deck.slides[0].items[0].text = { paras: [{ runs: [{ t: 'Slides at my address' }] }] };
+  const record = { createdAt: now, updatedAt: now, title: 'A talk', deck };
+  db.space.set(key(ALICE, `${N}settings`, 'self'), { $type: `${N}settings`, theme: 'light', features: ['customDomains', 'decks'], updatedAt: now });
+  db.space.set(key(ALICE, `${drive}deck`, '3ldeck'), { $type: `${drive}deck`, ...record });
+  db.repo.set(key(ALICE, `${drive}deckShare`, '3ldeck'), { $type: `${drive}deckShare`, ...record });
+  list.items = [];
+  const page = await open(ALICE);
+  await page.route('**/api/domains/**', api);
+  await page.goto(`${origin}/app/decks/3ldeck`);
+  await page.click('.doc-bar [data-action="share"]');
+  await page.waitForSelector('[data-domain-row]:not([hidden])');
+  await page.selectOption('[data-domain-select]', 'docs.alice.example');
+  await page.fill('[data-domain-slug]', 'talk');
+  await page.click('[data-domain-save]');
+  await page.waitForFunction(() => document.querySelector('[data-domain-note]').textContent.includes('https://docs.alice.example/talk'));
+  ok(sent.at(-1).kind === 'deck' && sent.at(-1).rkey === '3ldeck', 'a presentation goes on the domain too', sent.at(-1));
+
+  const reader = await open('');
+  await reader.route(`${origin}/talk`, async (route) => {
+    const html = await (await reader.request.get(`${origin}/app/decks/${ALICE}/3ldeck`)).text();
+    const marker = JSON.stringify({ kind: 'deck', did: ALICE, rkey: '3ldeck', app: 'https://docs.coffeencode.cc' });
+    await route.fulfill({ contentType: 'text/html', body: html.replace('</head>', `<script type="application/json" id="docs-domain">${marker}</script></head>`) });
+  });
+  await reader.goto(`${origin}/talk`);
+  await reader.waitForSelector('[data-shared-ready]');
+  ok((await reader.locator('[data-shared-stage]').innerText()).includes('Slides at my address'), 'and is shown there, on the page for viewing it');
+  ok(new URL(reader.url()).pathname === '/talk' && !reader.errors.length, 'with nothing going wrong', reader.errors);
+  ok((await reader.getAttribute('[data-shared-action="signin"]', 'href')).startsWith('https://docs.coffeencode.cc/app/login'), 'copying it goes to the app');
+});
+
 await step('send dialog', async () => {
   db.space.set(key(ALICE, `${N}settings`, 'self'), { $type: `${N}settings`, theme: 'light', features: ['customDomains', 'forms', 'formLogic'], updatedAt: now });
   db.space.set(key(ALICE, 'cc.coffeencode.drive.form', '3lform'), {

@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Secp256k1Keypair } from '@atproto/crypto';
 import config from '../app.config.json' with { type: 'json' };
-import { COPIES_PER_ADDRESS, COPIES_PER_SENDER, COPY_FROM, COPY_SEND } from '../src/shared/formCopy.ts';
+import { COPIES_PER_ADDRESS, COPIES_PER_DAY, COPIES_PER_SENDER, COPY_FROM, COPY_SEND } from '../src/shared/formCopy.ts';
 import { logAudience, LOG_SEND } from '../src/shared/formLog.ts';
-import { copyEmail, copyRequest, formCopy, MailLimit } from '../src/worker/formCopy.ts';
+import { copyEmail, copyRequest, formCopy, inbox, MailLimit } from '../src/worker/formCopy.ts';
 
 const SENDER = 'did:plc:bobbobbobbobbobbobbobbob';
 const OWNER = 'did:plc:alicealicealicealicealic';
@@ -60,6 +60,20 @@ test('a day’s copies are limited for each account and each address', async () 
   assert.equal(kept.size, 0, 'nothing is kept after the day');
 });
 
+test('making more accounts doesn’t get more than the day’s total out', async () => {
+  const { kept, ask } = counter();
+  for (let i = 0; i < COPIES_PER_DAY; i += 1) assert.equal(await ask(`a${i}`, `x${i}`), 204);
+  assert.equal(await ask('new', 'new'), 429, 'everyone together is at the limit');
+  assert.equal(kept.get('all'), COPIES_PER_DAY, 'and what was refused isn’t counted');
+  kept.set('day', '2000-01-01');
+  assert.equal(await ask('new', 'new'), 204, 'a new day starts again');
+});
+
+test('one inbox counts once, however its address is written', () => {
+  assert.equal(inbox('Maya+forms@Example.com'), inbox('maya@example.com'));
+  assert.notEqual(inbox('maya@example.com'), inbox('theo@example.com'));
+});
+
 test('only the account’s own token, for this method, sends anything', async (t) => {
   const key = await Secp256k1Keypair.create();
   t.mock.method(globalThis, 'fetch', async () => Response.json({ id: SENDER, verificationMethod: [{ id: `${SENDER}#atproto`, type: 'Multikey', publicKeyMultibase: key.did().slice('did:key:'.length) }] }));
@@ -101,7 +115,9 @@ test('email copies are switched on everywhere, or nowhere', () => {
   assert.equal(scope.includes('account:email'), on, 'asks to read the address');
   assert.equal(scope.some((part) => part.startsWith(`rpc:${COPY_SEND}?`)), on, 'asks to send one');
   for (const name of ['EMAIL', 'MAIL_LIMIT']) assert.equal(new RegExp(`^name = "${name}"`, 'm').test(page('wrangler.toml')), on, `${name} in wrangler.toml`);
-  assert.equal(/^export \{ MailLimit \}/m.test(page('src/worker/main.ts')), on, 'the counter in main.ts');
+  // Cloudflare keeps the class, so a deploy without it would be refused.
+  assert.match(page('src/worker/main.ts'), /^export \{ MailLimit \}/m);
+  assert.match(page('wrangler.toml'), /^new_sqlite_classes = \["MailLimit"\]/m);
   assert.equal(page('public/legal/privacy.html').includes('If a form offers email copies'), on, 'the privacy policy');
   for (const path of ['public/app/login.html', 'public/app/respond.html']) assert.equal(page(path).includes('read your email address'), on, path);
 });

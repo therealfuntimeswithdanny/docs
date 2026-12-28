@@ -1,9 +1,7 @@
 // The emailed copy of a response: the owner's switch, the box beside Submit,
 // and what is sent.
 
-// It ships switched off, so the pages are built with it on.
-process.env.FEATURE_STAGES = JSON.stringify({ responseCopy: 'beta' });
-const { ALICE, BOB, db, finish, key, ok, open, origin, shot, step } = await import('./harness.mjs');
+import { ALICE, BOB, db, finish, key, ok, open, origin, shot, step } from './harness.mjs';
 const D = 'cc.coffeencode.drive.form', Q = 'cc.coffeencode.drive.formQuestions', SET = 'cc.coffeencode.docs.settings';
 const now = '2026-12-20T10:00:00.000Z';
 const FORM = '3laaaaaaaaaaa';

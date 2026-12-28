@@ -66,6 +66,6 @@ export async function sendCopy(session: OAuthSession, owner: string, form: strin
     method: 'POST', cache: 'no-store', signal: soon(), body: JSON.stringify({ to, ...content }),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
   }).catch(() => { throw new Error('The email couldn’t be sent.'); });
-  if (response.status === 429) throw new Error('You’ve reached today’s limit for email copies.');
+  if (response.status === 429) throw new Error('Today’s limit for email copies has been reached.');
   if (!response.ok) throw new Error('The email couldn’t be sent.');
 }

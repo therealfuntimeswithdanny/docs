@@ -2,7 +2,6 @@
 // opened in Chromium, with a pretend PDS (`db`, in memory) and a stand-in for
 // signing in (fakeAuth.ts). No account is used and nothing is written to one.
 // Fonts and icons are fetched once and kept in .out/cache.
-import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, extname } from 'node:path';
@@ -58,16 +57,6 @@ await build({
       },
     },
     themeCssPlugin(`${ROOT}/src/client/app.css`),
-    // Features at another stage than they ship with, for a test of one that's off.
-    ...(process.env.FEATURE_STAGES ? [{
-      name: 'stages',
-      setup(b) {
-        b.onLoad({ filter: /app\.config\.json$/ }, ({ path }) => {
-          const app = JSON.parse(readFileSync(path, 'utf8'));
-          return { contents: JSON.stringify({ ...app, features: { ...app.features, ...JSON.parse(process.env.FEATURE_STAGES) } }), loader: 'json' };
-        });
-      },
-    }] : []),
     // Waits in live editing, cut short for a test that sets them (live.mjs).
     ...(process.env.LIVE_TIMES ? [shorten(JSON.parse(process.env.LIVE_TIMES))] : []),
   ],

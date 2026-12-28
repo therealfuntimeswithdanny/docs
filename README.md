@@ -121,6 +121,12 @@ Not yet: charts, and comments on spreadsheets.
   like, in Settings or from a form, and use it on other forms. When a kit
   changes you pick which forms to update. Every form still ends with "Built
   using AT Forms by AT Drive".
+- Require sign in, on for every form until its owner turns it off. Without it,
+  anyone with the link can answer straight away, and shows as Anonymous in the
+  responses. It's needed for one response each, response editing, email copies,
+  hidden scores and file questions, so turning it off turns those off, and using
+  one turns it back on. See
+  [Answering without signing in](#answering-without-signing-in).
 - Send makes a link (with a QR code). Respondents sign in with any atproto
   account, granting only the permissions answering needs (reading the form,
   saving their answer, and adding words to their dictionary), and see their handle
@@ -290,7 +296,9 @@ form's record key and both `memberspace` spaces:
 Because every account writes only to its own repo, nobody can edit or delete
 anyone else's answers, the owner included. A response is keyed `self` when the
 form allows one per account, otherwise by TID. Uploaded files are blobs on the
-respondent's PDS, referenced from their response.
+respondent's PDS, referenced from their response. Answers from people who
+aren't signed in are in the repo of an account AT Forms runs (see
+[Answering without signing in](#answering-without-signing-in)).
 
 Things the protocol doesn't enforce, which the app does instead:
 
@@ -747,6 +755,65 @@ To switch copies off again, set `responseCopy` to `off` in `app.config.json`, ta
 wording out of the privacy policy and the two sign-in pages. The `v2` migration
 and the `MailLimit` export stay: Cloudflare keeps the class.
 
+## Answering without signing in
+
+An owner can turn off **Require sign in** in a form's settings. The setting
+only appears once the server is set up for it, as below; until then every form
+asks people to sign in.
+
+Reading a form's space, and writing to its response space, both take an account.
+So the server has one of its own, and does both for people who aren't signed in
+(`src/worker/anonymousForm.ts`). Their answers go in the same response space as
+everyone else's, in that account's repo, so results, reviewers, CSV files and
+linked spreadsheets work as they do for any respondent.
+
+- Nothing the browser says is trusted. When answers arrive the server reads the
+  form again, and works out itself whether it's open, whether the answers fit
+  its questions and rules, and what they score.
+- Cloudflare Turnstile checks that a person sent them, and there's a limit of 60
+  an hour from one IP address, which is scrambled first, and 1,000 a day for one
+  form (`src/shared/anonymousForm.ts`). The PDS has its own limits for the
+  account, about 1,600 answers an hour and 11,600 a day across every form. Past
+  a limit people can still sign in to answer.
+- They can't be changed or deleted by whoever sent them. Deleting the form
+  deletes them all, and the form isn't deleted if that doesn't work.
+- We host the account, so we could read them. The privacy policy says so.
+
+A Durable Object (`AnswerDesk`) holds the limits' counts and the account's
+session, because hosts limit how often an account can sign in. The
+`fetch_redirect_error` compatibility flag is for `@atproto/lex-space`, which
+asks for redirects to be errors when it reads a space.
+
+### Setting it up
+
+1. Make an account for this and nothing else on `account.coffeencode.cc`, the
+   `pds` in `app.config.json`, with a long password that's used nowhere else.
+   The server needs that password itself: a PDS doesn't let app passwords read
+   or write spaces. Leave email codes at sign-in (two-factor) off, since the
+   server can't answer them.
+2. In the Cloudflare dashboard, add a Turnstile widget for `docs.coffeencode.cc`,
+   in Managed mode.
+3. Deploy once with `npm run deploy`. `wrangler versions upload` refuses a new
+   Durable Object class.
+4. Set the four values. Each command asks for the value, so it isn't kept in
+   your shell's history:
+
+   ```sh
+   npx wrangler secret put ANSWERS_DID           # the account's did:plc:…
+   npx wrangler secret put ANSWERS_PASSWORD      # its password
+   npx wrangler secret put TURNSTILE_SITE_KEY
+   npx wrangler secret put TURNSTILE_SECRET_KEY
+   ```
+
+5. `/api/anonymous-form` should now say `"available":true`. Turn off **Require
+   sign in** on a form, and answer it in a private window. If the form asks you
+   to sign in, `npx wrangler tail` says why.
+
+Keep the same account from then on: answers already sent stay on it, and only
+its password can delete them. To stop taking new ones, delete only
+`TURNSTILE_SECRET_KEY`: forms then ask people to sign in, and owners can still
+read the answers they have and delete their forms.
+
 ## Custom domains
 
 People can serve shared documents, spreadsheets and forms from their own domain
@@ -758,7 +825,7 @@ The owner adds two DNS records:
   Only then is it registered with Cloudflare.
 - `CNAME <domain>` → `docs-dns.coffeencode.cc`.
 
-Documents and spreadsheets are read on the domain. Forms need signing in, which
+Documents and spreadsheets are read on the domain. Forms can need signing in, which
 works only on the app's own address, so their links redirect there. The home
 page and unknown paths redirect there too. Cloudflare includes 100 domains and
 charges for each one after that; there's no limit per account.

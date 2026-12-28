@@ -6,7 +6,7 @@ import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { type Dictionary, dictionaryFrom, type LoadedDictionary, type RepoCall, RepoDictionary } from './dictionary.ts';
 import * as docsSpace from './lexicons/cc/coffeencode/docs/space.ts';
 import { FormSpaces } from './forms/spaces.ts';
-import { eraseLog } from './forms/formLogClient.ts';
+import { eraseAnonymous, eraseLog } from './forms/formLogClient.ts';
 import { FormMoved, isPrivateField, placeOf } from './forms/place.ts';
 import { cdnBlobUrl, isPublicBlob } from '../shared/cdn.ts';
 import { GROUP_REF_COLLECTION } from '../shared/groups.ts';
@@ -303,14 +303,13 @@ export class DocsStore {
   // Its link and its answers, and not yet the form.
   async eraseForm(rkey: string, record: Record<string, unknown> | undefined) {
     if (record?.published) {
-      // Copies of its responses go too. Only a form that has hidden scores has
-      // to have that work before it's deleted.
-      try {
-        await eraseLog(this.session, rkey);
-      } catch (error) {
-        const settings = record.settings as { hideScores?: unknown; hadLog?: unknown } | undefined;
-        if (settings?.hideScores || settings?.hadLog) throw error;
-      }
+      // Copies of its responses go too, and those from people who weren't
+      // signed in. Only a form that has had them has to have that work before
+      // it's deleted.
+      const settings = record.settings as { hideScores?: unknown; hadLog?: unknown; requireSignIn?: unknown; hadAnonymous?: unknown } | undefined;
+      const [log, anonymous] = await Promise.allSettled([eraseLog(this.session, rkey), eraseAnonymous(this.session, rkey)]);
+      if (log.status === 'rejected' && (settings?.hideScores || settings?.hadLog)) throw log.reason;
+      if (anonymous.status === 'rejected' && (settings?.requireSignIn === false || settings?.hadAnonymous)) throw anonymous.reason;
     }
     // One shared with people can have a space for its answers before it's sent.
     if (record?.published || placeOf(record)) await this.formSpaces().deleteSpaces(rkey);

@@ -1,3 +1,4 @@
+import { anonymousStatus } from './guest.ts';
 import { toast } from '../dialog.ts';
 import { movedTo } from '../groups/refs.ts';
 import { type DocsStore, createTid, RECORD_BYTE_BUDGET } from '../store.ts';
@@ -12,11 +13,15 @@ import { sheetLinkFrom, syncResponses, type SheetLink } from './sheetLink.ts';
 // watches for responses, so this runs whenever the owner opens the form's
 // responses or the linked spreadsheet.
 
-export type Profile = { handle?: string; displayName?: string; avatar?: string };
+// `anonymous`: the account that answers sent without signing in are saved on.
+export type Profile = { handle?: string; displayName?: string; avatar?: string; anonymous?: boolean };
+export const ANONYMOUS_NAME = 'Anonymous';
 
 // Profiles for many accounts at once, from the public Bluesky AppView.
 const profileCache = new Map<string, Profile>();
 export async function loadProfiles(dids: string[]): Promise<Map<string, Profile>> {
+  const account = (await anonymousStatus())?.account;
+  if (account) profileCache.set(account, { displayName: ANONYMOUS_NAME, anonymous: true });
   const missing = [...new Set(dids)].filter((did) => !profileCache.has(did));
   for (let i = 0; i < missing.length; i += 25) {
     const batch = missing.slice(i, i + 25);
@@ -39,8 +44,9 @@ export async function loadProfiles(dids: string[]): Promise<Map<string, Profile>
 }
 
 export const whoLabel = (profiles: Map<string, Profile>) => (did: string) => {
-  const handle = profiles.get(did)?.handle;
-  return handle ? `@${handle}` : did;
+  const profile = profiles.get(did);
+  if (profile?.anonymous) return ANONYMOUS_NAME;
+  return profile?.handle ? `@${profile.handle}` : did;
 };
 
 export type SheetSync = { link: SheetLink; added: number; updated: number; unmatched: number };

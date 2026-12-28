@@ -12,7 +12,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(sorted(a)) === JSON.stri
 
 const LOGIC = ['logic', 'endings', 'scores', 'linkValues'] as const;
 // Told apart, or of no interest: when it closed is noted as it closes.
-const APART = new Set<string>([...LOGIC, 'look', 'accepting', 'closedAt', 'hadLog']);
+const APART = new Set<string>([...LOGIC, 'look', 'accepting', 'closedAt', 'hadLog', 'hadAnonymous']);
 const pick = (settings: FormSettings, keep: (key: string) => boolean) => Object.fromEntries(Object.entries(settings).filter(([key]) => keep(key)));
 
 const read = (form: Form) => ({ title: text(form.title), description: text(form.description), items: itemsFrom(form.items), settings: settingsFrom(form.settings) });

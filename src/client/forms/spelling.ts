@@ -4,6 +4,7 @@ import { toast } from '../dialog.ts';
 import { createFieldSpelling, type FieldSpelling } from '../fieldSpelling.ts';
 import { adoptOldDictionary } from '../spelling.ts';
 import { type DocsStore, PermissionError, repoCaller } from '../store.ts';
+import { GUEST } from './draft.ts';
 import type { FormItem } from './model.ts';
 
 // Spell check in AT Forms, with the same dictionary as documents: the person's
@@ -32,14 +33,15 @@ export function ownerSpelling(store: DocsStore): FieldSpelling {
 
 // For someone answering a form, who may only have given AT Forms permission to
 // do that and use their dictionary: there is no DocsStore, which would look
-// for (and make) their private space.
-export function answerSpelling(session: OAuthSession, form: { title: string; description: string; items: FormItem[] }): FieldSpelling {
-  const dictionary = new RepoDictionary(session.did, repoCaller(session));
+// for (and make) their private space. Without a session, words they add stay in
+// this browser.
+export function answerSpelling(session: OAuthSession | undefined, form: { title: string; description: string; items: FormItem[] }): FieldSpelling {
+  const dictionary = session && new RepoDictionary(session.did, repoCaller(session));
   const text = [form.title, form.description, ...form.items.flatMap((item) => [item.title, item.description, ...(item.options ?? [])])];
   return createFieldSpelling({
-    did: session.did,
-    loadRemoteDictionary: async () => dictionaryFrom([await dictionary.record()]),
-    saveRemoteDictionary: (merge) => dictionary.update(merge),
+    did: session?.did ?? GUEST,
+    loadRemoteDictionary: async () => dictionaryFrom(dictionary ? [await dictionary.record()] : []),
+    saveRemoteDictionary: async (merge) => { await (dictionary ? dictionary.update(merge) : merge({ words: [], ignored: '' })); },
     onUnsaved: unsaved,
   }, { answers: { form: text.filter(Boolean).join('.\n') } });
 }

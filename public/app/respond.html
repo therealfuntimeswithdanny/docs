@@ -27,6 +27,12 @@
           <h1>Sign in to answer this form</h1>
           <p class="signin__lede">Only people with this link can see this form. Sign in with your Atmosphere account to answer it. If you use Bluesky, that's your Bluesky handle.</p>
         </div>
+        <div data-login-variant="respond-optional" data-title="AT Forms" hidden>
+          <i class="fa-solid fa-clipboard-list signin__logo" aria-hidden="true"></i>
+          <h1>Sign in to save your answers</h1>
+          <p class="signin__lede">This form doesn't need it. If you sign in with your Atmosphere account, your answers are saved to it, and the form's owner sees your handle with them. What you've typed so far is kept.</p>
+          <p><button type="button" class="form-link-button" data-guest-back>Back to the form without signing in</button></p>
+        </div>
         <form class="signin__form" data-signin autocomplete="off">
           <label class="visually-hidden" for="signin-handle">Your handle</label>
           <div class="signin__field">
@@ -52,7 +58,7 @@
         </div>
         <p class="signin__error" data-signin-error role="alert"></p>
         <p class="signin__error" data-login-notice="forms-only" role="alert" hidden>You signed in only to answer a form. To open AT Drive, sign in again and approve its permissions.</p>
-        <p class="signin__note"><i class="fa-solid fa-lock" aria-hidden="true"></i> <span data-login-variant="respond">AT Forms only asks to read this form, save your answer to your own account, where only the form's owner and the people they choose can read it, read your email address so it can email you a copy if you ask, and add words to your spelling dictionary, which is public.</span> <a href="/legal/privacy">Privacy policy</a></p>
+        <p class="signin__note"><i class="fa-solid fa-lock" aria-hidden="true"></i> <span data-login-variant="respond respond-optional">AT Forms only asks to read this form, save your answer to your own account, where only the form's owner and the people they choose can read it, read your email address so it can email you a copy if you ask, and add words to your spelling dictionary, which is public.</span> <a href="/legal/privacy">Privacy policy</a></p>
       </div>
     </main>
   </div>
@@ -63,6 +69,16 @@
       <span>Answering as <strong data-banner-who></strong>. <span data-banner-readers>The form's owner will see your handle with your answers.</span></span>
       <button type="button" class="form-link-button" data-switch>Switch account</button>
     </div>
+  </template>
+  <template id="respond-guest">
+    <div class="form-respondent" data-guest-banner>
+      <i class="fa-regular fa-circle-user" aria-hidden="true"></i>
+      <span>You're answering without signing in. <span data-banner-readers>The form's owner won't see an account with your answers.</span> AT Forms saves them, and you can't change them once they're sent.</span>
+      <button type="button" class="form-link-button" data-guest-sign-in>Sign in to save this to your account</button>
+    </div>
+  </template>
+  <template id="respond-guest-foot">
+    <p class="form-page__foot">Cloudflare Turnstile checks that answers come from people. <a href="/legal/privacy" target="_blank" rel="noopener">Privacy policy</a></p>
   </template>
   <template id="respond-error">
     <div class="form-card form-card--head form-message">
@@ -129,6 +145,15 @@
     <span data-text="maker">The form's owner</span>
     <span data-text="readers-one">{who} and 1 person they work with can read your answers, and see your handle.</span>
     <span data-text="readers-many">{who} and {count} people they work with can read your answers, and see your handle.</span>
+    <span data-text="guest-readers-one">{who} and 1 person they work with can read your answers, but won't see an account with them.</span>
+    <span data-text="guest-readers-many">{who} and {count} people they work with can read your answers, but won't see an account with them.</span>
+    <span data-text="guest-sent">You weren't signed in, so this can't be changed or deleted from here. AT Forms keeps it until the form's owner deletes the form.</span>
+    <span data-text="guest-checking">Checking that you're a person…</span>
+    <span data-text="guest-check-failed">We couldn't check that you're a person, so nothing was sent. Try again, or sign in to answer. An ad blocker can cause this.</span>
+    <span data-text="guest-too-many">Too many answers have come from your network, or to this form, for now. Nothing was sent. Try again later, or sign in to answer.</span>
+    <span data-text="guest-not-sent">Your answers couldn't be sent. They're still here, so try again in a moment.</span>
+    <span data-text="guest-refused">These answers don't fit the form, so they weren't sent. Check them, then try again.</span>
+    <span data-text="guest-sign-in-now">This form's owner now asks people to sign in. Your answers haven't been sent, and they'll be here once you have.</span>
     <span data-text="readers-note">More people can read the answers to this form than when you opened it: see above. Your answers haven't been sent yet.</span>
     <span data-text="answered-before">You've answered this form before.</span>
     <span data-text="see-earlier">See your earlier answers</span>

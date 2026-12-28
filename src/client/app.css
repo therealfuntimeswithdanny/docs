@@ -1779,6 +1779,7 @@ body.has-look::before, body.has-look::after, .form-panel.has-watermark::after, .
 }
 
 /* Notices above a form being answered, and the list of earlier answers. */
+.form-fill__check:not(:empty) { margin-top: 12px; }
 .form-notice { margin: 8px 0 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); font-size: 14px; }
 .form-earlier { list-style: none; margin: 12px 0; padding: 0; }
 .form-earlier li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }

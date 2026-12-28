@@ -107,10 +107,10 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
   const kits = root.querySelector<HTMLElement>('[data-settings-kits]')!;
   let kitsShown = false;
   const showKits = () => {
-    kits.hidden = !featureOn('forms');
-    if (kits.hidden || kitsShown) return;
+    if (kitsShown || !featureOn('forms')) { kits.hidden = !featureOn('forms'); return; }
     kitsShown = true;
-    void import('./forms/kitList.ts').then(({ mountKitList }) => mountKitList(kits, store));
+    // Shown once its buttons work.
+    void import('./forms/kitList.ts').then(({ mountKitList }) => { void mountKitList(kits, store); kits.hidden = !featureOn('forms'); });
   };
   showKits();
 

@@ -34,6 +34,8 @@ await step('writing in the same box', async () => {
   for (const page of all) await until(async () => await words(page, 'head') === 'Our Beach cleanup in May', 'both have what the two typed', 8000);
   await until(async () => await alice.locator(`[data-person-caret="${BOB}"]`).count() === 1, 'and she sees his text cursor');
   await shot(alice, 'live-decks-writing');
+  // Long enough to be undone on its own.
+  await alice.waitForTimeout(700);
   await alice.keyboard.type('own ');
   await until(async () => await words(bob, 'head') === 'Our own Beach cleanup in May', 'her cursor stayed where it was');
   await until(async () => (await carol.locator('.deck-view__slide').first().innerText()).replace(/\s+/g, ' ').includes('Our own Beach cleanup in May'), 'the viewer reads along');
@@ -153,7 +155,7 @@ await step('saved, and opened again', async () => {
   await until(async () => copies(FILE)[0].deck.slides[1].notes === 'First: Say thanks. Then coffee.', 'the notes are saved');
   await alice.reload();
   await ready(alice);
-  ok(await words(alice, 'head') === 'Beach cleanup in May', 'she opens it as it was', await words(alice, 'head'));
+  ok(await words(alice, 'head') === 'Our Beach cleanup in May', 'she opens it as it was', await words(alice, 'head'));
   await alice.locator('[data-deck-title]').fill('Beach day');
   await alice.keyboard.press('Enter');
   await until(async () => await bob.locator('[data-deck-title]').inputValue() === 'Beach day', 'a new name is there for the other');

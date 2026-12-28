@@ -53,6 +53,8 @@ export function followLive<T extends Shape>({ where, kind, people, noun, begin, 
       live.attach({
         ...page.view,
         people: () => { void names(); page.people?.(live.people.map(({ id }) => id)); },
+        // They're not to be shown any more, or will be again.
+        quiet: () => { if (live.quiet) page.people?.([]); },
         ended: (why) => {
           page.people?.([]);
           // Out of the group, or able to edit now: the page finds out by loading again.

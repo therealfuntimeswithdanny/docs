@@ -4,6 +4,7 @@ import { documentToHtml, hydratePreviewImages } from '../editor/preview.ts';
 import { hydrateEmbeds } from '../editor/socialEmbed.ts';
 import { sheetFrom } from '../sheets/changes.ts';
 import { type Workbook, workbookFrom } from '../sheets/model.ts';
+import { mountSheetPointers, type SheetPointers } from '../sheets/pointers.ts';
 import { mountReadOnlyWorkbook } from '../sheets/viewer.ts';
 import { createTid, DECK_COLLECTION, DOCUMENT_COLLECTION, errorMessage, FORM_COLLECTION, SHEET_COLLECTION } from '../store.ts';
 import { canEdit, type Group, GROUP_FILE_ROUTE, type GroupRef, GROUPS_PATH, groupPath, type GroupFileKind, KIND_NOUNS, type MyRole, roleOf, SHARED_DOCUMENT_ROUTE, sharedDocumentPath, sharedKind } from '../../shared/groups.ts';
@@ -15,6 +16,7 @@ import type { FormShape } from '../forms/live.ts';
 import { picturesOf } from '../forms/pictures.ts';
 import type { SharedForm } from '../forms/shared.ts';
 import type { FormViewer } from '../forms/viewer.ts';
+import { cursorsButton } from '../live/cursors.ts';
 import type { DocShape } from '../live/doc.ts';
 import type { Together } from '../live/open.ts';
 import type { Refused } from '../live/session.ts';
@@ -178,7 +180,18 @@ export async function mountGroupFile(options: GroupPageOptions) {
       return copy;
     };
     const common = { ...options, store: shared, rkey };
-    const file = { back, base: () => shared.base(), saveWith, saveMine, document };
+    const file = {
+      back, base: () => shared.base(), saveWith, saveMine, document,
+      ...(live && role === 'owner' ? { viewers: {
+        inGroup: Boolean(inGroup), on: () => !live.session.quiet,
+        set: async (on: boolean) => {
+          // The others hear of it at once, and pages opened later from the record.
+          live.session.setQuiet(!on);
+          const { hideCursors: _was, ...rest } = await space.group();
+          await space.writeGroup({ ...rest, ...(on ? {} : { hideCursors: true }) });
+        },
+      } } : {}),
+    };
     if (kind === 'sheet') {
       const { mountSheetEditor } = await import('../sheets/editor.ts');
       await mountSheetEditor({ ...common, group: { ...file, live: live as Together<SheetShape> | undefined, owner } });
@@ -200,7 +213,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
   if (canEdit(role) && keys) {
     try {
       const { openTogether } = await import('../live/open.ts');
-      const opening = { space, shared, keys, rkey, fresh, read };
+      const opening = { space, shared, keys, rkey, fresh, read, quiet: group.hideCursors };
       const together = async () => {
         if (kind === 'sheet') {
           const { spreadsheets } = await import('../sheets/live.ts');
@@ -253,10 +266,12 @@ export async function mountGroupFile(options: GroupPageOptions) {
   if (kind === 'form' && !canEdit(role)) void offerBack(root.querySelector('.group-file__banner')!);
 
   let viewer: ReturnType<typeof mountReadOnlyWorkbook> | undefined;
+  let sheetPointers: SheetPointers | undefined;
   const drawSheet = (workbook: Workbook) => {
     if (viewer) { viewer.update(workbook); return; }
     content.replaceChildren();
-    viewer = mountReadOnlyWorkbook(content, workbook);
+    const made = viewer = mountReadOnlyWorkbook(content, workbook, undefined, () => sheetPointers?.place());
+    sheetPointers = mountSheetPointers(made.grid, () => made.tab());
   };
   let formViewer: FormViewer | undefined;
   const drawForm = async (contents: LiveContents) => {
@@ -328,7 +343,12 @@ export async function mountGroupFile(options: GroupPageOptions) {
 
   if (keys && !canEdit(role)) {
     const faces = el('span', { class: 'live-people', role: 'group', hidden: '', 'data-live-people': '' });
-    action.before(faces);
+    const pointers = cursorsButton({ store, mine: false });
+    // There's nobody to point at anything until someone is here.
+    const follows = () => { pointers.hidden = faces.hidden; };
+    follows();
+    new MutationObserver(follows).observe(faces, { attributes: true, attributeFilter: ['hidden'] });
+    action.before(faces, pointers);
     const showing = (name: string, who: string) => {
       following = true;
       // Not the saved copy any more, so the next one is drawn whatever it is.
@@ -347,7 +367,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
     };
     if (kind === 'sheet') {
       const { followSheet } = await import('../sheets/follow.ts');
-      followSheet({ ...what, show: (name, who, workbook) => { showing(name, who); drawSheet(workbook); } });
+      followSheet({ ...what, pointers: () => sheetPointers, show: (name, who, workbook) => { showing(name, who); drawSheet(workbook); } });
     } else if (kind === 'form') {
       const { followForm } = await import('../forms/viewer.ts');
       followForm({ ...what, show: (name, who, contents) => { showing(name, who); void drawForm(contents); }, pointers: () => formViewer?.pointers() });

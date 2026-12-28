@@ -39,6 +39,10 @@
             "ref": "#live",
             "description": "Set when files here can be edited together."
           },
+          "hideCursors": {
+            "type": "boolean",
+            "description": "Set when viewers can't see where the people editing point with their mouse."
+          },
           "document": {
             "type": "string",
             "format": "record-key",
@@ -48,9 +52,10 @@
             "type": "string",
             "knownValues": [
               "sheet",
-              "form"
+              "form",
+              "deck"
             ],
-            "description": "What the shared file is: a cc.coffeencode.docs.sheet for sheet, a cc.coffeencode.drive.form for form. Without it, a cc.coffeencode.docs.document."
+            "description": "What the shared file is: a cc.coffeencode.docs.sheet for sheet, a cc.coffeencode.drive.form for form, a cc.coffeencode.drive.deck for deck. Without it, a cc.coffeencode.docs.document."
           }
         }
       }

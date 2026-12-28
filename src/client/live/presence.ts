@@ -113,6 +113,8 @@ export async function showCursor(cursor: Cursor, view: () => { state: { tr: Tran
   const { state, dispatch } = view();
   const held = key.getState(state as never) ?? new Map<string, Shown>();
   const before = held.get(cursor.id);
+  // Their mouse moved, and nothing else (docPointers.ts).
+  if (before && before.a === cursor.a && before.h === cursor.h) return;
   const at = before && Date.now() - before.at < NAME_MS ? before.at : Date.now();
   dispatch(state.tr.setMeta(key, new Map(held).set(cursor.id, { ...cursor, name, at })).setMeta('addToHistory', false));
 }

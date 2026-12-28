@@ -287,6 +287,10 @@ export class DocsStore {
   }
   async deleteDeck(rkey: string) {
     await this.deleteShare(rkey, 'deck').catch((error) => { if (!(error instanceof PermissionError)) throw error; });
+    await this.removeMovedDeck(rkey);
+  }
+  // As removeMovedDocument, for a presentation.
+  async removeMovedDeck(rkey: string) {
     await this.remove(DECK_COLLECTION, rkey);
     try {
       const own = (await this.listAllDeckVersions()).filter((version) => version.value.deck === rkey);

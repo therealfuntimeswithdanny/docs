@@ -128,6 +128,40 @@ test('changes are put in one order, for everyone', async () => {
   assert.equal((await Tab.open(BOB, group, 'other')).hello.session, undefined);
 });
 
+test('viewers see where people point, until whoever has the group says no', async () => {
+  const group = await newGroup();
+  const ann = await begin(group), bob = await Tab.open(BOB, group, 'doc'), cat = await Tab.open(CAT, group, 'doc');
+  assert.ok(!cat.hello.quiet);
+  bob.send({ t: 'cursor', data: 'one' });
+  assert.equal((await cat.next('cursor')).data, 'one');
+  // A page that knows it's off says so itself, for when it's forgotten here.
+  bob.send({ t: 'cursor', data: 'two', quiet: true });
+  await ann.next('cursor', (m) => m.data === 'two');
+  // Only its owner decides, for every file in it.
+  bob.send({ t: 'quiet', on: true });
+  cat.send({ t: 'quiet', on: true });
+  const other = await Tab.open(CAT, group, 'other');
+  bob.send({ t: 'cursor', data: 'three' });
+  await cat.next('cursor', (m) => m.data === 'three');
+  assert.ok(![...cat.got, ...other.got].some((m) => m.t === 'quiet' || (m.t === 'cursor' && m.data === 'two')));
+  ann.send({ t: 'quiet', on: true });
+  for (const tab of [ann, bob, cat, other]) assert.equal((await tab.next('quiet')).on, true);
+  bob.send({ t: 'cursor', data: 'four', quiet: false });
+  await ann.next('cursor', (m) => m.data === 'four');
+  // Someone presenting is for everyone.
+  bob.send({ t: 'cursor', data: 'five', all: true });
+  await cat.next('cursor', (m) => m.data === 'five');
+  assert.ok(!cat.got.some((m) => m.t === 'cursor'));
+  assert.equal((await Tab.open(CAT, group, 'doc')).hello.quiet, true);
+  // What a viewer sends goes nowhere.
+  cat.send({ t: 'cursor', data: 'mine' });
+  ann.send({ t: 'quiet', on: false });
+  assert.equal((await cat.next('quiet')).on, false);
+  bob.send({ t: 'cursor', data: 'six' });
+  await cat.next('cursor', (m) => m.data === 'six');
+  assert.ok(!ann.got.some((m) => m.t === 'cursor' && m.data === 'mine'));
+});
+
 test('only whoever is saving may save, and when they leave someone else takes over', async () => {
   const group = await newGroup();
   const ann = await begin(group), bob = await Tab.open(BOB, group, 'doc');

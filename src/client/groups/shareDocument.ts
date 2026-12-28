@@ -12,7 +12,7 @@ import { movedTo } from './refs.ts';
 import { GroupError, GroupSpace } from './spaces.ts';
 import { GroupStore } from './store.ts';
 
-// Sharing one of your documents, spreadsheets or forms with people. Your
+// Sharing one of your documents, spreadsheets, presentations or forms with people. Your
 // private space is only yours, so adding the first person moves the file into a
 // space of its own. After that it's a group with one file. A form's link and
 // answers stay where they are (forms/shared.ts).
@@ -55,6 +55,15 @@ const KINDS: Record<SharedFileKind, Kind> = {
     removeMoved: (store, rkey) => store.removeMovedSheet(rkey),
     // A form fills in the one that was shared, not this.
     left: (record) => ({ ...record, form: undefined }),
+  },
+  deck: {
+    noun: 'presentation', versionOf: 'deck',
+    get: (store, rkey) => store.getDeck(rkey),
+    put: (store, rkey, record) => store.putDeck(rkey, record),
+    versions: (store) => store.listAllDeckVersions(),
+    putVersion: (store, rkey, record) => store.putDeckVersion(rkey, record),
+    removeMoved: (store, rkey) => store.removeMovedDeck(rkey),
+    left: (record) => record,
   },
   form: {
     noun: 'form', versionOf: 'form',

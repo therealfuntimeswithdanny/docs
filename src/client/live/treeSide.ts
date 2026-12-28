@@ -15,6 +15,7 @@ export type TreeHost<At> = {
   show: (by: string | undefined) => void;
   selected: () => At | undefined;
   send: (after: number, data: string) => void;
+  quiet?: () => boolean;
   cursor?: (by: string, page: string, at: At) => void;
   page?: string;
 };
@@ -109,7 +110,7 @@ export abstract class LiveTree<At extends object> extends Turns<Batch<At>> imple
       if (ops.length && size > MAX_BYTES) break;
       ops.push(op);
     }
-    const at = ops.length === all.length ? this.host.selected() : undefined;
+    const at = ops.length === all.length && !this.host.quiet?.() ? this.host.selected() : undefined;
     return { client: this.client, page: this.host.page, ops, ...(at ? { at } : {}), sum: this.rules.sumOf(this.base) };
   }
 

@@ -12,6 +12,12 @@ export const menu = async (page, name, item) => {
   await page.locator('.doc-menubar').getByText(name, { exact: true }).click();
   await page.locator('.doc-menu__item', { hasText: item }).first().click();
 };
+// The button beside everyone's faces, and one of its switches.
+export const toggleCursors = async (page, name) => {
+  await page.click('[data-cursors]');
+  await page.click(`[data-cursors-switch="${name}"]`);
+  await page.keyboard.press('Escape');
+};
 // Every saved copy of a shared form, newest first.
 export const copies = (rkey) => [...db.group].filter(([k]) => k.endsWith(`|${FORM}|${rkey}`)).map(([k, v]) => ({ who: k.split('|')[1], ...v })).sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
 export const pointer = (page, did) => page.locator(`[data-pointer="${did}"]`);

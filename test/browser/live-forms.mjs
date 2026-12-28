@@ -3,7 +3,7 @@
 import { alice, bob, carol, dialog, until } from './live-setup.mjs';
 import { ALICE, BOB, CAROL, db, finish, key, live, ok, origin, priv, shot, step } from './harness.mjs';
 import { add, REF, SETTINGS } from './live-documents-setup.mjs';
-import { card, copies, FORM, line, menu, options, pointer, pointing, pointsAt, ready, title, titles } from './live-forms-setup.mjs';
+import { card, copies, FORM, line, options, pointer, pointing, pointsAt, ready, title, titles, toggleCursors } from './live-forms-setup.mjs';
 
 const old = '2026-12-20T10:00:00.000Z', F = '3lcleanupsign';
 // Bob has nothing turned on, like most people who are sent one.
@@ -79,10 +79,10 @@ await step('mouse pointers', async () => {
   await alice.evaluate(() => window.scrollTo(0, 120));
   await until(async () => near(await pointsAt(alice, BOB)), 'it stays there when she scrolls');
   const sent = live.sockets.size;
-  await menu(bob, 'File', 'Show my mouse');
+  await toggleCursors(bob, 'mine');
   await bob.mouse.move(box.x + 60, box.y + 40);
   await until(async () => !await pointing(alice, BOB), 'he can hide it');
-  await menu(bob, 'File', 'Show my mouse');
+  await toggleCursors(bob, 'mine');
   await bob.mouse.move(box.x + 90, box.y + 40);
   await until(async () => await pointing(alice, BOB), 'and show it again');
   ok(sent === live.sockets.size, 'over the same connection');

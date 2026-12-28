@@ -91,9 +91,9 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'liveEditing',
-    name: 'Live editing in AT Docs, Sheets and Forms',
+    name: 'Live editing',
     icon: 'fa-solid fa-user-group',
-    description: 'Work on a document, spreadsheet or form at the same time as other people: share one with a friend by their handle, or use it in groups you make. The people you add don\'t need to turn anything on. What you already edit together stays that way if you turn this off.',
+    description: 'Work on a document, spreadsheet, form or presentation at the same time as other people: share one with a friend by their handle, or use it in groups you make. The people you add don\'t need to turn anything on. What you already edit together stays that way if you turn this off.',
   },
   {
     id: 'customDomains',
@@ -118,8 +118,12 @@ export function stagesFrom(config: unknown): Record<FeatureId, Stage> {
 // or presentations is closed.
 export const HIDE_TEMPLATES = ['hideTemplates', 'hideSheetTemplates', 'hideFormTemplates', 'hideDeckTemplates'] as const;
 export type HideTemplates = (typeof HIDE_TEMPLATES)[number];
-export type Settings = { theme: Theme; features: FeatureId[] } & Record<HideTemplates, boolean>;
-export const DEFAULT_SETTINGS: Settings = { theme: 'system', features: [], hideTemplates: false, hideSheetTemplates: false, hideFormTemplates: false, hideDeckTemplates: false };
+// While editing together: not seeing other people's mouse pointers, and not
+// showing them yours.
+export const HIDE_CURSORS = ['hideCursors', 'hideMyCursor'] as const;
+export type HideCursors = (typeof HIDE_CURSORS)[number];
+export type Settings = { theme: Theme; features: FeatureId[] } & Record<HideTemplates | HideCursors, boolean>;
+export const DEFAULT_SETTINGS: Settings = { theme: 'system', features: [], hideCursors: false, hideMyCursor: false, hideTemplates: false, hideSheetTemplates: false, hideFormTemplates: false, hideDeckTemplates: false };
 
 export const themeFrom = (value: unknown): Theme => (value === 'light' || value === 'dark' ? value : 'system');
 
@@ -128,7 +132,7 @@ export function settingsFrom(value: unknown): Settings {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const features = Array.isArray(raw.features) ? [...new Set(raw.features.filter(isFeatureId))] : [];
   const [hideTemplates, hideSheetTemplates, hideFormTemplates, hideDeckTemplates] = HIDE_TEMPLATES.map((key) => raw[key] === true);
-  return { theme: themeFrom(raw.theme), features, hideTemplates, hideSheetTemplates, hideFormTemplates, hideDeckTemplates };
+  return { theme: themeFrom(raw.theme), features, hideCursors: raw.hideCursors === true, hideMyCursor: raw.hideMyCursor === true, hideTemplates, hideSheetTemplates, hideFormTemplates, hideDeckTemplates };
 }
 
 export function isEnabled(id: FeatureId, stages: Record<FeatureId, Stage>, settings: Settings): boolean {

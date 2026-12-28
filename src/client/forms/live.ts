@@ -62,7 +62,7 @@ export const forms: Kind<FormShape> = {
   cursorMs: 125,
   open: (sealer, snapshot, entries) => LiveForm.open(sealer, snapshot, entries),
   json: (doc) => doc,
-  side: ({ sealer, me, joined, page, view, send, cursor }) => new LiveForm(sealer, me, {
-    show: (by) => view().show(by), selected: () => view().selected(), page, send, cursor,
+  side: ({ sealer, me, joined, page, view, send, quiet, cursor }) => new LiveForm(sealer, me, {
+    show: (by) => view().show(by), selected: () => view().selected(), page, send, quiet, cursor,
   }, joined.doc, joined.seq),
 };

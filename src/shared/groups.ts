@@ -15,14 +15,15 @@ export const MAX_MEMBERS = 100;
 export type Role = 'editor' | 'viewer';
 export type Member = { did: string; role: Role };
 // `live`: the keys for editing documents together, if its creator has that.
+// `hideCursors`: viewers don't see where editors point.
 // `document`: this isn't a group people made, but one file shared with people,
 // in a space of its own. Its record key; `kind` says when it isn't a document.
-export type Group = { name: string; members: Member[]; createdAt: string; live?: { keys: LiveKey[] }; document?: string; kind?: OtherKind };
-type OtherKind = 'sheet' | 'form';
-// What can be shared with people one by one. Presentations are only in groups.
+export type Group = { name: string; members: Member[]; createdAt: string; live?: { keys: LiveKey[] }; hideCursors?: boolean; document?: string; kind?: OtherKind };
+type OtherKind = 'sheet' | 'form' | 'deck';
+// What can be in a group, or shared with people one by one.
 export type SharedFileKind = 'document' | OtherKind;
-export type GroupFileKind = SharedFileKind | 'deck';
-const otherKind = (value: unknown): value is OtherKind => value === 'sheet' || value === 'form';
+export type GroupFileKind = SharedFileKind;
+const otherKind = (value: unknown): value is OtherKind => value === 'sheet' || value === 'form' || value === 'deck';
 export const sharedKind = ({ kind }: { kind?: OtherKind }): SharedFileKind => kind ?? 'document';
 export const KIND_NOUNS: Record<GroupFileKind, string> = { document: 'document', sheet: 'spreadsheet', form: 'form', deck: 'presentation' };
 
@@ -46,6 +47,7 @@ export function groupFrom(value: unknown): Group {
   return {
     ...(isRecordKey(raw.document) ? { document: raw.document, ...(otherKind(raw.kind) ? { kind: raw.kind } : {}) } : {}),
     ...(keys.length ? { live: { keys } } : {}),
+    ...(raw.hideCursors === true ? { hideCursors: true } : {}),
     name: text(raw.name).trim() || 'Untitled group',
     members: list(raw.members).flatMap((m) => (text(m?.did).startsWith('did:') ? [{ did: text(m.did), role: m.role === 'editor' ? 'editor' as const : 'viewer' as const }] : [])),
     createdAt: text(raw.createdAt),

@@ -16,7 +16,7 @@ export function showSelection(grid: Grid, tab: Tab | undefined, name: HTMLElemen
   value.textContent = cell ? (isFormula(cell.v) ? cell.v : cell.v.replace(/^'/, '')) : '';
 }
 
-export function mountReadOnlyWorkbook(container: HTMLElement, workbook: Workbook, onSelect?: (grid: Grid) => void) {
+export function mountReadOnlyWorkbook(container: HTMLElement, workbook: Workbook, onSelect?: (grid: Grid) => void, onRender?: () => void) {
   container.classList.add('sheet-viewer');
   const gridBox = document.createElement('div');
   gridBox.className = 'sheet-viewer__grid';
@@ -32,7 +32,7 @@ export function mountReadOnlyWorkbook(container: HTMLElement, workbook: Workbook
     tab: () => book.tabs[active],
     tabIndex: () => active,
     engine: () => engine,
-  }, { readOnly: true, onSelectionChange: () => onSelect?.(grid) });
+  }, { readOnly: true, onSelectionChange: () => onSelect?.(grid), onRender });
   gridBox.setAttribute('aria-readonly', 'true');
   gridBox.addEventListener('keydown', (event) => { if (grid.handleNavKey(event)) event.preventDefault(); });
   const renderTabs = () => {
@@ -72,5 +72,5 @@ export function mountReadOnlyWorkbook(container: HTMLElement, workbook: Workbook
   renderTabs();
   grid.render();
   void ensureFonts(workbook);
-  return { grid, engine, activeTab: () => active, update };
+  return { grid, engine, activeTab: () => active, tab: () => book.tabs[active].id, update };
 }

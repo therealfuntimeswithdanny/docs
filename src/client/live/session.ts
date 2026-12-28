@@ -31,6 +31,8 @@ export type LiveHost<T extends Shape> = T['view'] & {
   // A copy was saved, by you or someone else, with everything up to now or not.
   saved: (at: number, mine: boolean) => void;
   people: () => void;
+  // Whether viewers see where people point was changed.
+  quiet?: () => void;
   cursor: (cursor: Cursor<T['at']>) => void;
   // The connection was lost, or is back.
   connection: (up: boolean) => void;
@@ -43,7 +45,8 @@ type Snapshot = { doc: unknown; at: number | null };
 
 const wait = (ms: number) => new Promise<void>((resolve) => { window.setTimeout(resolve, ms); });
 
-export type Where = { session: OAuthSession; owner: string; group: string; file: string; keys: LiveKey[] };
+// `quiet`: viewers don't see where people are, as the group's record has it.
+export type Where = { session: OAuthSession; owner: string; group: string; file: string; keys: LiveKey[]; quiet?: boolean };
 
 export class LiveSession<T extends Shape> {
   readonly tab = randomId();
@@ -100,6 +103,12 @@ export class LiveSession<T extends Shape> {
   private constructor(where: Where, kind: Kind<T>) { this.where = where; this.kind = kind; }
 
   get me() { return this.where.session.did; }
+  get mine() { return this.where.owner === this.me; }
+  // What's been said since the page opened is newer than the group's record.
+  private told: boolean | undefined;
+  get quiet() { return this.told ?? this.where.quiet ?? false; }
+  // Only its owner's page is listened to.
+  setQuiet(on: boolean) { this.told = on; this.send({ t: 'quiet', on }); this.host?.quiet?.(); }
   get leading() { return !this.over && this.lead === this.tab; }
   get editing() { return this.people.some((p) => p.id === this.tab && p.role === 'editor'); }
   get editors() { return this.people.filter((p) => p.role === 'editor'); }
@@ -167,6 +176,8 @@ export class LiveSession<T extends Shape> {
   private async welcome(hello: Extract<FromServer, { t: 'hello' }>) {
     this.people = hello.people;
     this.lead = hello.lead;
+    // Its owner may have changed that while away.
+    if (this.mine && this.told !== undefined) this.send({ t: 'quiet', on: this.told }); else this.told = hello.quiet ?? this.told;
     if (this.doc) { await this.back(hello); return; }
     if (hello.session && !this.info) await this.adopt(hello.session);
     this.onSession?.();
@@ -231,7 +242,7 @@ export class LiveSession<T extends Shape> {
   // Has to exist before the page that shows it does.
   makeDoc(): T['side'] {
     this.doc = this.kind.side({
-      sealer: this.sealer!, me: this.me, owner: this.where.owner, joined: this.joined!, page: this.tab,
+      sealer: this.sealer!, me: this.me, owner: this.where.owner, joined: this.joined!, page: this.tab, quiet: () => this.quiet,
       view: () => this.host!,
       cursor: (by, id, at) => { if (this.people.some((p) => p.id === id && p.did === by)) this.host!.cursor({ ...at, id, did: by }); },
       send: (after, data) => { if (!this.send({ t: 'steps', epoch: this.info!.epoch, after, data })) this.doc!.refused(); },
@@ -278,6 +289,7 @@ export class LiveSession<T extends Shape> {
         return;
       case 'refused': this.doc?.refused(); this.changed(); return;
       case 'cursor': await this.hearCursor(message); return;
+      case 'quiet': this.told = message.on; this.lastCursor = ''; this.host?.quiet?.(); this.moved(); return;
       case 'people': {
         const before = this.lead;
         // Someone new doesn't know yet where you are.
@@ -347,7 +359,7 @@ export class LiveSession<T extends Shape> {
       const text = JSON.stringify(at);
       if (!at || text === this.lastCursor || !this.sealer || !this.up) return;
       this.lastCursor = text;
-      void this.sealer.seal(bound.cursor(this.me), at).then((data) => { this.send({ t: 'cursor', data }); });
+      void this.sealer.seal(bound.cursor(this.me), at).then((data) => { this.send({ t: 'cursor', data, ...(this.quiet ? { quiet: true } : {}), ...(this.kind.forAll?.(at) ? { all: true } : {}) }); });
     }, this.kind.cursorMs ?? CURSOR_MS);
   }
 

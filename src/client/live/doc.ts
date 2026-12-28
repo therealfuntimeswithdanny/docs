@@ -15,7 +15,9 @@ import { type Kind, type Side, Turns } from './turns.ts';
 export const REMOTE = 'ccLiveRemote';
 export const isRemote = (tr: Transaction) => Boolean(tr.getMeta(REMOTE));
 
-export type Selected = { a: number; h: number };
+// `mouse`: the block it's over, by where that begins, and how far across and
+// down it. Null when it's somewhere else; missing, nothing is said about it.
+export type Selected = { a: number; h: number; mouse?: { at: number; x: number; y: number } | null };
 type Batch = { client: number; page?: string; steps: unknown[]; at?: Selected };
 export type DocHost = {
   state: () => EditorState;
@@ -26,6 +28,8 @@ export type DocHost = {
   cursor?: (by: string, page: string, at: Selected) => void;
   // This page's name among those connected.
   page?: string;
+  quiet?: () => boolean;
+  mouse?: () => Selected['mouse'];
 };
 
 // Selected table cells can't always be followed through a change that leaves
@@ -92,7 +96,7 @@ export class LiveDoc extends Turns<Batch> implements Side<Selected> {
     if (!unsent) return undefined;
     const steps = unsent.steps.slice(0, MAX_STEPS);
     const { anchor, head } = this.host.state().selection;
-    return { client: this.client, page: this.host.page, steps: steps.map((step) => step.toJSON()), ...(steps.length === unsent.steps.length ? { at: { a: anchor, h: head } } : {}) };
+    return { client: this.client, page: this.host.page, steps: steps.map((step) => step.toJSON()), ...(steps.length === unsent.steps.length && !this.host.quiet?.() ? { at: { a: anchor, h: head } } : {}) };
   }
 
   content() { return this.host.state().doc.toJSON() as unknown; }
@@ -101,25 +105,27 @@ export class LiveDoc extends Turns<Batch> implements Side<Selected> {
   selected(): (Selected & { seq: number }) | undefined {
     if (this.unsent) return undefined;
     const { anchor, head } = this.host.state().selection;
-    return { a: anchor, h: head, seq: this.seq };
+    return { a: anchor, h: head, mouse: this.host.mouse?.() ?? null, seq: this.seq };
   }
 
   // Where a position in the document after change `seq` is in this one now.
-  here(seq: number, { a, h }: Selected): Selected {
+  here(seq: number, { a, h, mouse }: Selected): Selected {
     const since = this.maps.filter((m) => m.seq > seq).flatMap((m) => m.maps);
     const mapping = new Mapping([...since, ...(sendableSteps(this.host.state())?.steps.map((step) => step.getMap()) ?? [])]);
     const size = this.host.state().doc.content.size;
     const move = (pos: number) => Math.max(0, Math.min(size, mapping.map(pos)));
-    return { a: move(a), h: move(h) };
+    return { a: move(a), h: move(h), ...(mouse ? { mouse: { ...mouse, at: move(mouse.at) } } : mouse === null ? { mouse } : {}) };
   }
 }
 
-export type DocShape = { content: PMNode; view: Pick<DocHost, 'state' | 'dispatch'>; at: Selected; side: LiveDoc };
+export type DocShape = { content: PMNode; view: Pick<DocHost, 'state' | 'dispatch' | 'mouse'>; at: Selected; side: LiveDoc };
 export const documents: Kind<DocShape> = {
+  // Often enough for a mouse to be followed.
+  cursorMs: 125,
   open: (sealer, snapshot, entries) => LiveDoc.open(sealer, snapshot, entries),
   json: (doc) => doc.toJSON() as unknown,
-  side: ({ sealer, me, joined, page, view, send, cursor }) =>
-    new LiveDoc(sealer, me, { state: () => view().state(), dispatch: (tr) => view().dispatch(tr), page, send, cursor }, joined.seq),
+  side: ({ sealer, me, joined, page, view, send, quiet, cursor }) =>
+    new LiveDoc(sealer, me, { state: () => view().state(), dispatch: (tr) => view().dispatch(tr), mouse: () => view().mouse?.(), page, send, quiet, cursor }, joined.seq),
 };
 
 // Tables repair themselves after a change that leaves rows uneven. If everyone

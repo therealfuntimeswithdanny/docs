@@ -35,6 +35,8 @@ const wait = (ms: number) => new Promise((resolve) => { window.setTimeout(resolv
 
 type Opening<T extends Shape> = {
   space: GroupSpace; shared: GroupStore; keys: LiveKey[]; rkey: string; fresh: boolean;
+  // Viewers aren't shown where people point (Where in session.ts).
+  quiet?: boolean;
   // Which kind of file, and how its records are read.
   kind: Kind<T>; collection: string;
   read: () => Promise<Record<string, unknown> | undefined>;
@@ -54,12 +56,12 @@ export async function openTogether<T extends Shape>(opening: Opening<T>): Promis
 }
 
 // Nothing back: the session isn't the saved copy's, and someone else is in it.
-async function tryOpening<T extends Shape>({ space, shared, keys, rkey, fresh, kind, collection, read, contentOf }: Opening<T>): Promise<Opened<T> | undefined> {
+async function tryOpening<T extends Shape>({ space, shared, keys, rkey, fresh, quiet, kind, collection, read, contentOf }: Opening<T>): Promise<Opened<T> | undefined> {
   const solo = await space.soloEditor(rkey);
   if (solo) return { solo };
   let session: LiveSession<T>;
   try {
-    session = await LiveSession.join({ session: space.session, owner: space.owner, group: space.key, file: rkey, keys }, kind);
+    session = await LiveSession.join({ session: space.session, owner: space.owner, group: space.key, file: rkey, keys, quiet }, kind);
   } catch (error) { return { refused: error instanceof LiveRefused ? error.why : 'unreachable' }; }
 
   try {

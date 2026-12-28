@@ -99,18 +99,23 @@ export type SessionStart = SessionInfo & { snapshot?: { seq: number; data: strin
 export type ToServer =
   | { t: 'init'; epoch: string; keyId: string; snapshot: string; fresh: boolean }
   | { t: 'steps'; epoch: string; after: number; data: string }
-  | { t: 'cursor'; data: string }
+  // `quiet`: not for viewers, as whoever made the group or shared the file wants.
+  // `all`: for them all the same, as it says that someone is presenting.
+  | { t: 'cursor'; data: string; quiet?: boolean; all?: boolean }
+  // Only from them: that's been turned on or off.
+  | { t: 'quiet'; on: boolean }
   | { t: 'saving' | 'saved'; epoch: string; seq: number; data: string }
   | { t: 'snapshot'; epoch: string; seq: number; data: string }
   | { t: 'claim' } | { t: 'save-please' }
   | { t: 'reset'; epoch: string } | { t: 'deleted' };
 
 export type FromServer =
-  | { t: 'hello'; v: number; you: string; people: Person[]; lead?: string; session?: SessionStart; resumed: boolean }
+  | { t: 'hello'; v: number; you: string; people: Person[]; lead?: string; session?: SessionStart; resumed: boolean; quiet?: boolean }
   | { t: 'session'; session: SessionStart }
   | { t: 'steps'; epoch: string; seq: number; by: string; data: string }
   | { t: 'refused'; head: number }
   | { t: 'cursor'; id: string; by: string; data: string }
+  | { t: 'quiet'; on: boolean }
   | { t: 'people'; people: Person[]; lead?: string }
   | { t: 'saving' | 'saved'; epoch: string; seq: number; data: string; id: string }
   | { t: 'save-refused' } | { t: 'save-please' }

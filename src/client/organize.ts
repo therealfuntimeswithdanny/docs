@@ -145,7 +145,7 @@ export function tagChip(tag: Tag, options: { onRemove?: () => void } = {}): HTML
 let closeOpenPopover: (() => void) | undefined;
 
 // A small panel under a button; closes on Escape, an outside click, or close().
-function openPopover(anchor: HTMLElement, label: string): { panel: HTMLElement; close: () => void } {
+export function popover(anchor: HTMLElement, label: string): { panel: HTMLElement; close: () => void } {
   closeOpenPopover?.();
   const panel = document.createElement('div');
   panel.className = 'org-pop';
@@ -211,7 +211,7 @@ const popItem = (iconClass: string, label: string, checked = false) => {
 
 // A small menu to color a folder, or clear its color.
 export function showFolderColorPicker(anchor: HTMLElement, options: { current: TagColor | undefined; onPick: (color: TagColor | undefined) => void }) {
-  const { panel, close } = openPopover(anchor, 'Folder color');
+  const { panel, close } = popover(anchor, 'Folder color');
   panel.append(popHeading('Folder color'));
   const list = document.createElement('div');
   list.className = 'org-pop__list';
@@ -241,7 +241,7 @@ export type FolderPickerOptions = {
 };
 
 export function showFolderPicker(anchor: HTMLElement, options: FolderPickerOptions) {
-  const { panel, close } = openPopover(anchor, options.title || 'Move to folder');
+  const { panel, close } = popover(anchor, options.title || 'Move to folder');
   panel.append(popHeading(options.title || 'Move to folder'));
   const list = document.createElement('div');
   list.className = 'org-pop__list';
@@ -280,7 +280,7 @@ export type TagPickerOptions = {
 
 // A checklist of tags with a box that filters it or makes a new tag.
 export function showTagPicker(anchor: HTMLElement, options: TagPickerOptions) {
-  const { panel } = openPopover(anchor, 'Tags');
+  const { panel } = popover(anchor, 'Tags');
   panel.append(popHeading('Tags'));
   const input = document.createElement('input');
   input.type = 'text';

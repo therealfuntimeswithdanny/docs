@@ -1864,6 +1864,13 @@ button.home__tab { background: none; border-width: 0 0 3px; border-style: solid;
 button.live-face { cursor: pointer; padding: 0; }
 button.live-face:hover { filter: brightness(1.08); }
 .live-face img { height: 100%; object-fit: cover; width: 100%; }
+.live-cursors-button { align-items: center; background: none; border: 0; border-radius: 50%; color: var(--muted); cursor: pointer; display: inline-flex; flex: none; font-size: 15px; height: 34px; justify-content: center; position: relative; width: 34px; }
+.live-cursors-button[hidden] { display: none; }
+.live-cursors-button:hover, .live-cursors-button[aria-expanded="true"] { background: var(--paper-deep); color: var(--ink); }
+.live-cursors-button.is-off::after { background: currentColor; border-radius: 1px; box-shadow: 0 0 0 1.5px var(--paper); content: ''; height: 2px; left: 7px; position: absolute; top: 16px; transform: rotate(45deg); width: 20px; }
+.live-cursors { max-width: min(320px, calc(100vw - 16px)); padding: 6px 14px; }
+.live-cursors .form-switch + .form-switch { border-top: 1px solid var(--line); }
+.live-cursors small { color: var(--muted); font-size: 12.5px; }
 .live-face--more { background: var(--paper-deep); border-color: var(--line); color: var(--ink); font-size: 11px; }
 .live-cursor { border-left: 2px solid var(--live); margin-left: -1px; margin-right: -1px; pointer-events: none; position: relative; }
 .live-cursor__name { animation: live-name 2.5s forwards; background: var(--live); border-radius: 3px 3px 3px 0; bottom: 100%; color: #fff; font: 600 11px/1.5 var(--ui-font); left: -2px; padding: 0 5px; position: absolute; user-select: none; white-space: nowrap; z-index: 5; }
@@ -1881,29 +1888,47 @@ button.live-face:hover { filter: brightness(1.08); }
 .sheet-tab__people:empty { display: none; }
 .sheet-tab__people i { border-radius: 50%; height: 8px; width: 8px; }
 .is-ended .doc-toolbar, .is-ended .sheet-tabs__add { opacity: .5; pointer-events: none; }
-/* And in a form (forms/pointers.ts): everyone's mouse, over the blocks. */
-.form-pointers { inset: 0; pointer-events: none; position: absolute; z-index: 6; }
-.form-pointer { left: 0; position: absolute; top: 0; transition: transform .14s linear; width: 0; }
-.form-pointer.is-new { transition: none; }
-.form-pointer[hidden], .form-pointer-field[hidden] { display: none; }
-.form-pointer svg { display: block; fill: var(--live); filter: drop-shadow(0 1px 2px rgb(0 0 0 / 30%)); height: 20px; overflow: visible; stroke: #fff; stroke-linejoin: round; stroke-width: 1.5; width: 18px; }
-.form-pointer__name, .form-pointer-field > span { background: var(--live); color: #fff; font: 600 11px/1.6 var(--ui-font); max-width: 220px; overflow: hidden; padding: 0 6px; position: absolute; text-overflow: ellipsis; user-select: none; white-space: nowrap; width: max-content; }
-.form-pointer__name { border-radius: 9px; left: 14px; top: 16px; transition: opacity .3s; }
-.form-pointer__name:empty, .form-pointer-field > span:empty { display: none; }
-.form-pointer.is-left .form-pointer__name { left: auto; right: 0; }
-.form-pointer.is-still .form-pointer__name { opacity: 0; }
+/* Everyone's mouse, over whatever it is (live/cursors.ts). */
+.live-pointers { inset: 0; pointer-events: none; position: absolute; z-index: 6; }
+.live-pointers--grid { bottom: auto; right: auto; }
+.live-pointer { left: 0; position: absolute; top: 0; transition: transform .14s linear; width: 0; }
+.live-pointer.is-new { transition: none; }
+.live-pointer[hidden], .form-pointer-field[hidden] { display: none; }
+.live-pointer svg { display: block; fill: var(--live); filter: drop-shadow(0 1px 2px rgb(0 0 0 / 30%)); height: 20px; overflow: visible; stroke: #fff; stroke-linejoin: round; stroke-width: 1.5; width: 18px; }
+.live-pointer__name, .form-pointer-field > span { background: var(--live); color: #fff; font: 600 11px/1.6 var(--ui-font); max-width: 220px; overflow: hidden; padding: 0 6px; position: absolute; text-overflow: ellipsis; user-select: none; white-space: nowrap; width: max-content; }
+.live-pointer__name { border-radius: 9px; left: 14px; top: 16px; transition: opacity .3s; }
+.live-pointer__name:empty, .form-pointer-field > span:empty { display: none; }
+.live-pointer.is-left .live-pointer__name { left: auto; right: 0; }
+.live-pointer.is-still .live-pointer__name { opacity: 0; }
 .form-pointer-field { border: 2px solid var(--live); border-radius: 6px; position: absolute; }
 .form-pointer-field > span { border-radius: 4px 4px 4px 0; bottom: 100%; left: -2px; }
 .is-pointed { animation: form-pointed 1.8s ease-out; }
 @keyframes form-pointed { 0%, 40% { box-shadow: 0 0 0 3px var(--live); } 100% { box-shadow: 0 0 0 3px transparent; } }
-@media (prefers-reduced-motion: reduce) { .form-pointer { transition: none; } .is-pointed { animation-timing-function: step-end; } }
+@media (prefers-reduced-motion: reduce) { .live-pointer { transition: none; } .is-pointed { animation-timing-function: step-end; } }
 .form-look__options { list-style: none; margin: 8px 0 0; padding: 0; }
 .form-look__options li { padding: 5px 0; }
 .form-look__options i { color: var(--muted); margin-right: 6px; }
 .group-file__form .form-main { padding-left: 0; padding-right: 0; }
 .live-ended { align-items: center; background: var(--paper); border: 1px solid var(--accent); border-radius: var(--radius-lg); box-shadow: 0 6px 24px rgb(0 0 0 / 18%); display: flex; flex-wrap: wrap; font: 14px var(--ui-font); gap: 10px; left: 50%; max-width: min(680px, calc(100vw - 24px)); padding: 12px 16px; position: fixed; top: calc(var(--doc-bar-h) + 56px); transform: translateX(-50%); width: max-content; z-index: 320; }
 .live-ended > span { flex: 1 1 260px; }
-@media print { .form-pointers, .live-cursor, .live-cell-name, .live-ended, .live-people { display: none; } .live-selection { background: none; } }
+/* Where people are on a slide (decks/people.ts). */
+.deck-people { pointer-events: none; position: absolute; }
+.deck-person { outline: 2px solid var(--live); position: absolute; }
+.deck-person > span, .deck-person__caret > span { background: var(--live); border-radius: 3px 3px 3px 0; bottom: 100%; color: #fff; font: 600 11px/16px var(--ui-font); left: -2px; max-width: 180px; overflow: hidden; padding: 0 5px; position: absolute; text-overflow: ellipsis; white-space: nowrap; }
+.deck-person__caret { background: var(--live); margin-left: -1px; position: absolute; width: 2px; }
+.deck-person__caret > span { left: 0; }
+.deck-person__marked { background: color-mix(in srgb, var(--live) 24%, transparent); position: absolute; }
+.deck-follow { bottom: 24px; display: grid; gap: 8px; justify-items: center; left: 50%; position: fixed; transform: translateX(-50%); z-index: 60; }
+.deck-follow:empty { display: none; }
+.deck-follow__one { align-items: center; background: var(--paper); border: 1px solid var(--line-strong); border-radius: 999px; box-shadow: 0 6px 24px rgb(0 0 0 / 22%); color: var(--ink); display: flex; font: 14px var(--ui-font); gap: 10px; padding: 6px 8px 6px 18px; white-space: nowrap; }
+.deck-follow__one > i { color: var(--accent); }
+.deck-follow__one > span { max-width: 44vw; overflow: hidden; text-overflow: ellipsis; }
+.deck-follow__close { background: none; border: 0; border-radius: 50%; color: var(--muted); cursor: pointer; height: 32px; width: 32px; }
+.deck-follow__close:hover { background: var(--paper-deep); color: var(--ink); }
+.deck-film__people { display: flex; flex-wrap: wrap; gap: 3px; justify-content: center; }
+.deck-film__people i { border-radius: 50%; height: 8px; width: 8px; }
+.group-file__deck .live-pointers { z-index: 6; }
+@media print { .deck-follow, .deck-people, .deck-film__people, .live-cursors-button, .live-pointers, .live-cursor, .live-cell-name, .live-ended, .live-people { display: none; } .live-selection { background: none; } }
 .live-admin { margin: 0 auto; max-width: 680px; }
 .live-admin h1 { font: 600 30px var(--heading-font); margin: 10px 0 4px; }
 .live-admin h2 { font: 600 18px var(--heading-font); margin: 28px 0 6px; }

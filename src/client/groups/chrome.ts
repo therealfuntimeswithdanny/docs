@@ -1,6 +1,7 @@
 import type { GroupRef } from '../../shared/groups.ts';
 import type { DocShape } from '../live/doc.ts';
 import type { Together } from '../live/open.ts';
+import type { ViewersSwitch } from '../live/cursors.ts';
 import type { Shape } from '../live/turns.ts';
 import type { DocsStore } from '../store.ts';
 import type { PeopleList } from './peopleList.ts';
@@ -18,6 +19,9 @@ export type GroupFile<T extends Shape = DocShape> = {
   saveMine: (record: Record<string, unknown>) => Promise<string>;
   // Set when it's edited together with others.
   live?: Together<T>;
+  // Set for whoever made the group, or shared the file: whether people who only
+  // read it see where the others point.
+  viewers?: ViewersSwitch;
   // Set when it isn't a group's file, but one shared with people.
   document?: SharedDocument;
 };

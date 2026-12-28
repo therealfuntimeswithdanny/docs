@@ -11,6 +11,8 @@ export type FontPickerOptions = {
   // The font of the active cell, and the other fonts this spreadsheet uses.
   current: () => string;
   used: () => string[];
+  // The heading over them.
+  usedLabel?: string;
   onPick: (font: string) => void;
   // The menu is about to open and take the focus.
   onOpen: () => void;
@@ -18,7 +20,7 @@ export type FontPickerOptions = {
   onDismiss: () => void;
 };
 
-export function createFontPicker({ page, button, dialog, current, used, onPick, onOpen, onDismiss }: FontPickerOptions) {
+export function createFontPicker({ page, button, dialog, current, used, usedLabel = 'In this spreadsheet', onPick, onOpen, onDismiss }: FontPickerOptions) {
   const menu = document.createElement('div');
   menu.className = 'doc-menu sheet-font-menu';
   menu.setAttribute('role', 'listbox');
@@ -56,7 +58,7 @@ export function createFontPicker({ page, button, dialog, current, used, onPick, 
     onOpen();
     const extra = [...new Set([...used(), current()])].filter((font) => !FONTS.includes(font)).sort((a, b) => a.localeCompare(b));
     extra.forEach((font) => { void loadFont(font); });
-    menu.replaceChildren(...(extra.length ? [heading('In this spreadsheet'), ...extra.map(option), heading('Standard')] : []), ...FONTS.map(option));
+    menu.replaceChildren(...(extra.length ? [heading(usedLabel), ...extra.map(option), heading('Standard')] : []), ...FONTS.map(option));
     menu.hidden = false;
     button.setAttribute('aria-expanded', 'true');
     const rect = button.getBoundingClientRect();

@@ -183,7 +183,7 @@ export function cleanBlob(value: unknown): Blob | undefined {
   return { $type: 'blob', ref: { $link: link }, mimeType: /^[\w.+-]+\/[\w.+-]+$/.test(mimeType) ? mimeType : 'application/octet-stream', size: int(raw.size, 0, 2 ** 40, 0) };
 }
 
-function fillFrom(value: unknown): Fill | undefined {
+export function fillFrom(value: unknown): Fill | undefined {
   const raw = obj(value);
   if (raw.type === 'solid') {
     const color = cleanColor(raw.color);
@@ -394,7 +394,7 @@ function itemsFrom(value: unknown): Item[] {
   });
 }
 
-function transitionFrom(value: unknown): Transition | undefined {
+export function transitionFrom(value: unknown): Transition | undefined {
   if (!isObj(value)) return undefined;
   const type = oneOf(TRANSITIONS, value.type) ?? 'none';
   const advance = maybeInt(value.advance, 0, 3_600_000);
@@ -402,7 +402,7 @@ function transitionFrom(value: unknown): Transition | undefined {
   return tidy<Transition>({ type, dir: oneOf(DIRECTIONS, value.dir), ms: int(value.ms, 0, 10_000, 600), advance });
 }
 
-function animFrom(value: unknown, items: Set<string>): Anim | undefined {
+export function animFrom(value: unknown, items: Set<string>): Anim | undefined {
   const raw = obj(value);
   const item = idOf(raw.item);
   const cls = oneOf(Object.keys(EFFECTS) as EffectClass[], raw.cls);
@@ -444,7 +444,7 @@ export function themeFrom(value: unknown): Theme {
 // Packed contents are never larger than this once unpacked: a small record from
 // someone else could otherwise fill the memory of whoever opens it.
 const MAX_UNPACKED = 24 * 1024 * 1024;
-function unpack(text: string): unknown {
+export function unpack(text: string): unknown {
   let bytes: Uint8Array;
   try { bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0)); } catch { return undefined; }
   const parts: Uint8Array[] = [];
@@ -502,6 +502,13 @@ export function deckBlobs(value: unknown, found = new Map<string, Blob>()): Map<
 
 const PLAIN_LIMIT = 90 * 1024;
 const bytesOf = (text: string) => new TextEncoder().encode(text);
+function pack(bytes: Uint8Array): string {
+  const packed = deflateSync(bytes, { level: 9 });
+  let binary = '';
+  for (let at = 0; at < packed.length; at += 8192) binary += String.fromCharCode(...packed.subarray(at, at + 8192));
+  return btoa(binary);
+}
+export const packed = (value: unknown) => pack(bytesOf(JSON.stringify(value)));
 export type StoredDeck = Record<string, unknown>;
 // A small deck is stored as it is, so other apps can read it. A larger one is
 // compressed, as an account only takes records up to a size. Its pictures are
@@ -510,11 +517,8 @@ export function storedDeck(deck: Deck, limit = PLAIN_LIMIT): StoredDeck {
   const json = JSON.stringify(deck);
   const bytes = bytesOf(json);
   if (bytes.length <= limit) return JSON.parse(json) as StoredDeck;
-  const packed = deflateSync(bytes, { level: 9 });
-  let binary = '';
-  for (let at = 0; at < packed.length; at += 8192) binary += String.fromCharCode(...packed.subarray(at, at + 8192));
   const files = [...deckBlobs(deck).values()];
-  return { packed: btoa(binary), ...(files.length ? { files } : {}) };
+  return { packed: pack(bytes), ...(files.length ? { files } : {}) };
 }
 
 // What a public copy has in it: no notes unless they're wanted, and nothing

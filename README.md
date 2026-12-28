@@ -746,9 +746,14 @@ Turning them on, in this order:
    `account:email` and
    `rpc:cc.coffeencode.drive.emailFormResponse?aud=did:web:docs.coffeencode.cc%23docs_forms`.
    Everyone signed in from before has to sign in again to use it.
-4. Say so in the privacy policy and on the two sign-in pages. The wording is in
-   `git show b1fed16:public/legal/privacy.html` ("If a form offers email
-   copies"), and in `login.html` and `respond.html` there.
+4. Say so where people read it, adding to what those pages say by then:
+   - `public/legal/privacy.html`: the paragraph that starts "If a form offers
+     email copies", and "and the day's count of emailed copies" in the sentence
+     on our own logs. Both are in `git show b1fed16:public/legal/privacy.html`.
+   - `public/app/login.html`, in the list of what AT Forms asks for: "read your
+     email address so a form can email you a copy if you ask,"
+   - `public/app/respond.html`, in the same list: "read your email address so it
+     can email you a copy if you ask,"
 
 A test fails when only some of 2, 3 and 4 are done.
 

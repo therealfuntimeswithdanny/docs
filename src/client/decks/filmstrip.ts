@@ -15,6 +15,8 @@ export type FilmHost = {
   go: (id: string, how: 'one' | 'toggle' | 'range') => void;
   move: (before: string | undefined) => void;
   menu: (event: MouseEvent, id: string) => void;
+  // Other people who have this one open.
+  here?: (id: string) => Array<{ name: string; color: string }>;
 };
 
 type Card = { element: HTMLElement; view: HTMLElement; key: unknown[]; seen: boolean; draw: () => void };
@@ -55,6 +57,18 @@ export function createFilm(root: HTMLElement, host: FilmHost) {
     if (card.seen) card.draw(); else card.view.replaceChildren();
   };
 
+  // Who's there comes and goes more often than the slides change.
+  const people = () => {
+    for (const [id, { element }] of cards) {
+      const there = host.here?.(id === 'master' ? 'layout:' : host.layout() ? `layout:${id}` : id) ?? [];
+      const box = element.querySelector('.deck-film__people');
+      if (!there.length) { box?.remove(); continue; }
+      const title = there.map((one) => one.name).filter(Boolean).join(', ');
+      const dots = there.map(({ color }) => h('i', { style: `background:${color}` }));
+      if (box) { box.replaceChildren(...dots); (box as HTMLElement).title = title; } else element.firstElementChild!.append(h('span', { class: 'deck-film__people', title }, ...dots));
+    }
+  };
+
   const update = () => {
     const deck = host.deck();
     const editing = host.layout();
@@ -92,6 +106,7 @@ export function createFilm(root: HTMLElement, host: FilmHost) {
     order.forEach((element, i) => { if (root.children[i] !== element) root.insertBefore(element, root.children[i] ?? null); });
   };
 
+  const all = () => { update(); people(); };
   const idOf = (event: Event) => (event.target as Element).closest<HTMLElement>('.deck-film__card')?.dataset.id;
   // Which slide something dropped here would go before; undefined is the end.
   const gapAt = (event: DragEvent): string | undefined => {
@@ -126,9 +141,9 @@ export function createFilm(root: HTMLElement, host: FilmHost) {
   root.addEventListener('dragend', () => showGap(null));
 
   return {
-    update,
+    update: all, people,
     // Everything drawn again, once a font or a picture has come in.
-    redraw: () => { for (const card of cards.values()) { card.key = []; } update(); },
+    redraw: () => { for (const card of cards.values()) { card.key = []; } all(); },
     reveal: () => cards.get(host.current())?.element.scrollIntoView({ block: 'nearest' }),
   };
 }

@@ -837,7 +837,9 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         await store.putForm(rkey, record);
         rows.unshift(formRowFrom({ rkey, value: record }));
       } else if (row.kind === 'deck') {
-        const record = { ...(await store.getDeck(row.rkey) || row.record), createdAt: now, updatedAt: now, title: `Copy of ${row.title}` };
+        const { folder, tags } = row;
+        const latest = (row.ref ? await (await import('./groups/listed.ts')).takeCopy(store, row.ref) : await store.getDeck(row.rkey)) || row.record;
+        const record = { ...latest, ...(row.ref ? { ...(folder ? { folder } : {}), ...(tags.length ? { tags } : {}) } : {}), createdAt: now, updatedAt: now, title: `Copy of ${row.title}` };
         await store.putDeck(rkey, record);
         rows.unshift(deckRowFrom({ rkey, value: record }));
       } else {

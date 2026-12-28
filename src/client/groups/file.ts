@@ -16,6 +16,8 @@ import type { FormShape } from '../forms/live.ts';
 import { picturesOf } from '../forms/pictures.ts';
 import type { SharedForm } from '../forms/shared.ts';
 import type { FormViewer } from '../forms/viewer.ts';
+import type { DeckShape } from '../decks/live.ts';
+import type { DeckViewer } from '../decks/follow.ts';
 import { cursorsButton } from '../live/cursors.ts';
 import type { DocShape } from '../live/doc.ts';
 import type { Together } from '../live/open.ts';
@@ -36,7 +38,7 @@ import { button, el, type GroupPageOptions, icon } from './ui.ts';
 // A document, spreadsheet, form or presentation in a group. One person edits at
 // a time, in the same editor as their own files; everyone else reads it, and can
 // start editing once that person leaves. In a group that has live editing, they're
-// edited together instead (live/), all but presentations.
+// edited together instead (live/).
 //
 // The same page opens a file shared with people one by one, which is a space of
 // its own with that one file (shareDocument.ts).
@@ -165,7 +167,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
 
   // After the first save it isn't a new file, so reloading won't make it again.
   shared.saved = () => { if (window.location.search) window.history.replaceState(null, '', window.location.pathname); };
-  const edit = async (saveWith: (save: () => Promise<void>) => void, live?: Together<DocShape> | Together<SheetShape> | Together<FormShape>) => {
+  const edit = async (saveWith: (save: () => Promise<void>) => void, live?: Together<DocShape> | Together<SheetShape> | Together<FormShape> | Together<DeckShape>) => {
     const document: SharedDocument | undefined = inGroup ? undefined : {
       personal: store, mine, entry, added,
       people: (hold) => peopleHere(hold, Boolean(live)),
@@ -200,7 +202,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
       await mountFormEditor({ ...common, group: { ...file, live: live as Together<FormShape> | undefined, form: form!, people: () => space.group() } });
     } else if (kind === 'deck') {
       const { mountDeckEditor } = await import('../decks/editor.ts');
-      await mountDeckEditor({ ...common, group: file });
+      await mountDeckEditor({ ...common, group: { ...file, live: live as Together<DeckShape> | undefined } });
     } else {
       const { mountEditor } = await import('../editor/index.ts');
       await mountEditor({ ...common, group: { ...file, live: live as Together<DocShape> | undefined } });
@@ -209,7 +211,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
 
   let holder: string | undefined;
   // With nobody to edit it with, it isn't worth connecting.
-  const keys = kind !== 'deck' && (inGroup || group.members.length) ? group.live?.keys : undefined;
+  const keys = inGroup || group.members.length ? group.live?.keys : undefined;
   if (canEdit(role) && keys) {
     try {
       const { openTogether } = await import('../live/open.ts');
@@ -222,6 +224,10 @@ export async function mountGroupFile(options: GroupPageOptions) {
         if (kind === 'form') {
           const { forms } = await import('../forms/live.ts');
           return openTogether({ ...opening, kind: forms, collection: FORM_COLLECTION, contentOf: formToEdit(form!.maker) });
+        }
+        if (kind === 'deck') {
+          const [{ decks, liveDoc }, { wholeDeck }] = await Promise.all([import('../decks/live.ts'), import('../decks/themes.ts')]);
+          return openTogether({ ...opening, kind: decks, collection: DECK_COLLECTION, contentOf: (value) => liveDoc({ title: String(value?.title ?? '').trim(), deck: wholeDeck(value?.deck) }) });
         }
         const [{ documents }, { docFromLeaflet }] = await Promise.all([import('../live/doc.ts'), import('../editor/leaflet.ts')]);
         return openTogether({ ...opening, kind: documents, collection: DOCUMENT_COLLECTION, contentOf: (value) => docFromLeaflet(value?.document ?? {}) });
@@ -278,20 +284,10 @@ export async function mountGroupFile(options: GroupPageOptions) {
     formViewer ??= (await import('../forms/viewer.ts')).mountFormViewer(content, picturesOf(shared).url);
     formViewer.update(contents);
   };
+  let deckViewer: DeckViewer | undefined;
   const drawDeck = async (contents: unknown) => {
-    const [{ deckFrom }, { deckView }, { createShow }] = await Promise.all([import('../decks/model.ts'), import('../decks/viewer.ts'), import('../decks/show.ts')]);
-    const deck = deckFrom(contents);
-    const url = (blob: { ref: { $link: string } }) => shared.blobUrl(blob.ref.$link);
-    const play = (at: number) => {
-      createShow({ mount: window.document.body, deck, url, at, onClose: () => {
-        window.document.body.classList.remove('is-presenting');
-        if (window.document.fullscreenElement) void window.document.exitFullscreen().catch(() => {});
-      } });
-      window.document.body.classList.add('is-presenting');
-      void window.document.documentElement.requestFullscreen?.().catch(() => { /* shown over the page instead */ });
-    };
-    content.replaceChildren();
-    deckView(content, deck, url, { open: play });
+    deckViewer ??= (await import('../decks/follow.ts')).mountDeckViewer(content, (blob) => shared.blobUrl(blob.ref.$link));
+    deckViewer.update(contents);
   };
   let drawn = '';
   const draw = (value: Record<string, unknown> | undefined) => {
@@ -371,6 +367,9 @@ export async function mountGroupFile(options: GroupPageOptions) {
     } else if (kind === 'form') {
       const { followForm } = await import('../forms/viewer.ts');
       followForm({ ...what, show: (name, who, contents) => { showing(name, who); void drawForm(contents); }, pointers: () => formViewer?.pointers() });
+    } else if (kind === 'deck') {
+      const { followDeck } = await import('../decks/follow.ts');
+      followDeck({ ...what, viewer: () => deckViewer, show: (name, who, deck) => { showing(name, who); void drawDeck(deck); } });
     } else {
       const { followDocument } = await import('../live/followDoc.ts');
       followDocument({ ...what, show: (name, who) => { showing(name, who); return content; }, blobUrl: (cid) => shared.blobUrl(cid) });

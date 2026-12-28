@@ -1,6 +1,7 @@
 import { inkItem, newInkLayer, type Point, startInk, touches, type Ink } from './drawing.ts';
 import { strokePath } from './geom.ts';
 import { colorIn, type Deck, type DrawItem, pointsOf, slideTitle } from './model.ts';
+import type { Showing } from './live.ts';
 import { createPlayer, type Place } from './player.ts';
 import { type FileUrl, fitText, renderSlide, scaleTo } from './render.ts';
 
@@ -27,6 +28,10 @@ export const SHOW_CSS = `
 .deck-show--bar-below .deck-show__bar{left:50%;transform:translateX(-50%);bottom:5px;box-shadow:none}
 .deck-show.is-idle:not(.deck-show--bar-below) .deck-show__bar:not(:focus-within){opacity:0}
 .deck-show__bar button{display:grid;place-items:center;min-width:40px;height:36px;padding:0 8px;border:0;border-radius:8px;background:none;color:#fff;font:inherit;cursor:pointer}
+.deck-show__who{padding:0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40vw}
+.deck-show__bar .deck-show__stop{background:#fff;color:#16181d;font-weight:600;padding:0 14px;white-space:nowrap}
+.deck-show__bar .deck-show__stop:hover{background:#dfe3ea}
+.deck-show.is-following .deck-show__bar [data-do]:not(.deck-show__stop,[data-do="full"]){display:none}
 .deck-show__bar button:hover{background:rgba(255,255,255,.14)}
 .deck-show__bar button[aria-pressed="true"]{background:#fff;color:#16181d}
 .deck-show__bar button:focus-visible,.deck-show__grid button:focus-visible{outline:2px solid #fff;outline-offset:2px}
@@ -61,10 +66,13 @@ const COLORS = ['#e5383b', '#ffb703', '#2dc653', '#3a86ff', '#ffffff', '#16181d'
 export type ShowTool = 'none' | 'laser' | 'pen' | 'marker' | 'eraser';
 export type Show = ReturnType<typeof createShow>;
 
-export function createShow({ mount, deck, url, at = 0, embedded = false, presenter, onClose, onPlace }: {
+export function createShow({ mount, deck, url, at = 0, embedded = false, following, presenter, onClose, onPlace }: {
   mount: HTMLElement; deck: Deck; url: FileUrl; at?: number;
   // Part of a page, rather than over all of it.
   embedded?: boolean;
+  // Someone else's, on their own screen: `follow` says where they are, and this
+  // page only looks on.
+  following?: string;
   // Opens the presenter's own window, where there is one.
   presenter?: (show: Show) => void;
   onClose?: (ink: Map<string, DrawItem[]>) => void; onPlace?: (place: Place) => void;
@@ -77,13 +85,19 @@ export function createShow({ mount, deck, url, at = 0, embedded = false, present
   root.setAttribute('aria-label', 'Slide show');
   const control = (name: keyof typeof ICONS, label: string, key = '') => `<button type="button" data-do="${name}" title="${label}${key ? ` (${key})` : ''}" aria-label="${label}">${ICONS[name]}</button>`;
   root.innerHTML = `<div class="deck-show__mount"></div><canvas class="deck-show__laser"></canvas><div class="deck-show__blank" hidden></div><div class="deck-show__end" hidden>End of the presentation. Click to leave.</div><div class="deck-show__grid" hidden></div>
-    <div class="deck-show__bar" role="toolbar" aria-label="Slide show">${control('back', 'Back', '←')}<span class="deck-show__count" aria-live="polite"></span>${control('next', 'Next', '→')}${control('grid', 'All slides', 'G')}${control('laser', 'Laser pointer', 'L')}${control('pen', 'Pen', 'D')}${control('marker', 'Highlighter', 'H')}<span class="deck-show__colors" role="group" aria-label="Pen color" hidden></span>${control('eraser', 'Eraser', 'E')}${presenter ? control('presenter', 'Presenter view', 'S') : ''}${control('full', 'Full screen', 'F')}${embedded ? '' : control('close', 'Leave', 'Esc')}</div>`;
+    <div class="deck-show__bar" role="toolbar" aria-label="Slide show">${following !== undefined ? '<span class="deck-show__who"></span><button type="button" data-do="close" class="deck-show__stop">Stop following</button>' : ''}${control('back', 'Back', '←')}<span class="deck-show__count" aria-live="polite"></span>${control('next', 'Next', '→')}${control('grid', 'All slides', 'G')}${control('laser', 'Laser pointer', 'L')}${control('pen', 'Pen', 'D')}${control('marker', 'Highlighter', 'H')}<span class="deck-show__colors" role="group" aria-label="Pen color" hidden></span>${control('eraser', 'Eraser', 'E')}${presenter ? control('presenter', 'Presenter view', 'S') : ''}${control('full', 'Full screen', 'F')}${embedded ? '' : control('close', 'Leave', 'Esc')}</div>`;
+  if (following !== undefined) {
+    root.classList.add('is-following');
+    root.querySelector('.deck-show__who')!.textContent = `Following ${following}`;
+  }
   mount.append(root);
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-do="${name}"]`);
   const [holder, blank, grid, end, count, laser, colors] = [$('.deck-show__mount'), $('.deck-show__blank'), $('.deck-show__grid'), $('.deck-show__end'), $('.deck-show__count'), $<HTMLCanvasElement>('.deck-show__laser'), $('.deck-show__colors')];
 
   const listeners = new Set<() => void>();
+  // The laser moves far more often than anything else does.
+  const beamListeners = new Set<() => void>();
   const tell = () => { for (const listener of listeners) listener(); };
   const ink = new Map<string, DrawItem[]>();
   let tool: ShowTool = 'none';
@@ -94,7 +108,7 @@ export function createShow({ mount, deck, url, at = 0, embedded = false, present
   let drawing = false;
 
   const player = createPlayer({
-    mount: holder, deck, url, hold: (): boolean => blanked !== '' || drawing || !grid.hidden,
+    mount: holder, deck, url, hold: (): boolean => following !== undefined || blanked !== '' || drawing || !grid.hidden,
     onChange: (place) => { ended = false; end.hidden = true; drawInk(); label(); onPlace?.(place); tell(); },
     onEnd: () => { if (embedded) return; ended = true; end.hidden = false; tell(); },
   });
@@ -120,7 +134,7 @@ export function createShow({ mount, deck, url, at = 0, embedded = false, present
     root.dataset.tool = tool;
     for (const name of ['laser', 'pen', 'marker', 'eraser']) button(name)?.setAttribute('aria-pressed', String(tool === name));
     colors.hidden = tool !== 'pen' && tool !== 'marker';
-    if (tool !== 'laser') trail.length = 0;
+    if (tool !== 'laser') { trail.length = 0; beam = undefined; }
     tell();
   };
   colors.append(...COLORS.map((value) => {
@@ -167,7 +181,10 @@ export function createShow({ mount, deck, url, at = 0, embedded = false, present
     glowing = requestAnimationFrame(glow);
   };
   // A place on the slide, in its units; undefined puts the pointer away.
+  let beam: Point | undefined;
   const point = (at_?: Point) => {
+    beam = at_;
+    for (const listener of beamListeners) listener();
     if (!at_) { trail.length = 0; } else {
       const [stage, own] = [player.stage.getBoundingClientRect(), root.getBoundingClientRect()];
       trail.push({ x: stage.left - own.left + at_[0] * player.scale, y: stage.top - own.top + at_[1] * player.scale, at: performance.now() });
@@ -218,6 +235,7 @@ export function createShow({ mount, deck, url, at = 0, embedded = false, present
   };
 
   const run = (name: string) => {
+    if (following !== undefined && name !== 'full' && name !== 'close') return;
     if (name === 'next') { if (ended) close(); else if (blanked) setBlank(blanked); else player.next(); } else if (name === 'back') { if (ended) { ended = false; end.hidden = true; } else player.back(); } else if (name === 'grid') overview(Boolean(grid.hidden)); else if (name === 'presenter') presenter?.(show); else if (name === 'full') fullscreen(); else if (name === 'close') close(); else setTool(name as ShowTool);
     label();
   };
@@ -227,6 +245,7 @@ export function createShow({ mount, deck, url, at = 0, embedded = false, present
   const KEYS: Record<string, string> = { ArrowRight: 'next', ArrowDown: 'next', PageDown: 'next', ' ': 'next', n: 'next', ArrowLeft: 'back', ArrowUp: 'back', PageUp: 'back', Backspace: 'back', p: 'back', g: 'grid', l: 'laser', d: 'pen', h: 'marker', e: 'eraser', s: 'presenter', f: 'full' };
   const key = (event: KeyboardEvent): boolean => {
     if (event.ctrlKey || event.metaKey || event.altKey) return false;
+    if (following !== undefined) { if (event.key === 'Escape') close(); else if (event.key.toLowerCase() === 'f') fullscreen(); else return false; return true; }
     const target = event.target as HTMLElement | null;
     if (target?.closest?.('input, textarea, select, video, audio')) return false;
     const name = event.key.length === 1 ? event.key.toLowerCase() : event.key;
@@ -268,7 +287,7 @@ export function createShow({ mount, deck, url, at = 0, embedded = false, present
   let swipe: { x: number; y: number } | undefined;
   let skip = false;
   holder.addEventListener('pointerdown', (event) => {
-    if (event.button) return;
+    if (event.button || following !== undefined) return;
     skip = false;
     if (event.pointerType === 'touch') swipe = { x: event.clientX, y: event.clientY };
     if (tool === 'laser' && event.pointerType === 'touch') point(toUnits(event));
@@ -296,12 +315,13 @@ export function createShow({ mount, deck, url, at = 0, embedded = false, present
   holder.addEventListener('click', (event) => {
     root.focus({ preventScroll: true });
     if (skip) { skip = false; return; }
+    if (following !== undefined) return;
     if (tool === 'pen' || tool === 'marker' || tool === 'eraser') return;
     if (player.pressed(event)) return;
     // The left edge goes back on a touch screen.
     if ((event as PointerEvent).pointerType === 'touch' && event.clientX - root.getBoundingClientRect().left < root.clientWidth * 0.25) run('back'); else run('next');
   });
-  blank.addEventListener('click', () => setBlank(blanked));
+  blank.addEventListener('click', () => { if (following === undefined) setBlank(blanked); });
   end.addEventListener('click', close);
   $('.deck-show__bar').addEventListener('click', (event) => { const name = (event.target as Element).closest<HTMLElement>('[data-do]')?.dataset.do; if (name) run(name); });
   // Leaving full screen with Escape leaves the show, as Escape doesn't reach the page then.
@@ -309,7 +329,23 @@ export function createShow({ mount, deck, url, at = 0, embedded = false, present
   const onFull = () => { const full = document.fullscreenElement === root; if (wasFull && !full && !embedded) close(); wasFull = full; };
   document.addEventListener('fullscreenchange', onFull);
 
+  // Where the person presenting is now.
+  const follow = (slide: string, showing: Showing) => {
+    const to = player.deck.slides.findIndex((s) => s.id === slide);
+    // One made since this page opened it.
+    if (to < 0) return;
+    if (to !== player.slide) player.show(to, { at: showing.step });
+    else if (showing.step === player.step + 1) { if (player.busy) player.next(); player.next(); } else if (showing.step === player.step - 1) player.back();
+    else if (showing.step !== player.step) player.show(to, { at: showing.step, still: true });
+    if ((showing.blank ?? '') !== blanked) setBlank(showing.blank ?? blanked);
+    if (showing.ink) { ink.set(slide, showing.ink); drawInk(); }
+    if (showing.laser) point([showing.laser.x, showing.laser.y]); else if (beam) point();
+  };
+
   const show = {
+    follow,
+    get laser() { return beam; },
+    watchBeam: (listener: () => void) => { beamListeners.add(listener); },
     root, player, run, key, setTool, setBlank, point, overview, close, setInk, strokes, toUnits, drawInk,
     get tool() { return tool; }, get color() { return color; }, get blanked() { return blanked; }, get ended() { return ended; }, get closed() { return closed; },
     ink,

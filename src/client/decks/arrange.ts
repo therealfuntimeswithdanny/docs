@@ -205,3 +205,18 @@ export const changedCells = (table: TableItem, range: Cells | undefined, change:
   const { top, left, bottom, right } = range ? rangeOf(range) : { top: 0, left: 0, bottom: Infinity, right: Infinity };
   return { ...table, cells: table.cells.map((line, y) => (y < top || y > bottom ? line : line.map((cell, x) => (x < left || x > right ? cell : change(cell))))) };
 };
+
+// Where a cell is once someone else added or took out rows and columns: it goes
+// with the ones around it that stayed the same.
+export function cellAfter(was: TableItem, now: TableItem, r: number, c: number): [number, number] {
+  const carried = (before: string[], after: string[], at: number) => {
+    const least = Math.min(before.length, after.length);
+    let [start, end] = [0, 0];
+    while (start < least && before[start] === after[start]) start += 1;
+    while (end < least - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end += 1;
+    return Math.min(after.length - 1, at >= before.length - end ? at + after.length - before.length : at);
+  };
+  const rows = ({ cells }: TableItem) => cells.map((line) => JSON.stringify(line));
+  const cols = ({ cols: all, cells }: TableItem) => all.map((_, i) => JSON.stringify(cells.map((line) => line[i])));
+  return [was.rows.length === now.rows.length ? r : carried(rows(was), rows(now), r), was.cols.length === now.cols.length ? c : carried(cols(was), cols(now), c)];
+}

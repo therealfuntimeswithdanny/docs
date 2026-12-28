@@ -201,6 +201,18 @@ export function carry(place: number, { at, del, ins }: Splice, side: 'before' | 
   return side === 'before' ? at : at + ins.length;
 }
 
+// Both people's typing. Something added here stays before what was added at the
+// same spot, as the cursor does. Otherwise two people typing there end up inside
+// each other's words.
+export function mergeText(base: string, mine: string, theirs: string): string {
+  const [done, seen] = [spliceOf(base, mine), spliceOf(base, theirs)];
+  if (!done) return theirs;
+  if (!seen) return mine;
+  const at = carry(done.at, seen, done.del ? 'after' : 'before');
+  const end = done.del ? Math.max(at, carry(done.at + done.del, seen, 'before')) : at;
+  return theirs.slice(0, at) + done.ins + theirs.slice(end);
+}
+
 const placeAfter = (entries: Entry[], within: List, after: string | undefined) => (after === undefined ? 0 : entries.findIndex((entry) => entry[within.key] === after) + 1 || entries.length);
 
 // The most things that can stay where they are while the others move around
@@ -435,15 +447,7 @@ export function treeKind(ROOT: Fields) {
     if (base === theirs || mine === theirs) return mine;
     switch (shape.t) {
       case 'atom': return same(base, mine) ? theirs : mine;
-      case 'text': {
-        const [was, here, there] = [base, mine, theirs].map((value) => (value as string | undefined) ?? '');
-        const [done, seen] = [spliceOf(was, here), spliceOf(was, there)];
-        if (!done) return there;
-        if (!seen) return here;
-        const at = carry(done.at, seen, 'after');
-        const end = done.del ? Math.max(at, carry(done.at + done.del, seen, 'before')) : at;
-        return there.slice(0, at) + done.ins + there.slice(end);
-      }
+      case 'text': return mergeText((base as string | undefined) ?? '', (mine as string | undefined) ?? '', (theirs as string | undefined) ?? '');
       case 'styled': return mine === undefined ? mine : theirs === undefined && base !== undefined ? theirs : mergeStyled(base as Para[] | undefined, mine as Para[], theirs as Para[] | undefined);
       case 'map': case 'dict': {
         const all = [base, mine, theirs].map((value) => (value as Tree | undefined) ?? {});

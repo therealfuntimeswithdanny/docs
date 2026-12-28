@@ -1,4 +1,4 @@
-import { type Align, type Deck, type Fill, type Item, type Layout, type Master, newSlide, para, type Placeholder, resizedDeck, type RunStyle, type ShapeItem, type Theme, type ThemeColor, type VAlign } from './model.ts';
+import { type Align, type Deck, deckFrom, type Fill, type Item, type Layout, type Master, newSlide, para, type Placeholder, resizedDeck, type RunStyle, type ShapeItem, type Theme, type ThemeColor, type VAlign } from './model.ts';
 
 // The looks a deck can start with, made for AT Deck: colors, two fonts, and
 // what's drawn behind every slide. Each comes in a light and a dark version. All
@@ -210,4 +210,10 @@ export function withTheme(deck: Deck, id: string): Deck {
 export function newDeck(themeId = 'daylight', size = { w: W, h: H }): Deck {
   const deck: Deck = { size, ...themed(themeId, size), slides: [] };
   return { ...deck, slides: [newSlide(deck, 'title')] };
+}
+
+// A stored presentation, with whatever it needs to be one: a slide, and layouts.
+export function wholeDeck(value: unknown): Deck {
+  const found = deckFrom(value);
+  return found.slides.length && found.layouts.length ? found : { ...newDeck(), ...(found.slides.length ? { slides: found.slides } : {}) };
 }

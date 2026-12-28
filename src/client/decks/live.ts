@@ -4,7 +4,7 @@ import { carry, spliceOf, type Tree } from '../live/tree.ts';
 import { LiveTree, replay, type TreeHost } from '../live/treeSide.ts';
 import type { Kind } from '../live/turns.ts';
 import { type Contents, contentsOf, rules, treeFrom, treeOf } from './changes.ts';
-import { packed, unpack } from './model.ts';
+import { type DrawItem, itemFrom, packed, unpack } from './model.ts';
 
 // One person's side of a presentation edited together (see live/treeSide.ts).
 
@@ -15,7 +15,37 @@ export type Place = {
   slide: string; items: string[];
   mouse?: { x: number; y: number };
   text?: { item: string; cell?: [number, number]; from: number; to: number };
+  // Set while they're presenting, and null for a moment once they've stopped.
+  show?: Showing | null;
 };
+// `ink`: what they've drawn on that slide. Missing: the same as before.
+export type Showing = { step: number; blank?: 'black' | 'white'; laser?: { x: number; y: number }; ink?: DrawItem[] };
+
+// One from someone else's page, which may be newer than this one, or worse.
+const spot = (value: unknown) => {
+  const { x, y } = (value ?? {}) as Record<string, unknown>;
+  const near = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 20_000;
+  return near(x) && near(y) ? { x, y } : undefined;
+};
+const count = (value: unknown, most = 1e6) => (Number.isInteger(value) && (value as number) >= 0 ? Math.min(most, value as number) : 0);
+export function placeFrom(value: Place): Place {
+  const { slide, items, mouse, text, show } = value as Partial<Record<keyof Place, unknown>>;
+  const over = spot(mouse);
+  const writing = (text ?? undefined) as Partial<Record<'item' | 'cell' | 'from' | 'to', unknown>> | undefined;
+  const cell = Array.isArray(writing?.cell) && writing.cell.length === 2 ? [count(writing.cell[0]), count(writing.cell[1])] as [number, number] : undefined;
+  const { step, blank, laser, ink } = (show ?? {}) as Partial<Record<keyof Showing, unknown>>;
+  const beam = spot(laser);
+  return {
+    slide: String(slide ?? ''),
+    items: Array.isArray(items) ? items.slice(0, 200).map(String) : [],
+    ...(over ? { mouse: over } : {}),
+    ...(typeof writing?.item === 'string' ? { text: { item: writing.item, ...(cell ? { cell } : {}), from: count(writing.from), to: count(writing.to) } } : {}),
+    ...(show === null ? { show: null } : show ? { show: {
+      step: count(step, 1000), ...(blank === 'black' || blank === 'white' ? { blank } : {}), ...(beam ? { laser: beam } : {}),
+      ...(Array.isArray(ink) ? { ink: ink.slice(0, 500).flatMap((one) => { const item = itemFrom(one); return item?.type === 'draw' ? [item] : []; }) } : {}),
+    } } : {}),
+  };
+}
 
 export type DeckView = {
   // Someone else changed it: `side.contents` is what it is now. `by` is nobody
@@ -51,6 +81,8 @@ export class LiveDeck extends LiveTree<Place> {
   get contents(): Contents { return contentsOf(this.shown); }
   // The presentation on screen is this now.
   edit(contents: Contents) { this.shown = treeOf(contents); }
+  // Where a place in one version of it is in another.
+  carry(at: Place, from: Tree, to: Tree): Place { return this.carried(at, from, to); }
 
   protected override carried(at: Place, from: Tree, to: Tree): Place {
     if (!at.text || from === to) return at;
@@ -67,9 +99,10 @@ export type DeckShape = { content: LiveDeckDoc; view: DeckView; at: Place; side:
 export const decks: Kind<DeckShape> = {
   // Often enough for a mouse to be followed.
   cursorMs: 125,
+  forAll: (at) => at.show !== undefined,
   open: (sealer, snapshot, entries) => LiveDeck.open(sealer, snapshot, entries),
   json: stored,
-  side: ({ sealer, me, joined, page, view, send, cursor }) => new LiveDeck(sealer, me, {
-    show: (by) => view().show(by), selected: () => view().selected(), page, send, cursor,
+  side: ({ sealer, me, joined, page, view, send, quiet, cursor }) => new LiveDeck(sealer, me, {
+    show: (by) => view().show(by), selected: () => view().selected(), page, send, quiet, cursor,
   }, joined.doc, joined.seq),
 };

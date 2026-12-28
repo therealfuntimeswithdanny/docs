@@ -119,7 +119,8 @@ export function mergeStyled(base: Para[] = EMPTY, mine: Para[], theirs: Para[] =
     return m < 0 ? look : both(was.looks[b], here.looks[m], look);
   });
   if (!done) return parasOfFlat({ text: there.text, looks });
-  const at = seen ? carry(done.at, seen, 'after') : done.at;
+  // As in tree.ts, what's added here stays before what was added there.
+  const at = seen ? carry(done.at, seen, done.del ? 'after' : 'before') : done.at;
   const end = !done.del ? at : Math.max(at, seen ? carry(done.at + done.del, seen, 'before') : done.at + done.del);
   return parasOfFlat({
     text: there.text.slice(0, at) + done.ins + there.text.slice(end),

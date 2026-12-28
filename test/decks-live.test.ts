@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyOps, changesBetween, type Contents, contentsOf, mergeDecks, mergeTrees, sumOf, treeFrom, treeOf } from '../src/client/decks/changes.ts';
 import { createHistory } from '../src/client/decks/history.ts';
-import { LiveDeck, liveDoc, type Place } from '../src/client/decks/live.ts';
+import { cellAfter } from '../src/client/decks/arrange.ts';
+import { LiveDeck, liveDoc, type Place, placeFrom } from '../src/client/decks/live.ts';
 import { type Deck, deckFrom, type Item, type TableItem } from '../src/client/decks/model.ts';
 import { flatOf, mergeStyled, parasOfFlat, splicePieces, styledSplice } from '../src/client/live/styled.ts';
 import { opsFrom, type Tree } from '../src/client/live/tree.ts';
@@ -112,6 +113,35 @@ test('presentations together: one makes words bold while another types between t
   assert.deepEqual(para.runs.filter((run) => !run.b).map((run) => run.t), [',']);
   assert.ok(para.runs.every((run) => run.color === 'a2'));
   sameFor(maya, ben);
+});
+
+test('presentations together: typing from the same spot, nobody ends up inside another\'s words', async () => {
+  for (let seed = 1; seed <= 60; seed += 1) {
+    const r = randomOf(seed);
+    const seal = await sealer();
+    const server = new Server();
+    const all = ['aaaaaa', 'bbbbbb', 'cccccc'].map((word) => ({ word, left: [...word], one: new Person(`did:plc:${word[0]}`, seal, server) }));
+    const caret = (text: string, letter: string, start: number) => (text.includes(letter) ? text.lastIndexOf(letter) + 1 : start);
+    const notes = (one: Person) => one.deck.slides[0].notes ?? '';
+    while (all.some(({ left }) => left.length)) {
+      const { left, one } = r.pick(all);
+      const letter = left.shift();
+      if (letter) {
+        const text = one.words('a');
+        // A cursor stays before what others add right at it.
+        const at = caret(text, letter, 5);
+        one.type('a', text.slice(0, at) + letter + text.slice(at));
+        const was = notes(one), to = caret(was, letter, 0);
+        one.do(({ title, deck }) => ({ title, deck: { ...deck, slides: deck.slides.map((slide, i) => (i ? slide : { ...slide, notes: was.slice(0, to) + letter + was.slice(to) })) } }));
+      }
+      for (const { one: person } of all) { if (r.int(2)) await person.hear(); if (r.int(2)) await person.live.push(); }
+    }
+    await settle(server);
+    for (const { one } of all) for (const text of [one.words('a'), notes(one)]) {
+      assert.ok(all.every(({ word }) => text.includes(word)), `seed ${seed}: ${text}`);
+      assert.equal(text.length, text === notes(one) ? 18 : 29);
+    }
+  }
 });
 
 test('presentations together: both start in an empty box at once', async () => {
@@ -338,4 +368,20 @@ test('changes to a presentation: one that has nothing of theirs is mine', () => 
   const mine: Deck = { ...deck, loop: true };
   assert.equal(mergeDecks(deck, mine, deck), mine);
   assert.equal(mergeDecks(deck, deck, mine), mine);
+});
+
+test('where someone is in a presentation: only what makes sense is read', () => {
+  const odd = placeFrom({ slide: 7, items: ['a', 3], mouse: { x: 'left', y: 2 }, text: { item: 'a', from: -4, to: 2.5, cell: [1] }, show: { step: -1, blank: 'red', laser: { x: 1e9, y: 0 }, ink: [{ type: 'image' }, null] } } as never);
+  assert.deepEqual(odd, { slide: '7', items: ['a', '3'], text: { item: 'a', from: 0, to: 0 }, show: { step: 0, ink: [] } });
+  assert.deepEqual(placeFrom({ slide: 's1', items: [], mouse: { x: 4, y: 5 }, show: null }), { slide: 's1', items: [], mouse: { x: 4, y: 5 }, show: null });
+  assert.deepEqual(placeFrom({} as never), { slide: '', items: [] });
+});
+
+test('a selected cell of a table stays the same one as rows and columns come and go', () => {
+  const table = small().deck.slides[0].items[1] as TableItem;
+  const row = { ...table, rows: [60, ...table.rows], cells: [[cell(''), cell('')], ...table.cells] } as TableItem;
+  assert.deepEqual(cellAfter(table, row, 1, 1), [2, 1]);
+  assert.deepEqual(cellAfter(row, table, 2, 0), [1, 0]);
+  const [r, c] = cellAfter(table, { ...table, rows: [60], cells: [table.cells[0]] }, 1, 1);
+  assert.ok(r === 0 && c === 1, 'the nearest that is left');
 });

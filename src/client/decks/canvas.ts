@@ -1,10 +1,13 @@
 import { TextSelection } from 'prosemirror-state';
 import type { Plugin } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
+import { flatOf, mergeStyled } from '../live/styled.ts';
+import { carry, spliceOf } from '../live/tree.ts';
+import { cellAfter } from './arrange.ts';
 import { type Ink, inkItem, newInkLayer, type Point, startInk, touches } from './drawing.ts';
 import { geomOf, adjOf, lineShape, strokePath } from './geom.ts';
 import {
-  type Anchor, type Anim, boundsOf, type Box, clamp, colorIn, type Deck, type DrawItem, type Guide, type ImageItem, type Item, type Layout, type LineItem, lineBetween, lineEnds, newId, pointsOf,
+  type Anchor, type Anim, boundsOf, type Box, clamp, colorIn, type Deck, type DrawItem, type Guide, type ImageItem, type Item, type Layout, type LineItem, lineBetween, lineEnds, newId, type Para, pointsOf,
   reconnected, resolved, type ShapeItem, sideOf, type Slide, type TableItem, turned, unionOf,
 } from './model.ts';
 import { cellLook, cellText, type FileUrl, fitOne, fitText, renderItem, renderLayout, renderSlide, textElement } from './render.ts';
@@ -52,6 +55,8 @@ export type Host = {
   textPlugins?: () => Plugin[];
   // A key pressed while typing in it, before anything else gets it.
   typing?: (event: KeyboardEvent) => boolean;
+  // Everything has just been drawn: for what's put over it.
+  drawn?: () => void;
 };
 
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
@@ -68,6 +73,10 @@ export function createCanvas({ root, host }: { root: HTMLElement; host: Host }) 
   board.className = 'deck-canvas__board';
   const overlay = document.createElement('div');
   overlay.className = 'deck-canvas__overlay';
+  // Where other people are, over everything else.
+  const people = document.createElement('div');
+  people.className = 'deck-people';
+  people.setAttribute('aria-hidden', 'true');
   root.append(board);
 
   let tool: Tool = { kind: 'select' };
@@ -78,7 +87,9 @@ export function createCanvas({ root, host }: { root: HTMLElement; host: Host }) 
   let ink: SVGSVGElement;
   // What's drawn now, to redraw only what changed.
   let drawn: { back: unknown[]; items: Map<string, { item: Item; element: HTMLElement }> } = { back: [], items: new Map() };
-  let editing: { id: string; cell?: [number, number]; editor: TextEditor; holder: HTMLElement } | undefined;
+  // `given`: the text in the box as the presentation last heard of it. `frame`: everything
+  // else about what it's in.
+  let editing: { id: string; cell?: [number, number]; editor: TextEditor; holder: HTMLElement; given: Para[]; frame: string } | undefined;
   let cells: CellRange | undefined;
   let crop: string | undefined;
   let inGroup: string | undefined;
@@ -113,10 +124,7 @@ export function createCanvas({ root, host }: { root: HTMLElement; host: Host }) 
     slideEl.style.left = `${(bw - w) / 2}px`;
     slideEl.style.top = `${(bh - h) / 2}px`;
     slideEl.style.transform = `scale(${scale})`;
-    overlay.style.left = `${(bw - w) / 2}px`;
-    overlay.style.top = `${(bh - h) / 2}px`;
-    overlay.style.width = `${w}px`;
-    overlay.style.height = `${h}px`;
+    for (const layer of [overlay, people]) Object.assign(layer.style, { left: `${(bw - w) / 2}px`, top: `${(bh - h) / 2}px`, width: `${w}px`, height: `${h}px` });
   };
   const toUnits = (event: { clientX: number; clientY: number }): Point => {
     const box = overlay.getBoundingClientRect();
@@ -143,7 +151,7 @@ export function createCanvas({ root, host }: { root: HTMLElement; host: Host }) 
     ink = newInkLayer(size.w, size.h);
     slideEl.append(ink);
     board.prepend(slideEl);
-    if (!overlay.isConnected) board.append(overlay);
+    if (!overlay.isConnected) board.append(overlay, people);
     drawn = { back, items: new Map() };
     return true;
   };
@@ -322,6 +330,7 @@ export function createCanvas({ root, host }: { root: HTMLElement; host: Host }) 
     if (marquee) out.push(part('deck-marquee', marquee));
     if (showRulers) out.push(ruler('x'), ruler('y'));
     overlay.replaceChildren(...out);
+    host.drawn?.();
   };
   const cx = (box: Box) => box.x + box.w / 2;
   const cy = (box: Box) => box.y + box.h / 2;
@@ -369,13 +378,15 @@ export function createCanvas({ root, host }: { root: HTMLElement; host: Host }) 
   // --- Dragging ---
   // One drag, from the pointer going down to it coming up. Escape undoes it.
   let dragging = false;
+  // What's dragged, as this drag last left it.
+  let left = new Map<string, Item>();
   const drag = (event: PointerEvent, { move, done, threshold = 3 }: { move: (e: PointerEvent, dx: number, dy: number) => void; done?: (moved: boolean, e: PointerEvent) => void; threshold?: number }) => {
     const [sx, sy] = [event.clientX, event.clientY];
     let moved = false;
     try { root.setPointerCapture(event.pointerId); } catch { /* the window hears it too */ }
     const onMove = (e: PointerEvent) => {
       if (!moved && Math.hypot(e.clientX - sx, e.clientY - sy) < threshold) return;
-      if (!moved) { moved = true; dragging = true; host.begin(); }
+      if (!moved) { moved = true; dragging = true; left = new Map(host.items().map((item) => [item.id, item])); host.begin(); }
       move(e, (e.clientX - sx) / scale, (e.clientY - sy) / scale);
       drawOverlay();
     };
@@ -400,8 +411,17 @@ export function createCanvas({ root, host }: { root: HTMLElement; host: Host }) 
     window.addEventListener('keydown', onKey, true);
   };
   const setItems = (changes: Map<string, Item>) => {
-    host.live(host.items().map((item) => changes.get(item.id) ?? item));
+    host.live(host.items().map((item) => { const next = changes.get(item.id); return next ? onto(item, next) : item; }));
     draw();
+  };
+  // Only what the drag changes: someone else can be writing in the same box.
+  const onto = (now: Item, next: Item): Item => {
+    const [was, to] = [left.get(now.id), next] as unknown as Array<Record<string, unknown>>;
+    left.set(now.id, next);
+    if (!was || was === now as unknown) return next;
+    const out = { ...now } as unknown as Record<string, unknown>;
+    for (const key of new Set([...Object.keys(was), ...Object.keys(to)])) if (to[key] !== was[key]) { if (to[key] === undefined) delete out[key]; else out[key] = to[key]; }
+    return out as unknown as Item;
   };
   const r = Math.round;
   // Somewhere of its own, no longer where its layout has it.
@@ -690,6 +710,46 @@ export function createCanvas({ root, host }: { root: HTMLElement; host: Host }) 
   };
 
   // --- Typing ---
+  const textIn = (item: Item | undefined, cell?: [number, number]): Para[] | undefined => (cell ? item?.type === 'table' ? item.cells[cell[0]]?.[cell[1]]?.text.paras : undefined : item?.type === 'shape' ? item.text?.paras ?? [] : undefined);
+  // The rest of it, to tell whether it has to be drawn anew around the text.
+  const frameOf = (item: Item | undefined, cell?: [number, number]) => {
+    const look = full(item!);
+    const words = <T extends { paras: Para[] }>(text: T) => ({ ...text, paras: [] });
+    return JSON.stringify([deck().theme, look.type === 'shape' ? { ...look, text: look.text && words(look.text) }
+      : look.type === 'table' && cell ? { ...look, cells: look.cells.map((line, y) => line.map((c, x) => (y === cell[0] && x === cell[1] ? { ...c, text: words(c.text) } : c))) } : look]);
+  };
+  const alike = (a: Para[], b: Para[]) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+  // Someone else changed the presentation. The box being typed in stays open,
+  // with their words in it as well.
+  const receive = () => {
+    if (crop && !at(crop)) crop = undefined;
+    if (cells) {
+      const [was, now] = [drawn.items.get(cells.item)?.item, at(cells.item)];
+      if (now?.type !== 'table') cells = undefined; else if (was?.type === 'table' && was !== now) {
+        const [r1, c1] = cellAfter(was, now, cells.r, cells.c);
+        const [r2, c2] = cellAfter(was, now, cells.r2, cells.c2);
+        cells = { item: now.id, r: r1, c: c1, r2, c2 };
+      }
+    }
+    if (editing) {
+      const { id, editor, frame, given } = editing;
+      const now = at(id);
+      const was = drawn.items.get(id)?.item;
+      const cell = editing.cell && now?.type === 'table' && was?.type === 'table' ? cellAfter(was, now, ...editing.cell) : undefined;
+      const paras = textIn(now, cell);
+      if (!now || !paras || now.locked) stopEditing(); else if (cell?.join() !== editing.cell?.join() || frameOf(now, cell) !== frame) {
+        const [place, there] = [editor.place(), editor.view.hasFocus()];
+        const splice = spliceOf(flatOf(editor.paras() as never).text, flatOf(paras as never).text);
+        const stays = (flat: number) => (splice ? carry(flat, splice, 'before') : flat);
+        stopEditing();
+        editText(id, { cell, quiet: !there });
+        (editing as { editor: TextEditor } | undefined)?.editor.select({ from: stays(place.from), to: stays(place.to) });
+      } else if (!alike(paras, given) && !editor.view.composing) { editor.receive(paras); editing.given = paras; if (now.type === 'shape' && full(now as ShapeItem).text?.fit === 'shrink') fitOne(editing.holder, false); }
+    }
+    draw();
+  };
+
   const stopEditing = () => {
     if (!editing) return;
     const { editor, id, holder } = editing;
@@ -702,7 +762,7 @@ export function createCanvas({ root, host }: { root: HTMLElement; host: Host }) 
     draw();
     host.onState();
   };
-  const editText = (id: string, { cell, point, all, text, blank }: { cell?: [number, number]; point?: { left: number; top: number }; all?: boolean; text?: string; blank?: { para: number; from: number; to: number } } = {}) => {
+  const editText = (id: string, { cell, point, all, text, blank, quiet }: { cell?: [number, number]; point?: { left: number; top: number }; all?: boolean; text?: string; blank?: { para: number; from: number; to: number }; quiet?: boolean } = {}) => {
     if (editing?.id === id && editing.cell?.join() === cell?.join()) { if (all) selectAllText(editing.editor); if (blank) selectWords(editing.editor, blank); editing.editor.view.focus(); return; }
     stopEditing();
     const item = at(id);
@@ -744,6 +804,10 @@ export function createCanvas({ root, host }: { root: HTMLElement; host: Host }) 
       onChange: (paras) => {
         const now = at(id);
         if (!now) return;
+        // Someone else's words that aren't in the box yet.
+        const held = textIn(now, cell);
+        const own = paras;
+        if (editing && held && !alike(held, editing.given)) paras = mergeStyled(editing.given as never, paras as never, held as never) as unknown as Para[];
         if (now.type === 'table' && cell) host.live(host.items().map((i) => (i.id === id ? { ...now, cells: now.cells.map((line, y) => (y === cell[0] ? line.map((c, x) => (x === cell[1] ? { ...c, text: { ...c.text, paras } } : c)) : line)) } : i)));
         else if (now.type === 'shape') {
           let next: ShapeItem = { ...now, text: { ...(now.text ?? { valign: 'middle', style: { align: 'center' } }), paras } };
@@ -757,11 +821,13 @@ export function createCanvas({ root, host }: { root: HTMLElement; host: Host }) 
         if (known) known.item = at(id)!;
         if (body.fit === 'shrink') fitOne(holder, false);
         if (now.type === 'table') settleTables();
+        if (editing) { editing.given = own; editing.frame = frameOf(at(id), cell); }
         drawOverlay();
       },
       onKey: (event, view) => typingKey(event, view),
     });
-    editing = { id, cell, editor, holder };
+    editing = { id, cell, editor, holder, given: textIn(item, cell) ?? body.paras, frame: frameOf(item, cell) };
+    editor.view.dom.addEventListener('compositionend', () => window.setTimeout(() => { if (editing?.editor === editor) receive(); }));
     if (body.fit === 'shrink') fitOne(holder, false);
     drawOverlay();
     if (text !== undefined) { selectAllText(editor); editor.view.dispatch(editor.view.state.tr.insertText(text)); } else if (blank) selectWords(editor, blank); else if (all) selectAllText(editor); else {
@@ -769,8 +835,49 @@ export function createCanvas({ root, host }: { root: HTMLElement; host: Host }) 
       caretAtEnd(editor);
       if (pos) editor.view.dispatch(editor.view.state.tr.setSelection(TextSelection.near(editor.view.state.doc.resolve(pos.pos))));
     }
-    editor.view.focus();
+    if (!quiet) editor.view.focus();
     host.onState();
+  };
+
+  // Where some text is on the screen: a caret, and what's selected.
+  const spotIn = (id: string, cell: [number, number] | undefined, from: number, to: number): { caret: DOMRect; marks: DOMRect[] } | undefined => {
+    const element = drawn.items.get(id)?.element;
+    const flow = (cell ? element?.querySelector(`[data-cell="${cell[0]}:${cell[1]}"]`) : element)?.querySelector('.ds-flow');
+    if (!flow) return undefined;
+    const lines = [...flow.children].filter((child) => child.tagName === 'P');
+    const placeAt = (flat: number): { node: Node; offset: number; line: Element } | undefined => {
+      let rest = flat;
+      for (const line of lines) {
+        const walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, (node) => (node instanceof Element
+          ? node.matches('[aria-hidden], .ProseMirror-trailingBreak') ? NodeFilter.FILTER_REJECT : node.tagName === 'BR' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP
+          : NodeFilter.FILTER_ACCEPT));
+        let last: { node: Node; offset: number } = { node: line, offset: line.childNodes.length };
+        const empty = !line.textContent && !line.querySelector('br:not(.ProseMirror-trailingBreak)');
+        for (let node = empty ? null : walk.nextNode(); node; node = walk.nextNode()) {
+          const long = node instanceof Text ? node.length : 1;
+          const index = node instanceof Text ? 0 : [...node.parentNode!.childNodes].indexOf(node as ChildNode);
+          if (rest <= long) return node instanceof Text ? { node, offset: rest, line } : { node: node.parentNode!, offset: index + rest, line };
+          rest -= long;
+          last = node instanceof Text ? { node, offset: long } : { node: node.parentNode!, offset: index + 1 };
+        }
+        if (!rest) return { ...last, line };
+        rest -= 1;
+      }
+      return undefined;
+    };
+    const [a, b] = [placeAt(from), placeAt(to)];
+    if (!a || !b) return undefined;
+    const range = document.createRange();
+    range.setStart(b.node, b.offset);
+    let caret = range.getClientRects()[0] ?? range.getBoundingClientRect();
+    if (!caret.height) {
+      const box = b.line.getBoundingClientRect();
+      caret = new DOMRect(getComputedStyle(b.line).textAlign === 'center' ? box.left + box.width / 2 : box.left, box.top, 0, box.height);
+    }
+    if (from === to) return { caret, marks: [] };
+    range.setStart(a.node, a.offset);
+    range.setEnd(b.node, b.offset);
+    return { caret, marks: [...range.getClientRects()].filter((box) => box.width) };
   };
   const typingKey = (event: KeyboardEvent, _view: EditorView): boolean => {
     if (host.typing?.(event)) return true;
@@ -1079,7 +1186,7 @@ export function createCanvas({ root, host }: { root: HTMLElement; host: Host }) 
   resize.observe(root);
 
   return {
-    root, draw, redraw, drawOverlay, setTool, setZoom, editText, stopEditing, toUnits, setCrop, freed, full,
+    root, people, draw, receive, redraw, drawOverlay, spotIn, setTool, setZoom, editText, stopEditing, toUnits, setCrop, freed, full,
     tool: () => tool, scale: () => scale, zoom: () => zoom, busy: () => dragging,
     editing: () => editing, cells: () => (cells && at(cells.item)?.type === 'table' ? cells : undefined), setCells: (next: CellRange | undefined) => { cells = next; drawOverlay(); },
     cropping: () => crop, leaveGroup: () => { inGroup = undefined; }, inGroup: () => inGroup,

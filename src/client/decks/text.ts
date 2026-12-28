@@ -7,6 +7,8 @@ import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import {
   type Align, cleanColor, cleanLink, fontFrom, type ListKind, type Para, type ParaStyle, type Run, type RunStyle, type TextBody, type Theme,
 } from './model.ts';
+import { flatOf } from '../live/styled.ts';
+import { carry, spliceOf } from '../live/tree.ts';
 import { markerElement, markerOf, paraCss, paraLook, runCss, type TextLook } from './render.ts';
 
 // Typing in a text box: a small editor over the box's paragraphs that looks just
@@ -92,6 +94,21 @@ export function parasOf(doc: PMNode): Para[] {
   return out;
 }
 
+// --- Places in it ---
+const FROM_OTHERS = 'fromOthers';
+const flatAt = (doc: PMNode, pos: number) => Math.max(0, pos - doc.resolve(pos).index(0) - 1);
+function posAt(doc: PMNode, flat: number): number {
+  let start = 0;
+  let left = flat;
+  for (let i = 0; i < doc.childCount; i += 1) {
+    const { size } = doc.child(i).content;
+    if (left <= size || i === doc.childCount - 1) return start + 1 + Math.min(left, size);
+    left -= size + 1;
+    start += size + 2;
+  }
+  return 0;
+}
+
 // --- Changing text ---
 const eachPara = (state: EditorState, tr: Transaction, change: (attrs: ParaStyle) => ParaStyle) => {
   const { from, to } = state.selection;
@@ -137,6 +154,12 @@ export type TextEditor = {
   insert: (text: string) => void;
   undo: () => boolean;
   redo: () => boolean;
+  // The text is this now, as someone else wrote in it too.
+  receive: (paras: Para[]) => void;
+  // Where the caret is, counted as live/styled.ts lays out text: every paragraph
+  // ends with a mark of its own.
+  place: () => { from: number; to: number };
+  select: (place: { from: number; to: number }) => void;
   close: () => void;
 };
 
@@ -222,7 +245,7 @@ export function createTextEditor({ mount, body, theme, plugins = [], onChange, o
     handleKeyDown: (v, event) => onKey?.(event, v) ?? false,
     dispatchTransaction(tr) {
       view.updateState(view.state.apply(tr));
-      if (tr.docChanged) onChange(parasOf(view.state.doc));
+      if (tr.docChanged && !tr.getMeta(FROM_OTHERS)) onChange(parasOf(view.state.doc));
       onState();
     },
   });
@@ -253,8 +276,28 @@ export function createTextEditor({ mount, body, theme, plugins = [], onChange, o
     view.dispatch(tr);
     view.focus();
   };
+  const receive = (paras: Para[]) => {
+    const { doc, selection } = view.state;
+    const next = docOf(schema, paras);
+    const start = doc.content.findDiffStart(next.content);
+    if (start === null) return;
+    const splice = spliceOf(flatOf(parasOf(doc)).text, flatOf(paras).text);
+    const { empty } = selection;
+    const stays = (pos: number, first: boolean) => { const at = flatAt(doc, pos); return posAt(next, splice ? carry(at, splice, empty || !first ? 'before' : 'after') : at); };
+    const [anchor, head] = [stays(selection.anchor, selection.anchor <= selection.head), stays(selection.head, selection.head < selection.anchor)];
+    // Only what's different, so your own undo still fits the rest.
+    let { a, b } = doc.content.findDiffEnd(next.content)!;
+    const short = start - Math.min(a, b);
+    if (short > 0) { a += short; b += short; }
+    let tr = view.state.tr;
+    try { tr.replace(start, a, next.slice(start, b)); } catch { /* all of it, then */ }
+    if (!tr.doc.eq(next)) tr = view.state.tr.replaceWith(0, doc.content.size, next.content);
+    view.dispatch(tr.setSelection(TextSelection.create(tr.doc, anchor, head)).setMeta('addToHistory', false).setMeta(FROM_OTHERS, true));
+  };
   return {
-    view, apply, state: current,
+    view, apply, state: current, receive,
+    place: () => { const { doc, selection } = view.state; return { from: flatAt(doc, selection.from), to: flatAt(doc, selection.to) }; },
+    select: ({ from, to }) => { const { doc, tr } = view.state; view.dispatch(tr.setSelection(TextSelection.create(doc, posAt(doc, from), posAt(doc, to)))); },
     paras: () => parasOf(view.state.doc),
     selected: () => view.state.doc.textBetween(view.state.selection.from, view.state.selection.to, '\n'),
     insert: (text) => { view.dispatch(view.state.tr.insertText(text).scrollIntoView()); view.focus(); },

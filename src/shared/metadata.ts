@@ -11,6 +11,14 @@ export function oauthScope(scope: string) {
   return `${scope} include:${authFullNsid}`;
 }
 
+// A preview deployment (https://<version>-<name>.<account>.workers.dev).
+export const isPreview = (at: { protocol: string; hostname: string }) => at.protocol === 'https:' && at.hostname.endsWith('.workers.dev');
+
+// The origin sign-in happens on. A sign-in can only come back to the site its
+// client_id names, so a preview is a client of its own rather than production.
+export const signInOrigin = (origin: string, at: { protocol: string; hostname: string; host: string }) =>
+  (isPreview(at) ? `https://${at.host}` : origin);
+
 export function clientMetadata(config: AppConfig) {
   return {
     client_id: `${config.origin}/oauth-client-metadata.json`,

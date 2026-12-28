@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
-import { clientMetadata } from '../shared/metadata.ts';
+import { clientMetadata, signInOrigin } from '../shared/metadata.ts';
 import { anonymousForm, type AnonymousFormEnv } from './anonymousForm.ts';
 import { auth } from './auth/index.ts';
 import { formCopy, type FormCopyEnv } from './formCopy.ts';
@@ -97,7 +97,7 @@ app.use('*', async (c, next) => {
   return new Response(response.body, { status: response.status, headers: securityHeaders(new Headers(response.headers)) });
 });
 
-app.get('/oauth-client-metadata.json', (c) => c.json(clientMetadata(config), 200, {
+app.get('/oauth-client-metadata.json', (c) => c.json(clientMetadata({ ...config, origin: signInOrigin(config.origin, new URL(c.req.url)) }), 200, {
   'Cache-Control': 'public, max-age=300',
   'Access-Control-Allow-Origin': '*',
 }));

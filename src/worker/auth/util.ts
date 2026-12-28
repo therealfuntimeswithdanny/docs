@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import config from '../../../app.config.json' with { type: 'json' };
+import { isPreview, signInOrigin } from '../../shared/metadata.ts';
 
 // Creating Coffee & Code accounts, signing in with Google or GitHub, and
 // linking them. None of it opens AT Drive by itself: it only works out which
@@ -75,7 +76,10 @@ export function takeJsonCookie<T>(c: Ctx, name: string): T | undefined {
 }
 
 /** For POSTs that use cookies or cost something: only this app's own pages. */
-export const sameOrigin = (c: Ctx) => c.req.header('Origin') === appOrigin(c.env);
+export const sameOrigin = (c: Ctx) => c.req.header('Origin') === signInOrigin(appOrigin(c.env), new URL(c.req.url));
+
+/** Google and GitHub only send people back to the app's own address. */
+export const onPreview = (c: Ctx) => isPreview(new URL(c.req.url));
 
 /** Fixed-window limit per IP. KV is not atomic, so this is best effort. */
 export async function rateLimit(c: Ctx, name: string, limit: number, windowSeconds: number) {

@@ -2,10 +2,12 @@ import { loadProfile } from '../auth.ts';
 import { choiceDialog, confirmDialog, linkDialog, promptDialog, toast } from '../dialog.ts';
 import { featureOn } from '../features.ts';
 import { createTid, errorMessage, type DocsStore, type StoredRecord } from '../store.ts';
-import { canEdit, type Group, GROUP_FILE_ROUTE, GROUP_ROUTE, GROUPS_PATH, groupFilePath, type GroupFileKind, groupPath, type MyRole, type Role, roleOf, sharedDocumentPath } from '../../shared/groups.ts';
+import { canEdit, type Group, GROUP_FILE_ROUTE, GROUP_ROUTE, GROUPS_PATH, groupFilePath, type GroupFileKind, groupPath, KIND_NOUNS, type MyRole, type Role, roleOf, sharedDocumentPath } from '../../shared/groups.ts';
 import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, type TemplateKind } from '../../shared/templates.ts';
 import { forgetLive } from '../live/manage.ts';
 import { takeBackNotice } from '../notices/send.ts';
+import { copyOfForm } from '../forms/model.ts';
+import { leftOf } from '../forms/place.ts';
 import { bringFiles } from './listed.ts';
 import { wireHeader } from './header.ts';
 import { didOf, peopleIn } from './people.ts';
@@ -44,7 +46,7 @@ export async function mountGroups(options: GroupPageOptions) {
   });
 
   try {
-    // Documents shared one by one are with your files (home.ts).
+    // Files shared one by one are with your files (home.ts).
     const refs = (await listRefs(store)).filter((ref) => !ref.document);
     status.textContent = refs.length ? '' : 'You\'re not in any groups yet. Make one, or open the link someone sent you.';
     list.replaceChildren(...refs.map((ref) => el('li', { class: 'group-row' },
@@ -128,17 +130,27 @@ export async function mountGroup(options: GroupPageOptions) {
   // Puts one of your own files into the group. It's written there before it's
   // taken away here, so stopping halfway leaves two copies and loses nothing.
   async function moveIn(kind: GroupFileKind) {
-    const mine = kind === 'sheet' ? await store.listSheets() : await store.listDocuments();
-    if (!mine.length) { toast(`You have no ${kind === 'sheet' ? 'spreadsheets' : 'documents'} to move.`); return; }
-    const rkey = await choiceDialog(`It moves out of your own files, and its public link stops working if it has one. It can't be moved back yet.${cut(mine)}`,
-      recent(mine).map((file) => ({ value: file.rkey, label: titleOf(file.value) })), { title: `Move a ${kind === 'sheet' ? 'spreadsheet' : 'document'} to ${group.name}` });
+    const mine = kind === 'sheet' ? await store.listSheets() : kind === 'form' ? await store.listForms() : await store.listDocuments();
+    if (!mine.length) { toast(`You have no ${KIND_NOUNS[kind]}s to move.`); return; }
+    const what = kind === 'form' ? 'Editors here can change it. Its link and its answers stay yours: nobody here can read the answers unless you make them a reviewer, and only you can send it.'
+      : 'It moves out of your own files, and its public link stops working if it has one. It can\'t be moved back yet.';
+    const rkey = await choiceDialog(`${what}${cut(mine)}`,
+      recent(mine).map((file) => ({ value: file.rkey, label: titleOf(file.value) })), { title: `Move a ${KIND_NOUNS[kind]} to ${group.name}` });
     if (!rkey) return;
     const value = mine.find((file) => file.rkey === rkey)!.value;
     if (value.form) { toast('This spreadsheet collects a form\'s answers, so it can\'t be moved into a group yet.'); return; }
     await act('Moving…', async () => {
       const { folder: _folder, tags: _tags, ...record } = value;
       const moved = { ...record, updatedAt: new Date().toISOString() };
-      if (kind === 'sheet') {
+      if (kind === 'form') {
+        // What's left in your own files says that it's yours to send. Changes
+        // from another tab in the meantime are kept, as a form of their own.
+        shared.own(moved);
+        await shared.putForm(rkey, { ...moved, owner: store.did });
+        const latest = await store.getForm(rkey) ?? value;
+        if (latest.updatedAt !== value.updatedAt) await store.putForm(createTid(), copyOfForm(latest, new Date().toISOString(), titleOf(latest)));
+        await store.putForm(rkey, leftOf(latest, { owner, key }));
+      } else if (kind === 'sheet') {
         await shared.putSheet(rkey, moved);
         // Every page of versions: deleting the original removes them all.
         let cursor: string | undefined;
@@ -159,21 +171,24 @@ export async function mountGroup(options: GroupPageOptions) {
   }
 
   async function files() {
-    const [documents, sheets] = await Promise.all([shared.listDocuments(), shared.listSheets()]);
+    const [documents, sheets, forms] = await Promise.all([shared.listDocuments(), shared.listSheets(), shared.listForms()]);
     const all = [
       ...documents.map((file) => ({ ...file, kind: 'document' as const })),
       ...sheets.map((file) => ({ ...file, kind: 'sheet' as const })),
+      ...forms.map((file) => ({ ...file, kind: 'form' as const })),
     ].sort((a, b) => (Date.parse(String(b.value.updatedAt)) || 0) - (Date.parse(String(a.value.updatedAt)) || 0));
-    const sheetsOn = featureOn('sheets');
+    const [sheetsOn, formsOn] = [featureOn('sheets'), featureOn('forms')];
     return [
       ...(canEdit(role) ? [toolbar(
         button('New document', () => window.location.assign(open('document', createTid(), true)), 'button--primary'),
         ...(sheetsOn ? [button('New spreadsheet', () => window.location.assign(open('sheet', createTid(), true)))] : []),
+        ...(formsOn ? [button('New form', () => window.location.assign(open('form', createTid(), true)))] : []),
         button('Move in a document', () => moveIn('document')),
         ...(sheetsOn ? [button('Move in a spreadsheet', () => moveIn('sheet'))] : []),
+        ...(formsOn ? [button('Move in a form', () => moveIn('form'))] : []),
       )] : []),
       listOf(all.map((file) => row(
-        el('a', { href: open(file.kind, file.rkey) }, icon(file.kind === 'sheet' ? 'fa-table' : 'fa-file-lines'), ' ', titleOf(file.value)),
+        el('a', { href: open(file.kind, file.rkey) }, icon(file.kind === 'sheet' ? 'fa-table' : file.kind === 'form' ? 'fa-clipboard-list' : 'fa-file-lines'), ' ', titleOf(file.value)),
         dateOf(file.value),
       )), 'No files in this group yet.'),
     ];
@@ -252,7 +267,7 @@ export async function mountGroup(options: GroupPageOptions) {
           await act('Removing…', async () => {
             const done = await members.remove({ did: member.did, role: member.role as Role });
             group = done.group;
-            if (!done.shut) toast('They\'re removed, but if they have a document open they may still see changes to it. Open this page again in a minute to stop that.');
+            if (!done.shut) toast('They\'re removed, but if they have a file open they may still see changes to it. Open this page again in a minute to stop that.');
           });
         }, 'button--danger'),
       ] : []),
@@ -264,7 +279,7 @@ export async function mountGroup(options: GroupPageOptions) {
         mine
           ? button('Delete group', async () => {
             if (!await confirmDialog('Nobody can open the group or its files any more. Copies stay on members\' accounts. This cannot be undone.', { title: `Delete ${group.name}?`, confirmLabel: 'Delete', danger: true })) return;
-            await act('Deleting…', async () => { await members.prepare(); await forgetLive(space, await space.group()); await space.deleteGroup(); await takeBackNotice(store.oauthSession, key); await forgetRef(store, owner, key); window.location.assign(GROUPS_PATH); await new Promise(() => {}); });
+            await act('Deleting…', async () => { await members.prepare(); await forgetLive(space, await space.group()); await space.deleteGroup(); await forgetRef(store, owner, key); await takeBackNotice(store.oauthSession, key); window.location.assign(GROUPS_PATH); await new Promise(() => {}); });
           }, 'button--danger')
           : button('Remove from my list', () => act('Leaving…', async () => { await forgetRef(store, owner, key); window.location.assign(GROUPS_PATH); await new Promise(() => {}); })),
       ),

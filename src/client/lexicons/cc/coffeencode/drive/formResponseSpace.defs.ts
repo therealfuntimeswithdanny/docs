@@ -4,6 +4,7 @@
 
 import { l } from "@atproto/lex";
 import * as DriveFormResponse from "./formResponse.defs.ts";
+import * as DriveFormReview from "./formReview.defs.ts";
 
 const $nsid = "cc.coffeencode.drive.formResponseSpace";
 
@@ -11,8 +12,8 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** The answers to one published form, keyed by the rkey of its cc.coffeencode.drive.form. Governed by a memberspace policy with publicWrite and without publicRead: any account can add a response, in its own repo, and only the form's owner can read them. Nobody can change anyone else's response. */
-const main = /*#__PURE__*/ l.space("tid", $nsid, [/*#__PURE__*/ l.typedRef(() => DriveFormResponse.main)]);
+/** The answers to one published form, keyed by the rkey of its cc.coffeencode.drive.form. Governed by a memberspace policy with publicWrite and without publicRead: any account can add a response, in its own repo, and only the form's owner, and the members they add as reviewers, can read them. Nobody can change anyone else's response. */
+const main = /*#__PURE__*/ l.space("tid", $nsid, [/*#__PURE__*/ l.typedRef(() => DriveFormResponse.main),/*#__PURE__*/ l.typedRef(() => DriveFormReview.main)]);
 
 export { main };
 

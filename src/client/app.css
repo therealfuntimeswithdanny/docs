@@ -431,7 +431,6 @@ body.is-editor { --doc-bar-h: 58px; --doc-tools-h: 46px; --doc-top: calc(var(--d
 .doc-menu__item > i:first-child { color: var(--muted); font-size: 13px; text-align: center; }
 .doc-menu__item:hover:not(:disabled), .doc-menu__item:focus-visible { background: var(--paper-deep); outline: none; }
 .doc-menu__item:disabled { cursor: default; opacity: .4; }
-.doc-menu__item[aria-checked="true"]::after { color: var(--accent); content: '\\f00c'; font: 900 11px 'Font Awesome 6 Free'; }
 .doc-menu__shortcut { color: var(--muted); font: 12px 'Source Sans 3', sans-serif; }
 .doc-menu__separator { border-top: 1px solid var(--line); margin: 5px 0; }
 .doc-table-picker { background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); box-shadow: 0 12px 32px rgba(0, 0, 0, .5); padding: 10px; position: fixed; z-index: 500; }
@@ -1056,7 +1055,7 @@ body.is-previewing { overflow: hidden; }
 .form-tabs__tab:hover { background: var(--paper-deep); }
 .form-tabs__tab[aria-selected="true"], .form-tabs__tab[aria-pressed="true"] { background: var(--paper-deep); color: var(--accent); font-weight: 600; }
 .form-tabs__count { background: var(--accent); border-radius: 999px; color: var(--paper); font-size: 11px; margin-left: 2px; padding: 0 6px; }
-.form-main { margin: 0 auto; max-width: 770px; padding: 16px 16px 120px; }
+.form-main { margin: 0 auto; max-width: 770px; padding: 16px 16px 120px; position: relative; }
 .form-gate { padding: 48px 0; text-align: center; }
 .form-edit__title { background: transparent; border: 0; border-bottom: 1px solid var(--line); color: var(--ink); font: 600 30px var(--heading-font); margin-bottom: 8px; padding: 4px 0; width: 100%; }
 .form-edit__description { background: transparent; border: 0; border-bottom: 1px solid var(--line); color: var(--ink); font: 15px var(--ui-font); overflow: hidden; padding: 6px 0; resize: none; width: 100%; }
@@ -1078,6 +1077,15 @@ body.is-previewing { overflow: hidden; }
 .form-item__foot { align-items: center; border-top: 1px solid var(--line); display: flex; gap: 4px; margin-top: 16px; padding-top: 10px; }
 .form-item__spacer { flex: 1; }
 .form-item__divider { background: var(--line); height: 26px; margin: 0 10px; width: 1px; }
+/* Dragging a block (forms/drag.ts): the handle, the line where it lands and its name by the pointer. */
+.form-items { position: relative; }
+.form-item__drag { align-items: center; background: none; border: 0; border-radius: var(--radius-sm); color: var(--muted); cursor: grab; display: flex; font-size: 13px; height: 18px; justify-content: center; left: 50%; opacity: .55; padding: 0; position: absolute; top: 2px; touch-action: none; transform: translateX(-50%); width: 56px; }
+.form-item:is(:hover, :focus-within) .form-item__drag, .form-item__drag:hover { opacity: 1; }
+.form-item.is-dragged { opacity: .4; }
+.is-dragging, .is-dragging * { cursor: grabbing !important; user-select: none; }
+.form-drop { background: var(--accent); border-radius: 2px; height: 4px; left: 0; margin-top: -2px; pointer-events: none; position: absolute; right: 0; z-index: 2; }
+.form-dragging { background: var(--ink); border-radius: var(--radius); box-shadow: 0 4px 14px rgb(0 0 0 / 25%); color: var(--paper); font: 600 13px var(--ui-font); left: 0; max-width: 240px; overflow: hidden; padding: 6px 10px; pointer-events: none; position: fixed; text-overflow: ellipsis; top: 0; white-space: nowrap; z-index: 60; }
+@media (pointer: coarse) { .form-item__drag { height: 26px; width: 88px; } }
 .form-edit-options { list-style: none; margin: 0; padding: 0; }
 .form-edit-option { align-items: center; color: var(--muted); display: flex; gap: 12px; min-height: 40px; }
 .form-edit-option > i { flex: none; width: 18px; }
@@ -1210,6 +1218,8 @@ body.is-previewing { overflow: hidden; }
 
 @media (max-width: 640px) {
   body.is-form { --doc-bar-h: 64px; }
+  /* Also in the File menu. */
+  .doc-bar [data-form-people] { display: none; }
   .form-card { padding: 18px 16px; }
   .form-fill__required-note { margin: 14px -16px 0; padding: 10px 16px 0; }
   .form-subtabs { margin: 8px -16px 0; }
@@ -1777,6 +1787,8 @@ body.has-look::before, body.has-look::after, .form-panel.has-watermark::after, .
 .form-conflict { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--paper); }
 .form-conflict[hidden] { display: none; }
 .form-conflict p { margin: 0; }
+/* What isn't live yet stays in sight, and nothing moves when it comes and goes. */
+.form-update { background: var(--paper-deep); position: sticky; top: var(--doc-bar-h); z-index: 40; }
 .form-settings__closes { font-size: 13px; }
 .form-removed summary { cursor: pointer; font-weight: 600; }
 .form-removed ul { list-style: none; margin: 12px 0 0; padding: 0; }
@@ -1847,15 +1859,49 @@ button.home__tab { background: none; border-width: 0 0 3px; border-style: solid;
 .live-people[hidden] { display: none; }
 .live-people.is-away { opacity: .35; }
 .live-face { align-items: center; background: var(--live, var(--muted)); border: 2px solid var(--live, var(--muted)); border-radius: 50%; box-shadow: 0 0 0 2px var(--paper); color: #fff; display: inline-flex; font: 700 12px var(--ui-font); height: 28px; justify-content: center; margin-left: -6px; overflow: hidden; width: 28px; }
+button.live-face { cursor: pointer; padding: 0; }
+button.live-face:hover { filter: brightness(1.08); }
 .live-face img { height: 100%; object-fit: cover; width: 100%; }
 .live-face--more { background: var(--paper-deep); border-color: var(--line); color: var(--ink); font-size: 11px; }
 .live-cursor { border-left: 2px solid var(--live); margin-left: -1px; margin-right: -1px; pointer-events: none; position: relative; }
 .live-cursor__name { animation: live-name 2.5s forwards; background: var(--live); border-radius: 3px 3px 3px 0; bottom: 100%; color: #fff; font: 600 11px/1.5 var(--ui-font); left: -2px; padding: 0 5px; position: absolute; user-select: none; white-space: nowrap; z-index: 5; }
 .live-selection { background: color-mix(in srgb, var(--live) 24%, transparent); }
 @keyframes live-name { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+/* The same in a spreadsheet (sheets/presence.ts). Outlines are drawn inside the cells. */
+.live-cell-name { background: var(--live); border-radius: 3px 3px 3px 0; color: #fff; font: 600 11px/16px var(--ui-font); max-width: 160px; overflow: hidden; padding: 0 5px; pointer-events: none; position: absolute; text-overflow: ellipsis; user-select: none; white-space: nowrap; z-index: 5; }
+.live-cell-name[hidden] { display: none; }
+.sheet-grid td.is-flash { animation: live-flash 1.6s ease-out; }
+@keyframes live-flash { 0%, 25% { background-color: color-mix(in srgb, var(--live) 38%, var(--paper)); } }
+@media (prefers-reduced-motion: reduce) { .sheet-grid td.is-flash { animation-timing-function: step-end; } }
+.sheet-grid td.is-locked { background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 16%, transparent) 0 1px, transparent 1px 6px); }
+.sheet-tab__lock { font-size: 10px; opacity: .7; }
+.sheet-tab__people { display: inline-flex; gap: 3px; }
+.sheet-tab__people:empty { display: none; }
+.sheet-tab__people i { border-radius: 50%; height: 8px; width: 8px; }
+.is-ended .doc-toolbar, .is-ended .sheet-tabs__add { opacity: .5; pointer-events: none; }
+/* And in a form (forms/pointers.ts): everyone's mouse, over the blocks. */
+.form-pointers { inset: 0; pointer-events: none; position: absolute; z-index: 6; }
+.form-pointer { left: 0; position: absolute; top: 0; transition: transform .14s linear; width: 0; }
+.form-pointer.is-new { transition: none; }
+.form-pointer[hidden], .form-pointer-field[hidden] { display: none; }
+.form-pointer svg { display: block; fill: var(--live); filter: drop-shadow(0 1px 2px rgb(0 0 0 / 30%)); height: 20px; overflow: visible; stroke: #fff; stroke-linejoin: round; stroke-width: 1.5; width: 18px; }
+.form-pointer__name, .form-pointer-field > span { background: var(--live); color: #fff; font: 600 11px/1.6 var(--ui-font); max-width: 220px; overflow: hidden; padding: 0 6px; position: absolute; text-overflow: ellipsis; user-select: none; white-space: nowrap; width: max-content; }
+.form-pointer__name { border-radius: 9px; left: 14px; top: 16px; transition: opacity .3s; }
+.form-pointer__name:empty, .form-pointer-field > span:empty { display: none; }
+.form-pointer.is-left .form-pointer__name { left: auto; right: 0; }
+.form-pointer.is-still .form-pointer__name { opacity: 0; }
+.form-pointer-field { border: 2px solid var(--live); border-radius: 6px; position: absolute; }
+.form-pointer-field > span { border-radius: 4px 4px 4px 0; bottom: 100%; left: -2px; }
+.is-pointed { animation: form-pointed 1.8s ease-out; }
+@keyframes form-pointed { 0%, 40% { box-shadow: 0 0 0 3px var(--live); } 100% { box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) { .form-pointer { transition: none; } .is-pointed { animation-timing-function: step-end; } }
+.form-look__options { list-style: none; margin: 8px 0 0; padding: 0; }
+.form-look__options li { padding: 5px 0; }
+.form-look__options i { color: var(--muted); margin-right: 6px; }
+.group-file__form .form-main { padding-left: 0; padding-right: 0; }
 .live-ended { align-items: center; background: var(--paper); border: 1px solid var(--accent); border-radius: var(--radius-lg); box-shadow: 0 6px 24px rgb(0 0 0 / 18%); display: flex; flex-wrap: wrap; font: 14px var(--ui-font); gap: 10px; left: 50%; max-width: min(680px, calc(100vw - 24px)); padding: 12px 16px; position: fixed; top: calc(var(--doc-bar-h) + 56px); transform: translateX(-50%); width: max-content; z-index: 320; }
 .live-ended > span { flex: 1 1 260px; }
-@media print { .live-cursor, .live-ended, .live-people { display: none; } .live-selection { background: none; } }
+@media print { .form-pointers, .live-cursor, .live-cell-name, .live-ended, .live-people { display: none; } .live-selection { background: none; } }
 .live-admin { margin: 0 auto; max-width: 680px; }
 .live-admin h1 { font: 600 30px var(--heading-font); margin: 10px 0 4px; }
 .live-admin h2 { font: 600 18px var(--heading-font); margin: 28px 0 6px; }

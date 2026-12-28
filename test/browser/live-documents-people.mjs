@@ -177,7 +177,7 @@ await step('out of hours, one at a time', async () => {
   await typeAtEnd(alice, ' Past six hours.');
   await until(() => newest().includes('Past six hours.'), 'she can still edit it');
   await share(alice);
-  ok(await alice.locator('[data-share-add]').isVisible(), 'and share it');
+  await until(() => alice.locator('[data-share-add]').isVisible(), 'and share it');
   await alice.goto(`${origin}/app`);
   await used(ALICE, 0);
 });

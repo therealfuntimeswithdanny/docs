@@ -1,35 +1,52 @@
-import { confirmDialog, confirmSignOut, toast } from '../dialog.ts';
+import { alertDialog, confirmDialog, confirmSignOut, toast } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
+import { loadProfile } from '../auth.ts';
 import { APP_NAME } from '../config.ts';
 import { buildMenubar, type Menu, templateMenus, withoutMenuItem } from '../editor/chrome.ts';
 import { featureOn, stageTag } from '../features.ts';
+import { formSharing, groupReviewers, reviewerSharing } from '../groups/formFile.ts';
+import { type GroupFile, groupChrome, type Hold } from '../groups/chrome.ts';
+import { type Access, peopleDialog } from '../groups/peopleList.ts';
+import { fileRef, movedTo } from '../groups/refs.ts';
+import { maySharePeople, shareDocument } from '../groups/shareDocument.ts';
+import { ChangedError, type GroupStore } from '../groups/store.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
+import { endedNotice } from '../live/notice.ts';
+import { showPeople } from '../live/presence.ts';
 import {
   createFolder, createTag, docFolder, docTags, folderAncestors, folderFrom, nextTagColor, showFolderPicker, showTagPicker, tagChip, tagFrom,
   type Folder, type Tag,
 } from '../organize.ts';
-import { FORMS_PATH, respondPath, takeNewDocumentFolder } from '../routes.ts';
+import { formPath, FORMS_PATH, respondPath, takeNewDocumentFolder } from '../routes.ts';
 import { errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
+import { type Group, blobsIn } from '../../shared/groups.ts';
 import { deleteTemplate, leaveDeleted, saveAsTemplate, templateBackupKey } from '../templates/actions.ts';
 import { createFillBar, forgetFill, shouldFill } from '../templates/fill.ts';
 import { findBlanks, nextBlank } from '../../shared/blanks.ts';
 import { editedTemplateRecord, type Template, templateFrom, templatePath } from '../../shared/templates.ts';
-import { blobCid } from './blobRef.ts';
+import { blobCid, blobsOf } from './blobRef.ts';
+import { contentsOf, type LiveContents, merge, sorted, type Tree, treeOf } from './changes.ts';
 import { defaultEndingCard, type EndingsEditor, mountEndings } from './endingsEditor.ts';
 import { checkedResponses, serverNow } from './formLogClient.ts';
 import { hidesScores } from './hidden.ts';
+import { mountDrag } from './drag.ts';
+import { keepFocus, setText } from './fields.ts';
 import { mountFill } from './fill.ts';
 import { onKitUpdate } from './kitForms.ts';
 import { applyKit, kitFrom } from './kits.ts';
+import { type FormShape } from './live.ts';
 import { DEFAULT_ENDING, LOGIC_MAX, type Target } from './logic.ts';
 import type { LogicPanel } from './logicPanel.ts';
 import type { FormLook } from './look.ts';
 import { applyLook, showFooter, showHeader } from './lookView.ts';
 import {
-  addOption, DEFAULT_SETTINGS, FILE_KINDS, hasClosed, hasOptions, isHidden, isQuestion, itemsFrom, MAX_FILES, MAX_ITEMS, MAX_OPTIONS, MAX_SUBMIT_LABEL, MAX_THANKS_HEADING, newItem, newItemId, optionProblems, questionsRecord, QUESTION_TYPES,
+  addOption, copyOfForm, DEFAULT_SETTINGS, FILE_KINDS, hasClosed, hasOptions, isHidden, isQuestion, itemsFrom, MAX_FILES, MAX_ITEMS, MAX_OPTIONS, MAX_SUBMIT_LABEL, MAX_THANKS_HEADING, newItem, newItemId, optionIdsOf, optionProblems, questionsRecord, QUESTION_TYPES,
   removeOption, settingsFrom, storedItems, typeLabel, type FileKind, type FormItem, type FormSettings, type ItemType, type QuestionType,
 } from './model.ts';
 import { picturesOf } from './pictures.ts';
+import { FormMoved } from './place.ts';
+import { hidePointer, mountPointers, pointerHidden, type Pointers } from './pointers.ts';
+import type { SharedForm } from './shared.ts';
 import { createDomainPicker } from '../domains/picker.ts';
 import { mountResults, type ResultsHandle } from './results.ts';
 import { FormPermissionError } from './spaces.ts';
@@ -46,7 +63,18 @@ import { endingName, itemName, logicPages, pageName, type Plan, planOf, question
 //
 // It also edits templates, at /app/form-templates/{rkey}/edit. Those can't be
 // sent, and have no responses, folder or tags.
+//
+// A form in a group, or shared with people, is opened by groups/file.ts. It's
+// saved in the space they share, by whoever is saving for everyone. Its link
+// and answers are its maker's (shared.ts), and what's changed reaches people
+// answering when the maker presses Update. Edited together (live.ts), what
+// others do is put into the page as it is, around whoever is typing.
 
+export type FormGroup = GroupFile<FormShape> & {
+  form: SharedForm;
+  // Who is in the group, for one that's in a group.
+  people?: () => Promise<Group>;
+};
 export type FormEditorOptions = {
   root: HTMLElement;
   store: DocsStore;
@@ -56,13 +84,17 @@ export type FormEditorOptions = {
   onSignOut: () => void;
   // The record is a template (cc.coffeencode.drive.formTemplate).
   template?: boolean;
+  group?: FormGroup;
 };
 
 const SAVE_DELAY_MS = 800;
+// Every save of a shared one is copied to everyone's list of versions to read.
+const SHARED_SAVE_DELAY_MS = 3000;
+const LIVE_CHECK_MS = 60_000;
 type Tab = 'questions' | 'responses' | 'settings';
 
-export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, template: isTemplate = false }: FormEditorOptions) {
-  const templatesOn = !isTemplate && featureOn('templates');
+export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, template: isTemplate = false, group }: FormEditorOptions) {
+  const templatesOn = !isTemplate && !group && featureOn('templates');
   document.title = `AT Forms — ${APP_NAME}`;
   root.innerHTML = `
     <div class="form-editor">
@@ -91,6 +123,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         <div class="doc-bar__actions">
           <button type="button" class="doc-bar__icon" data-form-preview title="Preview" aria-label="Preview"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
           <button type="button" class="doc-bar__share" data-form-template-done title="Save and go back to the template" hidden><i class="fa-solid fa-check" aria-hidden="true"></i> Done</button>
+          <button type="button" class="doc-bar__icon" data-form-people title="Share with people" aria-label="Share with people" aria-haspopup="dialog" hidden><i class="fa-solid fa-user-plus" aria-hidden="true"></i></button>
           <button type="button" class="doc-bar__share" data-form-send title="Send" aria-label="Send" aria-haspopup="dialog"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send</button>
           <button type="button" class="doc-bar__avatar" data-form-account aria-label="Account">${avatarUrl ? `<img src="${esc(avatarUrl)}" alt="">` : '<i class="fa-solid fa-circle-user" aria-hidden="true"></i>'}</button>
         </div>
@@ -100,15 +133,19 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         <button type="button" class="button button--primary" data-conflict-load>Load the latest</button>
         <button type="button" class="button" data-conflict-keep>Save mine over it</button>
       </div>
+      <div class="form-conflict form-update" data-form-update role="status" hidden>
+        <p data-update-text></p>
+        <button type="button" class="button button--primary" data-update-now>Update the live form</button>
+      </div>
       <main class="form-main">
         <div class="form-gate" data-form-gate hidden><p data-form-gate-message></p><a class="button" href="${FORMS_PATH}">Back to your forms</a></div>
         <section class="form-panel" data-form-panel="questions" role="tabpanel">
-          <div class="form-card form-card--head form-card--editing" data-form-head>
+          <div class="form-card form-card--head form-card--editing" data-block="head" data-form-head>
             <input class="form-edit__title" data-form-heading type="text" placeholder="Form title" aria-label="Form title">
             <textarea class="form-edit__description" data-form-description rows="1" placeholder="Form description" aria-label="Form description"></textarea>
           </div>
           <ol class="form-items" data-form-items></ol>
-          <div class="form-add" role="toolbar" aria-label="Add to the form">
+          <div class="form-add" data-block="add" role="toolbar" aria-label="Add to the form">
             <button type="button" class="form-add__button" data-add="choice"><i class="fa-solid fa-circle-plus" aria-hidden="true"></i> Question</button>
             <button type="button" class="form-add__button" data-add="text" aria-label="Title and description"><i class="fa-solid fa-heading" aria-hidden="true"></i> <span class="form-add__long">Title and description</span><span class="form-add__short" aria-hidden="true">Text</span></button>
             <button type="button" class="form-add__button" data-add="image"><i class="fa-regular fa-image" aria-hidden="true"></i> Image</button>
@@ -125,7 +162,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         </section>
         <section class="form-panel" data-form-panel="responses" role="tabpanel" hidden></section>
         <section class="form-panel" data-form-panel="settings" role="tabpanel" hidden>
-          <div class="form-card">
+          <div class="form-card" data-block="responses">
             <h2 class="form-settings__heading">Responses</h2>
             <label class="form-switch"><input type="checkbox" data-setting="accepting"><span class="form-switch__text"><strong>Accepting responses</strong><small>When this is off, the form shows the message below instead of its questions.</small></span></label>
             <label class="form-settings__field" data-closed-message-field><span>Message for respondents when the form is closed</span><textarea class="form-field form-field--area" rows="2" data-setting-text="closedMessage"></textarea></label>
@@ -136,18 +173,18 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
             <label class="form-switch" data-hide-scores hidden><input type="checkbox" data-setting="hideScores"><span class="form-switch__text"><strong>Hide scores until the form closes</strong> ${stageTag('hiddenScores')}<small>People see no score, and if a score picks the ending everyone gets the usual one, so change any wording that promises a score. AT Forms keeps a copy of each response on its server, so you can tell if one was changed. Not exam-proof: someone using browser developer tools can read the points.</small></span></label>
             <label class="form-switch" data-email-copy hidden><input type="checkbox" data-setting="emailCopy"><span class="form-switch__text"><strong>Offer an email copy</strong> ${stageTag('responseCopy')}<small>People can tick “Send a copy of my responses to my email” before they submit.</small></span></label>
           </div>
-          <div class="form-card">
+          <div class="form-card" data-block="presentation">
             <h2 class="form-settings__heading">Presentation</h2>
             <label class="form-switch"><input type="checkbox" data-setting="progressBar"><span class="form-switch__text"><strong>Show a progress bar</strong><small>For forms with more than one page.</small></span></label>
             <label class="form-switch"><input type="checkbox" data-setting="numbers"><span class="form-switch__text"><strong>Number the questions</strong><small>Each question's number is shown before it.</small></span></label>
             <label class="form-settings__field form-settings__field--flush"><span>Submit button</span><input type="text" class="form-field" data-setting-text="submitLabel" maxlength="${MAX_SUBMIT_LABEL}" placeholder="Submit"></label>
             <p class="form-settings__more"><button type="button" class="button" data-open-design><i class="fa-solid fa-palette" aria-hidden="true"></i> Logo, colors, banner and fonts</button> <button type="button" class="button" data-open-ending><i class="fa-solid fa-flag-checkered" aria-hidden="true"></i> Message after answering</button></p>
           </div>
-          <div class="form-card form-settings__about">
+          <div class="form-card form-settings__about" data-block="about">
             <h2 class="form-settings__heading"><i class="fa-solid fa-lock" aria-hidden="true"></i> Who can see what</h2>
             <ul>
               <li><strong>Questions:</strong> anyone you send the link to, once they sign in with an Atmosphere account. The questions are kept in their own space on your account. They are never public records, so nobody can find them without the link.</li>
-              <li><strong>Answers:</strong> each person's answers are saved to their own account, in this form's response space. Only you can read them there, and nobody can change anyone else's.<span data-log-privacy hidden> Because this form hides scores, the AT Docs server also keeps a copy of each response until you delete the form.</span></li>
+              <li><strong>Answers:</strong> each person's answers are saved to their own account, in this form's response space. <span data-who-reads>Only you</span> can read them there, and nobody can change anyone else's.<span data-log-privacy hidden> Because this form hides scores, the AT Docs server also keeps a copy of each response until you delete the form.</span></li>
               <li><strong>Who answered:</strong> people sign in to answer, so you see each respondent's handle.</li>
               <li><strong>Closing the form</strong> (by hand or at a set time) and the one-response limit are applied by AT Forms when people open and send the form.</li>
             </ul>
@@ -164,16 +201,17 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
             <p>Sending makes a link to this form. Anyone you give the link to can sign in with an Atmosphere account, such as their Bluesky account, and answer it.</p>
             <ul class="form-send__points">
               <li><i class="fa-solid fa-link" aria-hidden="true"></i> Only people with the link can see the questions.</li>
-              <li><i class="fa-solid fa-lock" aria-hidden="true"></i> Only you can read the answers.</li>
+              <li><i class="fa-solid fa-lock" aria-hidden="true"></i> <span data-who-reads>Only you</span> can read the answers.</li>
               <li><i class="fa-solid fa-user" aria-hidden="true"></i> You'll see the handle of each person who answers.</li>
             </ul>
             <p class="form-send__footer"><button type="button" class="button" data-send-close>Cancel</button><button type="button" class="button button--primary" data-send-publish><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Get link</button></p>
           </div>
+          <div data-send-others hidden><p></p><p class="form-send__footer"><button type="button" class="button button--primary" data-send-close>Close</button></p></div>
           <div data-send-published hidden>
             <fieldset class="form-send__values" data-send-values hidden></fieldset>
             <label class="form-send__label" for="form-send-link">Link</label>
             <div class="form-send__link"><input id="form-send-link" type="text" readonly data-send-link><button type="button" class="button button--primary" data-send-copy><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button></div>
-            <p class="form-send__note">Anyone with this link can sign in and answer. Only you can read the answers.</p>
+            <p class="form-send__note">Anyone with this link can sign in and answer. <span data-who-reads>Only you</span> can read the answers.</p>
             <div class="domain-pick" data-send-domain hidden></div>
             <div class="share-dialog__qr" data-send-qr hidden><div data-send-qr-code></div><p>Scan to open the form</p></div>
             <p class="form-send__footer">
@@ -199,6 +237,17 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const descriptionInput = $<HTMLTextAreaElement>('[data-form-description]');
   const list = $('[data-form-items]');
   const imageFile = $<HTMLInputElement>('[data-form-image-file]');
+  const page = $('.form-editor');
+  if (group) groupChrome(page, group);
+  // Set when it's shared: what only its maker does with it, and your own space,
+  // which has your folders, tags, kits and the answers.
+  const form = group?.form;
+  const shared = group?.document;
+  const personal = form?.personal ?? store;
+  // Set when others can edit it at the same time (live/session.ts).
+  const together = group?.live;
+  const live = together?.session;
+  const side = live?.makeDoc();
 
   const state = {
     exists: false,
@@ -215,6 +264,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     // The brand kit applied last. It's only here, not in what people read.
     brandKit: undefined as string | undefined,
     deleted: false,
+    // On its way to a space of its own, to be shared.
+    moving: false,
     // The template as it was opened: every save keeps what isn't shown here.
     template: undefined as Template | undefined,
   };
@@ -223,14 +274,21 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   // items by the item's id, and those of the design in `pictures`.
   const localImages = new Map<string, string>();
   const pictures = picturesOf(store);
-  const blobUrl = pictures.url;
-  const spelling = ownerSpelling(store);
+  // One from a brand kit of yours isn't with the form until it's saved.
+  const blobUrl = async (blob: unknown) => await pictures.url(blob) ?? (group ? picturesOf(personal).url(blob) : undefined);
+  const spelling = ownerSpelling(personal);
   let focusIndex = -1;
 
   // --- Saving ---
+  const contentsNow = (): LiveContents => ({ title: state.title, description: state.description, items: state.items, settings: state.settings, brandKit: state.brandKit, published: state.published });
+  const sharedRecord = (now: string, { title, description, items, settings, brandKit, published }: LiveContents): Record<string, unknown> => ({
+    createdAt: state.createdAt || now, updatedAt: now, title, description, items: storedItems(items), settings: settingsFrom(settings),
+    ...(brandKit ? { brandKit } : {}), ...(published ? { published } : {}), owner: form!.maker,
+  });
   const contents = () => ({ description: state.description, items: storedItems(state.items), settings: settingsFrom(state.settings) });
   const record = (now: string) => {
     if (state.template) return editedTemplateRecord('form', state.template, { title: state.title, body: contents() }, store.did, now);
+    if (group) return sharedRecord(now, contentsNow());
     const r: Record<string, unknown> = {
       createdAt: state.createdAt || now,
       updatedAt: now,
@@ -248,6 +306,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
 
   let version = 0;
   let savedVersion = 0;
+  const unsaved = () => (live ? live.unsaved : version !== savedVersion);
   let saving: Promise<void> = Promise.resolve();
   let timer: number | undefined;
   // The form as this tab last read or wrote it, and every time it has tried to
@@ -269,7 +328,12 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     (key === 'tags' || key === 'hiddenResponses' ? listOr(source[key]) : source[key]);
   const checkElsewhere = async () => {
     if (isTemplate || !base) return;
-    const remote = await store.getForm(rkey);
+    let remote: Record<string, unknown> | undefined;
+    try { remote = await store.getForm(rkey); } catch (error) {
+      // Shared with people meanwhile, from another tab or device.
+      if (error instanceof FormMoved) goTo(error.path);
+      throw error;
+    }
     if (!remote || (remote.updatedAt !== base.updatedAt && !written.has(String(remote.updatedAt)))) {
       conflict = true;
       showConflict(!remote);
@@ -285,26 +349,101 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   };
   const backupKey = isTemplate ? templateBackupKey(store.did, rkey) : `docs:form-backup:${store.did}:${rkey}`;
   const markDirty = () => {
-    if (!loaded) return;
+    if (!loaded || shut()) return;
     version += 1;
     showFill();
-    setStatus('Unsaved changes');
+    setStatus(live && !live.connected ? OFFLINE : 'Unsaved changes');
+    sendChanges();
     keepBackup();
+    updateSoon();
     window.clearTimeout(timer);
-    timer = window.setTimeout(saveQuietly, SAVE_DELAY_MS);
+    // Together, live/session.ts says when.
+    timer = window.setTimeout(live ? keepBackup : saveQuietly, live ? 1000 : group ? SHARED_SAVE_DELAY_MS : SAVE_DELAY_MS);
   };
   // What isn't saved yet, what it was changed from, and the saves tried since:
   // enough to tell, next time, whether anyone else has written in between.
   function keepBackup() {
+    if (state.deleted || state.moving) return;
+    // What the others have too isn't lost with this browser.
+    if (live && !live.unsent && !busy.size) { dropBackup(); return; }
+    if (group) {
+      try {
+        localStorage.setItem(backupKey, JSON.stringify({
+          savedAt: Date.now(), record: record(new Date().toISOString()), from: group.base(),
+          ...(live ? { tried: live.stamps(), epoch: live.info?.epoch, seq: live.seq } : {}),
+        }));
+      } catch { /* full */ }
+      return;
+    }
     try { localStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), record: record(new Date().toISOString()), from: basedOn, tried: [...written].slice(-20) })); } catch { /* full */ }
   }
+  const dropBackup = () => { try { localStorage.removeItem(backupKey); } catch { /* best effort */ } };
+  // This form is somewhere else now. What isn't saved is offered there.
+  const goTo = (path: string) => {
+    if (version !== savedVersion) keepBackup();
+    leaving = true;
+    state.deleted = true;
+    window.location.replace(path);
+  };
   // The status line says why a save failed.
-  const saveQuietly = () => { void save().catch(() => {}); };
-  const save = (): Promise<void> => {
-    window.clearTimeout(timer);
+  const saveQuietly = () => { void save(false).catch(() => {}); };
+  const tooLarge = (next: Record<string, unknown>) => {
+    if (new TextEncoder().encode(JSON.stringify(next)).length <= RECORD_BYTE_BUDGET) return false;
+    setStatus('This form is too large to save. Remove some questions or options.');
+    return true;
+  };
+  // One that's shared is saved for everyone, by one of the people editing it.
+  // `asked`: someone wants to know that it's saved.
+  const saveShared = async (asked: boolean) => {
+    if (state.deleted || state.moving || live?.ended) return;
+    if (conflict) throw new Error(SOMEONE_CHANGED);
+    if (live && !live.leading) {
+      if (!asked) return;
+      setStatus('Saving…');
+      try { await live.savedByLead(); } catch (error) { if (live.leading) await saveShared(asked); else { setStatus(errorMessage(error)); throw error; } }
+      savedNow();
+      return;
+    }
+    const target = version;
+    try {
+      if (live) { setStatus('Saving…'); await live.settle(); live.mark(); } else if (version === savedVersion) return;
+      const now = new Date().toISOString();
+      const next = sharedRecord(now, side ? side.contents : contentsNow());
+      if (tooLarge(next)) { live?.saveFailed(); return; }
+      setStatus('Saving…');
+      await store.putForm(rkey, next);
+      state.exists = true;
+      state.createdAt ||= now;
+      savedVersion = Math.max(savedVersion, target);
+      failures = 0;
+      together?.uploads.saved(new Set(blobsIn(next).keys()));
+      savedNow();
+    } catch (error) {
+      keepBackup();
+      live?.saveFailed();
+      if (error instanceof ChangedError) {
+        // Opened again, it goes on from the newer copy, and offers what this one had.
+        if (live) live.stop();
+        else { conflict = true; showConflict(false); }
+      }
+      if (live) setStatus(`Not saved: ${errorMessage(error)}`); else failed(error);
+      throw error;
+    }
+  };
+  const OFFLINE = 'Not connected. Your changes are sent once you\'re back online.';
+  const savedText = () => (state.published && !group ? 'Saved · Live' : 'Saved');
+  const savedNow = () => {
+    if (unsaved()) { setStatus('Unsaved changes'); return; }
+    savedVersion = version;
+    dropBackup();
+    setStatus(savedText());
+  };
+  const save = (asked = true): Promise<void> => {
+    if (!live) window.clearTimeout(timer);
     window.clearTimeout(retry);
     saving = saving.catch(() => {}).then(async () => {
-      if (state.deleted || version === savedVersion) return;
+      if (group) return saveShared(asked);
+      if (state.deleted || state.moving || version === savedVersion) return;
       if (conflict) throw new Error(CHANGED_ELSEWHERE);
       try {
         await checkElsewhere();
@@ -315,10 +454,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       const target = version;
       const now = new Date().toISOString();
       const next = record(now);
-      if (new TextEncoder().encode(JSON.stringify(next)).length > RECORD_BYTE_BUDGET) {
-        setStatus('This form is too large to save. Remove some questions or options.');
-        return;
-      }
+      if (tooLarge(next)) return;
       setStatus('Saving…');
       try {
         written.add(now);
@@ -331,8 +467,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         if (state.published) await store.formSpaces().putQuestions(rkey, questionsRecord(state, now));
         savedVersion = Math.max(savedVersion, target);
         failures = 0;
-        try { localStorage.removeItem(backupKey); } catch { /* best effort */ }
-        setStatus(version === savedVersion ? (state.published ? 'Saved · Live' : 'Saved') : 'Unsaved changes');
+        dropBackup();
+        setStatus(version === savedVersion ? savedText() : 'Unsaved changes');
       } catch (error) {
         failed(error);
         throw error;
@@ -347,18 +483,45 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     retry = window.setTimeout(saveQuietly, [5_000, 20_000, 60_000][Math.min(failures, 2)]);
     failures += 1;
   }
-  window.addEventListener('online', () => { if (version !== savedVersion) saveQuietly(); });
+  window.addEventListener('online', () => { if (!live && version !== savedVersion) saveQuietly(); });
+  // Something that writes to the form itself, with this page's saves waiting.
+  const hold: Hold = (work) => {
+    saving = saving.catch(() => {}).then(async () => {
+      if (unsaved()) await saveShared(true).catch(() => { /* the others have it, or the backup does */ });
+      return work();
+    });
+    return saving;
+  };
+  group?.saveWith(async () => {
+    if (state.deleted || live?.ended) return;
+    // Someone else saves, or takes over saving, so the others having it is enough.
+    if (live && !(live.leading && live.unsaved)) { await live.settle(); return; }
+    if (unsaved()) await save();
+  });
 
   let leaving = false;
+  const SOMEONE_CHANGED = 'Someone else changed this form while you were away.';
   function showConflict(deleted: boolean) {
     const box = $('[data-form-conflict]');
     box.hidden = false;
+    if (group) {
+      box.querySelector('[data-conflict-text]')!.textContent = `${SOMEONE_CHANGED} Your latest changes haven’t been saved.`;
+      box.querySelector('[data-conflict-keep]')!.textContent = 'Save mine as a copy';
+      return;
+    }
     box.querySelector('[data-conflict-text]')!.textContent = deleted
       ? 'This form was deleted somewhere else. Your changes here haven’t been saved.'
       : `${CHANGED_ELSEWHERE} Your changes here haven’t been saved.`;
     box.querySelector<HTMLElement>('[data-conflict-keep]')!.hidden = deleted;
   }
   window.addEventListener('beforeunload', (event) => {
+    if (live) {
+      // What the others have is kept, and saved by one of them.
+      if (live.ended || leaving || state.deleted || !unsaved() || (!live.unsent && !(live.leading && live.alone))) return;
+      saveQuietly();
+      event.preventDefault();
+      return;
+    }
     if (version !== savedVersion && !state.deleted && !leaving) { saveQuietly(); event.preventDefault(); }
   });
 
@@ -367,16 +530,32 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const saveAll = async () => {
     await uploading;
     await save();
-    if (version !== savedVersion) await save();
-    if (version !== savedVersion) throw new Error(statusEl.textContent || 'The form could not be saved.');
+    if (unsaved()) await save();
+    if (unsaved()) throw new Error(statusEl.textContent || 'The form could not be saved.');
   };
 
   $('[data-conflict-load]').addEventListener('click', () => {
     leaving = true;
-    try { localStorage.removeItem(backupKey); } catch { /* best effort */ }
+    dropBackup();
     window.location.reload();
   });
+  // One of your own, that nobody else has and that hasn't been sent.
+  const saveCopy = async (value: Record<string, unknown>) => {
+    const now = new Date().toISOString();
+    const title = typeof value.title === 'string' && value.title.trim() ? value.title : 'Untitled form';
+    const key = await group!.saveMine(copyOfForm(value, now, `Copy of ${title}`));
+    return formPath(key);
+  };
+  const openCopy = async (value: Record<string, unknown>) => {
+    setStatus('Making a copy…');
+    try {
+      const path = await saveCopy(value);
+      leaving = true;
+      window.location.assign(path);
+    } catch (error) { setStatus(`Could not make a copy: ${errorMessage(error)}`); }
+  };
   $('[data-conflict-keep]').addEventListener('click', () => {
+    if (group) { dropBackup(); void openCopy(record(new Date().toISOString())); return; }
     void store.getForm(rkey).then((remote) => {
       if (!remote) { showConflict(true); return; }
       base = remote;
@@ -388,6 +567,118 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       saveQuietly();
     }, (error) => setStatus(`Not saved: ${errorMessage(error)}`));
   });
+
+  // --- Together: what's changed here goes out, what others change comes in ---
+  let closing = false;
+  const shut = () => closing || Boolean(live?.ended);
+  let pointers: Pointers | undefined;
+  // The form as it was last on screen for everyone's sake. While something here
+  // can't be interrupted ("busy": text being composed, a block being dragged,
+  // a picture on its way), what others do waits, and is put in after.
+  let seen: Tree | undefined;
+  let behind = false;
+  const busy = new Set<'compose' | 'drag' | 'files'>();
+  // Pictures the others can already see.
+  const files = new Set<string>();
+  const sendChanges = () => {
+    if (!side || busy.size || !loaded) return;
+    const fresh = [...blobsOf(contentsNow())].filter(([cid]) => !files.has(cid));
+    if (fresh.length) {
+      busy.add('files');
+      void track(Promise.all(fresh.map(([cid, blob]) => together!.uploads.add(blob).catch(() => { /* they see it once it's saved */ }).then(() => files.add(cid)))).then(() => rest('files')));
+      return;
+    }
+    if (behind) {
+      behind = false;
+      side.edit(contentsOf(merge(seen!, treeOf(contentsNow()), side.form)));
+      takeIn();
+    } else side.edit(contentsNow());
+    seen = side.form;
+    live!.changed();
+  };
+  const rest = (what: 'compose' | 'drag' | 'files') => { if (busy.delete(what) && !busy.size) sendChanges(); };
+  if (side) {
+    let composing = false;
+    root.addEventListener('compositionstart', () => { composing = true; busy.add('compose'); });
+    // Its last word is typed around now, and another one may begin at once.
+    root.addEventListener('compositionend', () => { composing = false; window.setTimeout(() => { if (!composing) rest('compose'); }, 0); });
+  }
+
+  const alike = (a: unknown, b: unknown) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+  // The same item goes on being that item, as its card and its fields hold on
+  // to it, and to its list of options.
+  const takeItem = (item: FormItem, next: FormItem) => {
+    if (blobCid(item.image) !== blobCid(next.image)) localImages.delete(item.id);
+    const [mine, theirs] = [item, next] as unknown as Array<Record<string, unknown>>;
+    for (const key of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
+      if (alike(mine[key], theirs[key])) continue;
+      if (theirs[key] === undefined) delete mine[key];
+      else if (Array.isArray(mine[key]) && Array.isArray(theirs[key])) mine[key].splice(0, Infinity, ...theirs[key]);
+      else mine[key] = theirs[key];
+    }
+    return item;
+  };
+  // What's typed in a card that stays.
+  const fillCard = (li: HTMLElement, item: FormItem) => {
+    setText(li.querySelector<HTMLInputElement>('[data-field="title"]')!, item.title);
+    const description = li.querySelector<HTMLTextAreaElement>('[data-field="description"]');
+    if (description && description.value !== (item.description ?? '')) { setText(description, item.description ?? ''); autosize(description); }
+    const alt = li.querySelector<HTMLInputElement>('[data-alt]');
+    if (alt) setText(alt, item.alt ?? '');
+    li.querySelectorAll<HTMLInputElement>('.form-edit-option__input').forEach((input, i) => setText(input, item.options?.[i] ?? ''));
+  };
+  // What you're looking at stays where it is while things change above it.
+  const holdStill = (work: () => void) => {
+    const top = page.querySelector('.doc-bar')!.getBoundingClientRect().bottom;
+    const card = document.activeElement?.closest<HTMLElement>('[data-item], [data-ending]');
+    const inView = (box: DOMRect) => box.bottom > top && box.top < window.innerHeight;
+    const still = [...(card ? [card] : []), ...root.querySelectorAll<HTMLElement>('[data-item], [data-ending]')].find((element) => element.offsetParent && inView(element.getBoundingClientRect()));
+    const [attribute, before] = still ? [still.dataset.item ? `[data-item="${still.dataset.item}"]` : `[data-ending="${still.dataset.ending}"]`, still.getBoundingClientRect().top] : ['', 0];
+    work();
+    const after = attribute ? root.querySelector<HTMLElement>(attribute) : undefined;
+    if (after?.offsetParent) window.scrollBy({ top: after.getBoundingClientRect().top - before, behavior: 'instant' });
+  };
+  // Puts the form on screen in step with this one, around whoever is typing.
+  const takeOn = (next: LiveContents) => {
+    const near = state.items[focusIndex]?.id;
+    const had = new Map(state.items.map((item) => [item.id, item]));
+    const changed = new Set<string>();
+    if (state.brandKit !== next.brandKit) changed.add('look');
+    Object.assign(state, {
+      title: next.title, description: next.description, brandKit: next.brandKit, published: next.published === true,
+      items: next.items.map((item) => (had.has(item.id) ? takeItem(had.get(item.id)!, item) : item)),
+    });
+    focusIndex = near ? state.items.findIndex((item) => item.id === near) : -1;
+    const [mine, theirs] = [state.settings, next.settings] as unknown as Array<Record<string, unknown>>;
+    for (const key of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
+      if (alike(mine[key], theirs[key])) continue;
+      changed.add(key);
+      if (theirs[key] === undefined) delete mine[key]; else mine[key] = theirs[key];
+    }
+    holdStill(() => keepFocus(root, () => {
+      setText(titleInput, state.title);
+      setText(headingInput, state.title);
+      if (descriptionInput.value !== state.description) { setText(descriptionInput, state.description); autosize(descriptionInput); }
+      for (const item of state.items) { const card = cards.get(item.id); if (card?.drawn === shapeOf(item)) fillCard(card.li, item); }
+      renderItems();
+      if (changed.has('endings') || changed.has('scores')) endings?.render();
+      if (changed.has('scores')) renderScoreItems();
+      if (!logicPanel.hidden) logicMade?.refresh();
+      renderSettings();
+      if (changed.has('look')) { renderLook(); void design?.then((panel) => panel.sync(true), () => {}); }
+    }));
+    showPageTitle();
+    renderVisibility();
+    results?.refreshHeader();
+    updateSoon();
+    pointers?.place();
+  };
+
+  // What everyone has, with pictures that are there for all of them.
+  const takeIn = () => {
+    for (const cid of blobsOf(side!.contents).keys()) files.add(cid);
+    takeOn(side!.contents);
+  };
 
   // --- Title, description ---
   const showPageTitle = () => { document.title = `${state.title.trim() || (isTemplate ? 'Untitled template' : 'Untitled form')} — AT Forms`; };
@@ -408,14 +699,15 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const optionIcon = (type: ItemType) => (type === 'checkboxes' ? 'fa-regular fa-square' : type === 'dropdown' ? 'fa-solid fa-list-ol' : 'fa-regular fa-circle');
   const typeOptions = QUESTION_TYPES.map((q) => `<option value="${q.type}">${esc(q.label)}</option>`).join('');
 
-  const itemCard = (item: FormItem, index: number): HTMLLIElement => {
+  const itemCard = (item: FormItem): HTMLLIElement => {
     const li = document.createElement('li');
     li.className = `form-card form-card--editing form-item form-item--${item.type}`;
     li.dataset.item = item.id;
     const question = isQuestion(item);
     const placeholder = question ? 'Question' : item.type === 'section' ? 'Page title' : item.type === 'score' ? 'Label, such as Total so far' : item.type === 'image' ? 'Image title (optional)' : 'Title';
     li.innerHTML = `
-      ${item.type === 'section' ? `<div class="form-item__section-label">Page ${logicPages(state.items).find((page) => page.id === item.id)?.number}</div>` : ''}
+      <button type="button" class="form-item__drag" data-drag title="Drag to move" aria-hidden="true" tabindex="-1"><i class="fa-solid fa-grip" aria-hidden="true"></i></button>
+      ${item.type === 'section' ? '<div class="form-item__section-label" data-page-number></div>' : ''}
       <div class="form-item__row">
         <input class="form-item__title" data-field="title" type="text" placeholder="${placeholder}" aria-label="${placeholder}">
         ${question
@@ -426,8 +718,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       <div class="form-item__body" data-body></div>
       <ul class="form-item__rules" data-item-rules hidden></ul>
       <div class="form-item__foot">
-        <button type="button" class="form-icon-button" data-move="-1" title="Move up" aria-label="Move up"${index === 0 ? ' disabled' : ''}><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
-        <button type="button" class="form-icon-button" data-move="1" title="Move down" aria-label="Move down"${index === state.items.length - 1 ? ' disabled' : ''}><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+        <button type="button" class="form-icon-button" data-move="-1" title="Move up" aria-label="Move up"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+        <button type="button" class="form-icon-button" data-move="1" title="Move down" aria-label="Move down"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
         <span class="form-item__spacer"></span>
         ${question ? '<button type="button" class="form-item__logic" data-item-logic hidden><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Logic</button>' : ''}
         <button type="button" class="form-icon-button" data-duplicate title="Duplicate" aria-label="Duplicate"><i class="fa-regular fa-copy" aria-hidden="true"></i></button>
@@ -456,17 +748,14 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       required.addEventListener('change', () => { item.required = required.checked || undefined; markDirty(); });
     }
     li.querySelectorAll<HTMLButtonElement>('[data-move]').forEach((button) => button.addEventListener('click', () => {
-      const to = index + Number(button.dataset.move);
-      if (to < 0 || to >= state.items.length) return;
-      [state.items[index], state.items[to]] = [state.items[to], state.items[index]];
-      renderItems(`[data-item="${item.id}"] [data-move="${button.dataset.move}"]`);
-      markDirty();
+      const at = state.items.indexOf(item);
+      if (moveItem(item, at + Number(button.dataset.move))) list.querySelector<HTMLElement>(`[data-item="${item.id}"] [data-move="${button.dataset.move}"]`)?.focus();
     }));
     li.querySelector('[data-duplicate]')!.addEventListener('click', () => {
       if (state.items.length >= MAX_ITEMS) return;
       const copy: FormItem = JSON.parse(JSON.stringify(item));
       copy.id = newItemId();
-      state.items.splice(index + 1, 0, copy);
+      state.items.splice(state.items.indexOf(item) + 1, 0, copy);
       renderItems(`[data-item="${copy.id}"] [data-field="title"]`);
       markDirty();
     });
@@ -476,11 +765,22 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     return li;
   };
 
+  const moveItem = (item: FormItem, to: number): boolean => {
+    const at = state.items.indexOf(item);
+    if (at < 0 || to < 0 || to >= state.items.length || to === at) return false;
+    state.items.splice(at, 1);
+    state.items.splice(to, 0, item);
+    renderItems();
+    markDirty();
+    return true;
+  };
+
   // On a form people can already answer, deleting a question takes its answers
   // out of Responses, so it's asked about first. Undo puts the same item back,
   // with its id, which is what answers and rules go by.
   const removeItem = async (item: FormItem) => {
     if (state.published && isQuestion(item) && !await confirmDialog('The form is live: people will stop seeing this question, and the answers to it will no longer show in Responses.', { title: 'Delete this question?', confirmLabel: 'Delete', danger: true })) return;
+    // Someone else may have deleted it while this asked.
     const at = state.items.indexOf(item);
     if (at < 0) return;
     state.items.splice(at, 1);
@@ -530,6 +830,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       options.forEach((option, i) => {
         const row = document.createElement('li');
         row.className = 'form-edit-option';
+        if (item.optionIds?.[i]) row.dataset.option = item.optionIds[i];
         row.innerHTML = `${item.type === 'dropdown' ? `<span class="form-edit-option__number">${i + 1}.</span>` : `<i class="${optionIcon(item.type)}" aria-hidden="true"></i>`}
           <input type="text" class="form-edit-option__input" aria-label="Option ${i + 1}">
           <button type="button" class="form-icon-button" title="Remove option" aria-label="Remove option ${i + 1}"${options.length === 1 ? ' disabled' : ''}><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
@@ -660,6 +961,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     if (!file.type.startsWith('image/')) { setStatus('Choose an image file.'); return; }
     setStatus('Uploading image…');
     void track(store.uploadBlob(file).then((blob) => {
+      // Deleted while it uploaded: nothing to put it on.
+      if (!state.items.includes(item)) return;
       item.image = blob;
       localImages.set(item.id, URL.createObjectURL(file));
       renderItems();
@@ -667,22 +970,64 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     }, (error) => setStatus(`Image not uploaded: ${errorMessage(error)}`)));
   });
 
+  // Each item's card, and what it was drawn for. A card stays while that's the
+  // same, so one that's being typed in isn't lost when another changes.
+  const cards = new Map<string, { li: HTMLLIElement; item: FormItem; drawn: string }>();
+  // Everything about an item that a card is built around: not what's typed.
+  const shapeOf = ({ title: _title, description: _description, alt: _alt, options, ...item }: FormItem) =>
+    JSON.stringify([item, options?.length, localImages.get(item.id)]);
+  const empty = document.createElement('li');
+  empty.className = 'form-items__empty';
+  empty.textContent = 'This form has no questions yet. Add one below.';
+
   const renderItems = (focus?: string, select = false) => {
-    list.replaceChildren(...state.items.map(itemCard));
+    // Given out now, so a card isn't drawn again when it's sent.
+    if (side) for (const item of state.items) if (item.options) optionIdsOf(item);
+    const wanted = state.items.map((item) => {
+      const card = cards.get(item.id);
+      const drawn = shapeOf(item);
+      if (card?.item === item && card.drawn === drawn) return card.li;
+      const li = itemCard(item);
+      // Building it can fill in what was left out of the item.
+      cards.set(item.id, { li, item, drawn: shapeOf(item) });
+      return li;
+    });
+    for (const id of cards.keys()) if (!state.items.some((item) => item.id === id)) cards.delete(id);
+    placeCards(wanted.length ? wanted : [empty]);
     pageEnds();
     itemsChanged(false);
-    if (!state.items.length) {
-      const empty = document.createElement('li');
-      empty.className = 'form-items__empty';
-      empty.textContent = 'This form has no questions yet. Add one below.';
-      list.append(empty);
-    }
     if (focus) {
       const el = root.querySelector<HTMLInputElement>(focus);
       el?.focus();
       if (select) el?.select();
     }
   };
+
+  // Puts the cards in order. The one with the cursor in it stays where it is and
+  // the others move around it: taken out of the page, it would lose the cursor.
+  const placeCards = (wanted: HTMLElement[]) => {
+    list.querySelectorAll('.form-page-end').forEach((end) => end.remove());
+    for (const child of [...list.children]) if (!wanted.includes(child as HTMLElement)) child.remove();
+    const still = wanted.find((li) => li.contains(document.activeElement)) ?? wanted[0];
+    const at = wanted.indexOf(still);
+    if (still.parentElement !== list) list.append(still);
+    let before: Element = still;
+    for (const li of wanted.slice(0, at).reverse()) { if (before.previousElementSibling !== li) before.before(li); before = li; }
+    let after: Element = still;
+    for (const li of wanted.slice(at + 1)) { if (after.nextElementSibling !== li) after.after(li); after = li; }
+    const numbers = new Map(logicPages(state.items).map((page) => [page.id, page.number]));
+    wanted.forEach((li, index) => {
+      const number = li.querySelector('[data-page-number]');
+      if (number) number.textContent = `Page ${numbers.get(li.dataset.item!)}`;
+      for (const button of li.querySelectorAll<HTMLButtonElement>('[data-move]')) button.disabled = button.dataset.move === '-1' ? index === 0 : index === wanted.length - 1;
+    });
+  };
+  mountDrag({
+    list, scroller: document.scrollingElement as HTMLElement,
+    label: (id) => { const item = state.items.find((entry) => entry.id === id); return item ? itemName(item) : ''; },
+    drop: (id, to) => { const item = state.items.find((entry) => entry.id === id); if (item) moveItem(item, to); },
+    dragging: (id) => { pointers?.dragging(id); if (id) busy.add('drag'); else rest('drag'); },
+  });
 
   const addItem = (type: ItemType) => {
     if (state.items.length >= MAX_ITEMS) { setStatus(`A form can have up to ${MAX_ITEMS} items.`); return; }
@@ -707,6 +1052,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const logicPanel = $('[data-form-logic-panel]');
   const logicButton = $<HTMLButtonElement>('[data-form-logic]');
   let logic: Promise<LogicPanel> | undefined;
+  let logicMade: LogicPanel | undefined;
   let endings: EndingsEditor | undefined;
 
   const problemNote = (message: string) => `<p class="logic-problem"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <span>${esc(message)}</span></p>`;
@@ -796,7 +1142,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     logicFrame = requestAnimationFrame(() => {
       logicFrame = 0;
       logicChanged();
-      if (!logicPanel.hidden) void logic?.then((panel) => panel.refresh(), () => {});
+      if (!logicPanel.hidden) keepFocus(logicPanel, () => logicMade?.refresh());
     });
   };
 
@@ -826,7 +1172,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         newEnding: () => endings?.add(),
         onClose: closeLogic,
       }));
-      const panel = await logic;
+      const panel = logicMade = await logic;
       panel.refresh();
       if (then) then(panel); else logicPanel.querySelector<HTMLElement>('[data-logic-close]')?.focus({ preventScroll: true });
     } catch (error) {
@@ -848,10 +1194,10 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   };
   const uploadForDesign = async (file: File) => {
     const blob = await pictures.upload(file, setStatus);
-    if (blob) setStatus(version !== savedVersion ? 'Unsaved changes' : state.published ? 'Saved · Live' : 'Saved');
+    if (blob) setStatus(unsaved() ? 'Unsaved changes' : savedText());
     return blob;
   };
-  let design: Promise<{ sync: () => void; loadKits: () => Promise<void> }> | undefined;
+  let design: Promise<{ sync: (theirs?: boolean) => void; loadKits: () => Promise<void> }> | undefined;
   const closeDesign = (focus = true) => {
     if (designPanel.hidden) return;
     designPanel.hidden = true;
@@ -870,8 +1216,9 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         onChange: (look: FormLook | undefined, kit: string | undefined) => { state.settings.look = look; state.brandKit = kit; renderLook(); markDirty(); },
         kits: {
           current: () => state.brandKit,
-          list: async () => (await store.listBrandKits()).map(({ rkey: key, value }) => kitFrom(key, value)),
-          create: async () => (await import('./kitEditor.ts')).openKitEditor({ store, look: state.settings.look, name: state.settings.look?.brand?.name }),
+          // In a group, its own too.
+          list: async () => [...await personal.listBrandKits(), ...(group && !shared ? await store.listBrandKits() : [])].map(({ rkey: key, value }) => kitFrom(key, value)),
+          create: async () => (await import('./kitEditor.ts')).openKitEditor({ store: personal, look: state.settings.look, name: state.settings.look?.brand?.name }),
         },
         upload: (file) => track(uploadForDesign(file)),
         imageUrl: blobUrl,
@@ -888,7 +1235,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     }
   };
   // Kits are managed in Settings, often in another tab.
-  if (!isTemplate) {
+  if (!isTemplate && !group) {
     onKitUpdate(store.did, rkey, (kit) => {
       if (!loaded) return;
       // Already saved by the other tab.
@@ -924,7 +1271,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const closedField = $('[data-closed-message-field]');
   const renderSettings = () => {
     root.querySelectorAll<HTMLInputElement>('[data-setting]').forEach((box) => { box.checked = Boolean(state.settings[box.dataset.setting as 'accepting']); });
-    root.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('[data-setting-text]').forEach((area) => { area.value = String(state.settings[area.dataset.settingText as 'confirmation'] ?? ''); });
+    root.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('[data-setting-text]').forEach((area) => setText(area, String(state.settings[area.dataset.settingText as 'confirmation'] ?? '')));
     closedField.hidden = state.settings.accepting && !state.settings.closesAt;
     $('[data-hide-scores]').hidden = !state.settings.scores || !(featureOn('hiddenScores') || state.settings.hideScores);
     $('[data-email-copy]').hidden = !(featureOn('responseCopy') || state.settings.emailCopy !== undefined);
@@ -938,6 +1285,12 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   };
   // When it was switched off is what responses are checked against.
   const noteClosing = (accepting: boolean) => {
+    if (form) {
+      // Its maker closes it for everyone at once. From anyone else it's a change
+      // like any other, and the time is noted once it goes live (shared.ts).
+      if (form.mine && form.live) void form.setAccepting(accepting).then(shareChanged, (error) => { state.settings.accepting = !accepting; renderSettings(); results?.refreshHeader(); markDirty(); setStatus(`Not ${accepting ? 'opened' : 'closed'}: ${errorMessage(error)}`); });
+      return;
+    }
     if (accepting) {
       if ((state.settings.closedAt || hasClosed(state.settings)) && hidesScores(state.settings)) toast('People may already have seen their scores.');
       delete state.settings.closedAt;
@@ -981,12 +1334,46 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
 
   // --- Tabs ---
   let results: ResultsHandle | undefined;
+  const showNoAnswers = () => {
+    const panel = $('[data-form-panel="responses"]');
+    panel.innerHTML = '<div class="form-card form-empty" data-no-answers><i class="fa-solid fa-lock form-empty__icon" aria-hidden="true"></i><h3></h3><p></p></div>';
+    panel.querySelector('h3')!.textContent = `Only ${makerName} and the people they choose can read the answers`;
+    panel.querySelector('p')!.textContent = 'If they\'ve made you a reviewer, sign out and in again: reading answers needs a permission that sign-ins from before didn\'t ask for.';
+  };
+  let shownTab: Tab = 'questions';
   const showTab = (next: Tab) => {
+    shownTab = next;
+    pointers?.place();
+    live?.moved();
     root.querySelectorAll<HTMLElement>('[data-form-tab]').forEach((button) => button.setAttribute('aria-selected', String(button.dataset.formTab === next)));
     root.querySelectorAll<HTMLElement>('[data-form-panel]').forEach((panel) => { panel.hidden = panel.dataset.formPanel !== next; });
     if (next !== 'questions') { closeDesign(false); closeLogic(false); }
     if (next === 'responses') {
-      if (!results) {
+      if (form && !form.canRead) { showNoAnswers(); return; }
+      if (!results && form) {
+        results = mountResults($('[data-form-panel="responses"]'), {
+          store: personal, rkey,
+          reviewing: form.mine ? undefined : { maker: form.maker, name: makerName },
+          state: () => {
+            const answered = form.answered();
+            // What's live can't be read just now: as the form is here, then.
+            return { items: form.live ? itemsFrom(answered.items) : state.items, published: Boolean(form.live) || form.sent, hidden: form.hidden, sheet: form.sheet, settings: settingsFrom(answered.settings), title: String(answered.title ?? state.title), folder: state.folder };
+          },
+          record: () => ({ ...form.answered(), ...(state.folder ? { folder: state.folder } : {}) }),
+          setHidden: (hidden) => { form.setHidden(hidden).catch((error) => setStatus(`Not saved: ${errorMessage(error)}`)); },
+          setSheet: (sheet) => { form.setSheet(sheet).catch((error) => setStatus(`Not saved: ${errorMessage(error)}`)); },
+          setAccepting: (accepting) => {
+            state.settings.accepting = accepting;
+            if (accepting && hasClosed(state.settings)) delete state.settings.closesAt;
+            noteClosing(accepting);
+            renderSettings();
+            markDirty();
+          },
+          onCount: showCount,
+          onSend: () => openSend(),
+          flush: () => form.settled(),
+        });
+      } else if (!results) {
         results = mountResults($('[data-form-panel="responses"]'), {
           store, rkey,
           state: () => ({ items: state.items, published: state.published, hidden: state.hiddenResponses, sheet: state.sheet, settings: state.settings, title: state.title, folder: state.folder }),
@@ -1003,7 +1390,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
           },
           onCount: showCount,
           onSend: () => openSend(),
-          flush: save,
+          flush: () => save(),
         });
       } else results.reload();
     }
@@ -1016,6 +1403,17 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const folders = new Map<string, Folder>();
   const tags = new Map<string, Tag>();
   const folderButton = $<HTMLButtonElement>('[data-form-folder]');
+  // Where you keep a shared one is only yours: the form is the same for everyone.
+  let filing: Promise<unknown> = Promise.resolve();
+  const organized = () => {
+    renderOrganize();
+    if (!shared) { markDirty(); return; }
+    const { folder, tags: chosen } = state;
+    filing = filing.then(async () => {
+      const entry = await shared.entry;
+      if (entry) await fileRef(personal, entry.rkey, { folder, tags: chosen });
+    }).catch((error) => setStatus(`Could not save its folder and tags: ${errorMessage(error)}`));
+  };
   const renderOrganize = () => {
     const folder = state.folder ? folders.get(state.folder) : undefined;
     const name = $('[data-form-folder-name]');
@@ -1025,14 +1423,14 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     const box = $('[data-form-tags]');
     box.replaceChildren(...state.tags.flatMap((key) => {
       const tag = tags.get(key);
-      return tag ? [tagChip(tag, { onRemove: () => { state.tags = state.tags.filter((t) => t !== key); renderOrganize(); markDirty(); } })] : [];
+      return tag ? [tagChip(tag, { onRemove: () => { state.tags = state.tags.filter((t) => t !== key); organized(); } })] : [];
     }));
   };
   folderButton.addEventListener('click', () => {
     showFolderPicker(folderButton, {
       folders, current: state.folder,
-      onPick: (folder) => { state.folder = folder; renderOrganize(); markDirty(); },
-      onCreate: async (name) => { const folder = await createFolder(store, name); folders.set(folder.rkey, folder); return folder; },
+      onPick: (folder) => { state.folder = folder; organized(); },
+      onCreate: async (name) => { const folder = await createFolder(personal, name); folders.set(folder.rkey, folder); return folder; },
       onError: (error) => setStatus(errorMessage(error)),
     });
   });
@@ -1041,8 +1439,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     showTagPicker(tagButton, {
       tags: () => [...tags.values()],
       selected: () => new Set(state.tags),
-      onToggle: (key, on) => { state.tags = on ? [...state.tags.filter((t) => t !== key), key] : state.tags.filter((t) => t !== key); renderOrganize(); markDirty(); },
-      onCreate: async (name) => { const tag = await createTag(store, name, nextTagColor([...tags.values()])); tags.set(tag.rkey, tag); return tag; },
+      onToggle: (key, on) => { state.tags = on ? [...state.tags.filter((t) => t !== key), key] : state.tags.filter((t) => t !== key); organized(); },
+      onCreate: async (name) => { const tag = await createTag(personal, name, nextTagColor([...tags.values()])); tags.set(tag.rkey, tag); return tag; },
       onError: (error) => setStatus(errorMessage(error)),
     });
   });
@@ -1051,8 +1449,21 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   // A form is private until it is sent: then anyone with the link can see its
   // questions (never the answers).
   const visibility = $('[data-form-visibility]');
+  let makerName = 'whoever made it';
+  const whoReads = () => {
+    if (form && !form.mine) return `Only ${makerName} and the people they choose`;
+    const others = form?.reviewers.length ?? 0;
+    return !others ? 'Only you' : `You and ${others === 1 ? 'your reviewer' : `your ${others} reviewers`}`;
+  };
   const renderVisibility = () => {
     if (isTemplate) return;
+    root.querySelectorAll('[data-who-reads]').forEach((element) => { element.textContent = whoReads(); });
+    if (group) {
+      visibility.innerHTML = `<i class="fa-solid ${shared ? 'fa-user-group' : 'fa-users'}" aria-hidden="true"></i> ${shared ? 'Shared with people' : 'In a group'}${state.published ? ' · Live' : ''}`;
+      visibility.title = state.published ? `Anyone with the link can see the questions and answer. ${whoReads()} can read the answers.`
+        : `Only ${shared ? 'the people it\'s shared with' : 'people in the group'} can open this form. It hasn't been sent yet.`;
+      return;
+    }
     visibility.innerHTML = state.published
       ? '<i class="fa-solid fa-earth-americas" aria-hidden="true"></i> Shared via link'
       : '<i class="fa-solid fa-lock" aria-hidden="true"></i> Private';
@@ -1062,6 +1473,102 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     visibility.classList.toggle('is-shared', state.published);
   };
   renderVisibility();
+
+  // --- Shared: people, and what the people answering have ---
+  const shareChanged = () => { renderVisibility(); renderUpdate(); results?.refreshHeader(); };
+  let updateTimer: number | undefined;
+  function updateSoon() {
+    if (!form || updateTimer) return;
+    updateTimer = window.setTimeout(() => { updateTimer = undefined; renderUpdate(); }, 400);
+  }
+  const updateButton = $<HTMLButtonElement>('[data-update-now]');
+  const renderUpdate = () => {
+    const box = $('[data-form-update]');
+    const waiting = form?.live && !shut() ? form.waiting(contentsNow()) : [];
+    if (box.hidden !== !waiting.length) holdStill(() => { box.hidden = !waiting.length; });
+    if (!waiting.length) return;
+    const listed = new Intl.ListFormat('en').format(waiting.map((text) => text[0].toLowerCase() + text.slice(1)));
+    box.querySelector('[data-update-text]')!.textContent = `Not live yet: ${listed}.${form!.mine ? '' : ` Only ${makerName} can put this live.`}`;
+    updateButton.hidden = !form!.mine;
+  };
+  // The form as everyone has it, saved, with every picture on your own account:
+  // that's where the people answering get it from.
+  const readyToSend = async () => {
+    await saveAll();
+    const ready = side ? side.contents : contentsNow();
+    await (store as GroupStore).keepFiles({ items: storedItems(ready.items), settings: ready.settings });
+    return ready;
+  };
+  updateButton.addEventListener('click', async () => {
+    const gone = form!.waiting(contentsNow()).find((text) => / deleted$/.test(text) && text.includes('question'));
+    if (gone && !await confirmDialog(`${gone}: people will stop seeing ${gone.startsWith('1 ') ? 'it' : 'them'}, and the answers to ${gone.startsWith('1 ') ? 'it' : 'them'} will no longer show in Responses.`, { title: 'Update the live form?', confirmLabel: 'Update' })) return;
+    updateButton.disabled = true;
+    updateButton.textContent = 'Updating…';
+    try {
+      await form!.update(await readyToSend());
+      toast('The live form is up to date.');
+      if (results && shownTab === 'responses') results.reload();
+    } catch (error) { setStatus(`The live form wasn't updated: ${errorMessage(error)}`); } finally {
+      updateButton.disabled = false;
+      updateButton.textContent = 'Update the live form';
+      shareChanged();
+    }
+  });
+
+  // Adding the first person moves the form (groups/shareDocument.ts), so
+  // everything is saved first and nothing here writes to it from then on.
+  const shareWith = async (did: string, role: Access, say: (text: string) => void): Promise<never> => {
+    try {
+      if (!state.exists) version += 1;
+      await saveAll();
+      state.moving = true;
+      await saving.catch(() => {});
+      const path = await shareDocument(store, rkey, { did, role }, say, 'form');
+      leaving = true;
+      dropBackup();
+      window.location.assign(path);
+      return await new Promise<never>(() => {});
+    } catch (error) {
+      state.moving = false;
+      throw error;
+    }
+  };
+  const peopleButton = $<HTMLButtonElement>('[data-form-people]');
+  const peopleLabel = !group ? 'Share with people' : shared ? 'People with access' : 'Who can read the answers';
+  peopleButton.hidden = isTemplate || (group ? !(shared ? shared.mine : form!.mine) : !maySharePeople());
+  peopleButton.title = peopleLabel;
+  peopleButton.setAttribute('aria-label', peopleLabel);
+  const openPeople = () => {
+    const name = state.title.trim() || 'Untitled form';
+    const sent = () => state.published;
+    if (form && !shared) peopleDialog(name, groupReviewers(form, group!.people!), true, reviewerSharing(sent), { heading: peopleLabel, closed: shareChanged });
+    else peopleDialog(name, shared?.people(hold) ?? { members: async () => [], add: shareWith, setRole: async () => {}, remove: async () => {} }, maySharePeople(), formSharing(sent), { closed: shareChanged });
+  };
+  peopleButton.addEventListener('click', openPeople);
+
+  const deleteShared = async () => {
+    const answers = state.published ? ' Its link stops working, and you can no longer see the answers here.' : '';
+    if (!await confirmDialog(`This deletes the form for everyone ${shared ? 'it\'s shared with' : 'in the group'}.${answers} This cannot be undone.`, { title: 'Delete this form?', confirmLabel: 'Delete', danger: true })) return;
+    state.deleted = true;
+    window.clearTimeout(timer);
+    window.clearTimeout(retry);
+    setStatus('Deleting…');
+    try {
+      await saving.catch(() => {});
+      if (shared) { live?.leave(); await shared.remove(); } else {
+        // What's left of it in your own space goes last, so this can be tried again.
+        await form!.erase();
+        if (state.exists || live) await store.deleteForm(rkey);
+        live?.deleted();
+        await personal.removeOwnForm(rkey);
+      }
+      dropBackup();
+      window.location.assign(group!.back);
+    } catch (error) {
+      await alertDialog(errorMessage(error), { title: 'The form couldn\'t be deleted' });
+      window.location.reload();
+    }
+  };
 
   // --- Templates ---
   // Saves this form, then a private template with its questions and settings.
@@ -1154,20 +1661,23 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const MENUS: Menu[] = [
     { id: 'file', label: 'File', items: [
       { id: 'send', label: 'Send…', icon: 'fa-solid fa-paper-plane' },
+      ...(peopleButton.hidden ? [] : [{ id: 'people', label: `${peopleLabel}…`, icon: 'fa-solid fa-user-plus' }]),
       { id: 'preview', label: 'Preview', icon: 'fa-solid fa-eye' },
       'separator',
       { id: 'moveToFolder', label: 'Move to folder…', icon: 'fa-solid fa-folder-tree' },
       { id: 'tags', label: 'Tags…', icon: 'fa-solid fa-tag' },
       'separator',
       { id: 'spellcheck', label: 'Spelling and grammar check', icon: 'fa-solid fa-spell-check' },
+      ...(live ? [{ id: 'pointer', label: 'Show my mouse to others', icon: 'fa-solid fa-arrow-pointer' }] : []),
       'separator',
       { id: 'save', label: 'Save now', shortcut: 'Mod+S', icon: 'fa-solid fa-floppy-disk' },
       { id: 'saveAsTemplate', label: 'Save as template…', icon: 'fa-solid fa-shapes' },
-      ...(isTemplate ? ['separator' as const, { id: 'delete', label: 'Delete', icon: 'fa-solid fa-trash' }] : []),
+      ...(group ? [{ id: 'makeCopy', label: 'Make a copy of your own', icon: 'fa-solid fa-copy' }] : []),
+      ...(isTemplate || form?.mine ? ['separator' as const, { id: 'delete', label: isTemplate ? 'Delete' : 'Delete form', icon: 'fa-solid fa-trash' }] : []),
     ] },
   ];
   buildMenubar($('[data-form-menubar]'), {
-    state: (id) => (id === 'spellcheck' ? { enabled: true, checked: spelling.enabled() } : { enabled: true }),
+    state: (id) => (id === 'spellcheck' ? { enabled: true, checked: spelling.enabled() } : id === 'pointer' ? { enabled: true, checked: !pointerHidden() } : { enabled: true }),
     run: (id) => {
       if (id === 'send') openSend();
       else if (id === 'preview') $('[data-form-preview]').click();
@@ -1176,9 +1686,13 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       else if (id === 'tags') tagButton.click();
       else if (id === 'save') void save().catch(() => {});
       else if (id === 'saveAsTemplate') void saveFormAsTemplate();
-      else if (id === 'delete') void removeTemplate();
+      else if (id === 'people') openPeople();
+      else if (id === 'pointer') { hidePointer(!pointerHidden()); live?.moved(); }
+      else if (id === 'makeCopy') void uploading.then(() => openCopy(record(new Date().toISOString())));
+      else if (id === 'delete') void (isTemplate ? removeTemplate() : deleteShared());
     },
-  }, isTemplate ? withoutMenuItem(templateMenus(MENUS), 'send') : templatesOn ? MENUS : withoutMenuItem(MENUS, 'saveAsTemplate'));
+  }, isTemplate ? withoutMenuItem(templateMenus(MENUS), 'send')
+    : [...(templatesOn ? [] : ['saveAsTemplate']), ...(group && !shared ? ['moveToFolder', 'tags'] : [])].reduce(withoutMenuItem, MENUS));
   document.addEventListener('keydown', (event) => {
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
       event.preventDefault();
@@ -1196,7 +1710,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     const query = new URLSearchParams((state.settings.linkValues ?? []).flatMap((name) => { const value = carried.get(name)?.trim(); return value ? [[name, value]] : []; })).toString();
     return query ? `?${query}` : '';
   };
-  const link = () => `${domain?.url() ?? `${window.location.origin}${respondPath(store.did, rkey)}`}${linkQuery()}`;
+  const link = () => `${domain?.url() ?? `${window.location.origin}${respondPath(form?.maker ?? store.did, rkey)}`}${linkQuery()}`;
   const showQr = async () => {
     const { qrSvg } = await import('./qr.ts');
     $('[data-send-qr-code]').innerHTML = await qrSvg(link(), state.settings.look, blobUrl);
@@ -1222,7 +1736,10 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   };
   const renderSend = () => {
     renderVisibility();
-    $('[data-send-unpublished]').hidden = state.published;
+    const maySend = !form || form.mine;
+    $('[data-send-unpublished]').hidden = state.published || !maySend;
+    $('[data-send-others]').hidden = state.published || maySend;
+    $('[data-send-others] p').textContent = `${makerName[0].toUpperCase()}${makerName.slice(1)} made this form, so only they can send it. The answers go to their account.`;
     $('[data-send-published]').hidden = !state.published;
     renderSendValues();
     renderSendLink();
@@ -1249,8 +1766,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   };
   // Templates aren't sent, and an unpublished form has no link to move.
   const loadDomain = () => {
-    if (!state.published || !featureOn('customDomains')) return;
-    domain ??= createDomainPicker({ session: store.oauthSession, kind: 'form', rkey, box: $('[data-send-domain]'), onChange: renderSendLink });
+    if (!state.published || !featureOn('customDomains') || (form && !form.mine)) return;
+    domain ??= createDomainPicker({ session: personal.oauthSession, kind: 'form', rkey, box: $('[data-send-domain]'), onChange: renderSendLink });
     void domain.load();
   };
   const openSend = () => {
@@ -1271,11 +1788,18 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     try {
       // Save first, so the questions people see are the latest.
       if (!state.exists) version += 1;
+      if (form) {
+        await form.send(await readyToSend());
+        state.published = true;
+        markDirty();
+      } else {
+        await save();
+        await store.formSpaces().publish(rkey, questionsRecord(state, new Date().toISOString()));
+        state.published = true;
+        version += 1;
+      }
       await save();
-      await store.formSpaces().publish(rkey, questionsRecord(state, new Date().toISOString()));
-      state.published = true;
-      version += 1;
-      await save();
+      if (form) shareChanged();
       sendStatus.textContent = '';
       renderSend();
       loadDomain();
@@ -1359,21 +1883,167 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     state.brandKit = typeof value.brandKit === 'string' ? value.brandKit : undefined;
     if (typeof value.createdAt === 'string') state.createdAt = value.createdAt;
   };
+  type Backup = { savedAt: number; record: Record<string, unknown>; from?: string; tried?: string[]; epoch?: string; seq?: number };
+  const loadBackup = (): Backup | undefined => {
+    try {
+      const kept = JSON.parse(localStorage.getItem(backupKey) || 'null') as Backup | null;
+      return kept && typeof kept.record === 'object' && kept.record ? kept : undefined;
+    } catch { return undefined; }
+  };
+  // Only onto what it was made on. Otherwise it'd undo someone's work.
+  const fitsOn = (backup: Backup, { updatedAt }: Record<string, unknown>) => backup.from === updatedAt || Boolean(backup.tried?.includes(String(updatedAt)));
+  // Changes that don't fit any more, to offer as a form of their own.
+  let setAside: Record<string, unknown> | undefined;
+  const offerCopy = (message: string, value: Record<string, unknown>) => toast(message, { label: 'Save as a copy', run: () => { dropBackup(); void openCopy(value); } });
   // Whether a save from last time never finished.
   let restored = false;
   let clash = false;
+
+  const startShared = (what: SharedForm) => {
+    if (setAside) offerCopy('Changes made in this browser weren\'t saved, and the form has changed since.', setAside);
+    // It was sent, but the copy everyone has doesn't say so yet.
+    if (what.mine && what.sent && !state.published) { state.published = true; window.setTimeout(markDirty, 0); }
+    if (shared) void shared.entry.then((entry) => { state.folder = entry?.folder; state.tags = entry?.tags ?? []; renderOrganize(); });
+    if (!what.mine) {
+      void loadProfile(what.maker).then(({ handle }) => {
+        if (!handle) return;
+        makerName = `@${handle}`;
+        shareChanged();
+        if (shownTab === 'responses') showTab('responses');
+      }).catch(() => { /* as it was */ });
+    }
+    shareChanged();
+    // Its maker may put something live, or make someone a reviewer.
+    let asked = Date.now();
+    const check = async () => {
+      if (document.hidden || state.deleted || Date.now() - asked < 5000) return;
+      asked = Date.now();
+      await what.load(state.published || what.sent).then(shareChanged, () => { /* next time */ });
+    };
+    window.setInterval(() => void check(), LIVE_CHECK_MS);
+    document.addEventListener('visibilitychange', () => void check());
+    if (shared?.added) openPeople();
+  };
+
+  // --- Editing together ---
+  const goLive = () => {
+    const session = live!;
+    seen = side!.form;
+    for (const cid of blobsOf(side!.contents).keys()) files.add(cid);
+    // The page is kept still by hand (holdStill).
+    document.documentElement.style.overflowAnchor = 'none';
+    const faces = document.createElement('span');
+    faces.className = 'live-people';
+    faces.dataset.livePeople = '';
+    faces.setAttribute('role', 'group');
+    faces.hidden = true;
+    $('.doc-bar__actions').prepend(faces);
+    pointers = mountPointers({
+      main: $('.form-main'), tab: () => shownTab, moved: () => session.moved(),
+      label: (id) => { const item = state.items.find((entry) => entry.id === id); return item ? itemName(item) : ''; },
+    });
+    // Goes to where someone is.
+    const jumpTo = (who: string, name: string) => {
+      const at = pointers!.where(who);
+      if (!at) { setStatus(`${name} hasn't pointed at anything yet.`); return; }
+      if (at.tab === 'responses') { setStatus(`${name} is looking at the responses.`); return; }
+      if (at.tab !== shownTab && (at.tab === 'questions' || at.tab === 'settings')) showTab(at.tab);
+      if (!pointers!.goTo(who)) setStatus(`${name}'s mouse isn't on the form right now.`);
+    };
+
+    session.attach({
+      show: () => { if (busy.size) { behind = true; return; } takeIn(); seen = side!.form; },
+      selected: () => pointers!.mine(),
+      save: () => { if (session.unsaved) saveQuietly(); },
+      saved: (_at, mine) => {
+        state.exists = true;
+        if (!mine && !session.unsaved) savedNow();
+      },
+      people: () => {
+        void showPeople(faces, session.people, store.did, jumpTo);
+        pointers!.keep(session.people.map(({ id }) => id));
+      },
+      cursor: (cursor) => { if (session.people.some(({ id }) => id === cursor.id)) pointers!.show(cursor); },
+      connection: (up) => {
+        faces.classList.toggle('is-away', !up);
+        if (!up) pointers!.keep([]);
+        setStatus(up ? 'Connected again' : OFFLINE);
+      },
+      stopping: () => {
+        // What's being typed or moved goes in first.
+        busy.clear();
+        sendChanges();
+        closing = true;
+        stopEditing();
+        setStatus('Editing together is stopping. Saving…');
+      },
+      ended: (why, unsent) => {
+        // What was sent stays with the others, unless it stopped for everyone.
+        const lost = unsent || (session.unsaved && (why === 'cap' || why === 'withdrawn' || why === 'broken'));
+        const last = record(new Date().toISOString());
+        keepBackup();
+        // Opened again, changes kept in this browser go back in if they still fit.
+        if (why === 'changed') { leaving = true; window.location.reload(); return; }
+        faces.hidden = true;
+        pointers!.keep([]);
+        stopEditing();
+        endedNotice(page, why, { unsaved: lost, back: group!.back, copy: () => openCopy(last), shared: Boolean(shared), noun: 'form' });
+        setStatus('Editing has stopped here');
+      },
+    });
+
+    if (together!.leftBehind) {
+      const { items, settings, ...rest } = contentsOf(together!.leftBehind.tree);
+      offerCopy('Changes from an earlier session weren\'t saved, and the form has changed since.', { ...rest, items: storedItems(items), settings });
+    }
+    const backup = loadBackup();
+    if (!backup) return;
+    const kept = backup.record;
+    const mine: LiveContents = {
+      title: String(kept.title ?? ''), description: String(kept.description ?? ''), items: itemsFrom(kept.items), settings: settingsFrom(kept.settings),
+      ...(typeof kept.brandKit === 'string' ? { brandKit: kept.brandKit } : {}), published: state.published,
+    };
+    if (alike(contentsOf(treeOf(mine)), side!.contents)) { dropBackup(); return; }
+    const fits = backup.epoch === session.info!.epoch ? backup.seq === session.seq : session.seq === 0 && Boolean(together!.record) && fitsOn(backup, together!.record!);
+    if (fits) {
+      takeOn(contentsOf(treeOf(mine)));
+      markDirty();
+      setStatus('Restored unsaved changes from this browser — saving…');
+    } else {
+      dropBackup();
+      offerCopy('Changes made in this browser never reached the others, and the form has changed since.', kept);
+    }
+  };
+  // Nothing changes from here on, but it can still be read.
+  const stopEditing = () => {
+    page.classList.add('is-ended');
+    for (const part of [$('.form-main'), designPanel, logicPanel, $('.doc-bar__title-row'), $('[data-form-send]'), peopleButton]) part.inert = true;
+    renderUpdate();
+  };
   try {
     setStatus('Opening your private space…');
-    const [remote, folderRecords, tagRecords] = await Promise.all([
-      isTemplate ? store.getTemplate('form', rkey) : store.getForm(rkey),
-      isTemplate ? [] : store.listFolders().catch(() => []),
-      isTemplate ? [] : store.listTags().catch(() => []),
+    const [remote, folderRecords, tagRecords, moved] = await Promise.all([
+      together ? together.record : isTemplate ? store.getTemplate('form', rkey) : store.getForm(rkey),
+      isTemplate || (group && !shared) ? [] : personal.listFolders().catch(() => []),
+      isTemplate || (group && !shared) ? [] : personal.listTags().catch(() => []),
+      // One that's still here can have been shared all the same, if that was cut short.
+      isTemplate || group ? undefined : movedTo(store, rkey).catch(() => undefined),
     ]);
+    if (moved) { window.location.replace(moved); return; }
     for (const folder of folderRecords.map(folderFrom)) folders.set(folder.rkey, folder);
     for (const tag of tagRecords.map(tagFrom)) tags.set(tag.rkey, tag);
-    let backup: { savedAt: number; record: Record<string, unknown>; from?: string; tried?: string[] } | undefined;
-    try { backup = JSON.parse(localStorage.getItem(backupKey) || 'null') || undefined; } catch { backup = undefined; }
-    if (remote) {
+    let backup = loadBackup();
+    if (group) {
+      state.exists = Boolean(remote);
+      if (remote) hydrate(remote); else state.items = [newItem('choice')];
+      // What's in this browser is looked at once the form is on screen.
+      if (side) { const { items, settings, ...rest } = side.contents; Object.assign(state, { items, settings, title: rest.title, description: rest.description, brandKit: rest.brandKit, published: rest.published === true }); }
+      else if (backup) {
+        restored = remote ? fitsOn(backup, remote) : true;
+        if (restored) hydrate({ ...backup.record, published: remote?.published }); else setAside = backup.record;
+        backup = undefined;
+      }
+    } else if (remote) {
       state.exists = true;
       const remoteAt = Date.parse(typeof remote.updatedAt === 'string' ? remote.updatedAt : '') || 0;
       // A newer local backup (from a save that didn't make it) wins, except
@@ -1402,6 +2072,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       state.folder = takeNewDocumentFolder(rkey);
     }
   } catch (error) {
+    if (error instanceof FormMoved) { window.location.replace(error.path); return; }
     setStatus('');
     $('[data-form-gate]').hidden = false;
     $('[data-form-gate-message]').textContent = error instanceof PermissionError ? error.message : `Could not open this ${isTemplate ? 'template' : 'form'}: ${errorMessage(error)}`;
@@ -1417,8 +2088,9 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   renderItems();
   renderLook();
   // With email copies on, a form offers them from the first time it's opened:
-  // the page people answer on only has the form to go by.
-  const offersCopyNow = !isTemplate && featureOn('responseCopy') && state.settings.emailCopy === undefined;
+  // the page people answer on only has the form to go by. In a shared form,
+  // whoever opens it doesn't decide that for the others.
+  const offersCopyNow = !isTemplate && !form && featureOn('responseCopy') && state.settings.emailCopy === undefined;
   if (offersCopyNow) state.settings.emailCopy = true;
   renderSettings();
   endings.render();
@@ -1428,15 +2100,17 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   // words the way people type them, so the Logic panel isn't checked.
   for (const part of [questionsPanel, $('[data-form-panel="settings"]'), designPanel, $('[data-preview-body]')]) spelling.watch(part);
   loaded = true;
-  setStatus(state.exists ? (state.published ? 'Saved · Live' : 'Saved') : 'New form');
+  setStatus(state.exists ? savedText() : 'New form');
+  if (form) startShared(form);
+  if (live) goLive();
   if (!state.exists) { version += 1; saveQuietly(); headingInput.focus(); }
   else if (clash) { conflict = true; version += 1; showConflict(false); setStatus(`Not saved: ${CHANGED_ELSEWHERE}`); }
   else if (restored) { version += 1; setStatus('Saving the changes from last time…'); saveQuietly(); }
   else if (offersCopyNow) markDirty();
-  if (state.published) {
+  if (form ? form.live && form.canRead : state.published) {
     // The response count, in the background.
-    void checkedResponses(store.formSpaces(), rkey, { items: storedItems(state.items), settings: state.settings }).then(({ responses }) => {
-      const hidden = new Set(state.hiddenResponses);
+    void checkedResponses(personal.formSpaces(), rkey, form ? form.answered() : { items: storedItems(state.items), settings: state.settings }, form?.maker).then(({ responses }) => {
+      const hidden = new Set(form ? form.hidden : state.hiddenResponses);
       showCount(responses.filter((r) => !isHidden(hidden, r)).length);
     }, () => {});
   }

@@ -68,6 +68,10 @@ export type Tab = {
   // of an imported file. DEFAULT_FONT and DEFAULT_FONT_SIZE when unset.
   font?: string;
   size?: number;
+  // Only the owner of a spreadsheet others can edit changes these: the whole
+  // tab, or blocks of cells as A1 ranges, a single one as "B2:B2".
+  locked?: boolean;
+  locks?: string[];
 };
 
 export type Workbook = { tabs: Tab[] };
@@ -110,15 +114,20 @@ export function rectAddr(rect: Rect): string {
   return `${addr(rect.r1, rect.c1)}:${addr(rect.r2, rect.c2)}`;
 }
 
-// "B2:D3" as a rectangle, or undefined if it isn't a range of two or more cells.
-export function parseRect(text: string): Rect | undefined {
+// "B2:D3" as a rectangle, or undefined if it isn't a range of cells.
+function parseBlock(text: string): Rect | undefined {
   const parts = text.split(':');
   if (parts.length !== 2) return undefined;
   const a = parseAddr(parts[0]);
   const b = parseAddr(parts[1]);
   if (!a || !b) return undefined;
-  const rect = { r1: Math.min(a.row, b.row), r2: Math.max(a.row, b.row), c1: Math.min(a.col, b.col), c2: Math.max(a.col, b.col) };
-  return rect.r1 === rect.r2 && rect.c1 === rect.c2 ? undefined : rect;
+  return { r1: Math.min(a.row, b.row), r2: Math.max(a.row, b.row), c1: Math.min(a.col, b.col), c2: Math.max(a.col, b.col) };
+}
+
+// The same, of two or more cells.
+export function parseRect(text: string): Rect | undefined {
+  const rect = parseBlock(text);
+  return !rect || (rect.r1 === rect.r2 && rect.c1 === rect.c2) ? undefined : rect;
 }
 
 export const rectsOverlap = (a: Rect, b: Rect) => a.r1 <= b.r2 && b.r1 <= a.r2 && a.c1 <= b.c2 && b.c1 <= a.c2;
@@ -132,6 +141,33 @@ export function mergeRects(tab: Tab): Rect[] {
   }
   return rects;
 }
+
+// --- Protected cells ---
+export const MAX_LOCKS = 200;
+export const lockRects = (tab: Tab): Rect[] => (tab.locks || []).flatMap((text) => parseBlock(text) ?? []);
+export const isLocked = (tab: Tab, row: number, col: number): boolean =>
+  Boolean(tab.locked) || Boolean(tab.locks && lockRects(tab).some((r) => row >= r.r1 && row <= r.r2 && col >= r.c1 && col <= r.c2));
+
+// Read from storage: valid blocks, none inside another, in a stable order.
+export function cleanLocks(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const inside = (a: Rect, b: Rect) => a.r1 >= b.r1 && a.r2 <= b.r2 && a.c1 >= b.c1 && a.c2 <= b.c2;
+  let kept: Rect[] = [];
+  for (const entry of value) {
+    const rect = typeof entry === 'string' ? parseBlock(entry) : undefined;
+    if (!rect || kept.some((other) => inside(rect, other))) continue;
+    kept = [...kept.filter((other) => !inside(other, rect)), rect].slice(0, MAX_LOCKS);
+  }
+  return kept.length ? kept.sort((a, b) => a.r1 - b.r1 || a.c1 - b.c1 || a.r2 - b.r2 || a.c2 - b.c2).map(rectAddr) : undefined;
+}
+
+// The same blocks with these cells free: what's left of each around them.
+export const locksWithout = (tab: Tab, free: Rect): string[] | undefined => cleanLocks(lockRects(tab).flatMap((r) => (!rectsOverlap(r, free) ? [r] : [
+  { ...r, r2: free.r1 - 1 }, { ...r, r1: free.r2 + 1 },
+  { ...r, r1: Math.max(r.r1, free.r1), r2: Math.min(r.r2, free.r2), c2: free.c1 - 1 }, { ...r, r1: Math.max(r.r1, free.r1), r2: Math.min(r.r2, free.r2), c1: free.c2 + 1 },
+].filter((part) => part.r1 <= part.r2 && part.c1 <= part.c2))).map(rectAddr));
+// For a copy, which has nobody to protect them from yet.
+export const withoutLocks = (workbook: Workbook): Workbook => ({ ...workbook, tabs: workbook.tabs.map(({ locked: _locked, locks: _locks, ...tab }) => tab) });
 
 // The merge a cell belongs to, if any.
 export function mergeAt(tab: Tab, row: number, col: number): Rect | undefined {
@@ -338,6 +374,9 @@ export function workbookFrom(value: unknown): Workbook {
     if (frozenCols) tab.frozenCols = frozenCols;
     const merges = cleanMerges(t.merges);
     if (merges) { tab.merges = merges; clearHiddenCells(tab); }
+    if (t.locked === true) tab.locked = true;
+    const locks = cleanLocks(t.locks);
+    if (locks) tab.locks = locks;
     tabs.push(tab);
   }
   return tabs.length ? { tabs } : emptyWorkbook();

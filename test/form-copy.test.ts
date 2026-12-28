@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Secp256k1Keypair } from '@atproto/crypto';
 import config from '../app.config.json' with { type: 'json' };
@@ -89,4 +90,17 @@ test('only the account’s own token, for this method, sends anything', async (t
   for (let i = 1; i < COPIES_PER_ADDRESS; i += 1) await post(good);
   assert.equal((await post(good)).status, 429);
   assert.equal(sent.length, COPIES_PER_ADDRESS);
+});
+
+// See "Email copies" in the README. Half on would ask everyone for an address
+// nothing can be sent to, or read one without saying so.
+test('email copies are switched on everywhere, or nowhere', () => {
+  const on = config.features.responseCopy !== 'off';
+  const page = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const scope = config.scope.split(' ');
+  assert.equal(scope.includes('account:email'), on, 'asks to read the address');
+  assert.equal(scope.some((part) => part.startsWith(`rpc:${COPY_SEND}?`)), on, 'asks to send one');
+  for (const name of ['EMAIL', 'MAIL_LIMIT']) assert.equal(new RegExp(`^name = "${name}"`, 'm').test(page('wrangler.toml')), on, `${name} in wrangler.toml`);
+  assert.equal(page('public/legal/privacy.html').includes('If a form offers email copies'), on, 'the privacy policy');
+  for (const path of ['public/app/login.html', 'public/app/respond.html']) assert.equal(page(path).includes('read your email address'), on, path);
 });

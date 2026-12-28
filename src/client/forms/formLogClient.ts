@@ -77,11 +77,13 @@ export type CheckedResponses = ResponseList & {
   unsafe?: boolean;
 };
 
-// A form's responses, compared with the log if it hides its scores.
-export async function checkedResponses(spaces: FormSpaces, rkey: string, form: Record<string, unknown>): Promise<CheckedResponses> {
-  const list: CheckedResponses = await spaces.listResponses(rkey);
+// A form's responses, compared with the log if it hides its scores. Someone
+// reviewing another person's form says whose it is: the log is only for them.
+export async function checkedResponses(spaces: FormSpaces, rkey: string, form: Record<string, unknown>, maker: string = spaces.session.did): Promise<CheckedResponses> {
+  const list: CheckedResponses = await spaces.listResponses(rkey, maker);
   const settings = settingsFrom(form.settings);
   if (!hidesScores(settings)) return list;
+  if (maker !== spaces.session.did) return { ...list, unchecked: 'Only whoever made this form can check these against the server\'s copy, which shows whether any were changed after it closed.' };
   try {
     const log = await readLog(spaces.session, rkey);
     if (!log) return { ...list, unchecked: 'This server keeps no log, so changes made after closing can\'t be seen.' };

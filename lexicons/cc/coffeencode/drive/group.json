@@ -37,12 +37,20 @@
           "live": {
             "type": "ref",
             "ref": "#live",
-            "description": "Set when documents here can be edited together."
+            "description": "Set when files here can be edited together."
           },
           "document": {
             "type": "string",
             "format": "record-key",
-            "description": "Set when this space holds one shared document rather than a group's files: its record key. The members are the people it's shared with."
+            "description": "Set when this space holds one shared file rather than a group's files: its record key. The members are the people it's shared with."
+          },
+          "kind": {
+            "type": "string",
+            "knownValues": [
+              "sheet",
+              "form"
+            ],
+            "description": "What the shared file is: a cc.coffeencode.docs.sheet for sheet, a cc.coffeencode.drive.form for form. Without it, a cc.coffeencode.docs.document."
           }
         }
       }

@@ -52,7 +52,7 @@
         </div>
         <p class="signin__error" data-signin-error role="alert"></p>
         <p class="signin__error" data-login-notice="forms-only" role="alert" hidden>You signed in only to answer a form. To open AT Drive, sign in again and approve its permissions.</p>
-        <p class="signin__note"><i class="fa-solid fa-lock" aria-hidden="true"></i> <span data-login-variant="respond">AT Forms only asks to read this form, save your answer to your own account, where only the form's owner can read it, read your email address so it can email you a copy if you ask, and add words to your spelling dictionary, which is public.</span> <a href="/legal/privacy">Privacy policy</a></p>
+        <p class="signin__note"><i class="fa-solid fa-lock" aria-hidden="true"></i> <span data-login-variant="respond">AT Forms only asks to read this form, save your answer to your own account, where only the form's owner and the people they choose can read it, and add words to your spelling dictionary, which is public.</span> <a href="/legal/privacy">Privacy policy</a></p>
       </div>
     </main>
   </div>
@@ -60,7 +60,7 @@
     <div class="form-respondent">
       <img data-banner-avatar alt="" hidden>
       <i class="fa-solid fa-circle-user" data-banner-avatar-none aria-hidden="true"></i>
-      <span>Answering as <strong data-banner-who></strong>. The form's owner will see your handle with your answers.</span>
+      <span>Answering as <strong data-banner-who></strong>. <span data-banner-readers>The form's owner will see your handle with your answers.</span></span>
       <button type="button" class="form-link-button" data-switch>Switch account</button>
     </div>
   </template>
@@ -101,7 +101,7 @@
     <span data-text="uploading-many">Uploading file {done} of {total}…</span>
     <span data-text="delete-action">Delete my response</span>
     <span data-text="delete-title">Delete your response?</span>
-    <span data-text="delete-body">It is removed from your account, and the form's owner will no longer see it.</span>
+    <span data-text="delete-body">It is removed from your account, and nobody who could read it will see it any more.</span>
     <span data-text="delete-body-kept">It is removed from your account. The copy of what you sent stays with AT Forms, and the form's owner can still see it.</span>
     <span data-text="delete-confirm">Delete</span>
     <span data-text="delete-failed">Couldn't delete your response</span>
@@ -119,13 +119,17 @@
     <span data-text="log-notice">Scores are shown after this form closes. AT Forms keeps a copy of what you send, and the form's owner can see it even if you change or delete your response.</span>
     <span data-text="hidden-notice">Scores are shown after this form closes.</span>
     <span data-text="log-pending">Your response was sent, but a copy couldn't be saved for the form's owner yet. Open this page again while the form is open.</span>
-    <span data-text="closed-unsent">It closed before your answers were sent.</span>
     <span data-text="copy-sent">A copy of your response was emailed to {email}.</span>
     <span data-text="copy-failed">Your response was sent, but no copy was emailed. {reason}</span>
+    <span data-text="closed-unsent">It closed before your answers were sent.</span>
     <span data-text="changed-note">The form changed while you were answering. Check your answers, then send again.</span>
     <span data-text="draft-back">Here are the answers you hadn't sent.</span>
     <span data-text="draft-back-files">Here are the answers you hadn't sent. Add your files again.</span>
     <span data-text="draft-discard">Discard them</span>
+    <span data-text="maker">The form's owner</span>
+    <span data-text="readers-one">{who} and 1 person they work with can read your answers, and see your handle.</span>
+    <span data-text="readers-many">{who} and {count} people they work with can read your answers, and see your handle.</span>
+    <span data-text="readers-note">More people can read the answers to this form than when you opened it: see above. Your answers haven't been sent yet.</span>
     <span data-text="answered-before">You've answered this form before.</span>
     <span data-text="see-earlier">See your earlier answers</span>
     <span data-text="earlier-heading">Your earlier answers</span>

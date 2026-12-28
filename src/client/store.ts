@@ -7,6 +7,7 @@ import { type Dictionary, dictionaryFrom, type LoadedDictionary, type RepoCall, 
 import * as docsSpace from './lexicons/cc/coffeencode/docs/space.ts';
 import { FormSpaces } from './forms/spaces.ts';
 import { eraseLog } from './forms/formLogClient.ts';
+import { FormMoved, isPrivateField, placeOf } from './forms/place.ts';
 import { cdnBlobUrl, isPublicBlob } from '../shared/cdn.ts';
 import { GROUP_REF_COLLECTION } from '../shared/groups.ts';
 import { previewImagePath, SHARE_COLLECTION } from '../shared/share.ts';
@@ -250,28 +251,44 @@ export class DocsStore {
   }
   async deleteSheet(rkey: string) {
     await this.deleteShare(rkey, 'sheet').catch((error) => { if (!(error instanceof PermissionError)) throw error; });
+    await this.removeMovedSheet(rkey);
+  }
+  // As removeMovedDocument, for a spreadsheet.
+  async removeMovedSheet(rkey: string) {
     await this.remove(SHEET_COLLECTION, rkey);
     try {
-      const versions = await this.listAll(SHEET_VERSION_COLLECTION);
-      for (const version of versions) {
+      for (const version of await this.listAllSheetVersions()) {
         if (version.value.sheet === rkey) await this.remove(SHEET_VERSION_COLLECTION, version.rkey);
       }
     } catch { /* orphaned versions are harmless */ }
   }
+  listAllSheetVersions() { return this.listAll(SHEET_VERSION_COLLECTION); }
   listSheetVersions(cursor?: string) { return this.list(SHEET_VERSION_COLLECTION, cursor); }
   putSheetVersion(rkey: string, record: Record<string, unknown>) {
     return this.put({ ...record, $type: SHEET_VERSION_COLLECTION }, rkey);
   }
 
   // --- Forms ---
-  listForms() { return this.listAll(FORM_COLLECTION); }
-  getForm(rkey: string) { return this.get(FORM_COLLECTION, rkey); }
+  // One that's shared with people is in their space, and only what's left of it
+  // is here (forms/place.ts). `listForms` and `getForm` never give that out as
+  // a form; the ones that say Own do.
+  async listForms() { return (await this.listOwnForms()).filter(({ value }) => !placeOf(value)); }
+  listOwnForms() { return this.listAll(FORM_COLLECTION); }
+  async getForm(rkey: string) {
+    const form = await this.getOwnForm(rkey);
+    const place = placeOf(form);
+    if (place) throw new FormMoved(place, rkey);
+    return form;
+  }
+  getOwnForm(rkey: string) { return this.get(FORM_COLLECTION, rkey); }
   putForm(rkey: string, record: Record<string, unknown>) {
     return this.put({ ...record, $type: FORM_COLLECTION }, rkey);
   }
   async patchForm(rkey: string, patch: Record<string, unknown>) {
-    const latest = await this.getForm(rkey);
+    const latest = await this.getOwnForm(rkey);
     if (!latest) throw new Error('That form no longer exists.');
+    const place = placeOf(latest);
+    if (place && !Object.keys(patch).every(isPrivateField)) throw new FormMoved(place, rkey);
     const record = applyPatch(latest, patch);
     await this.putForm(rkey, record);
     return record;
@@ -279,7 +296,12 @@ export class DocsStore {
   // Deleting a published form deletes its spaces first, so its link stops
   // working. Responses stay in their authors' repos; a linked spreadsheet stays.
   async deleteForm(rkey: string) {
-    const record = await this.getForm(rkey);
+    await this.eraseForm(rkey, await this.getForm(rkey));
+    await this.removeOwnForm(rkey);
+  }
+  removeOwnForm(rkey: string) { return this.remove(FORM_COLLECTION, rkey); }
+  // Its link and its answers, and not yet the form.
+  async eraseForm(rkey: string, record: Record<string, unknown> | undefined) {
     if (record?.published) {
       // Copies of its responses go too. Only a form that has hidden scores has
       // to have that work before it's deleted.
@@ -289,9 +311,9 @@ export class DocsStore {
         const settings = record.settings as { hideScores?: unknown; hadLog?: unknown } | undefined;
         if (settings?.hideScores || settings?.hadLog) throw error;
       }
-      await this.formSpaces().deleteSpaces(rkey);
     }
-    await this.remove(FORM_COLLECTION, rkey);
+    // One shared with people can have a space for its answers before it's sent.
+    if (record?.published || placeOf(record)) await this.formSpaces().deleteSpaces(rkey);
   }
   private spaces: FormSpaces | undefined;
   formSpaces() {

@@ -3,7 +3,7 @@
   "origin": "https://docs.coffeencode.cc",
   "pds": "https://account.coffeencode.cc",
   "inviteUrl": "https://invite-code.coffeencode.cc/",
-  "scope": "atproto space:cc.coffeencode.docs.space space:cc.coffeencode.docs.space?manage=create blob:image/* blob:video/* blob:text/* blob:application/* repo:cc.coffeencode.dictionary?action=create&action=update repo:cc.coffeencode.docs.share repo:cc.coffeencode.docs.sheetShare repo:cc.coffeencode.docs.templateShare repo:cc.coffeencode.docs.sheetTemplateShare repo:cc.coffeencode.drive.formTemplateShare repo:cc.coffeencode.docs.comment repo:cc.coffeencode.docs.folder repo:cc.coffeencode.docs.tag space:cc.coffeencode.drive.formSpace?manage=create&manage=update&manage=delete space:cc.coffeencode.drive.formSpace?authority=*&action=read space:cc.coffeencode.drive.formResponseSpace?manage=create&manage=update&manage=delete space:cc.coffeencode.drive.formResponseSpace?authority=*&action=read_self&action=create&action=update&action=delete space:cc.coffeencode.drive.groupSpace?manage=create&manage=update&manage=delete space:cc.coffeencode.drive.groupSpace?authority=*&action=read&action=create&action=update&action=delete rpc:cc.coffeencode.drive.logFormResponse?aud=did:web:docs.coffeencode.cc%23docs_forms rpc:cc.coffeencode.drive.manageFormLog?aud=did:web:docs.coffeencode.cc%23docs_forms rpc:cc.coffeencode.drive.liveEditing?aud=did:web:docs.coffeencode.cc%23docs_forms rpc:cc.coffeencode.drive.manageDomains?aud=did:web:docs.coffeencode.cc%23docs_domains account:email rpc:cc.coffeencode.drive.emailFormResponse?aud=did:web:docs.coffeencode.cc%23docs_forms",
+  "scope": "atproto space:cc.coffeencode.docs.space space:cc.coffeencode.docs.space?manage=create blob:image/* blob:video/* blob:text/* blob:application/* repo:cc.coffeencode.dictionary?action=create&action=update repo:cc.coffeencode.docs.share repo:cc.coffeencode.docs.sheetShare repo:cc.coffeencode.docs.templateShare repo:cc.coffeencode.docs.sheetTemplateShare repo:cc.coffeencode.drive.formTemplateShare repo:cc.coffeencode.docs.comment repo:cc.coffeencode.docs.folder repo:cc.coffeencode.docs.tag space:cc.coffeencode.drive.formSpace?manage=create&manage=update&manage=delete space:cc.coffeencode.drive.formSpace?authority=*&action=read space:cc.coffeencode.drive.formResponseSpace?manage=create&manage=update&manage=delete space:cc.coffeencode.drive.formResponseSpace?authority=*&action=read_self&action=create&action=update&action=delete space:cc.coffeencode.drive.formResponseSpace?authority=*&action=read space:cc.coffeencode.drive.groupSpace?manage=create&manage=update&manage=delete space:cc.coffeencode.drive.groupSpace?authority=*&action=read&action=create&action=update&action=delete rpc:cc.coffeencode.drive.logFormResponse?aud=did:web:docs.coffeencode.cc%23docs_forms rpc:cc.coffeencode.drive.manageFormLog?aud=did:web:docs.coffeencode.cc%23docs_forms rpc:cc.coffeencode.drive.liveEditing?aud=did:web:docs.coffeencode.cc%23docs_forms rpc:cc.coffeencode.drive.manageDomains?aud=did:web:docs.coffeencode.cc%23docs_domains",
   "features": {
     "docSharing": "on",
     "sheets": "alpha",
@@ -13,7 +13,7 @@
     "templates": "alpha",
     "formLogic": "alpha",
     "hiddenScores": "beta",
-    "responseCopy": "beta",
+    "responseCopy": "off",
     "icons": "beta",
     "groups": "alpha",
     "liveEditing": "alpha",

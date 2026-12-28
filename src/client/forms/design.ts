@@ -5,6 +5,7 @@ import {
   ACCENTS, BACKGROUNDS, type Brand, BRAND_MAX, type BrandLink, COVER_ARTS, type Cover, type CoverArt, cleanEmoji, DEFAULT_ACCENT, dominantColors, type FormLook, type Logo, lookFonts, lookFrom, paletteOf, pictureIn, PICTURES, THEMES, themeOf, typedLink, withTheme,
 } from './look.ts';
 import { blobCid, blobMime } from './blobRef.ts';
+import { setText } from './fields.ts';
 import { applyKit, type BrandKit, kitChanges, type KitPart } from './kits.ts';
 import { applyLook, artElement, type ImageUrl, logoUrl, setArtColors } from './lookView.ts';
 
@@ -347,9 +348,14 @@ export function mountDesign({ panel, look, onChange, kits, parts, upload, imageU
     renderLinks();
     $('[data-brand-links]').lastElementChild!.querySelector('input')!.focus();
   });
-  const syncBrand = () => {
+  // `theirs`: someone else changed the look, so what's being typed may have
+  // changed as well. The look has it without the space someone just typed.
+  const syncBrand = (theirs: boolean) => {
     const brand = look()?.brand;
-    for (const input of all<HTMLInputElement>('[data-brand]')) if (input !== document.activeElement) input.value = brand?.[input.dataset.brand as 'name'] ?? '';
+    for (const input of all<HTMLInputElement>('[data-brand]')) {
+      const value = brand?.[input.dataset.brand as 'name'] ?? '';
+      if (input !== document.activeElement || (theirs && input.value.trim() !== value.trim())) setText(input, value);
+    }
     if (website !== document.activeElement && (typedLink(website.value) ?? '') !== (brand?.url ?? '')) website.value = shownLink(brand?.url ?? '');
     noteWebsite();
     // Undo, or a kit, changed them: what was typed gives way.
@@ -511,7 +517,9 @@ export function mountDesign({ panel, look, onChange, kits, parts, upload, imageU
     }
   };
 
-  function sync() {
+  function sync(theirs = false) {
+    // Undoing would take back what they did as well.
+    if (theirs) undone.length = 0;
     const now = look() ?? {};
     const theme = themeOf(now);
     all<HTMLElement>('[data-theme]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.theme === theme?.id)));
@@ -520,7 +528,7 @@ export function mountDesign({ panel, look, onChange, kits, parts, upload, imageU
     const shownParts = parts?.();
     all<HTMLElement>('[data-part]').forEach((element) => { element.hidden = Boolean(shownParts) && !shownParts!.includes(element.dataset.part as KitPart); });
     syncKits();
-    syncBrand();
+    syncBrand(theirs);
 
     setArtColors($('[data-arts]'), now);
     all<HTMLElement>('[data-art]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.art === now.cover?.art)));
@@ -539,11 +547,11 @@ export function mountDesign({ panel, look, onChange, kits, parts, upload, imageU
     $('[data-backdrop-pick] span').textContent = now.backdrop ? 'Replace background image' : 'Background image';
     $('[data-logo-pick] span').textContent = now.logo?.image ? 'Replace logo' : 'Upload logo';
     // Left alone while it's typed in.
-    const setText = (selector: string, value: string) => { const input = $<HTMLInputElement>(selector); if (input !== document.activeElement) input.value = value; };
-    setText('[data-cover-alt]', now.cover?.alt ?? '');
-    setText('[data-logo-alt]', now.logo?.alt ?? '');
+    const show = (selector: string, value: string) => { const input = $<HTMLInputElement>(selector); if (input !== document.activeElement) input.value = value; };
+    show('[data-cover-alt]', now.cover?.alt ?? '');
+    show('[data-logo-alt]', now.logo?.alt ?? '');
     all<HTMLElement>('[data-emoji-pick]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.emojiPick === now.logo?.emoji)));
-    setText('[data-emoji-input]', EMOJI.includes(now.logo?.emoji ?? '') ? '' : now.logo?.emoji ?? '');
+    show('[data-emoji-input]', EMOJI.includes(now.logo?.emoji ?? '') ? '' : now.logo?.emoji ?? '');
 
     syncSwatches();
     $('[data-accent-note]').hidden = !now.accent || now.mode === 'dark' || paletteOf(now, 'light').card.accent === now.accent;

@@ -77,13 +77,16 @@ in `src/shared/features.ts`.
 - Import CSV, TSV or Excel (`.xlsx`) files; download as Excel (all sheets, with
   formulas and formatting) or the current sheet as CSV.
 - Share by link, read-only, like documents (below).
+- Edit one with other people at the same time (Live editing, below).
 
-Not yet: real-time collaboration, charts, and comments on spreadsheets.
+Not yet: charts, and comments on spreadsheets.
 
 ### AT Forms
 
 - A Forms tab on the home page with new, move, tag, rename, copy, delete and
   search. Forms share folders and tags with documents and spreadsheets.
+- Build one with other people at the same time (Live editing, below), and pick
+  who else can read its answers.
 - Questions: short answer (with optional checks for email, URL, number or
   length), paragraph, multiple choice, checkboxes, dropdown (choice questions
   can add an "Other" option), date, time and file upload. Each can be required
@@ -282,7 +285,7 @@ form's record key and both `memberspace` spaces:
 | Space type | Policy | Holds |
 | --- | --- | --- |
 | `cc.coffeencode.drive.formSpace` | `publicRead: true`, `publicWrite: false` | `cc.coffeencode.drive.formQuestions/self`: the questions respondents see. Only the owner writes it; any signed-in account can read it if it knows the form's address. |
-| `cc.coffeencode.drive.formResponseSpace` | `publicRead: false`, `publicWrite: true` | `cc.coffeencode.drive.formResponse` records. Each respondent writes **in their own repo** inside this space, so the answers live on their PDS. Any account can write (its repo joins the space's writer set), but only the owner can read the whole space. |
+| `cc.coffeencode.drive.formResponseSpace` | `publicRead: false`, `publicWrite: true` | `cc.coffeencode.drive.formResponse` records. Each respondent writes **in their own repo** inside this space, so the answers live on their PDS. Any account can write (its repo joins the space's writer set), but only the owner can read the whole space, with the reviewers they add as its members. For those it also holds one `cc.coffeencode.drive.formReview`: which responses the owner removed. |
 
 Because every account writes only to its own repo, nobody can edit or delete
 anyone else's answers, the owner included. A response is keyed `self` when the
@@ -305,8 +308,9 @@ Things the protocol doesn't enforce, which the app does instead:
 The scopes this adds to sign-in are `space:cc.coffeencode.drive.formSpace` and
 `space:cc.coffeencode.drive.formResponseSpace` (with `manage` to create and delete
 them), read access to any account's form space, and `read_self`, `create`,
-`update` and `delete` in any account's response space. Someone who only
-answers forms signs in with just those last two plus blob upload; opening AT
+`update` and `delete` in any account's response space, and `read` there for reviewers.
+Someone who only answers forms isn't asked for that last one: they sign in to read forms,
+write their own responses and upload files (`RESPONDENT_SCOPE`); opening AT
 Drive itself afterwards asks them to sign in again with the full set.
 
 A linked sheet is an ordinary `cc.coffeencode.docs.sheet` whose `form` field
@@ -393,16 +397,16 @@ creator's `cc.coffeencode.drive.group/self` record holds its name and people.
 **Not yet tried against real accounts.** Before release, two accounts on
 different hosts should check adding, reading, editing and removing a member.
 
-### One document, shared with people
+### One document, spreadsheet or form, shared with people
 
 With live editing (below) turned on in Settings (alpha, `liveEditing`), someone
-can share a single document from its Share dialog, by handle, as editor or
-viewer, without making a group. The people they add don't need any feature
-turned on, and get that document only. (`src/client/groups/shareDocument.ts`.)
+can share a single document, spreadsheet or form from its Share dialog, by handle, as
+editor or viewer, without making a group. The people they add don't need any
+feature turned on, and get that file only. (`src/client/groups/shareDocument.ts`.)
 
 - A personal space can't have members, so adding the first person moves the
-  document and its versions into a `groupSpace` of its own, whose `group` record
-  names the `document`. From there it is a group with one file, and everything
+  file and its versions into a `groupSpace` of its own, whose `group` record
+  names the `document`, with `kind: 'sheet'` for a spreadsheet and `'form'` for a form. From there it is a group with one file, and everything
   above holds. The private copy is deleted last, so a failure leaves it as it was.
 - Its address is `/app/shared/{owner}/{key}`. The old one goes there.
 - Each person has a `groupRef` for it in their private space, with the folder and
@@ -414,12 +418,44 @@ turned on, and get that document only. (`src/client/groups/shareDocument.ts`.)
 - With nobody else added, it doesn't connect to the live server.
 - If a device that had it open since before the move writes to the private copy,
   that's kept as a document of its own when the owner opens the shared one.
+- A spreadsheet that collects a form's responses can be shared too. Only its
+  owner can read the responses, so their page adds new ones while they have it
+  open (`responsesFor` in `src/client/forms/linked.ts`). Adding someone says
+  first that they'll see them all.
 - Whoever is added gets a notification (below). The owner can also send them the
   link, for someone who doesn't use AT Drive yet.
 
+### Forms that several people make
+
+A form in a group, or shared with people, is one record in their space like any
+other file. Its link and its answers stay with whoever made it, on their
+account (`src/client/forms/shared.ts`):
+
+- Only its maker sends it, deletes it and picks its reviewers, even in a group
+  someone else made. The group's copy says who that is (`owner`).
+- What's left in the maker's own space (`src/client/forms/place.ts`) says where
+  the form went, and keeps what would name people who answered: removed
+  responses, the linked spreadsheet and the reviewers. None of that is ever in
+  the copy others can read.
+- Changes reach people answering when the maker presses **Update the live
+  form**. A form edited alone still goes out with every save. Closing it is
+  immediate.
+- An **editor** changes the form and can't read its answers. A **reviewer** is an
+  editor who is also a member of the form's response space, so their own host
+  lets them in, and the maker's host turns everyone else away. They can read
+  earlier answers too, which the maker is told before adding them.
+- The live questions say how many reviewers there are (`readers`), and the page
+  people answer on shows it. It's raised before anyone is let in. If it went up
+  while someone was answering, they're told again before anything is sent.
+- If a group is deleted, or its maker can't edit there any more, they can take a
+  sent form back as it's live, with its link and answers.
+
+**Not yet tried against real accounts**: that a host lets a reviewer read, and
+stops once they're taken off, is only tested with a pretend one.
+
 ### Notifications
 
-The bell beside the account menu lists documents people shared with you, groups
+The bell beside the account menu lists files people shared with you, groups
 they added you to, and answers about live editing hours; whoever runs the site
 also hears when someone asks for hours. It's on every page with that menu except
 the editors, for everyone. Nothing is sent outside the app.
@@ -442,16 +478,15 @@ the editors, for everyone. Nothing is sent outside the app.
 
 ### Live editing
 
-Several people can edit a document at the same time, in a group or in a document
-shared as above, once whoever made it has turned it on (alpha, `liveEditing`).
-Other groups work as above and show nothing about it. Spreadsheets are edited
-one at a time.
+Several people can edit a document, spreadsheet or form at the same time, in a group or
+in one shared as above, once whoever made it has turned it on (alpha,
+`liveEditing`). Other groups work as above and show nothing about it.
 
 It runs on a Durable Object, which costs money, so there are two limits, both in
 hours a UTC month (`src/worker/liveLimits.ts`):
 
 - Each person has 6 (`DEFAULT_USER_HOURS`), used up by whatever happens in the
-  groups they made and the documents they shared, whoever is writing. Settings
+  groups they made and the files they shared, whoever is writing. Settings
   shows how many they've used, and they can ask for more there.
 - Everyone together has 800, which is what keeps the cost down. Accounts are
   free to make, so someone could use that up with several: it protects the
@@ -462,9 +497,26 @@ hours a UTC month (`src/worker/liveLimits.ts`):
   everyone together. Only the account in the `LIVE_ADMIN_DID` secret can use it,
   and gets to it from Settings, which says how many people are waiting; the
   bell tells them too. Changes count right away.
-- One `LiveGroup` object per group or shared document (`src/worker/liveGroup.ts`) puts changes in
+- One `LiveGroup` object per group or shared file (`src/worker/liveGroup.ts`) puts changes in
   order, passes them on and keeps them until a while after they're saved. It has
   no timers, so it sleeps between messages with everyone still connected.
+- It doesn't know what kind of file it is. The page that talks to it
+  (`src/client/live/session.ts`) is the same for all; what a change is, and how
+  two at once go together, is in `src/client/live/doc.ts` for documents, and in
+  `changes.ts` and `live.ts` in `src/client/sheets/` and `src/client/forms/`.
+- In a form, everyone's mouse pointer is on it (`src/client/forms/pointers.ts`): sent as
+  the block it's over and how far across, so it's in the same place in a window
+  of any size. At most 8 a second, and nothing from a mouse that's still. Moving
+  it counts as time, like typing. File > Show my mouse to others turns yours off.
+- A spreadsheet's changes are small steps: these cells, this tab's settings, rows
+  inserted, sorted. Every page applies them in the server's order, with its own
+  unsent ones on top, so two people in different cells never clash, and in the
+  same cell the last one stays. Each batch carries a checksum of what it was made
+  on, so a page that came out different stops instead of saving.
+- Protected cells (`locks` and `locked` on a tab) are for whoever made the group
+  or shared the spreadsheet. Every page leaves out other people's changes to
+  them. Like roles, that rests on the apps: it stops mistakes, not someone who
+  writes to their own account with other software.
 - It can't read them. Changes, cursors and save times are encrypted in the
   browser (`src/shared/live.ts`) with a key in the group's record, `live.keys`.
   The creator's app makes the key, and a new one when someone is removed. The
@@ -666,9 +718,12 @@ that hides scores.
 
 ## Email copies
 
-A form can offer **Send a copy of my responses to my email** beside Submit, in
-beta: turn on **Email copies in AT Forms** in Settings, then open the form once
-(each form also has its own switch). The copy comes from
+**Switched off** until `docs.coffeencode.cc` can send email (see "Turning them
+on" below). Nobody is asked for their email address until then.
+
+A form can offer **Send a copy of my responses to my email** beside Submit: turn
+on **Email copies in AT Forms** in Settings, then open the form once (each form
+also has its own switch, which is the only way in a shared form). The copy comes from
 `forms-response-copy@docs.coffeencode.cc`, through a Cloudflare `send_email`
 binding (`src/worker/formCopy.ts`), with the answers, the ending as the
 respondent saw it and a link to the form. Uploaded files are listed by name.
@@ -679,10 +734,23 @@ can't check the address, because it comes from the browser: someone with a
 script and any account could have it sent to another address. Each account gets
 10 copies a day and each address 5, counted in a Durable Object.
 
-To send, `docs.coffeencode.cc` has to be set up for Cloudflare Email Sending,
-and the account needs Workers Paid. Without the `EMAIL` and `MAIL_LIMIT`
-bindings (preview deployments) the box doesn't appear. `npm run dev` doesn't
-send: Wrangler prints the message instead.
+Without the `EMAIL` and `MAIL_LIMIT` bindings (preview deployments) the box
+doesn't appear. `npm run dev` doesn't send: Wrangler prints the message instead.
+
+Turning them on, in this order:
+
+1. Set up `docs.coffeencode.cc` for Cloudflare Email Sending, which adds DNS
+   records. Sending to any address needs Workers Paid.
+2. Take the email part of `wrangler.toml` out of its comment.
+3. In `app.config.json`, set `responseCopy` to `beta` and add these to `scope`:
+   `account:email` and
+   `rpc:cc.coffeencode.drive.emailFormResponse?aud=did:web:docs.coffeencode.cc%23docs_forms`.
+   Everyone signed in from before has to sign in again to use it.
+4. Say so in the privacy policy and on the two sign-in pages. The wording is in
+   `git show b1fed16:public/legal/privacy.html` ("If a form offers email
+   copies"), and in `login.html` and `respond.html` there.
+
+A test fails when only some of 2, 3 and 4 are done.
 
 ## Custom domains
 

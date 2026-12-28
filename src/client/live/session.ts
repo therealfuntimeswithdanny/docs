@@ -1,16 +1,15 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
-import type { Node as PMNode } from 'prosemirror-model';
-import type { EditorState, Transaction } from 'prosemirror-state';
 import {
   AUTOSAVE_MS, bound, CLAIM_MS, type EndReason, type Entry, type FromServer, hasTimeToSave, LIVE_PROTOCOL, LIVE_VERSION, type LiveKey, livePath, type Person, PING, PING_MS, PONG,
   randomId, Sealer, type SessionInfo, type SessionStart, SNAPSHOT_EVERY, type ToServer,
 } from '../../shared/live.ts';
 import { LivePermissionError, liveToken } from './api.ts';
-import { LiveDoc, type Selected } from './doc.ts';
+import type { Kind, Shape } from './turns.ts';
 
-// A page's connection to a document being edited together: joining, coming back
-// after losing it, and agreeing on who saves. One editor at a time does, the
-// "lead"; the server picks them. The changes themselves are in doc.ts.
+// A page's connection to a document or spreadsheet being edited together:
+// joining, coming back after losing it, and agreeing on who saves. One editor at
+// a time does, the "lead"; the server picks them. The changes themselves are in
+// doc.ts and sheets/live.ts.
 
 const PUSH_MS = 250, CURSOR_MS = 500;
 // The longest between tries at something that keeps failing.
@@ -25,16 +24,14 @@ export class LiveRefused extends Error {
   constructor(why: Refused) { super(why); this.why = why; }
 }
 
-export type Cursor = Selected & { id: string; did: string };
-export type LiveHost = {
-  state: () => EditorState;
-  dispatch: (tr: Transaction) => void;
+export type Cursor<At> = At & { id: string; did: string };
+export type LiveHost<T extends Shape> = T['view'] & {
   // Time to save: only asked of the lead.
   save: () => void;
   // A copy was saved, by you or someone else, with everything up to now or not.
   saved: (at: number, mine: boolean) => void;
   people: () => void;
-  cursor: (cursor: Cursor) => void;
+  cursor: (cursor: Cursor<T['at']>) => void;
   // The connection was lost, or is back.
   connection: (up: boolean) => void;
   // No more changes: there's a moment left to save.
@@ -48,7 +45,7 @@ const wait = (ms: number) => new Promise<void>((resolve) => { window.setTimeout(
 
 export type Where = { session: OAuthSession; owner: string; group: string; file: string; keys: LiveKey[] };
 
-export class LiveSession {
+export class LiveSession<T extends Shape> {
   readonly tab = randomId();
   people: Person[] = [];
   lead: string | undefined;
@@ -59,7 +56,7 @@ export class LiveSession {
   stamps() { return [...this.times].slice(-20).map((at) => new Date(at).toISOString()); }
   get seq() { return this.doc?.seq ?? this.joined?.seq ?? 0; }
   // The document as it was when this page joined.
-  joined: { doc: PMNode; seq: number } | undefined;
+  joined: { doc: T['content']; seq: number } | undefined;
   // Someone else began a session, or it went away (for a page that only reads).
   onSession: (() => void) | undefined;
   onGone: (() => void) | undefined;
@@ -72,8 +69,8 @@ export class LiveSession {
   private up = false;
   private over = false;
   private sealer: Sealer | undefined;
-  private doc: LiveDoc | undefined;
-  private host: LiveHost | undefined;
+  private doc: T['side'] | undefined;
+  private host: LiveHost<T> | undefined;
   // Messages are handled one after the other, as decrypting takes a moment.
   private queue: Promise<void> = Promise.resolve();
   // Those that came before the document was on screen.
@@ -99,7 +96,8 @@ export class LiveSession {
 
   private readonly where: Where;
   private readonly gone = new AbortController();
-  private constructor(where: Where) { this.where = where; }
+  private readonly kind: Kind<T>;
+  private constructor(where: Where, kind: Kind<T>) { this.where = where; this.kind = kind; }
 
   get me() { return this.where.session.did; }
   get leading() { return !this.over && this.lead === this.tab; }
@@ -114,8 +112,8 @@ export class LiveSession {
 
   // --- Joining ---
   // `reading`: takes on whatever session begins, as this page won't begin one.
-  static async join(where: Where, reading = false): Promise<LiveSession> {
-    const live = new LiveSession(where);
+  static async join<T extends Shape>(where: Where, kind: Kind<T>, reading = false): Promise<LiveSession<T>> {
+    const live = new LiveSession<T>(where, kind);
     live.beginning = reading;
     try {
       await live.connect();
@@ -181,7 +179,7 @@ export class LiveSession {
     if (!key) throw new LiveRefused('not-allowed');
     const { owner, group, file } = this.where;
     this.sealer = await Sealer.make(key, owner, group, file, start.epoch);
-    const { doc, seq, at } = await LiveDoc.open(this.sealer, start.snapshot!, start.entries);
+    const { doc, seq, at } = await this.kind.open(this.sealer, start.snapshot!, start.entries, owner);
     this.joined = { doc, seq };
     this.info = { epoch: start.epoch, keyId: start.keyId, head: start.head, savedSeq: start.savedSeq };
     this.snapSeq = start.snapshot!.seq;
@@ -196,12 +194,12 @@ export class LiveSession {
 
   // Begins a session with the saved copy, or none for a new file. If someone
   // else just did, theirs is the one.
-  async begin(doc: PMNode, at: number | null): Promise<void> {
+  async begin(doc: T['content'], at: number | null): Promise<void> {
     const key = this.where.keys[0];
     const { owner, group, file } = this.where;
     const epoch = randomId();
     const sealer = await Sealer.make(key, owner, group, file, epoch);
-    const snapshot = await sealer.seal(bound.snapshot(0), { doc: doc.toJSON(), at } satisfies Snapshot);
+    const snapshot = await sealer.seal(bound.snapshot(0), { doc: this.kind.json(doc), at } satisfies Snapshot);
     const began = this.next((m) => m.t === 'session');
     this.beginning = true;
     this.send({ t: 'init', epoch, keyId: key.id, snapshot, fresh: at === null });
@@ -218,7 +216,7 @@ export class LiveSession {
   }
 
   // The document is on screen: from here, changes go in and out.
-  attach(host: LiveHost): void {
+  attach(host: LiveHost<T>): void {
     const early = this.early;
     this.early = [];
     this.host = host;
@@ -230,15 +228,14 @@ export class LiveSession {
     }).catch((error: unknown) => { console.error(error); this.finish('broken'); });
   }
 
-  // Has to exist before the editor's state does, which needs its plugin.
-  makeDoc(): LiveDoc {
-    this.doc = new LiveDoc(this.sealer!, this.me, {
-      state: () => this.host!.state(),
-      dispatch: (tr) => this.host!.dispatch(tr),
-      page: this.tab,
-      cursor: (by, id, at) => { if (this.people.some((p) => p.id === id && p.did === by)) this.host!.cursor({ id, did: by, ...at }); },
+  // Has to exist before the page that shows it does.
+  makeDoc(): T['side'] {
+    this.doc = this.kind.side({
+      sealer: this.sealer!, me: this.me, owner: this.where.owner, joined: this.joined!, page: this.tab,
+      view: () => this.host!,
+      cursor: (by, id, at) => { if (this.people.some((p) => p.id === id && p.did === by)) this.host!.cursor({ ...at, id, did: by }); },
       send: (after, data) => { if (!this.send({ t: 'steps', epoch: this.info!.epoch, after, data })) this.doc!.refused(); },
-    }, this.joined!.seq);
+    });
     return this.doc;
   }
 
@@ -283,12 +280,15 @@ export class LiveSession {
       case 'cursor': await this.hearCursor(message); return;
       case 'people': {
         const before = this.lead;
+        // Someone new doesn't know yet where you are.
+        if (message.people.some(({ id }) => !this.people.some((p) => p.id === id))) this.lastCursor = '';
         this.people = message.people;
         this.lead = message.lead;
         // Taking over saving: at once if it's overdue.
         if (this.leading && before !== this.lead) this.savedOnce = this.unsavedSince && Date.now() - this.unsavedSince > AUTOSAVE_MS ? 0 : Date.now();
         this.host?.people();
         this.onPeople?.();
+        if (!this.lastCursor) this.moved();
         return;
       }
       case 'saving': this.times.add(await this.sealer!.open<number>(bound.save(message.seq), message.data)); return;
@@ -321,8 +321,9 @@ export class LiveSession {
 
   private async hearCursor({ id, by, data }: Extract<FromServer, { t: 'cursor' }>) {
     if (!this.host || !this.doc || !this.sealer) return;
-    const at = await this.sealer.open<Selected & { seq: number }>(bound.cursor(by), data);
-    if (at.seq <= this.doc.seq) this.host.cursor({ id, did: by, ...this.doc.here(at.seq, at) });
+    const { seq, ...at } = await this.sealer.open<T['at'] & { seq: number }>(bound.cursor(by), data);
+    const here = seq <= this.doc.seq ? this.doc.here(seq, at as T['at']) : undefined;
+    if (here) this.host.cursor({ ...here, id, did: by });
   }
 
   // --- What you do ---
@@ -347,7 +348,7 @@ export class LiveSession {
       if (!at || text === this.lastCursor || !this.sealer || !this.up) return;
       this.lastCursor = text;
       void this.sealer.seal(bound.cursor(this.me), at).then((data) => { this.send({ t: 'cursor', data }); });
-    }, CURSOR_MS);
+    }, this.kind.cursorMs ?? CURSOR_MS);
   }
 
   // Everything typed here has reached the server.
@@ -367,10 +368,10 @@ export class LiveSession {
   // Asks to save that with this time, and waits for the go-ahead.
   async beforeSave(at: number): Promise<void> {
     const seq = this.marked;
-    if (!this.leading) throw new Error('Someone else is saving this document.');
+    if (!this.leading) throw new Error('Someone else is saving this.');
     const data = await this.sealer!.seal(bound.save(seq), at);
     const answer = this.next((m) => m.t === 'save-refused' || (m.t === 'saving' && m.id === this.tab && m.data === data));
-    if (!this.send({ t: 'saving', epoch: this.info!.epoch, seq, data }) || (await answer).t !== 'saving') throw new Error('Someone else is saving this document.');
+    if (!this.send({ t: 'saving', epoch: this.info!.epoch, seq, data }) || (await answer).t !== 'saving') throw new Error('Someone else is saving this.');
   }
   async afterSave(at: number): Promise<void> {
     const seq = this.marked;
@@ -379,7 +380,7 @@ export class LiveSession {
     // Shorter for whoever joins next, and for the server to keep.
     if (seq - this.snapSeq >= SNAPSHOT_EVERY && !this.unsent && this.doc!.seq === seq) {
       this.snapSeq = seq;
-      const snapshot: Snapshot = { doc: this.host!.state().doc.toJSON(), at };
+      const snapshot: Snapshot = { doc: this.doc!.content(), at };
       this.send({ t: 'snapshot', epoch: this.info!.epoch, seq, data: await this.sealer!.seal(bound.snapshot(seq), snapshot) });
     }
   }

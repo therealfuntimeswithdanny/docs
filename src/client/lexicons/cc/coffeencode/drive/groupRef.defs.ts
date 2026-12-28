@@ -10,28 +10,33 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** A group this account belongs to, or a document shared with it or by it, kept in its private space so it can be listed. */
+/** A group this account belongs to, or a file shared with it or by it, kept in its private space so it can be listed. */
 type Main = { $type: "cc.coffeencode.drive.groupRef";"owner":l.DidString;"key":string;"name"?:string;"addedAt"?:l.DatetimeString;
 
   /**
-   * Set for a shared document: its record key in the space.
+   * Set for a shared file: its record key in the space.
    */
   "document"?:l.RecordKeyString;
 
   /**
-   * The cc.coffeencode.docs.folder this account keeps the shared document in.
+   * What the shared file is: a cc.coffeencode.docs.sheet for sheet, a cc.coffeencode.drive.form for form. Without it, a cc.coffeencode.docs.document.
+   */
+  "kind"?:"sheet" | "form" | l.UnknownString;
+
+  /**
+   * The cc.coffeencode.docs.folder this account keeps the shared file in.
    */
   "folder"?:l.RecordKeyString;
 
   /**
-   * The cc.coffeencode.docs.tag records this account put on the shared document.
+   * The cc.coffeencode.docs.tag records this account put on the shared file.
    */
   "tags"?:(l.RecordKeyString)[] };
 
 export type { Main };
 
-/** A group this account belongs to, or a document shared with it or by it, kept in its private space so it can be listed. */
-const main = /*#__PURE__*/ l.record<"any", Main>("any", $nsid, /*#__PURE__*/ l.object({"owner":/*#__PURE__*/ l.string({"format":"did"}),"key":/*#__PURE__*/ l.string(),"name":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string()),"addedAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"document":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"folder":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"record-key"}), {"maxLength":100}))}));
+/** A group this account belongs to, or a file shared with it or by it, kept in its private space so it can be listed. */
+const main = /*#__PURE__*/ l.record<"any", Main>("any", $nsid, /*#__PURE__*/ l.object({"owner":/*#__PURE__*/ l.string({"format":"did"}),"key":/*#__PURE__*/ l.string(),"name":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string()),"addedAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"document":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"kind":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["sheet","form"]}>()),"folder":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"record-key"}), {"maxLength":100}))}));
 
 export { main };
 

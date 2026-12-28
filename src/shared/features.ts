@@ -81,13 +81,13 @@ export const FEATURES: Feature[] = [
     id: 'groups',
     name: 'Groups',
     icon: 'fa-solid fa-users',
-    description: 'Work on documents and spreadsheets with other people, and share templates and brand kits. You add people by their handle.',
+    description: 'Work on documents, spreadsheets and forms with other people, and share templates and brand kits. You add people by their handle.',
   },
   {
     id: 'liveEditing',
-    name: 'Live editing in AT Docs',
+    name: 'Live editing in AT Docs, Sheets and Forms',
     icon: 'fa-solid fa-user-group',
-    description: 'Write in a document at the same time as other people: share one with a friend by their handle, or use it in groups you make. The people you add don\'t need to turn anything on. What you already edit together stays that way if you turn this off.',
+    description: 'Work on a document, spreadsheet or form at the same time as other people: share one with a friend by their handle, or use it in groups you make. The people you add don\'t need to turn anything on. What you already edit together stays that way if you turn this off.',
   },
   {
     id: 'customDomains',

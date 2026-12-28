@@ -14,19 +14,24 @@ export { $nsid };
 type Main = { $type: "cc.coffeencode.drive.group";"name":string;"members":(Member)[];"createdAt"?:l.DatetimeString;"updatedAt"?:l.DatetimeString;
 
   /**
-   * Set when documents here can be edited together.
+   * Set when files here can be edited together.
    */
   "live"?:Live;
 
   /**
-   * Set when this space holds one shared document rather than a group's files: its record key. The members are the people it's shared with.
+   * Set when this space holds one shared file rather than a group's files: its record key. The members are the people it's shared with.
    */
-  "document"?:l.RecordKeyString };
+  "document"?:l.RecordKeyString;
+
+  /**
+   * What the shared file is: a cc.coffeencode.docs.sheet for sheet, a cc.coffeencode.drive.form for form. Without it, a cc.coffeencode.docs.document.
+   */
+  "kind"?:"sheet" | "form" | l.UnknownString };
 
 export type { Main };
 
 /** A group's name and members, written by its creator in the group's space. */
-const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":800,"maxGraphemes":80}),"members":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<Member>((() => member) as any), {"maxLength":100}),"createdAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"updatedAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"live":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Live>((() => live) as any)),"document":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"}))}));
+const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":800,"maxGraphemes":80}),"members":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<Member>((() => member) as any), {"maxLength":100}),"createdAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"updatedAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"live":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Live>((() => live) as any)),"document":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"kind":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["sheet","form"]}>())}));
 
 export { main };
 

@@ -15,17 +15,21 @@ export const MAX_MEMBERS = 100;
 export type Role = 'editor' | 'viewer';
 export type Member = { did: string; role: Role };
 // `live`: the keys for editing documents together, if its creator has that.
-// `document`: this isn't a group people made, but one document shared with
-// people, in a space of its own. Its record key.
-export type Group = { name: string; members: Member[]; createdAt: string; live?: { keys: LiveKey[] }; document?: string };
+// `document`: this isn't a group people made, but one file shared with people,
+// in a space of its own. Its record key; `kind` says when it isn't a document.
+export type Group = { name: string; members: Member[]; createdAt: string; live?: { keys: LiveKey[] }; document?: string; kind?: OtherKind };
+export type GroupFileKind = 'document' | OtherKind;
+type OtherKind = 'sheet' | 'form';
+const otherKind = (value: unknown): value is OtherKind => value === 'sheet' || value === 'form';
+export const sharedKind = ({ kind }: { kind?: OtherKind }): GroupFileKind => kind ?? 'document';
+export const KIND_NOUNS: Record<GroupFileKind, string> = { document: 'document', sheet: 'spreadsheet', form: 'form' };
 
 export const GROUPS_PATH = '/app/groups';
 export const GROUPS_ROUTE = /^\/app\/groups\/?$/;
 export const GROUP_ROUTE = /^\/app\/groups\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~-]{1,512})\/?$/;
-export const GROUP_FILE_ROUTE = /^\/app\/groups\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~-]{1,512})\/(document|sheet)\/([a-zA-Z0-9._~-]{1,512})\/?$/;
+export const GROUP_FILE_ROUTE = /^\/app\/groups\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~-]{1,512})\/(document|sheet|form)\/([a-zA-Z0-9._~-]{1,512})\/?$/;
 export const SHARED_DOCUMENT_ROUTE = /^\/app\/shared\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~-]{1,512})\/?$/;
 export const sharedDocumentPath = (owner: string, key: string) => `/app/shared/${owner}/${key}`;
-export type GroupFileKind = 'document' | 'sheet';
 export const groupPath = (owner: string, key: string) => `${GROUPS_PATH}/${owner}/${key}`;
 export const groupFilePath = (owner: string, key: string, kind: GroupFileKind, rkey: string) => `${groupPath(owner, key)}/${kind}/${rkey}`;
 
@@ -38,7 +42,7 @@ export function groupFrom(value: unknown): Group {
   const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
   const keys = liveKeysFrom(raw.live);
   return {
-    ...(isRecordKey(raw.document) ? { document: raw.document } : {}),
+    ...(isRecordKey(raw.document) ? { document: raw.document, ...(otherKind(raw.kind) ? { kind: raw.kind } : {}) } : {}),
     ...(keys.length ? { live: { keys } } : {}),
     name: text(raw.name).trim() || 'Untitled group',
     members: list(raw.members).flatMap((m) => (text(m?.did).startsWith('did:') ? [{ did: text(m.did), role: m.role === 'editor' ? 'editor' as const : 'viewer' as const }] : [])),
@@ -46,13 +50,13 @@ export function groupFrom(value: unknown): Group {
   };
 }
 
-// An entry in someone's list of groups and shared documents, in their private
-// space. For a shared document it also says where they keep it.
-export type GroupRef = { rkey: string; owner: string; key: string; name: string; document?: string; folder?: string; tags: string[]; addedAt: string };
+// An entry in someone's list of groups and shared files, in their private
+// space. For a shared file it also says where they keep it.
+export type GroupRef = { rkey: string; owner: string; key: string; name: string; document?: string; kind?: OtherKind; folder?: string; tags: string[]; addedAt: string };
 export function groupRefFrom({ rkey, value }: { rkey: string; value: Record<string, unknown> }): GroupRef {
   return {
     rkey, owner: text(value.owner), key: text(value.key), name: text(value.name), addedAt: text(value.addedAt),
-    ...(isRecordKey(value.document) ? { document: value.document } : {}),
+    ...(isRecordKey(value.document) ? { document: value.document, ...(otherKind(value.kind) ? { kind: value.kind } : {}) } : {}),
     ...(isRecordKey(value.folder) ? { folder: value.folder } : {}),
     tags: Array.isArray(value.tags) ? value.tags.filter(isRecordKey) : [],
   };

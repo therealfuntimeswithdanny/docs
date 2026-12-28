@@ -18,10 +18,11 @@ import {
   type Folder, type Tag,
 } from '../organize.ts';
 import { sheetPath, SHEETS_PATH, takeNewDocumentFolder } from '../routes.ts';
-import { createTid, errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
+import { createTid, errorMessage, PermissionError, type DocsStore } from '../store.ts';
 import { deleteTemplate, leaveDeleted, saveAsTemplate, templateBackupKey } from '../templates/actions.ts';
 import { createFillBar, forgetFill, shouldFill } from '../templates/fill.ts';
 import { findBlanks, nextBlank } from '../../shared/blanks.ts';
+import { bytesIn, isPacked, MAX_SHEET_BYTES, PACKED_SHEET_BYTES, packedWorkbook, PLAIN_SHEET_BYTES, SheetTooLarge, sizeText, storedSheetRecord, storedWorkbook } from '../../shared/packedSheet.ts';
 import { editedTemplateRecord, type Template, templateFrom, templatePath } from '../../shared/templates.ts';
 import { sheetLinkFrom } from '../forms/sheetLink.ts';
 import { applyOps, carry, carryCells, carryNear, changesBetween, cloneSheet, diff, type Op, over, sheetFrom, written } from './changes.ts';
@@ -44,13 +45,15 @@ import {
 } from './ops.ts';
 import { SheetPeople } from './presence.ts';
 import { hasResponses, withoutNumbers, withoutResponses } from './template.ts';
+import { UndoHistory } from './undo.ts';
 import { mountReadOnlyWorkbook } from './viewer.ts';
 import { ensureFonts, workbookFonts } from './webFonts.ts';
 
 // The spreadsheet editor at /app/sheets/{rkey}. The workbook lives in a
 // cc.coffeencode.docs.sheet record in the person's private space; it saves
 // every 15 seconds while there are changes, keeps a local backup, saves a
-// version every minute and, while shared, updates the public copy.
+// version every minute (every ten, once it's large) and, while shared, updates
+// the public copy.
 //
 // It also edits templates, at /app/sheet-templates/{rkey}/edit. Those have no
 // sharing, versions, folder, tags or form.
@@ -59,7 +62,9 @@ import { ensureFonts, workbookFonts } from './webFonts.ts';
 // screen belongs to live.ts: changes go through it, and others' arrive from it.
 
 const SYNC_INTERVAL_MS = 15000;
-const UNDO_LIMIT = 100;
+// A large spreadsheet has to be read and compressed for these, so it waits longer.
+const BACKUP_MS = 1000, LARGE_BACKUP_MS = 5000;
+const LARGE_VERSION_MS = 10 * 60_000;
 
 export type SheetEditorOptions = {
   root: HTMLElement;
@@ -367,20 +372,22 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     return r.r1 === r.r2 && r.c1 === r.c2 ? a : `${a}:${addr(r.r2, r.c2)}`;
   };
   const showActiveCell = () => {
-    nameBox.value = rangeLabel();
+    // Others' changes come while a place to go to is being typed.
+    if (document.activeElement !== nameBox) nameBox.value = rangeLabel();
     formulaInput.value = rawAt(grid.active);
   };
 
   // --- Undo ---
-  type Snapshot = { json: string; active: number; anchor: Point; focus: Point };
-  const undoStack: Snapshot[] = [];
-  const redoStack: Snapshot[] = [];
-  const snapshot = (): Snapshot => ({ json: JSON.stringify(workbook), active, anchor: grid.anchor, focus: grid.focus });
-  const restoreSnapshot = (s: Snapshot) => {
-    workbook = workbookFrom(JSON.parse(s.json));
-    active = Math.min(s.active, workbook.tabs.length - 1);
+  type Where = { active: number; anchor: Point; focus: Point };
+  const past = new UndoHistory<Where>();
+  const where = (): Where => ({ active, anchor: grid.anchor, focus: grid.focus });
+  const step = (which: 'undo' | 'redo') => {
+    const found = past[which](JSON.stringify(workbook), where());
+    if (!found) return;
+    workbook = workbookFrom(JSON.parse(found.text));
+    active = Math.min(found.where.active, workbook.tabs.length - 1);
     afterChange();
-    grid.select(s.anchor, s.focus);
+    grid.select(found.where.anchor, found.where.focus);
   };
   const afterChange = () => {
     engine.reset(workbook);
@@ -407,10 +414,11 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const change = (mutate: () => void, known: Op[] = [], undoable = true): boolean => {
     if (shut() || state.moving) return false;
     if (side) return changeTogether(side, mutate, known, undoable);
-    const before = snapshot();
+    const before = JSON.stringify(workbook);
+    const at = where();
     const undone = (why: string) => {
-      workbook = workbookFrom(JSON.parse(before.json));
-      active = before.active;
+      workbook = workbookFrom(JSON.parse(before));
+      active = at.active;
       setStatus(why);
       engine.reset(workbook);
       grid.render();
@@ -420,39 +428,44 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       mutate();
       tidy();
     } catch (error) { return undone(errorMessage(error)); }
-    if (JSON.stringify(workbook) === before.json) { grid.render(); return false; }
-    if (group && !mayProtect && workbook.tabs.concat((JSON.parse(before.json) as Workbook).tabs).some((t) => t.locked || t.locks)) {
-      const was = { title: '', ...JSON.parse(before.json) as Workbook };
+    const after = JSON.stringify(workbook);
+    if (after === before) { grid.render(); return false; }
+    if (group && !mayProtect && /"lock(ed|s)":/.test(before)) {
+      const was = { title: '', ...JSON.parse(before) as Workbook };
       if (applyOps(cloneSheet(was), changesBetween(was, { title: '', tabs: workbook.tabs }, known), false).denied) return undone(protectedText());
     }
     // Taking it back would take others' work with it (see addResponses).
-    if (undoable) undoStack.push(before); else undoStack.length = 0;
-    if (undoStack.length > UNDO_LIMIT) undoStack.shift();
-    redoStack.length = 0;
+    if (undoable) past.add(before, after, at); else past.clear();
     afterChange();
     return true;
   };
   const undo = () => {
-    if (side) { stepTogether(side, 'undo'); return; }
-    const s = undoStack.pop();
-    if (!s) return;
-    redoStack.push(snapshot());
-    restoreSnapshot(s);
+    if (side) stepTogether(side, 'undo'); else step('undo');
   };
   const redo = () => {
-    if (side) { stepTogether(side, 'redo'); return; }
-    const s = redoStack.pop();
-    if (!s) return;
-    undoStack.push(snapshot());
-    restoreSnapshot(s);
+    if (side) stepTogether(side, 'redo'); else step('redo');
   };
-  const canUndo = () => side?.canUndo ?? undoStack.length > 0;
-  const canRedo = () => side?.canRedo ?? redoStack.length > 0;
+  const canUndo = () => side?.canUndo ?? past.canUndo;
+  const canRedo = () => side?.canRedo ?? past.canRedo;
 
   // --- Changing it together ---
-  const sizeOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
-  // What's left of the most that can be saved, for the rest of the record.
-  const MOST = RECORD_BYTE_BUDGET - 4096;
+  const sizeOf = (value: unknown) => bytesIn(JSON.stringify(value));
+  // Why nobody could save it like this, if so. Whether it fits once compressed
+  // is only found out as it nears that: `room` is how large it may get before
+  // that has to be looked at again.
+  let room = 0;
+  const tooLarge = (next: Workbook, size: number): string | undefined => {
+    if (size <= PLAIN_SHEET_BYTES || (size <= room && size <= MAX_SHEET_BYTES)) return undefined;
+    try {
+      const { packed } = storedWorkbook({ tabs: next.tabs }) as { packed?: string };
+      // At worst what's added isn't made any smaller, and a third is lost to writing it as text.
+      room = size + (PACKED_SHEET_BYTES - (packed?.length ?? 0)) / 2;
+      return undefined;
+    } catch (error) {
+      if (error instanceof SheetTooLarge) return `That would make this spreadsheet too large to save (${error.sizes}). Remove some cells or formatting first.`;
+      throw error;
+    }
+  };
   function changeTogether(on: LiveSheet, mutate: () => void, known: Op[], undoable: boolean): boolean {
     const was = active;
     const next = cloneSheet(on.sheet);
@@ -474,7 +487,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     next.title = state.title;
     // Nobody could save it. Making it smaller always works.
     const size = sizeOf(next);
-    if (size > MOST && size > sizeOf(on.sheet)) return undone(`That would make this spreadsheet too large to save (your account takes about ${Math.round(MOST / 1024)} KB). Remove some cells or formatting first.`);
+    const why = tooLarge(next, size);
+    if (why && size > sizeOf(on.sheet)) return undone(why);
     const made = on.edit(next, known, undoable);
     if (made === 'same') return undone();
     if (made === 'denied') return undone(protectedText());
@@ -909,7 +923,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
 
   // The name box: type a cell or range to go there.
   nameBox.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') { showActiveCell(); grid.container.focus(); return; }
+    if (event.key === 'Escape') { grid.container.focus(); showActiveCell(); return; }
     if (event.key !== 'Enter') return;
     event.preventDefault();
     const text = nameBox.value.trim().toUpperCase();
@@ -917,8 +931,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const p1 = parseAddr(a || '');
     const p2 = b ? parseAddr(b) : p1;
     if (!p1 || !p2) { setStatus(`“${nameBox.value}” isn't a cell like B4 or a range like A1:C10.`); return; }
-    grid.select(p1, p2);
     grid.container.focus();
+    grid.select(p1, p2);
   });
   nameBox.addEventListener('focus', () => nameBox.select());
 
@@ -1447,13 +1461,15 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     return record;
   };
   const backupKey = isTemplate ? templateBackupKey(did, rkey) : `docs:sheet-backup:${did}:${rkey}`;
+  // Browsers keep about 5 MB for a site.
+  const packedRecord = (record: Record<string, unknown>) => ({ ...record, workbook: packedWorkbook(record.workbook as Record<string, unknown>) });
   const writeBackup = () => {
     if (state.deleted || state.moving) return;
     // What the others have too isn't lost with this browser.
     if (live && !live.unsent) { clearBackup(); return; }
     try {
       localStorage.setItem(backupKey, JSON.stringify({
-        savedAt: Date.now(), base: group ? group.base() : state.remoteAt, record: sheetRecord(new Date().toISOString()),
+        savedAt: Date.now(), base: group ? group.base() : state.remoteAt, record: packedRecord(sheetRecord(new Date().toISOString())),
         ...(live ? { bases: live.stamps(), epoch: live.info?.epoch, seq: live.seq } : {}),
       }));
     } catch { /* full or unavailable */ }
@@ -1470,10 +1486,12 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     } catch { return undefined; }
   };
   const clearBackup = () => { try { localStorage.removeItem(backupKey); } catch { /* ignore */ } };
+  // Whether it was too large to be stored as it is, as of the last save.
+  let large = false;
   let backupTimer: number | undefined;
   function queueBackup() {
     if (backupTimer) window.clearTimeout(backupTimer);
-    backupTimer = window.setTimeout(writeBackup, 1000);
+    backupTimer = window.setTimeout(writeBackup, large ? LARGE_BACKUP_MS : BACKUP_MS);
   }
 
   let inFlight: Promise<void> | undefined;
@@ -1554,10 +1572,16 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       if (state.deleted) return;
       const now = new Date().toISOString();
       state.createdAt = state.createdAt || now;
-      const record = sheetRecord(now);
-      const size = new TextEncoder().encode(JSON.stringify(record)).length;
-      if (size > RECORD_BYTE_BUDGET) {
-        throw new Error(`This spreadsheet is too large to save (${Math.round(size / 1024)} KB; your account takes about ${Math.round(RECORD_BYTE_BUDGET / 1024)} KB). Remove some cells or formatting, or split it into two spreadsheets. Your changes are kept in this browser for now.`);
+      let record = sheetRecord(now);
+      try {
+        // Once for both copies, if it's shared.
+        record = storedSheetRecord(record);
+        large = isPacked(record.workbook);
+      } catch (error) {
+        if (!(error instanceof SheetTooLarge)) throw error;
+        large = true;
+        room = 0;
+        throw new Error(`${error.message} Your changes are kept in this browser for now.`);
       }
       // New form responses are added from elsewhere, and saving over them
       // would lose them. A group's store checks that by itself.
@@ -1765,6 +1789,13 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     setStatus(`Importing ${file.name}…`);
     const { tabs: imported, truncated } = await tabsFromFile(file);
     const replace = isBlankWorkbook();
+    // Said now rather than when it's saved, with the file still at hand.
+    try {
+      storedWorkbook({ tabs: replace ? imported : [...workbook.tabs, ...imported] });
+    } catch (error) {
+      if (!(error instanceof SheetTooLarge)) throw error;
+      throw new Error(`${replace ? 'it\u2019s' : 'with it, this spreadsheet would be'} too large to save (${error.sizes}). Split it into smaller files.`);
+    }
     const name = file.name.replace(/\.[^.]+$/, '');
     const added = change(() => {
       if (replace) workbook.tabs = [];
@@ -2206,6 +2237,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (typeof value.createdAt === 'string' && !state.createdAt) state.createdAt = value.createdAt;
     state.title = sheetTitleOf(value);
     workbook = workbookFrom(value.workbook);
+    large = isPacked(value.workbook);
     if (isTemplate) { state.template = templateFrom('sheet', value); return; }
     if (!shared) { state.folder = docFolder(value); state.tags = docTags(value); }
     state.form = typeof value.form === 'string' && value.form ? value.form : undefined;
@@ -2280,7 +2312,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const versions = createVersionHistory({
     store,
     documentRkey: rkey,
-    currentDocument: () => JSON.parse(JSON.stringify(contents())) as Record<string, unknown>,
+    // One is kept for each version saved while this is open.
+    currentDocument: () => packedWorkbook(JSON.parse(JSON.stringify(contents())) as Record<string, unknown>),
     restore: (content) => {
       const restored = workbookFrom(content);
       const before = JSON.stringify(workbook.tabs);
@@ -2298,11 +2331,12 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     versions: {
       put: (key, record) => store.putSheetVersion(key, record),
       list: (cursor) => store.listSheetVersions(cursor),
+      pages: 20,
       owner: 'sheet',
       title: () => state.title || 'Untitled spreadsheet',
       render: (body, content) => { mountReadOnlyWorkbook(body, workbookFrom(content)); },
     },
-    empty: 'No versions yet. One is saved every minute while you work.',
+    empty: 'No versions yet. One is saved every minute while you work, or every 10 minutes in a large spreadsheet.',
   });
   versionsPanel.querySelector('[data-version-close]')?.addEventListener('click', () => {
     $('[data-action="versionHistory"]').setAttribute('aria-pressed', 'false');
@@ -2514,11 +2548,14 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   // Together, live/session.ts says when.
   if (!live) window.setInterval(() => { if (unsaved()) void sync(); }, SYNC_INTERVAL_MS);
   else document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && live.leading && unsaved()) void sync(); });
+  let versionAt = Date.now();
   window.setInterval(() => {
+    if (large && Date.now() - versionAt < LARGE_VERSION_MS) return;
+    versionAt = Date.now();
     if (!isTemplate && state.exists && !state.deleted && !state.moving && !versions.saving && (!live || (live.leading && live.connected))) void versions.save('auto');
   }, VERSION_INTERVAL_MS);
   window.addEventListener('pagehide', () => { if (unsaved() && !state.deleted) writeBackup(); });
-  try { versions.markSaved(JSON.parse(JSON.stringify(contents())) as Record<string, unknown>); } catch { /* the first auto version captures it */ }
+  try { versions.markSaved(packedWorkbook(JSON.parse(JSON.stringify(contents())) as Record<string, unknown>)); } catch { /* the first auto version captures it */ }
 
   loaded = true;
   showTitle();

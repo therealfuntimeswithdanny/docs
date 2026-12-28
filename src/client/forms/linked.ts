@@ -1,8 +1,9 @@
 import { anonymousStatus } from './guest.ts';
 import { toast } from '../dialog.ts';
 import { movedTo } from '../groups/refs.ts';
-import { type DocsStore, createTid, RECORD_BYTE_BUDGET } from '../store.ts';
+import { type DocsStore, createTid } from '../store.ts';
 import { cdnAvatar } from '../../shared/cdn.ts';
+import { SheetTooLarge, storedSheetRecord } from '../../shared/packedSheet.ts';
 import { workbookFrom, type Workbook } from '../sheets/model.ts';
 import { itemsFrom, settingsFrom, type FormResponse } from './model.ts';
 import { checkedResponses } from './formLogClient.ts';
@@ -68,8 +69,7 @@ export async function syncFormSheet(store: DocsStore, form: Record<string, unkno
   const result = (await filler(form, link, responses))(workbookFrom(sheet.workbook));
   if (result.added || result.updated || result.link.tab !== link.tab || headerChanged(sheet.workbook, result.workbook)) {
     const next = { ...sheet, workbook: result.workbook, updatedAt: new Date().toISOString() };
-    checkSize(next);
-    await store.putSheet(link.rkey, next);
+    await store.putSheet(link.rkey, stored(next));
   }
   return result;
 }
@@ -84,8 +84,9 @@ async function filler(form: Record<string, unknown>, link: SheetLink, responses:
 export class LinkedSheetMissing extends Error {}
 
 // A spreadsheet is one record, which a PDS only takes so much of.
-function checkSize(record: Record<string, unknown>) {
-  if (new TextEncoder().encode(JSON.stringify(record)).length > RECORD_BYTE_BUDGET) {
+function stored(record: Record<string, unknown>) {
+  try { return storedSheetRecord(record); } catch (error) {
+    if (!(error instanceof SheetTooLarge)) throw error;
     throw new Error('There are too many responses for one spreadsheet. Nothing is lost: use Download CSV under the form\'s Responses to get them all.');
   }
 }
@@ -102,8 +103,7 @@ export async function createFormSheet(store: DocsStore, formRkey: string, form: 
   const linked = { ...form, sheet: { rkey, tab: '', columns: [], rows: [] } };
   const result = (await filler(linked, sheetLinkFrom(linked.sheet)!, responses))({ tabs: [] });
   const next = { ...record, workbook: result.workbook };
-  checkSize(next);
-  await store.putSheet(rkey, next);
+  await store.putSheet(rkey, stored(next));
   return result;
 }
 

@@ -350,6 +350,12 @@ const server = createServer(async (req, res) => {
       res.end(JSON.stringify(refused ? { error: 'InsufficientScope', message: 'missing scope' } : { token: await live.worker.token(req.headers['x-as']) }));
       return;
     }
+    // What an account's host takes: more for a record, or a file.
+    if (body && raw.length > (/\.(put|create)Record$|\.applyWrites$/.test(nsid) ? db.most ?? 1_000_000 : 150 * 1024) && !nsid.endsWith('uploadBlob')) {
+      res.writeHead(413, { 'content-type': 'application/json' });
+      res.end('{"error":"PayloadTooLarge","message":"request entity too large"}');
+      return;
+    }
     const [status, out] = xrpc(req.headers['x-as'], nsid, url.searchParams, body, raw, req.headers['content-type']);
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(out));

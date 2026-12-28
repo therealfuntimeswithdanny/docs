@@ -20,6 +20,7 @@ import { createFileThumbs } from './fileThumbs.ts';
 import { featureOn, stageTag } from './features.ts';
 import type { FeatureId } from '../shared/features.ts';
 import { type GroupRef, KIND_NOUNS, sharedDocumentPath, sharedKind } from '../shared/groups.ts';
+import { unpackedWorkbook } from '../shared/packedSheet.ts';
 import { type Place, placeOf, placePath } from './forms/place.ts';
 import type { ListedPlace } from './groups/listed.ts';
 import { fileRef, listRefs } from './groups/refs.ts';
@@ -66,7 +67,9 @@ const formRowFrom = ({ rkey, value }: StoredRecord): Row => {
 };
 
 // The text of a spreadsheet's cells, for search. Formulas are left out.
-const sheetText = (workbook: unknown) => {
+const sheetText = (stored: unknown) => {
+  let workbook: unknown;
+  try { workbook = unpackedWorkbook(stored); } catch { return ''; }
   const tabs = workbook && typeof workbook === 'object' && Array.isArray((workbook as { tabs?: unknown }).tabs) ? (workbook as { tabs: unknown[] }).tabs : [];
   const parts: string[] = [];
   for (const tab of tabs) {

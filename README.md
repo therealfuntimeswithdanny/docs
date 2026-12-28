@@ -74,6 +74,12 @@ in `src/shared/features.ts`.
 - Find and replace, undo and redo, keyboard shortcuts, a Sum / Average / Count
   of the selection, and the same autosave, local backup and version history as
   documents.
+- Up to 3 MB in one spreadsheet, 50,000 rows by 200 columns a sheet. An account
+  takes about 1 MB for a record, so anything over 136 KB is stored compressed
+  (`src/shared/packedSheet.ts`): `workbook` is then `{ packed, about }`, where
+  `about` is the text for link previews. That's enough for nearly any 3 MB of
+  numbers, words and formulas; long random codes, which barely compress, reach
+  the limit sooner.
 - Import CSV, TSV or Excel (`.xlsx`) files; download as Excel (all sheets, with
   formulas and formatting) or the current sheet as CSV.
 - Share by link, read-only, like documents (below).

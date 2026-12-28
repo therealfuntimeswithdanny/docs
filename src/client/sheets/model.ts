@@ -1,4 +1,5 @@
 import { cleanFont } from '../../shared/fonts.ts';
+import { unpackedWorkbook } from '../../shared/packedSheet.ts';
 
 export { cleanFont };
 
@@ -6,9 +7,9 @@ export { cleanFont };
 // record's `workbook`. Cells are kept sparse, keyed by their A1 address, and
 // every value is the text the person typed (a number, some text or a formula
 // starting with "="), so records never hold floats (the atproto data model
-// allows integers only).
+// allows integers only). A large one is compressed (shared/packedSheet.ts).
 
-export const MAX_ROWS = 10_000;
+export const MAX_ROWS = 50_000;
 export const MAX_COLS = 200;
 export const DEFAULT_COL_WIDTH = 100;
 export const MIN_COL_WIDTH = 24;
@@ -96,13 +97,26 @@ export function colIndex(name: string): number {
 
 export const addr = (row: number, col: number) => `${colName(col)}${row + 1}`;
 
+// Up to three letters, then up to six digits. Read by hand, as it's done for
+// every cell of a spreadsheet at a time.
 export function parseAddr(text: string): { row: number; col: number } | undefined {
-  const match = /^([A-Za-z]{1,3})(\d{1,6})$/.exec(text);
-  if (!match) return undefined;
-  const row = Number(match[2]) - 1;
-  const col = colIndex(match[1]);
-  if (row < 0 || row >= MAX_ROWS || col < 0 || col >= MAX_COLS) return undefined;
-  return { row, col };
+  const { length } = text;
+  let i = 0;
+  let col = 0;
+  for (; i < length; i += 1) {
+    const letter = text.charCodeAt(i) | 32;
+    if (letter < 97 || letter > 122 || text.charCodeAt(i) > 122) break;
+    col = col * 26 + letter - 96;
+  }
+  if (!i || i > 3 || i === length || length - i > 6) return undefined;
+  let row = 0;
+  for (; i < length; i += 1) {
+    const digit = text.charCodeAt(i) - 48;
+    if (digit < 0 || digit > 9) return undefined;
+    row = row * 10 + digit;
+  }
+  if (row < 1 || row > MAX_ROWS || col > MAX_COLS) return undefined;
+  return { row: row - 1, col: col - 1 };
 }
 
 // A rectangle of cells, both corners included, with r1 <= r2 and c1 <= c2.
@@ -196,7 +210,13 @@ export function cleanMerges(value: unknown, maxRow = MAX_ROWS - 1, maxCol = MAX_
 export function clearHiddenCells(tab: Tab) {
   const merges = mergeRects(tab);
   if (!merges.length) return;
-  for (const key of Object.keys(tab.cells)) {
+  // Whichever is fewer: the cells in the merges, or those with anything in them.
+  const keys = Object.keys(tab.cells);
+  if (merges.reduce((sum, m) => sum + (m.r2 - m.r1 + 1) * (m.c2 - m.c1 + 1), 0) < keys.length) {
+    for (const m of merges) for (let r = m.r1; r <= m.r2; r += 1) for (let c = m.c1; c <= m.c2; c += 1) if (r !== m.r1 || c !== m.c1) delete tab.cells[addr(r, c)];
+    return;
+  }
+  for (const key of keys) {
     const at = parseAddr(key);
     if (!at) continue;
     if (merges.some((m) => at.row >= m.r1 && at.row <= m.r2 && at.col >= m.c1 && at.col <= m.c2 && (at.row !== m.r1 || at.col !== m.c1))) delete tab.cells[key];
@@ -234,8 +254,8 @@ export function rowLayout(tab: Tab): RowLayout {
   const heights = new Map<number, number>();
   const height = (row: number) => heights.get(row) ?? ROW_HEIGHT;
   const spanning: Array<{ rect: Rect; need: number }> = [];
-  for (const [key, cell] of Object.entries(tab.cells)) {
-    const need = heightForSize(cell.s?.size ?? tab.size);
+  for (const key in tab.cells) {
+    const need = heightForSize(tab.cells[key].s?.size ?? tab.size);
     if (need === ROW_HEIGHT) continue;
     const at = parseAddr(key);
     if (!at) continue;
@@ -325,8 +345,10 @@ function cleanKeys(value: unknown, limit: number): Record<string, string> | unde
   return entries.length ? Object.fromEntries(entries) as Record<string, string> : undefined;
 }
 
+// Throws for one that's packed and can't be read (shared/packedSheet.ts).
 export function workbookFrom(value: unknown): Workbook {
-  const raw = value && typeof value === 'object' ? value as { tabs?: unknown } : {};
+  const stored = unpackedWorkbook(value);
+  const raw = stored && typeof stored === 'object' ? stored as { tabs?: unknown } : {};
   const tabs: Tab[] = [];
   const ids = new Set<string>();
   const names = new Set<string>();
@@ -391,7 +413,7 @@ export function cleanTabName(name: string): string {
 export function usedExtent(tab: Tab): { rows: number; cols: number } {
   let rows = -1;
   let cols = -1;
-  for (const key of Object.keys(tab.cells)) {
+  for (const key in tab.cells) {
     const at = parseAddr(key);
     if (!at) continue;
     if (at.row > rows) rows = at.row;

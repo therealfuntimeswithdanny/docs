@@ -8,7 +8,9 @@ import {
 
 // Changes to a workbook that rewrite formulas so they keep pointing at the
 // same cells: inserting and deleting rows and columns, sorting, and renaming,
-// deleting and copying tabs. Each changes the workbook in place.
+// deleting and copying tabs. Each changes the workbook in place, but never a
+// cell: copies of a workbook share those (cloneSheet in changes.ts), so one
+// that changes is replaced.
 
 export type Range = { r1: number; c1: number; r2: number; c2: number };
 export const normalize = (r: Range): Range => ({
@@ -34,8 +36,10 @@ export function setStyle(tab: Tab, range: Range, change: (style: CellStyle) => C
 // Rewrites every formula in the workbook.
 function eachFormula(workbook: Workbook, rewrite: (formula: string, tab: Tab) => string) {
   for (const tab of workbook.tabs) {
-    for (const cell of Object.values(tab.cells)) {
-      if (isFormula(cell.v)) cell.v = rewrite(cell.v, tab);
+    for (const [key, cell] of Object.entries(tab.cells)) {
+      if (!isFormula(cell.v)) continue;
+      const v = rewrite(cell.v, tab);
+      if (v !== cell.v) tab.cells[key] = { ...cell, v };
     }
   }
 }

@@ -41,7 +41,13 @@ export type Op =
 
 export const MAX_TITLE = 500;
 const copyOf = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
-export const cloneSheet = (sheet: Sheet): Sheet => copyOf(sheet);
+// Cells are shared with the original: they're replaced, never changed.
+const cloneTab = (tab: Tab): Tab => ({
+  ...tab, cells: { ...tab.cells },
+  ...(tab.cols && { cols: { ...tab.cols } }), ...(tab.rowKeys && { rowKeys: { ...tab.rowKeys } }), ...(tab.colKeys && { colKeys: { ...tab.colKeys } }),
+  ...(tab.merges && { merges: [...tab.merges] }), ...(tab.locks && { locks: [...tab.locks] }),
+});
+export const cloneSheet = (sheet: Sheet): Sheet => ({ ...sheet, tabs: sheet.tabs.map(cloneTab) });
 export const sheetFrom = (value: unknown): Sheet => {
   const title = (value as { title?: unknown } | null)?.title;
   return { title: typeof title === 'string' ? title.slice(0, MAX_TITLE) : '', tabs: workbookFrom(value).tabs };
@@ -203,9 +209,10 @@ function cellPatch(before: Cell | undefined, after: Cell | undefined): CellPatch
 // sorted rows come out as every cell they moved, so whoever knows that's what
 // happened says so instead.
 export function diff(before: Sheet, after: Sheet): Op[] {
-  const now = cloneSheet(before);
+  // Copied once there's something to apply: mostly only cells have changed.
+  let now = before;
   const ops: Op[] = [];
-  const add = (op: Op) => { applyOps(now, [op]); ops.push(op); };
+  const add = (op: Op) => { if (now === before) now = cloneSheet(before); applyOps(now, [op]); ops.push(op); };
   if (before.title !== after.title) add({ t: 'title', title: after.title });
   // New ones first, as one always has to stay. Their names may be in use until
   // the old ones are gone, and changing places takes a second round.
@@ -233,8 +240,11 @@ export function diff(before: Sheet, after: Sheet): Op[] {
     if (!empty(patch)) add({ t: 'tab', tab: tab.id, ...patch });
     const { cells: from } = old();
     const cells: Record<string, CellPatch> = {};
-    for (const key of new Set([...Object.keys(from), ...Object.keys(tab.cells)])) { const p = cellPatch(from[key], tab.cells[key]); if (p) cells[key] = p; }
-    if (!empty(cells)) add({ t: 'set', tab: tab.id, cells });
+    const compare = (key: string) => { const p = from[key] === tab.cells[key] ? undefined : cellPatch(from[key], tab.cells[key]); if (p) cells[key] = p; };
+    for (const key in from) compare(key);
+    for (const key in tab.cells) if (!(key in from)) compare(key);
+    // Nothing after this looks at the cells of this tab again.
+    if (!empty(cells)) ops.push({ t: 'set', tab: tab.id, cells });
   }
   return ops;
 }
@@ -252,14 +262,15 @@ const slotsOf = (rows: number[]) => [...rows].sort((a, b) => a - b);
 
 // What takes these changes back, once made: `after` is how that left it.
 export function inverse(ops: Op[], before: Sheet, after: Sheet): Op[] {
-  const now = cloneSheet(after);
+  const now = ops.some((op) => op.t === 'shift' || op.t === 'sort') ? cloneSheet(after) : after;
   const back: Op[] = [];
   for (const op of [...ops].reverse()) {
     if (op.t !== 'shift' && op.t !== 'sort') continue;
     const tab = now.tabs.find((t) => t.id === op.tab);
     if (!tab) continue;
     const slots = op.t === 'sort' ? slotsOf(op.rows) : [];
-    const undone: Op = op.t === 'shift' ? { ...op, name: tab.name, count: -op.count } : { ...op, rows: slots.map((slot) => slots[op.rows.indexOf(slot)]) };
+    const from = op.t === 'sort' ? new Map(op.rows.map((row, i) => [row, slots[i]])) : undefined;
+    const undone: Op = op.t === 'shift' ? { ...op, name: tab.name, count: -op.count } : { ...op, rows: slots.map((slot) => from!.get(slot)!) };
     back.push(...applyOps(now, [undone]).ops);
   }
   return [...back, ...diff(now, before)];
@@ -368,7 +379,8 @@ function overShift(op: Op, by: Shift, first: boolean): Op[] {
 function overSort(op: Op, by: Sort): Op[] {
   if (opTab(op) !== by.tab) return [op];
   const slots = slotsOf(by.rows);
-  const to = (row: number) => { const i = by.rows.indexOf(row); return i < 0 ? row : slots[i]; };
+  const places = new Map(by.rows.map((row, i) => [row, slots[i]]));
+  const to = (row: number) => places.get(row) ?? row;
   if (op.t === 'sort') return op.c1 <= by.c2 && by.c1 <= op.c2 ? [{ ...op, rows: op.rows.map(to) }] : [op];
   if (op.t === 'tab') return [without({ ...op, ...(by.c1 === 0 ? { rowKeys: keyed(op.rowKeys, (key) => String(to(Number(key)))) } : {}) })];
   if (op.t !== 'set') return [op];

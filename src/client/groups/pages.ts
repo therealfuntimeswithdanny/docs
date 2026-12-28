@@ -152,15 +152,7 @@ export async function mountGroup(options: GroupPageOptions) {
         await store.putForm(rkey, leftOf(latest, { owner, key }));
       } else if (kind === 'sheet') {
         await shared.putSheet(rkey, moved);
-        // Every page of versions: deleting the original removes them all.
-        let cursor: string | undefined;
-        const seen = new Set<string>();
-        do {
-          const page = await store.listSheetVersions(cursor);
-          for (const version of page.records.filter((v) => v.value.sheet === rkey)) await shared.putSheetVersion(version.rkey, version.value);
-          cursor = page.cursor && !seen.has(page.cursor) && page.records.length ? page.cursor : undefined;
-          if (cursor) seen.add(cursor);
-        } while (cursor);
+        for (const version of await store.sheetVersionsOf(rkey)) await shared.putSheetVersion(version.rkey, version.value);
         await store.deleteSheet(rkey);
       } else {
         await shared.putDocument(rkey, moved);

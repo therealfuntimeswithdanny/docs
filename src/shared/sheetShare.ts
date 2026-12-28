@@ -1,3 +1,4 @@
+import { isPacked, shortened, workbookText } from './packedSheet.ts';
 import { resolvePds } from './share.ts';
 
 // Shared spreadsheets: a public cc.coffeencode.docs.sheetShare record in the
@@ -23,33 +24,10 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
 
 export const sheetTitle = (record: Record<string, unknown>) => str(record.title).trim() || 'Untitled spreadsheet';
 
-// The first few filled cells of the first tab, row by row, for the link
-// preview. Formulas are skipped: their results aren't stored.
-export function sheetShareDescription(workbook: Record<string, unknown>, maxLength = 200): string {
-  const tabs = Array.isArray(workbook.tabs) ? workbook.tabs as Array<{ name?: unknown; cells?: unknown }> : [];
-  const first = tabs[0];
-  const cells = first?.cells && typeof first.cells === 'object' ? first.cells as Record<string, { v?: unknown }> : {};
-  const entries = Object.entries(cells)
-    .map(([key, cell]) => {
-      const m = /^([A-Z]{1,3})(\d+)$/.exec(key);
-      const col = m ? [...m[1]].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) : 0;
-      return { row: m ? Number(m[2]) : 0, col, text: str(cell?.v) };
-    })
-    .filter((entry) => entry.row && entry.text && !entry.text.startsWith('='))
-    .sort((a, b) => a.row - b.row || a.col - b.col)
-    .slice(0, 40);
-  const lines: string[] = [];
-  let row = -1;
-  for (const entry of entries) {
-    const text = entry.text.replace(/^'/, '').replace(/\s+/g, ' ').trim();
-    if (!text) continue;
-    if (entry.row !== row) { lines.push(text); row = entry.row; } else lines[lines.length - 1] += ` · ${text}`;
-    if (lines.length >= 3) break;
-  }
-  const text = lines.join(' — ');
-  const tabNote = tabs.length > 1 ? ` (${tabs.length} sheets)` : '';
-  const result = text ? text + tabNote : '';
-  return result.length > maxLength ? `${result.slice(0, maxLength - 1).trimEnd()}…` : result;
+// The first of what's in it, for the link preview. One that's stored compressed
+// has it written alongside: the Worker shouldn't have to read 3 MB for a line.
+export function sheetShareDescription(stored: Record<string, unknown>, maxLength = 200): string {
+  return isPacked(stored) ? shortened(str(stored.about), maxLength) : workbookText(stored, maxLength);
 }
 
 export async function fetchSharedSheet(did: string, rkey: string, fetcher: typeof fetch = fetch): Promise<SharedSheet | undefined> {

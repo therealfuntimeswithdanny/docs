@@ -73,6 +73,8 @@ export class Grid {
   private frame = 0;
   // Row heights of the tab, as of the last render.
   private rows: RowLayout = rowLayout(emptyTab());
+  // The tab it was read from.
+  private drawn: Tab | undefined;
   private dragging = false;
   private lastPointer = 'mouse';
 
@@ -154,7 +156,7 @@ export class Grid {
     this.anchor = merge ? { row: merge.r1, col: merge.c1 } : start;
     this.focus = this.clamp(focus);
     this.grow(this.focus);
-    this.render();
+    this.render(true);
     if (scroll) this.scrollTo(this.focus);
     this.options.onSelectionChange?.();
   }
@@ -223,7 +225,7 @@ export class Grid {
     this.colCount = Math.min(MAX_COLS, Math.max(this.colCount, 26, used.cols + 5));
   }
   // Called when the tab changes: start from the defaults again.
-  resetSize() { this.rowCount = 100; this.colCount = 26; }
+  resetSize() { this.rowCount = 100; this.colCount = 26; this.drawn = undefined; }
 
   colLeft(col: number) {
     let x = ROW_HEADER_WIDTH;
@@ -259,7 +261,7 @@ export class Grid {
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
       const { start, end } = this.visibleRows();
-      if (force || start < this.window.start || end > this.window.end) this.render();
+      if (force || start < this.window.start || end > this.window.end) this.render(!force);
     });
   }
 
@@ -290,13 +292,17 @@ export class Grid {
     return { left: rect.left, top: rect.top, bottom: rect.bottom, edge };
   }
 
-  render() {
-    this.fit();
+  // `moved`: only what's selected or in view has changed, so what takes reading
+  // every cell is as it was.
+  render(moved = false) {
     const tab = this.model.tab();
+    const same = moved && tab === this.drawn;
+    this.drawn = tab;
+    if (!same) this.fit();
     const tabIndex = this.model.tabIndex();
     const engine = this.model.engine();
     const showFormulas = this.model.showFormulas?.() ?? false;
-    const rows = this.rows = rowLayout(tab);
+    const rows = this.rows = same ? this.rows : rowLayout(tab);
     const fr = Math.min(tab.frozenRows || 0, this.rowCount);
     const fc = Math.min(tab.frozenCols || 0, this.colCount);
     const { start, end } = this.visibleRows();

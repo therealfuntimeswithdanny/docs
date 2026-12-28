@@ -630,8 +630,8 @@ const FUNCTIONS: Record<string, Fn> = {
   SUM: (a, ev) => numbers(a, ev).reduce((x, y) => x + y, 0),
   PRODUCT: (a, ev) => numbers(a, ev).reduce((x, y) => x * y, 1),
   AVERAGE: (a, ev) => mean(numbers(a, ev)),
-  MIN: (a, ev) => { const xs = numbers(a, ev); return xs.length ? Math.min(...xs) : 0; },
-  MAX: (a, ev) => { const xs = numbers(a, ev); return xs.length ? Math.max(...xs) : 0; },
+  MIN: (a, ev) => { const xs = numbers(a, ev); return xs.length ? xs.reduce((a, b) => Math.min(a, b)) : 0; },
+  MAX: (a, ev) => { const xs = numbers(a, ev); return xs.length ? xs.reduce((a, b) => Math.max(a, b)) : 0; },
   MEDIAN: (a, ev) => {
     const xs = numbers(a, ev).sort((x, y) => x - y);
     if (!xs.length) throw ERR.num();

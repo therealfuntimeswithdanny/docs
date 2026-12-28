@@ -57,7 +57,7 @@ const FORMS_NAME = 'AT Forms';
 const templateInfo = (kind: TemplateKind, siteName: string): KindInfo => ({
   siteName,
   page: TEMPLATE_PAGES[kind].shared,
-  fetch: (did, rkey) => fetchSharedTemplate(kind, did, rkey),
+  fetch: (did, rkey) => fetchSharedTemplate(kind, did, rkey, fetch, false),
   describe: (shared) => templateShareDescription(kind, shared as unknown as SharedTemplate) || `A ${kind === 'sheet' ? 'spreadsheet' : kind} template made with ${siteName}.`,
   path: (did, rkey) => sharedTemplatePath(kind, did, rkey),
   imagePath: (did, rkey) => templatePreviewImagePath(kind, did, rkey),

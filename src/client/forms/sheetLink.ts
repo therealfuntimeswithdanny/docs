@@ -82,8 +82,8 @@ const textAt = (tab: Tab, row: number, col: number) => tab.cells[addr(row, col)]
 // in the cells. Anything that can't be told apart for sure is left alone.
 function adopt(tab: Tab, link: SheetLink, responses: FormResponse[], who: (did: string) => string, titleOf: (id: string) => string | undefined, rowKey: (key: string) => string) {
   const cells = Object.keys(tab.cells).map((name) => parseAddr(name)!);
-  const lastRow = Math.max(0, ...cells.map(({ row }) => row));
-  const lastCol = Math.max(0, ...cells.map(({ col }) => col));
+  const lastRow = cells.reduce((last, { row }) => Math.max(last, row), 0);
+  const lastCol = cells.reduce((last, { col }) => Math.max(last, col), 0);
   const byKey = new Map(responses.map((response) => [response.key, response]));
   const rows: Record<string, string> = {};
   const allRows = Array.from({ length: lastRow }, (_, i) => i + 1);
@@ -230,7 +230,7 @@ export function syncResponses(
   // A row for a new response: after the last one, clear in every column that
   // gets written, so a total under the responses isn't written over.
   const managed = [0, 1, ...Object.keys(colKeys).map(Number)];
-  let next = Math.max(0, ...Object.keys(rowKeys).map(Number)) + 1;
+  let next = Object.keys(rowKeys).reduce((last, row) => Math.max(last, Number(row)), 0) + 1;
   const freeRow = () => {
     while (next < MAX_ROWS && (rowKeys[next] || managed.some((at) => textAt(sheet, next, at)))) next += 1;
     return next < MAX_ROWS ? next : undefined;

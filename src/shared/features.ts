@@ -10,7 +10,7 @@
 // and opening a shared link work for everyone, whatever the owner has chosen.
 
 export type Stage = 'off' | 'alpha' | 'beta' | 'on';
-export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'icons' | 'groups' | 'liveEditing' | 'customDomains';
+export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'responseCopy' | 'icons' | 'groups' | 'liveEditing' | 'customDomains';
 export type Theme = 'system' | 'light' | 'dark';
 
 export type Feature = { id: FeatureId; name: string; icon: string; description: string };
@@ -64,6 +64,12 @@ export const FEATURES: Feature[] = [
     name: 'Hidden scores in AT Forms',
     icon: 'fa-solid fa-eye-slash',
     description: 'Keep scores from respondents until a form closes, and see whether responses were changed afterwards. Needs AT Forms and Logic in AT Forms turned on. Forms already hiding scores keep doing so if you turn this off.',
+  },
+  {
+    id: 'responseCopy',
+    name: 'Email copies in AT Forms',
+    icon: 'fa-solid fa-envelope',
+    description: 'Let people have a copy of their response emailed to them. Needs AT Forms turned on. Each form has its own switch, on once you open the form.',
   },
   {
     id: 'icons',

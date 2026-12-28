@@ -1,3 +1,4 @@
+import { COPY_SEND } from '../shared/formCopy.ts';
 import config from '../../app.config.json' with { type: 'json' };
 import { LOG_SEND } from '../shared/formLog.ts';
 import { oauthScope } from '../shared/metadata.ts';
@@ -14,12 +15,14 @@ export const PDS_URL: string = config.pds;
 export const OAUTH_SCOPE: string = oauthScope(config.scope);
 // What signing in only to answer a form asks for: read a form's questions,
 // write your own answer, upload files with it, show the server who you are when
-// a form hides its scores, and add words to your spelling
-// dictionary (reading it needs no permission: it's public). Nothing else of
-// yours, and not other people's answers, which only reviewers of a form read.
+// a form hides its scores or they ask for an emailed copy, read the address to
+// send that copy to (once copies are switched on, see the README), and add words
+// to your spelling dictionary (reading it needs no permission: it's public).
+// Nothing else of yours, and not other people's answers, which only reviewers
+// of a form read.
 export const RESPONDENT_SCOPE: string = config.scope.split(' ')
-  .filter((part) => part === 'atproto' || /^blob:/.test(part) || part.startsWith(`repo:${SHARED_DICTIONARY_COLLECTION}?`) || /^space:cc\.coffeencode\.drive\.(formSpace\?authority=\*|formResponseSpace\?authority=\*&action=read_self)/.test(part)
-    || part.startsWith(`rpc:${LOG_SEND}?`))
+  .filter((part) => part === 'atproto' || part === 'account:email' || /^blob:/.test(part) || part.startsWith(`repo:${SHARED_DICTIONARY_COLLECTION}?`) || /^space:cc\.coffeencode\.drive\.(formSpace\?authority=\*|formResponseSpace\?authority=\*&action=read_self)/.test(part)
+    || part.startsWith(`rpc:${LOG_SEND}?`) || part.startsWith(`rpc:${COPY_SEND}?`))
   .join(' ');
 // The part of the scope only a full AT Drive sign-in grants.
 export const DRIVE_SPACE_SCOPE = 'space:cc.coffeencode.docs.space';

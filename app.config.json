@@ -13,6 +13,7 @@
     "templates": "alpha",
     "formLogic": "alpha",
     "hiddenScores": "beta",
+    "responseCopy": "off",
     "icons": "beta",
     "groups": "alpha",
     "liveEditing": "alpha",

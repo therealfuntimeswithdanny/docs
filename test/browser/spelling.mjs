@@ -193,6 +193,8 @@ await step('documents, as before', async () => {
   await p.keyboard.press('Enter');
   await p.keyboard.type('A small mistke with foood and Eurosky.');
   await p.waitForSelector('.doc-lint--spelling:text-is("mistke")', { timeout: 30000 });
+  // It can have looked while the last word was half typed. Then it looks again.
+  await p.waitForFunction(() => [...document.querySelectorAll('.doc-lint--spelling')].map((el) => el.textContent).join() === 'mistke', undefined, { timeout: 10000 }).catch(() => {});
   ok((await p.locator('.doc-lint--spelling').allInnerTexts()).join() === 'mistke', 'words added in a form are known in documents', (await p.locator('.doc-lint--spelling').allInnerTexts()).join());
   await p.click('.doc-lint--spelling');
   await choose(p, 'mistake');

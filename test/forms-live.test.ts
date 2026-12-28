@@ -227,3 +227,14 @@ test('forms together: at random, everyone ends up with the same form', async () 
     assert.equal(joined.seq, server.entries.length);
   }
 });
+
+test('forms together: every switch in Settings reaches the others', async () => {
+  const { server, maya, ben } = await pair();
+  const switches = ['accepting', 'limitOne', 'allowEdit', 'progressBar', 'numbers', 'celebrate', 'hideScores', 'emailCopy'] as const;
+  for (const name of switches) {
+    const to = !maya.form.settings[name];
+    maya.do((form) => { form.settings[name] = to; });
+    await settle(server);
+    assert.equal(Boolean(ben.form.settings[name]), to, name);
+  }
+});

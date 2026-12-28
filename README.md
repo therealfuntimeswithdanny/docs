@@ -716,6 +716,47 @@ can't be checked. The two `rpc:` permissions this needs are part of signing in,
 so anyone signed in from before has to sign in again to answer, or check, a form
 that hides scores.
 
+## Email copies
+
+**Switched off** until `docs.coffeencode.cc` can send email (see "Turning them
+on" below). Nobody is asked for their email address until then.
+
+A form can offer **Send a copy of my responses to my email** beside Submit: turn
+on **Email copies in AT Forms** in Settings, then open the form once (each form
+also has its own switch, which is the only way in a shared form). The copy comes from
+`forms-response-copy@docs.coffeencode.cc`, through a Cloudflare `send_email`
+binding (`src/worker/formCopy.ts`), with the answers, the ending as the
+respondent saw it and a link to the form. Uploaded files are listed by name.
+
+The address is the respondent's account email, which needs the `account:email`
+permission, so anyone signed in from before has to sign in again. The server
+can't check the address, because it comes from the browser: someone with a
+script and any account could have it sent to another address. Each account gets
+10 copies a day and each address 5, counted in a Durable Object.
+
+Without the `EMAIL` and `MAIL_LIMIT` bindings (preview deployments) the box
+doesn't appear. `npm run dev` doesn't send: Wrangler prints the message instead.
+
+Turning them on, in this order:
+
+1. Set up `docs.coffeencode.cc` for Cloudflare Email Sending, which adds DNS
+   records. Sending to any address needs Workers Paid.
+2. Take the email part of `wrangler.toml` out of its comment, and the
+   `MailLimit` line in `src/worker/main.ts`.
+3. In `app.config.json`, set `responseCopy` to `beta` and add these to `scope`:
+   `account:email` and
+   `rpc:cc.coffeencode.drive.emailFormResponse?aud=did:web:docs.coffeencode.cc%23docs_forms`.
+   Everyone signed in from before has to sign in again to use it.
+4. Say so where people read it, adding to what those pages say by then:
+   - `public/legal/privacy.html`: the paragraph that starts "If a form offers
+     email copies", and "and the day's count of emailed copies" in the sentence
+     on our own logs. Both are in `git show b1fed16:public/legal/privacy.html`.
+   - `public/app/login.html`, in the list of what AT Forms asks for: "read your
+     email address so a form can email you a copy if you ask,"
+   - `public/app/respond.html`, in the same list: "read your email address so it
+     can email you a copy if you ask,"
+
+A test fails when only some of 2, 3 and 4 are done.
 
 ## Custom domains
 

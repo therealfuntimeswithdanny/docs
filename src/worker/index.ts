@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
 import { clientMetadata } from '../shared/metadata.ts';
 import { auth } from './auth/index.ts';
+import { formCopy, type FormCopyEnv } from './formCopy.ts';
 import { canonicalFor, cleanUpDomains, customTarget, domains, type DomainsEnv, hostRole } from './domains.ts';
 import { formLog, type FormLogEnv } from './formLog.ts';
 import { live, type LiveEnv } from './live.ts';
@@ -21,11 +22,12 @@ import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, templateRoute } from '../shared/temp
 // a while, changes to group documents being edited together (see live.ts), and
 // who shared something with whom, to notify them (see notices.ts). It also
 // creates accounts and remembers Google and GitHub links (see auth/).
+// It emails people copies of their form responses when they ask (formCopy.ts).
 // Shared documents and published templates are public records it reads to write link previews, and
 // their preview images are kept in R2 (see share.ts). People can serve their
 // shared files from their own domains too (see domains.ts).
 
-type Env = ShareEnv & AuthEnv & FormLogEnv & LiveEnv & DomainsEnv;
+type Env = ShareEnv & AuthEnv & FormLogEnv & FormCopyEnv & LiveEnv & DomainsEnv;
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -99,6 +101,7 @@ app.get('/healthz', (c) => c.text('ok'));
 
 app.route('/', auth);
 app.route('/', formLog);
+app.route('/', formCopy);
 app.route('/', live);
 app.route('/', notices);
 app.route('/', domains);

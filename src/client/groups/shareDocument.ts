@@ -1,4 +1,4 @@
-import { type GroupFileKind, type GroupRef, sharedDocumentPath, sharedKind } from '../../shared/groups.ts';
+import { type GroupRef, type SharedFileKind, sharedDocumentPath, sharedKind } from '../../shared/groups.ts';
 import { featureOn } from '../features.ts';
 import { copyOfForm } from '../forms/model.ts';
 import { leftOf, type Place, placeOf } from '../forms/place.ts';
@@ -36,7 +36,7 @@ type Kind = {
   removeMoved: (store: DocsStore, rkey: string, saved: Stored, place: Place) => Promise<unknown>;
   left: (record: Stored) => Stored;
 };
-const KINDS: Record<GroupFileKind, Kind> = {
+const KINDS: Record<SharedFileKind, Kind> = {
   document: {
     noun: 'document', versionOf: 'document',
     get: (store, rkey) => store.getDocument(rkey),
@@ -68,7 +68,7 @@ const KINDS: Record<GroupFileKind, Kind> = {
 
 // The file has to be saved, with nothing else writing to it. Its private copy
 // goes last, so stopping anywhere before that changes nothing.
-export async function shareDocument(store: DocsStore, rkey: string, member: { did: string; role: Access }, say: (text: string) => void, kind: GroupFileKind = 'document'): Promise<string> {
+export async function shareDocument(store: DocsStore, rkey: string, member: { did: string; role: Access }, say: (text: string) => void, kind: SharedFileKind = 'document'): Promise<string> {
   const { noun, versionOf, ...files } = KINDS[kind];
   if (await movedTo(store, rkey)) throw new GroupError(`This ${noun} is already shared with people. Reload to open it.`);
   const saved = await files.get(store, rkey);

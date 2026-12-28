@@ -18,16 +18,18 @@ export type Member = { did: string; role: Role };
 // `document`: this isn't a group people made, but one file shared with people,
 // in a space of its own. Its record key; `kind` says when it isn't a document.
 export type Group = { name: string; members: Member[]; createdAt: string; live?: { keys: LiveKey[] }; document?: string; kind?: OtherKind };
-export type GroupFileKind = 'document' | OtherKind;
 type OtherKind = 'sheet' | 'form';
+// What can be shared with people one by one. Presentations are only in groups.
+export type SharedFileKind = 'document' | OtherKind;
+export type GroupFileKind = SharedFileKind | 'deck';
 const otherKind = (value: unknown): value is OtherKind => value === 'sheet' || value === 'form';
-export const sharedKind = ({ kind }: { kind?: OtherKind }): GroupFileKind => kind ?? 'document';
-export const KIND_NOUNS: Record<GroupFileKind, string> = { document: 'document', sheet: 'spreadsheet', form: 'form' };
+export const sharedKind = ({ kind }: { kind?: OtherKind }): SharedFileKind => kind ?? 'document';
+export const KIND_NOUNS: Record<GroupFileKind, string> = { document: 'document', sheet: 'spreadsheet', form: 'form', deck: 'presentation' };
 
 export const GROUPS_PATH = '/app/groups';
 export const GROUPS_ROUTE = /^\/app\/groups\/?$/;
 export const GROUP_ROUTE = /^\/app\/groups\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~-]{1,512})\/?$/;
-export const GROUP_FILE_ROUTE = /^\/app\/groups\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~-]{1,512})\/(document|sheet|form)\/([a-zA-Z0-9._~-]{1,512})\/?$/;
+export const GROUP_FILE_ROUTE = /^\/app\/groups\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~-]{1,512})\/(document|sheet|form|deck)\/([a-zA-Z0-9._~-]{1,512})\/?$/;
 export const SHARED_DOCUMENT_ROUTE = /^\/app\/shared\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~-]{1,512})\/?$/;
 export const sharedDocumentPath = (owner: string, key: string) => `/app/shared/${owner}/${key}`;
 export const groupPath = (owner: string, key: string) => `${GROUPS_PATH}/${owner}/${key}`;

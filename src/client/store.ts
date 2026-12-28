@@ -9,6 +9,7 @@ import { FormSpaces } from './forms/spaces.ts';
 import { eraseLog } from './forms/formLogClient.ts';
 import { FormMoved, isPrivateField, placeOf } from './forms/place.ts';
 import { cdnBlobUrl, isPublicBlob } from '../shared/cdn.ts';
+import { DECK_COLLECTION, DECK_SHARE_COLLECTION, DECK_VERSION_COLLECTION, deckPreviewImagePath } from '../shared/deckShare.ts';
 import { GROUP_REF_COLLECTION } from '../shared/groups.ts';
 import { previewImagePath, SHARE_COLLECTION } from '../shared/share.ts';
 import { SHEET_SHARE_COLLECTION, sheetPreviewImagePath } from '../shared/sheetShare.ts';
@@ -31,6 +32,8 @@ export const SHEET_VERSION_COLLECTION = 'cc.coffeencode.docs.sheetVersion';
 // Forms (AT Forms): the owner's working copy. Published forms also have two
 // spaces of their own (see forms/spaces.ts).
 export const FORM_COLLECTION = 'cc.coffeencode.drive.form';
+// Presentations (AT Deck) and their saved versions.
+export { DECK_COLLECTION, DECK_VERSION_COLLECTION };
 // Brand kits: a saved name, logo, colors and fonts to use on forms (forms/kits.ts).
 export const BRAND_KIT_COLLECTION = 'cc.coffeencode.drive.brandKit';
 // The person's settings (theme, alpha and beta features): one record, rkey self.
@@ -268,6 +271,34 @@ export class DocsStore {
     return this.put({ ...record, $type: SHEET_VERSION_COLLECTION }, rkey);
   }
 
+  // --- Presentations ---
+  // Their contents are read with deckFrom (decks/model.ts): large ones are compressed.
+  listDecks() { return this.listAll(DECK_COLLECTION); }
+  getDeck(rkey: string) { return this.get(DECK_COLLECTION, rkey); }
+  putDeck(rkey: string, record: Record<string, unknown>) {
+    return this.put({ ...record, $type: DECK_COLLECTION }, rkey);
+  }
+  async patchDeck(rkey: string, patch: Record<string, unknown>) {
+    const latest = await this.getDeck(rkey);
+    if (!latest) throw new Error('That presentation no longer exists.');
+    const record = applyPatch(latest, patch);
+    await this.putDeck(rkey, record);
+    return record;
+  }
+  async deleteDeck(rkey: string) {
+    await this.deleteShare(rkey, 'deck').catch((error) => { if (!(error instanceof PermissionError)) throw error; });
+    await this.remove(DECK_COLLECTION, rkey);
+    try {
+      const own = (await this.listAllDeckVersions()).filter((version) => version.value.deck === rkey);
+      await eachOf(own, (version) => this.remove(DECK_VERSION_COLLECTION, version.rkey));
+    } catch { /* orphaned versions are harmless */ }
+  }
+  listAllDeckVersions() { return this.listAll(DECK_VERSION_COLLECTION); }
+  listDeckVersions(cursor?: string) { return this.list(DECK_VERSION_COLLECTION, cursor); }
+  putDeckVersion(rkey: string, record: Record<string, unknown>) {
+    return this.put({ ...record, $type: DECK_VERSION_COLLECTION }, rkey);
+  }
+
   // --- Forms ---
   // One that's shared with people is in their space, and only what's left of it
   // is here (forms/place.ts). `listForms` and `getForm` never give that out as
@@ -374,7 +405,8 @@ export class DocsStore {
   // A shared document is a public record outside the space, in the person's
   // ordinary repo, with the document's rkey. See src/shared/share.ts.
   // A document's public copy is a cc.coffeencode.docs.share record; a
-  // spreadsheet's is a cc.coffeencode.docs.sheetShare record, and a template's
+  // spreadsheet's is a cc.coffeencode.docs.sheetShare record, a presentation's a
+  // cc.coffeencode.drive.deckShare record, and a template's
   // is kept in TEMPLATE_KINDS (shared/templates.ts).
   async getShare(rkey: string, kind: ShareKind = 'document'): Promise<Record<string, unknown> | undefined> {
     const result = await this.repoCall('GET', 'com.atproto.repo.getRecord', { repo: this.did, collection: shareCollection(kind), rkey });
@@ -487,11 +519,12 @@ export async function eachOf<T>(items: T[], work: (item: T) => Promise<unknown>,
   }));
 }
 
-export type ShareKind = 'document' | 'sheet' | TemplateShareKind;
+export type ShareKind = 'document' | 'sheet' | 'deck' | TemplateShareKind;
 type ShareInfo = { collection: string; image: (did: string, rkey: string) => string };
 const SHARES: Record<ShareKind, ShareInfo> = {
   document: { collection: SHARE_COLLECTION, image: previewImagePath },
   sheet: { collection: SHEET_SHARE_COLLECTION, image: sheetPreviewImagePath },
+  deck: { collection: DECK_SHARE_COLLECTION, image: deckPreviewImagePath },
   ...Object.fromEntries(TEMPLATE_KIND_IDS.map((kind) => [TEMPLATE_KINDS[kind].share, {
     collection: TEMPLATE_KINDS[kind].shareCollection,
     image: (did: string, rkey: string) => templatePreviewImagePath(kind, did, rkey),

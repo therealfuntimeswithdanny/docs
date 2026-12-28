@@ -5,7 +5,7 @@ import { hydrateEmbeds } from '../editor/socialEmbed.ts';
 import { sheetFrom } from '../sheets/changes.ts';
 import { type Workbook, workbookFrom } from '../sheets/model.ts';
 import { mountReadOnlyWorkbook } from '../sheets/viewer.ts';
-import { createTid, DOCUMENT_COLLECTION, errorMessage, FORM_COLLECTION, SHEET_COLLECTION } from '../store.ts';
+import { createTid, DECK_COLLECTION, DOCUMENT_COLLECTION, errorMessage, FORM_COLLECTION, SHEET_COLLECTION } from '../store.ts';
 import { canEdit, type Group, GROUP_FILE_ROUTE, type GroupRef, GROUPS_PATH, groupPath, type GroupFileKind, KIND_NOUNS, type MyRole, roleOf, SHARED_DOCUMENT_ROUTE, sharedDocumentPath, sharedKind } from '../../shared/groups.ts';
 import { APP_PATH, formPath } from '../routes.ts';
 import { confirmDialog, toast } from '../dialog.ts';
@@ -31,10 +31,10 @@ import { GroupStore } from './store.ts';
 import { contentsFrom, formSharing, formToEdit, openForm, withReviewers } from './formFile.ts';
 import { button, el, type GroupPageOptions, icon } from './ui.ts';
 
-// A document, spreadsheet or form in a group. One person edits at a time, in the
-// same editor as their own files; everyone else reads it, and can start
-// editing once that person leaves. In a group that has live editing, they're
-// edited together instead (live/).
+// A document, spreadsheet, form or presentation in a group. One person edits at
+// a time, in the same editor as their own files; everyone else reads it, and can
+// start editing once that person leaves. In a group that has live editing, they're
+// edited together instead (live/), all but presentations.
 //
 // The same page opens a file shared with people one by one, which is a space of
 // its own with that one file (shareDocument.ts).
@@ -65,7 +65,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
   const missing = inGroup ? 'This file isn\'t in the group. It may have been deleted.' : 'This file was deleted, or it isn\'t shared any more.';
   const space = new GroupSpace(store.oauthSession, owner, key, inGroup ? 'group' : 'document');
   const shared = new GroupStore(store.oauthSession, space);
-  const read = () => (kind === 'sheet' ? shared.getSheet(rkey) : kind === 'form' ? shared.getOwnForm(rkey) : shared.getDocument(rkey));
+  const read = () => (kind === 'sheet' ? shared.getSheet(rkey) : kind === 'form' ? shared.getOwnForm(rkey) : kind === 'deck' ? shared.getDeck(rkey) : shared.getDocument(rkey));
   const fresh = Boolean(inGroup) && new URLSearchParams(search).has('new');
   const added = !inGroup && new URLSearchParams(search).has('added');
   if (added && new URLSearchParams(search).get('review') === 'failed') toast('They can edit the form, but couldn\'t be made a reviewer. Try that again under People with access.');
@@ -170,11 +170,11 @@ export async function mountGroupFile(options: GroupPageOptions) {
       keepFiles: (record) => shared.keepFiles(record),
       remove: async () => { await deleteSharedDocument(store, { rkey: (await entry)?.rkey ?? rkey, key, document: rkey, kind: group.kind }); },
     };
-    window.document.body.classList.add(...(kind === 'form' ? ['is-form'] : kind === 'sheet' ? ['is-editor', 'is-sheet'] : ['is-editor']));
+    window.document.body.classList.add(...(kind === 'form' ? ['is-form'] : kind === 'sheet' ? ['is-editor', 'is-sheet'] : kind === 'deck' ? ['is-editor', 'is-deck'] : ['is-editor']));
     const saveMine = async (record: Record<string, unknown>) => {
       await bringFiles(store, space, record);
       const copy = createTid();
-      await (kind === 'sheet' ? store.putSheet(copy, record) : kind === 'form' ? store.putForm(copy, record) : store.putDocument(copy, record));
+      await (kind === 'sheet' ? store.putSheet(copy, record) : kind === 'form' ? store.putForm(copy, record) : kind === 'deck' ? store.putDeck(copy, record) : store.putDocument(copy, record));
       return copy;
     };
     const common = { ...options, store: shared, rkey };
@@ -185,6 +185,9 @@ export async function mountGroupFile(options: GroupPageOptions) {
     } else if (kind === 'form') {
       const { mountFormEditor } = await import('../forms/editor.ts');
       await mountFormEditor({ ...common, group: { ...file, live: live as Together<FormShape> | undefined, form: form!, people: () => space.group() } });
+    } else if (kind === 'deck') {
+      const { mountDeckEditor } = await import('../decks/editor.ts');
+      await mountDeckEditor({ ...common, group: file });
     } else {
       const { mountEditor } = await import('../editor/index.ts');
       await mountEditor({ ...common, group: { ...file, live: live as Together<DocShape> | undefined } });
@@ -193,7 +196,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
 
   let holder: string | undefined;
   // With nobody to edit it with, it isn't worth connecting.
-  const keys = inGroup || group.members.length ? group.live?.keys : undefined;
+  const keys = kind !== 'deck' && (inGroup || group.members.length) ? group.live?.keys : undefined;
   if (canEdit(role) && keys) {
     try {
       const { openTogether } = await import('../live/open.ts');
@@ -229,7 +232,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
       holder = await lock.acquire();
     } catch (error) { message(errorMessage(wrapGroup(error, space.what))); return; }
     if (!holder) {
-      shared.editing = { collection: kind === 'sheet' ? SHEET_COLLECTION : kind === 'form' ? FORM_COLLECTION : DOCUMENT_COLLECTION, rkey, check: () => lock.check() };
+      shared.editing = { collection: kind === 'sheet' ? SHEET_COLLECTION : kind === 'form' ? FORM_COLLECTION : kind === 'deck' ? DECK_COLLECTION : DOCUMENT_COLLECTION, rkey, check: () => lock.check() };
       await edit((save) => { lock.save = save; });
       return;
     }
@@ -239,8 +242,8 @@ export async function mountGroupFile(options: GroupPageOptions) {
   if (kind === 'form') window.document.body.classList.add('is-form');
   const note = el('span', {});
   const action = el('span', {});
-  const title = el('h1', kind === 'sheet' ? {} : { class: 'visually-hidden' });
-  const content = el('div', { class: kind === 'sheet' ? 'group-file__sheet' : kind === 'form' ? 'group-file__form' : 'group-file__page doc-page' });
+  const title = el('h1', kind === 'sheet' || kind === 'deck' ? {} : { class: 'visually-hidden' });
+  const content = el('div', { class: kind === 'sheet' ? 'group-file__sheet' : kind === 'form' ? 'group-file__form' : kind === 'deck' ? 'group-file__deck' : 'group-file__page doc-page' });
   root.replaceChildren(el('main', { class: 'group-file' },
     el('p', {}, el('a', { href: back }, icon('fa-arrow-left'), backLabel)),
     el('div', { class: 'group-file__banner', role: 'status' }, icon('fa-eye'), note, action,
@@ -260,6 +263,21 @@ export async function mountGroupFile(options: GroupPageOptions) {
     formViewer ??= (await import('../forms/viewer.ts')).mountFormViewer(content, picturesOf(shared).url);
     formViewer.update(contents);
   };
+  const drawDeck = async (contents: unknown) => {
+    const [{ deckFrom }, { deckView }, { createShow }] = await Promise.all([import('../decks/model.ts'), import('../decks/viewer.ts'), import('../decks/show.ts')]);
+    const deck = deckFrom(contents);
+    const url = (blob: { ref: { $link: string } }) => shared.blobUrl(blob.ref.$link);
+    const play = (at: number) => {
+      createShow({ mount: window.document.body, deck, url, at, onClose: () => {
+        window.document.body.classList.remove('is-presenting');
+        if (window.document.fullscreenElement) void window.document.exitFullscreen().catch(() => {});
+      } });
+      window.document.body.classList.add('is-presenting');
+      void window.document.documentElement.requestFullscreen?.().catch(() => { /* shown over the page instead */ });
+    };
+    content.replaceChildren();
+    deckView(content, deck, url, { open: play });
+  };
   let drawn = '';
   const draw = (value: Record<string, unknown> | undefined) => {
     const next = JSON.stringify(value ?? null);
@@ -269,6 +287,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
     if (!value) { content.textContent = 'Nothing has been saved yet.'; return; }
     if (kind === 'sheet') { drawSheet(workbookFrom(value.workbook)); return; }
     if (kind === 'form') { void drawForm(contentsFrom(value)); return; }
+    if (kind === 'deck') { void drawDeck(value.deck); return; }
     content.innerHTML = documentToHtml({ ...(value.document as Record<string, unknown>), title: String(value.title || '') });
     hydratePreviewImages(content, (cid) => shared.blobUrl(cid));
     hydrateEmbeds(content);

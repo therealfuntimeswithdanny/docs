@@ -1,4 +1,4 @@
-import { blobsIn, type GroupFileKind, type GroupRef, sharedKind } from '../../shared/groups.ts';
+import { blobsIn, type GroupRef, type SharedFileKind, sharedKind } from '../../shared/groups.ts';
 import { loadProfile } from '../auth.ts';
 import { DOCUMENT_COLLECTION, type DocsStore, FORM_COLLECTION, SHEET_COLLECTION } from '../store.ts';
 import { GroupError, GroupSpace } from './spaces.ts';
@@ -14,7 +14,7 @@ export type Listed = {
   imageUrl: (cid: string) => Promise<string | undefined>;
 };
 
-const COLLECTIONS: Record<GroupFileKind, string> = { document: DOCUMENT_COLLECTION, sheet: SHEET_COLLECTION, form: FORM_COLLECTION };
+const COLLECTIONS: Record<SharedFileKind, string> = { document: DOCUMENT_COLLECTION, sheet: SHEET_COLLECTION, form: FORM_COLLECTION };
 // Also a file in a group, given as if it were an entry of its own.
 export type ListedPlace = Pick<GroupRef, 'owner' | 'key' | 'document' | 'kind'> & { inGroup?: boolean };
 const collectionOf = (ref: ListedPlace) => COLLECTIONS[sharedKind(ref)];

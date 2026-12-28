@@ -3,7 +3,7 @@
 // record key from the address inside the page that stands for many paths.
 export const APP_PATH = '/app';
 export const LOGIN_PATH = '/app/login';
-// The New page: pick a document, spreadsheet or form to start (not under /app).
+// The New page: pick a document, spreadsheet, form or presentation to start (not under /app).
 export const NEW_PATH = '/new';
 export const documentPath = (rkey: string) => `${APP_PATH}/document/${encodeURIComponent(rkey)}`;
 export const DOCUMENT_ROUTE = /^\/app\/document\/([^/]+)\/?$/;
@@ -104,3 +104,10 @@ export const FORM_ROUTE = /^\/app\/forms\/([^/]+)\/?$/;
 export const FORMS_ROUTE = /^\/app\/forms\/?$/;
 export const respondPath = (did: string, rkey: string) => `${FORMS_PATH}/${did}/${encodeURIComponent(rkey)}`;
 export const RESPOND_ROUTE = /^\/app\/forms\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/([^/]+)\/?$/;
+
+// Presentations (AT Deck): /app/decks lists them, /app/decks/{rkey} opens one,
+// and /app/decks/{did}/{rkey} plays a shared one (see shared/deckShare.ts).
+export const DECKS_PATH = `${APP_PATH}/decks`;
+export const deckPath = (rkey: string) => `${DECKS_PATH}/${encodeURIComponent(rkey)}`;
+export const DECK_ROUTE = /^\/app\/decks\/([^/]+)\/?$/;
+export const DECKS_ROUTE = /^\/app\/decks\/?$/;

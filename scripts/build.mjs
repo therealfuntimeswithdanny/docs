@@ -55,3 +55,16 @@ await build({
   // Lets Settings force the light or dark theme (see theme-css.mjs).
   plugins: [pageScripts, themeCssPlugin(path('src/client/app.css'))],
 });
+
+// The player that a presentation downloaded as a web page carries with it, in
+// one file (src/client/decks/exports.ts).
+await build({
+  entryPoints: { 'deck-player': path('src/client/decks/standalone.ts') },
+  outdir: path('dist/assets'),
+  bundle: true,
+  format: 'iife',
+  platform: 'browser',
+  target: 'es2022',
+  minify: true,
+  logLevel: 'info',
+});

@@ -151,10 +151,11 @@ export type FieldSpellingOptions = {
   // browser's own. The card says that added words are public, and can turn
   // checking off for this visit, since there's no menu for it.
   answers?: { form: string };
+  // One that something else on the page checks with too.
+  checker?: Checker;
 };
 
-export function createFieldSpelling(deps: SpellDeps, { answers }: FieldSpellingOptions = {}): FieldSpelling {
-  const checker = createChecker(deps);
+export function createFieldSpelling(deps: SpellDeps, { answers, checker = createChecker(deps) }: FieldSpellingOptions = {}): FieldSpelling {
   const card = createSpellCard(checker);
   const roots = new Set<HTMLElement>();
   const fields = new Map<Field, Watched>();

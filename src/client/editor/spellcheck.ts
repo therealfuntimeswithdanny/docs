@@ -3,7 +3,7 @@ import { Plugin, PluginKey, type EditorState } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { indexTextblock, rangeFromIndex } from './plugins.ts';
 import { schema } from './schema.ts';
-import { createChecker, createSpellCard, type Lint, setSpellPreference, type SpellDeps, spellPreference } from '../spelling.ts';
+import { type Checker, createChecker, createSpellCard, type Lint, setSpellPreference, type SpellDeps, spellPreference } from '../spelling.ts';
 
 // Spelling & grammar checking in the document editor. Each textblock is
 // checked on its own (spelling.ts), and problems are drawn as decorations so
@@ -16,8 +16,8 @@ export const spellKey = new PluginKey<SpellState>('ccSpell');
 
 const checkable = (node: PMNode) => node.isTextblock && node.type !== schema.nodes.code_block;
 
-export function createSpellcheck(deps: SpellDeps) {
-  const checker = createChecker(deps);
+// `checker` is given when something else on the page checks with it too.
+export function createSpellcheck(deps: SpellDeps, checker: Checker = createChecker(deps)) {
   const card = createSpellCard(checker);
   let timer: number | undefined;
   let generation = 0;

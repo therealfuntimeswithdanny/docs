@@ -11,6 +11,7 @@ import type { AuthEnv } from './auth/util.ts';
 import { withRanges } from './range.ts';
 import { routeFor } from './routes.ts';
 import { previewImage, purgePreviewImages, sharedPage, type ShareEnv } from './share.ts';
+import { SHARED_DECK_ROUTE } from '../shared/deckShare.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
 import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
 import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, templateRoute } from '../shared/templates.ts';
@@ -134,6 +135,15 @@ app.delete('/og/sheet/:did/:file', (c) => {
   return purgePreviewImages(c.env, c.req.raw, did, rkey, 'sheet');
 });
 
+app.on(['GET', 'DELETE'], '/og/deck/:did/:file', (c) => {
+  const did = c.req.param('did');
+  const rkey = c.req.param('file').replace(/\.png$/, '');
+  if (!SHARED_DECK_ROUTE.test(`/app/decks/${did}/${rkey}`)) return c.notFound();
+  return c.req.method === 'DELETE'
+    ? purgePreviewImages(c.env, c.req.raw, did, rkey, 'deck')
+    : previewImage(c.env, c.req.raw, c.executionCtx, did, rkey, 'deck');
+});
+
 for (const kind of TEMPLATE_KIND_IDS) {
   const { image, path, share } = TEMPLATE_KINDS[kind];
   app.on(['GET', 'DELETE'], `/og/${image}/:did/:file`, (c) => {
@@ -151,10 +161,12 @@ app.all('*', async (c) => {
   const reading = c.req.method === 'GET' || c.req.method === 'HEAD';
   const sharedDoc = reading ? url.pathname.match(SHARED_ROUTE) : null;
   const sharedSheet = reading && !sharedDoc ? url.pathname.match(SHARED_SHEET_ROUTE) : null;
+  const sharedDeck = reading ? url.pathname.match(SHARED_DECK_ROUTE) : null;
   const template = reading ? templateRoute(url.pathname) : undefined;
   const shared = sharedDoc ? { kind: 'document' as const, did: sharedDoc[1], rkey: decodeURIComponent(sharedDoc[2]) }
     : sharedSheet ? { kind: 'sheet' as const, did: sharedSheet[1], rkey: decodeURIComponent(sharedSheet[2]) }
-      : template?.view === 'shared' ? { kind: TEMPLATE_KINDS[template.kind].share, did: template.did, rkey: template.rkey } : undefined;
+      : sharedDeck ? { kind: 'deck' as const, did: sharedDeck[1], rkey: decodeURIComponent(sharedDeck[2]) }
+        : template?.view === 'shared' ? { kind: TEMPLATE_KINDS[template.kind].share, did: template.did, rkey: template.rkey } : undefined;
   if (shared) {
     const canonical = shared.kind === 'document' || shared.kind === 'sheet' ? await canonicalFor(c.env ?? {}, shared.did, shared.kind, shared.rkey) : undefined;
     const response = await sharedPage(c.env, c.req.raw, shared.did, shared.rkey, shared.kind, { canonical });

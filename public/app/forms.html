@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <meta name="description" content="AT Drive: documents, spreadsheets and forms in a private space on your Atmosphere account.">
+  <meta name="description" content="AT Drive: documents, spreadsheets, presentations and forms in a private space on your Atmosphere account.">
   <title>AT Forms</title>
   <link rel="icon" href="/favicons/forms.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -38,6 +38,7 @@
           <a class="home__tab" href="/app/docs" data-home-tab="documents"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Documents</a>
           <a class="home__tab" href="/app/sheets" data-home-tab="sheets" data-feature="sheets" hidden><i class="fa-solid fa-table" aria-hidden="true"></i> Sheets <span data-stage="sheets"></span></a>
           <a class="home__tab is-current" href="/app/forms" data-home-tab="forms" aria-current="page" data-feature="forms" hidden><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Forms <span data-stage="forms"></span></a>
+          <a class="home__tab" href="/app/decks" data-home-tab="decks" data-feature="decks" hidden><i class="fa-solid fa-person-chalkboard" aria-hidden="true"></i> Decks <span data-stage="decks"></span></a>
           <a class="home__tab" href="/app/groups" data-feature="groups" hidden><i class="fa-solid fa-users" aria-hidden="true"></i> Groups <span data-stage="groups"></span></a>
         </nav>
         <section class="templates" data-templates="form" data-feature="templates" aria-labelledby="templates-title" hidden>
@@ -77,6 +78,7 @@
                 <ul class="menu-wrap__menu" role="menu" hidden>
                   <li role="none"><button type="button" role="menuitem" data-import-kind="document"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Document <small>.md, .docx</small></button></li>
                   <li role="none" data-feature="sheets" hidden><button type="button" role="menuitem" data-import-kind="sheet"><i class="fa-solid fa-table" aria-hidden="true"></i> Spreadsheet <small>.csv, .xlsx</small></button></li>
+                  <li role="none" data-feature="decks" hidden><button type="button" role="menuitem" data-import-kind="deck"><i class="fa-solid fa-person-chalkboard" aria-hidden="true"></i> Presentation <small>.pptx</small></button></li>
                 </ul>
               </span>
               <span class="menu-wrap">
@@ -85,6 +87,7 @@
                   <li role="none"><button type="button" role="menuitem" data-new-kind="document"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Document</button></li>
                   <li role="none" data-feature="sheets" hidden><button type="button" role="menuitem" data-new-kind="sheet"><i class="fa-solid fa-table" aria-hidden="true"></i> Spreadsheet</button></li>
                   <li role="none" data-feature="forms" hidden><button type="button" role="menuitem" data-new-kind="form"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Form</button></li>
+                  <li role="none" data-feature="decks" hidden><button type="button" role="menuitem" data-new-kind="deck"><i class="fa-solid fa-person-chalkboard" aria-hidden="true"></i> Presentation</button></li>
                 </ul>
               </span>
             </span>

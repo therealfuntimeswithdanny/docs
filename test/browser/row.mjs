@@ -164,8 +164,13 @@ const rows = async () => {
     old = `atproto repo:${share} include:cc.coffeencode.docs.authFull`;
   await p.evaluate((s) => localStorage.setItem('fake-scope', s), old);
   await p.reload();
+  // Asked once about the permissions presentations need, whatever they use.
+  await p.getByRole('button', { name: 'Not now' }).click();
+  await p.waitForSelector('[data-templates-outdated]:not([hidden])');
+  await p.reload();
   await p.waitForSelector('[data-templates-outdated]:not([hidden])');
   await p.waitForTimeout(300);
+  ok(!(await p.getByRole('button', { name: 'Not now' }).count()), 'an old sign-in is asked about new permissions once');
   await shot(p, 'h6-outdated');
   db.space.set(key(ALICE, SH, K(5)), { $type: SH, createdAt: now, updatedAt: now, title: 'My sheet', workbook: wb('x') });
   await p.goto(origin + '/app/sheets/' + K(5));

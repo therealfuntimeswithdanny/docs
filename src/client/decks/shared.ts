@@ -1,3 +1,4 @@
+import { featureOn, loadSettings, turnOn } from '../features.ts';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { loadProfile } from '../auth.ts';
 import { copyBlobsFrom } from '../blobs.ts';
@@ -129,6 +130,9 @@ export async function mountSharedDeck({ root, did, rkey, session, og = false }: 
       const store = new DocsStore(session);
       const mine = deckFrom(JSON.parse(JSON.stringify(await copyBlobsFrom(deck as unknown as Record<string, unknown>, shared, store))));
       setStatus(pageText('copying'));
+      // Whoever hasn't turned AT Deck on couldn't open their copy.
+      await loadSettings(store);
+      if (!featureOn('decks')) await turnOn(store, 'decks');
       const key = createTid();
       const now = new Date().toISOString();
       await store.putDeck(key, { createdAt: now, updatedAt: now, title: pageText('copy-title', { title: shared.title }), deck: storedDeck(mine) });

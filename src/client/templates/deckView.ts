@@ -34,7 +34,7 @@ export const deckView: TemplateView = {
 
   show: async (container, { body }, url) => {
     const deck = body as unknown as Deck;
-    slides(container, deck, (blob, kind) => url(blob.ref.$link, kind), { hidden: false });
+    slides(container, deck, (blob, kind) => url(blob.ref.$link, kind), { hidden: false, spaces: true });
     await loadDeckFonts(deck);
     await whenReady(container);
   },

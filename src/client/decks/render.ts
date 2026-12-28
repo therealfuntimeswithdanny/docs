@@ -22,6 +22,8 @@ export type RenderContext = {
   url: FileUrl;
   // edit: empty placeholders say what goes there. play: media can be played.
   mode: 'edit' | 'thumb' | 'play' | 'still';
+  // Shows where a template's pictures go, too.
+  spaces?: boolean;
   // For the slide number, counting from 1.
   number?: number;
   // Told about pictures that are still loading.
@@ -240,7 +242,8 @@ function shapeInto(root: HTMLElement, ctx: RenderContext, item: ShapeItem) {
   const box = textBox(item);
   if (item.flipH) box.x = item.w - box.x - box.w;
   if (item.flipV) box.y = item.h - box.y - box.h;
-  const prompt = ctx.mode === 'edit' && item.ph && isEmptyText(item.text) ? PROMPTS[item.ph.type] ?? '' : '';
+  const space = ctx.spaces && item.ph?.type === 'picture';
+  const prompt = (ctx.mode === 'edit' || space) && item.ph && isEmptyText(item.text) ? (space ? 'A picture goes here' : PROMPTS[item.ph.type] ?? '') : '';
   if (prompt && !item.fill && !item.line) root.append(el('div', { position: 'absolute', inset: 0, outline: `2px dashed ${mixed(theme.colors.bg, theme.colors.text, 0.35)}`, 'outline-offset': '-1px', 'pointer-events': 'none' }, 'ds-hint'));
   if (item.text && (prompt || !isEmptyText(item.text))) root.append(textElement(item.text, theme, box, prompt));
 }
@@ -456,7 +459,7 @@ export function renderSlide(ctx: RenderContext, slide: Slide): HTMLElement {
   const back = layer('back');
   back.append(...backItems(ctx.deck, slide, ctx.number, ctx.today).map((item) => { const element = renderItem(ctx, item); delete element.dataset.id; element.classList.replace('ds-item', 'ds-fixed'); element.style.pointerEvents = 'none'; return element; }));
   const own = layer('own');
-  own.append(...slide.items.filter((item) => ctx.mode === 'edit' || !isBlankHolder(item)).map((item) => renderItem(ctx, item, layout)));
+  own.append(...slide.items.filter((item) => ctx.mode === 'edit' || !isBlankHolder(item) || (ctx.spaces && item.ph?.type === 'picture')).map((item) => renderItem(ctx, item, layout)));
   root.append(back, own);
   return root;
 }

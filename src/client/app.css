@@ -2164,6 +2164,7 @@ textarea.deck-text { resize: vertical; }
 .deck-version-viewer.doc-version-viewer { background: var(--canvas); bottom: 0; display: flex; flex-direction: column; left: 0; padding: 12px 24px 0; position: absolute; right: 0; top: 0; z-index: 250; }
 .deck-version-viewer .doc-version-viewer__bar { margin-bottom: 0; width: 100%; }
 .deck-version-viewer__body { flex: 1; min-height: 0; overflow: auto; padding: 16px 0 60px; }
+.template-about:has(+ * .deck-view), .template-about:has(+ .deck-view) { padding-top: 20px; }
 .deck-view { display: grid; gap: 22px; list-style: none; margin: 0 auto; max-width: 860px; padding: 0; }
 .deck-view__slide { background: var(--paper-deep); border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line), 0 1px 5px rgba(0, 0, 0, .14); display: block; overflow: hidden; pointer-events: none; }
 .deck-view button { background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; display: block; padding: 0; width: 100%; }

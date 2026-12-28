@@ -7,7 +7,7 @@ import { loadFont } from '../sheets/webFonts.ts';
 // Every slide under the other, to look at: saved versions, templates, and a
 // small screen. With `open`, pressing one does something.
 
-export function deckView(root: HTMLElement, deck: Deck, url: FileUrl, { open, hidden = true }: { open?: (index: number) => void; hidden?: boolean } = {}) {
+export function deckView(root: HTMLElement, deck: Deck, url: FileUrl, { open, hidden = true, spaces = false }: { open?: (index: number) => void; hidden?: boolean; spaces?: boolean } = {}) {
   const list = h('ol', { class: 'deck-view' });
   root.append(list);
   const cards = deck.slides.flatMap((slide, i) => {
@@ -21,7 +21,7 @@ export function deckView(root: HTMLElement, deck: Deck, url: FileUrl, { open, hi
   const draw = () => {
     const width = list.clientWidth;
     if (!width) return;
-    for (const { holder, slide, i } of cards) { holder.replaceChildren(scaleTo(renderSlide({ deck, url, mode: 'still', number: i + 1 }, slide), holder.clientWidth, deck.size)); fitText(holder); }
+    for (const { holder, slide, i } of cards) { holder.replaceChildren(scaleTo(renderSlide({ deck, url, mode: 'still', spaces, number: i + 1 }, slide), holder.clientWidth, deck.size)); fitText(holder); }
   };
   let was = 0;
   const watch = new ResizeObserver(() => { if (!list.isConnected) { watch.disconnect(); return; } if (list.clientWidth !== was) { was = list.clientWidth; draw(); } });

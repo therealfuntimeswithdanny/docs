@@ -161,8 +161,10 @@ function morph(ctx: RenderContext, slides: { from: Slide; to: Slide }, pair: Pai
     before.style.visibility = 'hidden';
     const [x, y] = [look(slides.from, a), look(slides.to, b)];
     // From where a motion path left it.
-    const moved = seen.transform && seen.transform !== 'none' ? new DOMMatrix(seen.transform) : undefined;
-    if (moved && (moved.e || moved.f)) { x.x += moved.e; x.y += moved.f; }
+    if (seen.translate && seen.translate !== 'none') {
+      const [dx, dy = 0] = seen.translate.split(' ').map(parseFloat);
+      x.x += dx; x.y += dy;
+    }
     if (x.type === 'shape' && y.type === 'shape' && (textOf(x.text) === textOf(y.text)) && x.geom === y.geom) {
       const fit = (element: HTMLElement) => Number(element.querySelector<HTMLElement>('.ds-flow')?.style.getPropertyValue('--fit')) || 1;
       const [f1, f2] = [fit(before), fit(after)];

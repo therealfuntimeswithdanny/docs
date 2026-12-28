@@ -86,7 +86,9 @@ Not yet: charts, and comments on spreadsheets.
 
 - A Decks tab on the home page with the same new, import, move, tag, rename,
   copy, delete and search as documents. Presentations share folders, tags,
-  versions, templates, groups (one person editing at a time) and spelling.
+  versions, templates, groups and spelling.
+- Edit one with other people at the same time (Live editing, below), and follow
+  along on your own screen while someone presents.
 - Slides with text, pictures, shapes, connectors, tables, drawings (pen,
   highlighter and eraser), video and sound. Ten themes, each light and dark,
   and an editor for the master and its layouts.
@@ -102,8 +104,7 @@ Not yet: charts, and comments on spreadsheets.
 - View-only sharing by link. Skipped slides are left out, and so are speaker
   notes unless the owner includes them.
 
-Phones can view and present, but not edit. Not yet: comments, and editing
-with others at the same time.
+Phones can view and present, but not edit. Not yet: comments.
 
 ### AT Forms
 
@@ -424,16 +425,17 @@ creator's `cc.coffeencode.drive.group/self` record holds its name and people.
 **Not yet tried against real accounts.** Before release, two accounts on
 different hosts should check adding, reading, editing and removing a member.
 
-### One document, spreadsheet or form, shared with people
+### One file, shared with people
 
 With live editing (below) turned on in Settings (alpha, `liveEditing`), someone
-can share a single document, spreadsheet or form from its Share dialog, by handle, as
-editor or viewer, without making a group. The people they add don't need any
+can share a single document, spreadsheet, form or presentation from its Share dialog, by
+handle, as editor or viewer, without making a group. The people they add don't need any
 feature turned on, and get that file only. (`src/client/groups/shareDocument.ts`.)
 
 - A personal space can't have members, so adding the first person moves the
   file and its versions into a `groupSpace` of its own, whose `group` record
-  names the `document`, with `kind: 'sheet'` for a spreadsheet and `'form'` for a form. From there it is a group with one file, and everything
+  names the `document`, with `kind: 'sheet'` for a spreadsheet, `'form'` for a form and `'deck'` for a
+  presentation. From there it is a group with one file, and everything
   above holds. The private copy is deleted last, so a failure leaves it as it was.
 - Its address is `/app/shared/{owner}/{key}`. The old one goes there.
 - Each person has a `groupRef` for it in their private space, with the folder and
@@ -505,8 +507,8 @@ the editors, for everyone. Nothing is sent outside the app.
 
 ### Live editing
 
-Several people can edit a document, spreadsheet or form at the same time, in a group or
-in one shared as above, once whoever made it has turned it on (alpha,
+Several people can edit a document, spreadsheet, form or presentation at the same time, in a
+group or in one shared as above, once whoever made it has turned it on (alpha,
 `liveEditing`). Other groups work as above and show nothing about it.
 
 It runs on a Durable Object, which costs money, so there are two limits, both in
@@ -530,11 +532,24 @@ hours a UTC month (`src/worker/liveLimits.ts`):
 - It doesn't know what kind of file it is. The page that talks to it
   (`src/client/live/session.ts`) is the same for all; what a change is, and how
   two at once go together, is in `src/client/live/doc.ts` for documents, and in
-  `changes.ts` and `live.ts` in `src/client/sheets/` and `src/client/forms/`.
-- In a form, everyone's mouse pointer is on it (`src/client/forms/pointers.ts`): sent as
-  the block it's over and how far across, so it's in the same place in a window
-  of any size. At most 8 a second, and nothing from a mouse that's still. Moving
-  it counts as time, like typing. File > Show my mouse to others turns yours off.
+  `changes.ts` and `live.ts` in `src/client/sheets/`, `src/client/forms/` and
+  `src/client/decks/`. Forms and presentations share `tree.ts` and `treeSide.ts`.
+- Everyone's mouse pointer is shown (`src/client/live/cursors.ts`). It's sent as what
+  it's over (a paragraph, a cell, a question, a spot on a slide) and how far across,
+  so it's in the same place in a window of any size. At most 8 a second, and
+  nothing from a mouse that's still. Moving it counts as time, like typing.
+- The pointer button beside everyone's faces hides other people's pointers, or
+  your own. Both are kept in the settings record (`hideCursors`, `hideMyCursor`),
+  for every file. Where someone writes and what they selected still shows.
+- Viewers see pointers too, but send none. Whoever made the group or shared the
+  file can turn that off for viewers: it's `hideCursors` in the `group` record, and
+  the server stops passing places on to them.
+- In a presentation, text is merged letter by letter (`src/client/live/styled.ts`), so
+  two people can type in the same box. Things on a slide merge by property: one
+  can move a shape while another colors it.
+- While someone presents, the others get a button to follow along
+  (`src/client/decks/following.ts`): the same slide and click, the laser pointer and
+  what's drawn. It works for viewers even with pointers off.
 - A spreadsheet's changes are small steps: these cells, this tab's settings, rows
   inserted, sorted. Every page applies them in the server's order, with its own
   unsent ones on top, so two people in different cells never clash, and in the
@@ -928,7 +943,8 @@ src/client/        browser app (every page starts in boot.ts)
                    eraser), charts.ts, diagrams.ts, themes.ts, player.ts with
                    transitions.ts and animate.ts, show.ts and presenter.ts
                    (presenting), pptxIn.ts and pptxOut.ts, exports.ts,
-                   shared.ts (the public page)
+                   shared.ts (the public page), changes.ts and live.ts
+                   (editing together), people.ts and following.ts
   forms/           AT Forms: model.ts (questions and answers), spaces.ts
                    (the question and response spaces), editor.ts, fill.ts
                    (renders a form to answer), respond.ts (the respondent
@@ -940,7 +956,7 @@ src/client/        browser app (every page starts in boot.ts)
                    with people, and your list of them)
   live/            editing together: open.ts, session.ts (the connection and
                    who saves), doc.ts (merging changes), presence.ts,
-                   follow.ts (viewers), admin.ts
+                   cursors.ts (mouse pointers), follow.ts (viewers), admin.ts
   auth.ts          atproto OAuth in the browser
 src/worker/        Cloudflare Worker (Hono); share.ts writes link previews,
                    range.ts sends the site's videos in parts

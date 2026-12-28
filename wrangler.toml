@@ -89,20 +89,21 @@ crons = ["17 4 * * *"]
 #     { pattern = "*/*", zone_name = "coffeencode.cc" },
 #   ]
 
-# Emailed copies of form responses (src/worker/formCopy.ts), switched off. Follow
-# "Email copies" in the README BEFORE taking these out of the comment. MAIL_LIMIT
-# counts the day's copies, for the limits.
-#   [[send_email]]
-#   name = "EMAIL"
-#   allowed_sender_addresses = ["forms-response-copy@docs.coffeencode.cc"]
-#
-#   [[durable_objects.bindings]]
-#   name = "MAIL_LIMIT"
-#   class_name = "MailLimit"
-#
-#   [[migrations]]
-#   tag = "v2"
-#   new_sqlite_classes = ["MailLimit"]
+# Emailed copies of form responses (src/worker/formCopy.ts). The domain is set up
+# for Email Sending, and sending to any address needs Workers Paid. Previews
+# have neither binding, so they don't offer copies.
+[[send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["forms-response-copy@docs.coffeencode.cc"]
+
+# Counts the day's copies, for the limits.
+[[durable_objects.bindings]]
+name = "MAIL_LIMIT"
+class_name = "MailLimit"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["MailLimit"]
 
 [previews.browser]
 binding = "BROWSER"

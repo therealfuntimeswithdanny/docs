@@ -16,7 +16,7 @@ export const OAUTH_SCOPE: string = oauthScope(config.scope);
 // What signing in only to answer a form asks for: read a form's questions,
 // write your own answer, upload files with it, show the server who you are when
 // a form hides its scores or they ask for an emailed copy, read the address to
-// send that copy to (once copies are switched on, see the README), and add words
+// send that copy to, and add words
 // to your spelling dictionary (reading it needs no permission: it's public).
 // Nothing else of yours, and not other people's answers, which only reviewers
 // of a form read.

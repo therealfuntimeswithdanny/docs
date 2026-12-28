@@ -880,7 +880,8 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
         history.set({ ...deck(), layouts: [...deck().layouts, ...resizedDeck(found.deck, deck().size).layouts.map((l) => ({ ...l, id: names.get(l.id)! }))], slides: [...deck().slides.slice(0, at), ...slides.map((s) => ({ ...copiedSlide(s), layout: names.get(s.layout) ?? s.layout })), ...deck().slides.slice(at)].slice(0, MAX_SLIDES) });
       }
       goTo(deck().slides[whole ? 0 : slideAt() + 1]?.id ?? '');
-      void sync();
+      // The empty presentation may still be saving: then this is saved after it.
+      void sync(true).catch(() => { /* the status says so */ });
       setStatus(`Imported ${found.deck.slides.length} ${found.deck.slides.length === 1 ? 'slide' : 'slides'}. Press ${keyLabel('Mod+Z')} to undo.`);
       if (found.notes.length) {
         const { openDialog } = await import('./dialogs.ts');

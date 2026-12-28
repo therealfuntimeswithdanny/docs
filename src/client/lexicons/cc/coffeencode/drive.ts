@@ -3,6 +3,11 @@
  */
 
 export * as brandKit from "./drive/brandKit.ts";
+export * as deck from "./drive/deck.ts";
+export * as deckShare from "./drive/deckShare.ts";
+export * as deckTemplate from "./drive/deckTemplate.ts";
+export * as deckTemplateShare from "./drive/deckTemplateShare.ts";
+export * as deckVersion from "./drive/deckVersion.ts";
 export * as form from "./drive/form.ts";
 export * as formQuestions from "./drive/formQuestions.ts";
 export * as formResponse from "./drive/formResponse.ts";

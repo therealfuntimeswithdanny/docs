@@ -17,11 +17,11 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const shot = async (name) => `data:image/png;base64,${(await readFile(join(root, 'public/screenshots', `${name}-light.png`))).toString('base64')}`;
 
 const cards = [
-  { file: 'home', title: 'Docs, sheets and forms', line: 'In a private space on your Atmosphere account.', url: 'docs.coffeencode.cc', shots: ['editor', 'sheets-editor', 'forms-editor'] },
-  { file: 'docs', title: 'AT Docs', line: 'Write documents in your own private space.', url: 'docs.coffeencode.cc/docs', shots: ['editor'] },
-  { file: 'sheets', title: 'AT Sheets', stage: 'Alpha', line: 'Spreadsheets in your own private space.', url: 'docs.coffeencode.cc/sheets', shots: ['sheets-editor'] },
-  { file: 'forms', title: 'AT Forms', stage: 'Beta', line: 'Forms and surveys with private answers.', url: 'docs.coffeencode.cc/forms', shots: ['forms-editor'] },
-  { file: 'decks', title: 'AT Deck', stage: 'Alpha', line: 'Presentations in your own private space.', url: 'docs.coffeencode.cc/decks', shots: ['decks-editor'] },
+  { file: 'home', title: 'Your work doesn’t have to live at Google', line: 'Docs, sheets, slides and forms. Free, with no ads.', url: 'docs.coffeencode.cc', shots: ['editor', 'sheets-editor', 'forms-editor'] },
+  { file: 'docs', title: 'AT Docs', line: 'Leave Google Docs, keep writing.', url: 'docs.coffeencode.cc/docs', shots: ['editor'] },
+  { file: 'sheets', title: 'AT Sheets', stage: 'Alpha', line: 'Your budget is none of big tech’s business.', url: 'docs.coffeencode.cc/sheets', shots: ['sheets-editor'] },
+  { file: 'forms', title: 'AT Forms', stage: 'Beta', line: 'Ask people anything, without Google Forms.', url: 'docs.coffeencode.cc/forms', shots: ['forms-editor'] },
+  { file: 'decks', title: 'AT Deck', stage: 'Alpha', line: 'Give the talk without PowerPoint.', url: 'docs.coffeencode.cc/decks', shots: ['decks-editor'] },
 ];
 
 const html = async (card) => {

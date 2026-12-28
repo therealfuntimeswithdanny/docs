@@ -301,3 +301,27 @@ body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(
 .pricing__same { font-weight: 700; margin: 0 auto; max-width: 640px; padding: 32px 24px 0; text-align: center; text-wrap: balance; }
 .pricing__note { color: var(--muted); font-size: 14px; margin: 0 auto; max-width: 1120px; padding: 12px 24px 96px; text-align: center; }
 @media (max-width: 860px) { .pricing { grid-template-columns: minmax(0, 1fr); max-width: 480px; } .pricing__who { min-height: 0; } }
+
+@media (min-width: 720px) { .landing__grid--pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* AT Drive next to Google and Microsoft. On a narrow screen each row is a small list of its own. */
+.compare { border-collapse: collapse; font-size: 16px; line-height: 1.45; width: 100%; }
+.compare th, .compare td { border-bottom: 1px solid var(--line); padding: 14px 16px; text-align: left; vertical-align: top; }
+.compare thead th { font: 600 18px/1.3 var(--heading-font); }
+.compare tbody th { font-weight: 700; width: 24%; }
+.compare tbody td { width: 25.33%; }
+.compare tr > :nth-child(2) { background: var(--paper-deep); font-weight: 700; }
+.compare thead tr > :nth-child(2) { border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
+.compare tbody tr:last-child > * { border-bottom: 0; }
+.compare tbody tr:last-child > :nth-child(2) { border-radius: 0 0 var(--radius-xl) var(--radius-xl); }
+.compare__note { color: var(--muted); font-size: 14px; margin: 20px 0 0; }
+.landing__steps { color: var(--muted); display: grid; gap: 14px; line-height: 1.6; margin: 0 0 16px; max-width: 680px; padding-left: 22px; }
+.landing__steps strong { color: var(--ink); }
+@media (max-width: 720px) {
+  .compare, .compare tbody, .compare tr, .compare th, .compare td { display: block; width: auto !important; }
+  .compare thead { clip: rect(0 0 0 0); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+  .compare tbody tr { border: 1px solid var(--line); border-radius: var(--radius-xl); margin: 0 0 14px; overflow: hidden; }
+  .compare tbody th { border: 0; font-size: 17px; padding-bottom: 8px; }
+  .compare tbody td { border: 0; border-radius: 0 !important; display: grid; gap: 12px; grid-template-columns: 112px minmax(0, 1fr); padding: 9px 16px; }
+  .compare tbody td::before { color: var(--muted); content: attr(data-for); font-weight: 400; }
+}

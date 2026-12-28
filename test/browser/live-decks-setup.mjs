@@ -14,12 +14,14 @@ export const drag = async (page, [x1, y1], [x2, y2]) => {
 };
 export const item = (page, id) => page.locator(`.deck-canvas__slide [data-id="${id}"]`).first();
 export const words = async (page, id) => (await item(page, id).innerText()).replace(/\s+/g, ' ').trim();
-// Where it is on the slide, in slide units.
-export const spot = async (page, id) => {
-  const [box, all] = [await item(page, id).boundingBox(), await page.locator('.deck-canvas__overlay').boundingBox()];
+// Where it is on the slide, in slide units. All at once: it can be drawn again
+// at any time.
+export const spot = (page, id) => page.evaluate((which) => {
+  const box = document.querySelector(`.deck-canvas__slide [data-id="${which}"]`).getBoundingClientRect();
+  const all = document.querySelector('.deck-canvas__overlay').getBoundingClientRect();
   const scale = 1920 / all.width;
   return { x: (box.x - all.x) * scale, y: (box.y - all.y) * scale, w: box.width * scale, h: box.height * scale };
-};
+}, id);
 export const line = (page) => page.locator('[data-doc-status]').textContent();
 export const slides = (page) => page.locator('.deck-film__card').count();
 export const menu = async (page, name, what) => {

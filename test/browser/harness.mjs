@@ -359,6 +359,12 @@ const server = createServer(async (req, res) => {
       return;
     }
     const [status, out] = xrpc(req.headers['x-as'], nsid, url.searchParams, body, raw, req.headers['content-type']);
+    // It was done, and the page never hears.
+    if (db.fail.delete(`after ${nsid} ${body?.collection ?? body?.record?.$type ?? ''}`)) {
+      res.writeHead(502, { 'content-type': 'application/json' });
+      res.end('{"error":"UpstreamFailure","message":"no answer"}');
+      return;
+    }
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(out));
     return;

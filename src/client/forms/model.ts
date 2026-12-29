@@ -312,6 +312,14 @@ export function optionsChosen(item: FormItem, answer: Answer): number[] {
   });
 }
 
+// An answer with its options' ids, all of them or none.
+export function withOptionIds(item: FormItem, { optionIds: _old, ...answer }: Answer): Answer {
+  if (!hasOptions(item.type) || !item.optionIds) return answer;
+  const chosen = optionsChosen(item, answer);
+  const ids = chosen.flatMap((at) => item.optionIds![at] ?? []);
+  return ids.length && ids.length === chosen.length ? { ...answer, optionIds: ids } : answer;
+}
+
 // An answer given earlier, without what the question no longer offers. Left in,
 // it can't be seen or unticked, but still stops the form from being sent.
 export function fittingAnswer(item: FormItem, answer: Answer): Answer | undefined {
@@ -439,11 +447,7 @@ export function storedAnswers(items: FormItem[], answers: Map<string, Answer>): 
       stored.value = item.type === 'paragraph' ? a.value : a.value.trim();
     }
     if (item.other && a.other?.trim() && (item.type === 'checkboxes' || !a.value)) stored.other = a.other.trim();
-    if (hasOptions(item.type) && item.optionIds) {
-      const ids = optionsChosen(item, stored).flatMap((at) => item.optionIds![at] ?? []);
-      if (ids.length && ids.length === (stored.values?.length ?? 1)) stored.optionIds = ids;
-    }
-    out.push(stored);
+    out.push(withOptionIds(item, stored));
   }
   return out;
 }
@@ -575,11 +579,11 @@ export const questionsRecord = (form: { title: string; description: string; item
 // responses or linked spreadsheet.
 export function copyOfForm(record: Record<string, unknown>, now: string, title: string): Record<string, unknown> {
   const { published: _p, hiddenResponses: _h, sheet: _s, owner: _o, group: _g, reviewers: _r, ...rest } = record;
-  // A copy starts open: the original's closing time may already have passed.
-  // Nobody has answered it yet, signed in or not.
+  // A copy starts open, whether or not the original is closed. Nobody has
+  // answered it yet, signed in or not, so the server has nothing of it.
   if (rest.settings && typeof rest.settings === 'object') {
-    const { closesAt: _c, hadAnonymous: _a, ...settings } = rest.settings as Record<string, unknown>;
-    rest.settings = settings;
+    const { closesAt: _c, closedAt: _t, hadAnonymous: _a, hadLog: _l, ...settings } = rest.settings as Record<string, unknown>;
+    rest.settings = { ...settings, accepting: true };
   }
   return { ...rest, title, createdAt: now, updatedAt: now };
 }

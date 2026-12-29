@@ -282,7 +282,7 @@ await step('without permission for kits', async () => {
   db.fail.add(`com.atproto.space.listRecords ${K}`);
   await p.goto(`${origin}/app/settings`);
   await p.waitForFunction(() => /sign in again/.test(document.querySelector('[data-kits-status]').textContent));
-  ok(await p.locator('[data-feature="forms"]').isVisible(), 'the rest of Settings still works');
+  ok(await p.locator('[data-feature="sheets"]').isVisible(), 'the rest of Settings still works');
   await edit(ONE);
   await p.waitForFunction(() => document.querySelector('#form-design [data-kits-note]').textContent.includes('sign in again'));
   await p.click('#form-design [data-theme="ocean"]');

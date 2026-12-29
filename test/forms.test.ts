@@ -130,6 +130,9 @@ test('search covers questions and options; copies drop the link and responses', 
   assert.equal(copy.sheet, undefined);
   assert.equal(copy.title, 'Copy of T');
   assert.equal(copy.createdAt, 'now');
+  // One of a closed quiz is open, and has nothing on the server.
+  const closed = copyOfForm({ settings: { accepting: false, closedAt: '2026-12-01T00:00:00Z', hideScores: true, hadLog: true, hadAnonymous: true } }, 'now', 'Copy').settings;
+  assert.deepEqual(closed, { accepting: true, hideScores: true });
 });
 
 test('typed text never becomes a formula in the sheet', () => {

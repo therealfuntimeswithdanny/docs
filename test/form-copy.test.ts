@@ -97,6 +97,7 @@ test('a copy goes only to the address the account’s host gives, with a proof f
   };
   // Their host, which wants a nonce in the proof as real ones do.
   let account: Record<string, unknown> = { did: SENDER, email: TO };
+  let expired = false, refreshed = 0;
   const seen: Array<{ url: string; claims: Record<string, unknown> }> = [];
   t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
     if (input.startsWith('https://plc.directory/')) {
@@ -106,7 +107,8 @@ test('a copy goes only to the address the account’s host gives, with a proof f
       });
     }
     const headers = new Headers(init?.headers);
-    assert.equal(headers.get('Authorization'), 'DPoP the-token');
+    if (headers.get('Authorization') === 'DPoP the-token' && expired) return new Response('{}', { status: 401, headers: { 'WWW-Authenticate': 'DPoP error="invalid_token"' } });
+    assert.equal(headers.get('Authorization'), expired ? 'DPoP a-new-token' : 'DPoP the-token');
     const claims = JSON.parse(Buffer.from(headers.get('DPoP')!.split('.')[1], 'base64url').toString());
     seen.push({ url: input, claims });
     return claims.nonce === 'n1' ? Response.json(account) : new Response('{}', { status: 401, headers: { 'WWW-Authenticate': 'DPoP error="use_dpop_nonce"', 'DPoP-Nonce': 'n1' } });
@@ -118,7 +120,10 @@ test('a copy goes only to the address the account’s host gives, with a proof f
       dpopKey: await JoseKey.generate(['ES256']), dpopNonces: nonces, serverMetadata: { dpop_signing_alg_values_supported: ['ES256'] },
       runtime: { sha256: async (text: string) => createHash('sha256').update(text).digest('base64url') },
     },
-    sub: SENDER, sessionGetter: { getSession: async () => ({ tokenSet: { aud: 'https://pds.example/', token_type: 'DPoP', access_token: 'the-token' } }) },
+    sub: SENDER, sessionGetter: { getSession: async (_sub: string, refresh: unknown) => {
+      if (refresh === true) refreshed += 1;
+      return { tokenSet: { aud: 'https://pds.example/', token_type: 'DPoP', access_token: refresh === true ? 'a-new-token' : 'the-token' } };
+    } },
   };
   const sent: Array<{ to: string }> = [];
   const { ask } = counter();
@@ -146,12 +151,16 @@ test('a copy goes only to the address the account’s host gives, with a proof f
   assert.deepEqual(sent.map(({ to }) => to), [TO], 'not to an address the page names');
   assert.equal(seen.length, 2, 'asked again with the nonce');
   assert.deepEqual([seen[1].url, seen[1].claims.htm, seen[1].claims.htu], ['https://pds.example/xrpc/com.atproto.server.getSession', 'GET', 'https://pds.example/xrpc/com.atproto.server.getSession']);
+  // The sign-in's token runs out: the library gets another and asks again.
+  expired = true;
+  assert.equal((await throughBrowser()).status, 200);
+  assert.equal(refreshed, 1);
   account = { did: OWNER, email: TO };
   assert.equal((await throughBrowser()).status, 502, 'someone else’s session');
   account = { did: SENDER };
   assert.equal((await throughBrowser()).status, 422, 'an account without an address');
   account = { did: SENDER, email: TO };
-  for (let i = 1; i < COPIES_PER_ADDRESS; i += 1) assert.equal((await throughBrowser()).status, 200);
+  for (let i = 2; i < COPIES_PER_ADDRESS; i += 1) assert.equal((await throughBrowser()).status, 200);
   assert.equal((await throughBrowser()).status, 429);
   assert.equal(sent.length, COPIES_PER_ADDRESS);
 });

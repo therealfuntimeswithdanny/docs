@@ -2,6 +2,7 @@
 // and when signing in is cancelled.
 
 import { ALICE, BOB, db, finish, key, ok, open, origin, priv, shot, step } from './harness.mjs';
+import { newDeck } from '../../src/client/decks/themes.ts';
 const N = 'cc.coffeencode.docs.',
   SH = N + 'sheet',
   T = N + 'sheetTemplate',
@@ -25,14 +26,14 @@ const K = (i) =>
     .replace(/\d/g, (c) => 'bcdefghijk'[c]);
 db.repo.set(key(ALICE, S, K(1)), { $type: S, ...tpl('Shared one', 10) });
 const url = `${origin}/app/sheet-templates/${ALICE}/${K(1)}`,
-  F = 'cc.coffeencode.drive.form';
-db.repo.set(key(ALICE, 'cc.coffeencode.drive.formTemplateShare', K(1)), {
+  F = 'cc.coffeencode.drive.deck';
+db.repo.set(key(ALICE, 'cc.coffeencode.drive.deckTemplateShare', K(1)), {
   createdAt: now,
   updatedAt: now,
-  title: 'Shared form',
-  form: { description: '', items: [{ id: 'q1', type: 'short', title: 'Q' }], settings: {} },
+  title: 'Shared talk',
+  deck: newDeck(),
 });
-const furl = `${origin}/app/form-templates/${ALICE}/${K(1)}`;
+const furl = `${origin}/app/deck-templates/${ALICE}/${K(1)}`;
 const as = (did) => (did === ALICE ? 'A' : 'B');
 
 const links = async () => {
@@ -60,7 +61,7 @@ const links = async () => {
   await v.waitForSelector('[data-template-use]:not([hidden])');
   await v.waitForTimeout(500);
   ok(priv(BOB, SH).length === 1, 'Back and reload make no second one', priv(BOB, SH).length);
-  // Signed in with Forms off: one press. Opening alone makes nothing.
+  // Signed in with AT Deck off: one press. Opening alone makes nothing.
   for (const q of ['', '?use=1']) {
     await v.goto(furl + q);
     await v.waitForSelector('[data-template-needs-app]:not([hidden])');
@@ -78,8 +79,8 @@ const links = async () => {
   db.fail.clear();
   await v.click('text=Not now');
   await v.click('[data-template-needs-app]');
-  await v.waitForURL((u) => /\/app\/forms\/[^/]+$/.test(u.pathname));
-  ok(priv(BOB, F).length === 1 && db.space.get(key(BOB, SET, 'self')).features.includes('forms'), 'one press turns on AT Forms and makes the form');
+  await v.waitForURL((u) => /\/app\/decks\/[^/]+$/.test(u.pathname));
+  ok(priv(BOB, F).length === 1 && db.space.get(key(BOB, SET, 'self')).features.includes('decks'), 'one press turns on AT Deck and makes the presentation');
   // Save with Templates off.
   await v.goto(url);
   await v.click('[data-template-turn-on]');

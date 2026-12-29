@@ -201,6 +201,25 @@ test('rules about today go by the respondent’s date, if it can be one', async 
   assert.ok(!('today' in outcomeOf(planOf({ items, settings: quiz() }), walk(planOf({ items, settings: quiz() }), () => undefined), '2026-12-30')), 'kept only when a rule asks');
 });
 
+test('the log is read in parts that stay small, and one account can only fill so much', async () => {
+  const bindings = env();
+  const huge = 'x'.repeat(1_000_000);
+  for (let i = 0; i < 7; i += 1) assert.equal((await send(bindings, `${huge}${i}`)).status, 200);
+  const ids: number[] = [];
+  let reads = 0;
+  for (let after = 0, more = true; more; reads += 1) {
+    const page = await (await formLog.request(`${logPath(OWNER, FORM)}?after=${after}`, { headers: { Authorization: await token(OWNER, LOG_MANAGE) } }, bindings)).json() as { entries: Array<{ id: number; record: string }>; more: boolean };
+    assert.ok(page.entries.reduce((sum, { record }) => sum + record.length, 0) < 6_000_000);
+    ids.push(...page.entries.map(({ id }) => id));
+    after = ids.at(-1)!;
+    more = page.more;
+  }
+  assert.deepEqual([ids.length, new Set(ids).size, reads], [7, 7, 2]);
+  const statuses = [];
+  for (let i = 0; i < 15; i += 1) statuses.push((await send(bindings, `${huge}again${i}`)).status);
+  assert.ok(statuses.includes(200) && statuses.at(-1) === 429, String(statuses));
+});
+
 test('only the owner can erase a form’s log', async () => {
   const bindings = env();
   await send(bindings, 'Venus');

@@ -16,14 +16,14 @@ await signedOut.click('.signin button[type=submit]');
 await signedOut.waitForURL((u) => u.pathname === '/new', { timeout: 15000 }).catch(() => {});
 ok(new URL(signedOut.url()).pathname === '/new', 'after signing in, it goes back to /new', signedOut.url());
 
-// Signed in with Forms and Spreadsheets still off: only Document shows.
+// Signed in with Spreadsheets still off: only Document and Form show.
 setFeatures([]);
 const p = await open(ALICE);
 const errors = p.errors;
 await p.goto(origin + '/new');
 await p.waitForSelector('.new-page[data-ready]');
 const shown = async () => p.$$eval('[data-new-kind]', (buttons) => buttons.filter((b) => !b.closest('[hidden]')).map((b) => b.dataset.newKind));
-ok(JSON.stringify(await shown()) === '["document"]', 'with the switches off, only Document shows', await shown());
+ok(JSON.stringify(await shown()) === '["document","form"]', 'with the switches off, Document and Form show', await shown());
 ok(await p.isVisible('[data-new-kind="document"]'), 'Document is visible');
 await shot(p, 'new-page-off');
 
@@ -38,13 +38,13 @@ await p.waitForURL((u) => /^\/app\/document\/[^/]+$/.test(u.pathname), { timeout
 ok(/^\/app\/document\/[^/]+$/.test(new URL(p.url()).pathname), 'key 1 opens a new document', p.url());
 ok(!errors.length, 'no errors on the way', errors.join('; '));
 
-// With Spreadsheets and Forms on: all three show, and each key opens its kind.
-setFeatures(['sheets', 'forms']);
+// With Spreadsheets on: all three show, and each key opens its kind.
+setFeatures(['sheets']);
 const q = await open(ALICE);
 await q.goto(origin + '/new');
 await q.waitForSelector('.new-page[data-ready]');
 const both = await q.$$eval('[data-new-kind]', (buttons) => buttons.filter((b) => !b.closest('[hidden]')).map((b) => b.dataset.newKind));
-ok(JSON.stringify(both) === '["document","sheet","form"]', 'with both on, all three show', JSON.stringify(both));
+ok(JSON.stringify(both) === '["document","sheet","form"]', 'with it on, all three show', JSON.stringify(both));
 await shot(q, 'new-page-on');
 await q.keyboard.press('2');
 await q.waitForURL((u) => /^\/app\/sheets\/[^/]+$/.test(u.pathname), { timeout: 8000 }).catch(() => {});

@@ -12,15 +12,18 @@ import { cidForLex } from '@atproto/lex-cbor';
 import { lexParse, lexStringify } from '@atproto/lex-json';
 import { Hono } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
-import { LOG_MANAGE, LOG_PAGE, LOG_SEND, LOG_SERVICE, logAudience } from '../shared/formLog.ts';
+import { LOG_MANAGE, LOG_PAGE, LOG_PAGE_BYTES, LOG_SEND, LOG_SERVICE, logAudience } from '../shared/formLog.ts';
 import { domainsService } from './domains.ts';
 
 export type FormLogEnv = { FORM_LOG?: D1Database };
 
 const RESPONSE_TYPE = 'cc.coffeencode.drive.formResponse';
-const MAX_BODY = 500_000;
+// As much as a host takes in one record, so any response fits.
+const MAX_BODY = 1_100_000;
 const MAX_PER_RESPONSE_FORM = 100;
 const MAX_PER_DAY = 1000;
+// The database is shared with the rest of the site, and anyone can send here.
+const MAX_BYTES_PER_DAY = 20_000_000;
 export const DID = /^did:(plc:[a-z2-7]{24}|web:[a-zA-Z0-9.-]{1,253})$/;
 const KEY = /^[a-zA-Z0-9._~-]{1,512}$/;
 
@@ -95,8 +98,8 @@ formLog.post('/api/form-log/:owner/:form', async (c) => {
   // Sent again unchanged: the first time it arrived is the one that counts.
   if (last?.cid === cid) return c.json({ cid });
   const here = await db.prepare('SELECT COUNT(*) AS n FROM form_log WHERE owner = ? AND form = ? AND respondent = ?').bind(owner, form, respondent).first<{ n: number }>();
-  const today = await db.prepare('SELECT COUNT(*) AS n FROM form_log WHERE respondent = ? AND at > ?').bind(respondent, now - 86_400_000).first<{ n: number }>();
-  if ((here?.n ?? 0) >= MAX_PER_RESPONSE_FORM || (today?.n ?? 0) >= MAX_PER_DAY) return c.json({ error: 'TooMany' }, 429);
+  const today = await db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(record)), 0) AS size FROM form_log WHERE respondent = ? AND at > ?').bind(respondent, now - 86_400_000).first<{ n: number; size: number }>();
+  if ((here?.n ?? 0) >= MAX_PER_RESPONSE_FORM || (today?.n ?? 0) >= MAX_PER_DAY || (today?.size ?? 0) + record.length > MAX_BYTES_PER_DAY) return c.json({ error: 'TooMany' }, 429);
   await db.prepare('INSERT INTO form_log (owner, form, respondent, response, cid, record, at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(owner, form, respondent, response, cid, record, now).run();
   return c.json({ cid });
@@ -109,10 +112,15 @@ formLog.get('/api/form-log/:owner/:form', async (c) => {
   const { owner, form } = c.req.param();
   if (!await asOwner(c.req.header('Authorization'), owner)) return c.json({ error: 'Unauthorized' }, 401);
   const after = Number(c.req.query('after')) || 0;
-  const { results } = await c.env.FORM_LOG!.prepare('SELECT id, respondent, response, cid, record, at FROM form_log WHERE owner = ? AND form = ? AND id > ? ORDER BY id LIMIT ?')
-    .bind(owner, form, after, LOG_PAGE).all<{ record: string }>();
+  // One more than fits is asked about, to say whether there are more. There's
+  // always at least one, however large.
+  const { results } = await c.env.FORM_LOG!.prepare(`SELECT id, respondent, response, cid, at, CASE WHEN fits THEN record END AS record, fits FROM (
+      SELECT *, ROW_NUMBER() OVER (ORDER BY id) = 1 OR (ROW_NUMBER() OVER (ORDER BY id) <= ? AND SUM(LENGTH(record)) OVER (ORDER BY id) <= ?) AS fits
+      FROM (SELECT * FROM form_log WHERE owner = ? AND form = ? AND id > ? ORDER BY id LIMIT ?)
+    ) ORDER BY id`)
+    .bind(LOG_PAGE, LOG_PAGE_BYTES, owner, form, after, LOG_PAGE + 1).all<{ record: string; fits: number }>();
   // The records stay as Lex JSON, for the app to read back with its blobs.
-  return c.json({ entries: results });
+  return c.json({ entries: results.filter(({ fits }) => fits).map(({ fits: _fits, ...entry }) => entry), more: results.some(({ fits }) => !fits) });
 });
 
 formLog.delete('/api/form-log/:owner/:form', async (c) => {

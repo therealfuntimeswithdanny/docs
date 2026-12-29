@@ -211,7 +211,7 @@ const viewFromLocation = (): View => {
 
 export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOut, onImport, onImportSheet, onImportDeck }: HomeOptions) {
   document.title = APP_NAME;
-  // AT Sheets and AT Deck are alpha features and AT Forms a beta one: switched off, everything of
+  // AT Sheets and AT Deck are alpha features, and AT Forms has a flag too: switched off, everything of
   // theirs is hidden here (their files are left alone).
   const sheetsOn = featureOn('sheets');
   const formsOn = featureOn('forms');
@@ -935,7 +935,12 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       const [docs, sheetRecords, formRecords, deckRecords, folderRecords, tagRecords, refs] = await Promise.all([
         store.listDocuments(),
         !sheetsOn ? [] : store.listSheets().catch((error) => { notice = `Spreadsheets couldn't load: ${errorMessage(error)}`; return []; }),
-        !formsOn ? [] : store.listOwnForms().catch((error) => { notice = `Forms couldn't load: ${errorMessage(error)}`; return []; }),
+        !formsOn ? [] : store.listOwnForms().catch((error) => {
+          // Everyone has Forms, whether or not their sign-in is from before it.
+          // That's only worth saying to someone who came for them.
+          if (!(error instanceof PermissionError) || view.tab === 'forms') notice = `Forms couldn't load: ${errorMessage(error)}`;
+          return [];
+        }),
         !decksOn ? [] : store.listDecks().catch((error) => { notice = `Presentations couldn't load: ${errorMessage(error)}`; return []; }),
         store.listFolders().catch((error) => { notice = `Folders couldn't load: ${errorMessage(error)}`; return undefined; }),
         store.listTags().catch((error) => { notice = `Tags couldn't load: ${errorMessage(error)}`; return undefined; }),

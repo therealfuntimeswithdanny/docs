@@ -4,7 +4,7 @@
 import { lexParse, lexStringify } from '@atproto/lex-json';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { anonymousPath } from '../../shared/anonymousForm.ts';
-import { LOG_MANAGE, LOG_PAGE, LOG_SEND, logAudience, logPath, type LogEntry } from '../../shared/formLog.ts';
+import { LOG_MANAGE, LOG_SEND, logAudience, logPath, type LogEntry } from '../../shared/formLog.ts';
 import { APP_ORIGIN } from '../config.ts';
 import { hidesScores, reconcile } from './hidden.ts';
 import { itemsFrom, settingsFrom, type FormResponse } from './model.ts';
@@ -44,9 +44,9 @@ export async function readLog(session: OAuthSession, form: string): Promise<LogE
   for (let after = 0; ;) {
     const response = await call(session, LOG_MANAGE, `${logPath(session.did, form)}?after=${after}`);
     if (!response) return undefined;
-    const page = (await response.json() as { entries: Array<Omit<LogEntry, 'record'> & { record: string }> }).entries;
+    const { entries: page, more } = await response.json() as { entries: Array<Omit<LogEntry, 'record'> & { record: string }>; more?: boolean };
     entries.push(...page.map((entry) => ({ ...entry, record: lexParse(entry.record) })));
-    if (page.length < LOG_PAGE) return entries;
+    if (!page.length || !more) return entries;
     after = page.at(-1)!.id;
   }
 }

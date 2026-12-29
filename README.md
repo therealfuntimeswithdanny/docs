@@ -24,8 +24,8 @@ Each feature that isn't finished has a stage in [`app.config.json`](app.config.j
 | `beta` | The same, under "Beta features" |
 | `on` | Shipped to everyone; the toggle is gone |
 
-Today AT Sheets, AT Deck, templates and logic in forms are alpha, and AT Forms and sharing documents
-are beta; the document editor itself has no flag. A feature that's off is hidden from its
+Today AT Sheets, AT Deck, templates, groups and custom domains are alpha, and
+everything else, AT Forms included, has shipped; the document editor itself has no flag. A feature that's off is hidden from its
 owner only: answering a form and opening a shared link always work, and
 nothing is deleted. A form that already has logic keeps its logic controls. Choices are saved in the `cc.coffeencode.docs.settings`
 record (below), so they follow the account. Settings, at `/app/settings`, also
@@ -152,7 +152,7 @@ Phones can view and present, but not edit. Not yet: comments.
   progress bar, numbered questions and the submit button's text. The heading,
   message and optional confetti people see after answering are at the end of
   the questions.
-- Logic (alpha): rules about any answer, including what people type. A rule can
+- Logic: rules about any answer, including what people type. A rule can
   go to a page or finish the form, show, hide or require questions, or choose
   between endings. Each ending has its own words, image, confetti and a button
   that links somewhere, and can turn people away without saving a response.
@@ -774,8 +774,7 @@ template. The preview image is `/og/template/{did}/{rkey}.png` (or
 
 A form with scores can **hide them until it closes** (Form → Settings), so a
 quiz can't be answered again once someone learns what was wrong. Respondents see
-no score, and if a score picks the ending, everyone gets the usual one. The
-switch is in beta: turn on **Hidden scores in AT Forms** in Settings.
+no score, and if a score picks the ending, everyone gets the usual one.
 
 Because each response is in the respondent's own account, where they can edit or
 delete it, AT Forms also logs a copy of what was sent, with its CID and the time,
@@ -811,9 +810,8 @@ that hides scores.
 
 ## Email copies
 
-A form can offer **Send a copy of my responses to my email** beside Submit, in
-beta: turn on **Email copies in AT Forms** in Settings, then **Offer an email
-copy** in the form's own settings. The copy comes from
+A form can offer **Send a copy of my responses to my email** beside
+Submit, once its owner turns on **Offer an email copy** in the form's settings. The copy comes from
 `forms-response-copy@docs.coffeencode.cc`, through a Cloudflare `send_email`
 binding (`src/worker/formCopy.ts`), with the answers, the ending as the
 respondent saw it and a link to the form. Uploaded files are listed by name.

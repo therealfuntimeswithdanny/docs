@@ -61,7 +61,7 @@ import { endingName, itemName, logicPages, pageName, type Plan, planOf, question
 // in the owner's private space and saves a moment after each change. Once
 // published (Send), every save also updates the questions people see. The
 // Design panel (design.ts), opened by Theme, sits beside the Questions tab, which shows the look,
-// and so does the Logic panel (logicPanel.ts). Logic is an alpha feature: turned
+// and so does the Logic panel (logicPanel.ts). Logic has a feature flag: turned
 // off, its controls are gone, except on a form that already has some.
 //
 // It also edits templates, at /app/form-templates/{rkey}/edit. Those can't be

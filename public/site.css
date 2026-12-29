@@ -313,6 +313,14 @@ body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(
 .compare thead tr > :nth-child(2) { border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
 .compare tbody tr:last-child > * { border-bottom: 0; }
 .compare tbody tr:last-child > :nth-child(2) { border-radius: 0 0 var(--radius-xl) var(--radius-xl); }
+.compare tbody td.compare__best { background: color-mix(in srgb, #188038 14%, var(--paper)); }
+.compare__best i { color: #188038; margin-right: 8px; }
+.compare tbody tr:last-child > :nth-child(2):has(+ .compare__best) { border-bottom-right-radius: 0; }
+.compare tbody tr:last-child > .compare__best:last-child { border-bottom-right-radius: var(--radius-xl); }
+@media (prefers-color-scheme: dark) {
+  .compare tbody td.compare__best { background: color-mix(in srgb, #81c995 18%, var(--paper)); }
+  .compare__best i { color: #81c995; }
+}
 .compare__note { color: var(--muted); font-size: 14px; margin: 20px 0 0; }
 .landing__steps { color: var(--muted); display: grid; gap: 14px; line-height: 1.6; margin: 0 0 16px; max-width: 680px; padding-left: 22px; }
 .landing__steps strong { color: var(--ink); }

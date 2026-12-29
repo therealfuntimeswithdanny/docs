@@ -57,7 +57,10 @@ export async function mountKitList(root: HTMLElement, store: DocsStore) {
     }));
   };
 
-  root.querySelector('[data-kit-new]')!.addEventListener('click', () => void edit());
+  // Disabled until now, as a press before this would do nothing.
+  const make = root.querySelector<HTMLButtonElement>('[data-kit-new]')!;
+  make.addEventListener('click', () => void edit());
+  make.disabled = false;
   say('Loading');
   try {
     kits = (await store.listBrandKits()).map(({ rkey, value }) => kitFrom(rkey, value)).sort((a, b) => a.name.localeCompare(b.name));

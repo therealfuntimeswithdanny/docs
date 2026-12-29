@@ -5,8 +5,8 @@
 
 import { cidForLex } from '@atproto/lex-cbor';
 import { DEFAULT_ENDING, type Ending, endingsOf } from './logic.ts';
-import { allFrom, isOpen, offeredOptions, hasOptions, responseFrom, type Check, type FormItem, type FormResponse, type FormSettings } from './model.ts';
-import { localDate, outcomeOf, planOf, walk } from './walk.ts';
+import { allFrom, isOpen, optionsChosen, hasOptions, responseFrom, type Check, type FormItem, type FormResponse, type FormSettings } from './model.ts';
+import { dateNear, localDate, outcomeOf, planOf, walk } from './walk.ts';
 
 export const hidesScores = (settings: FormSettings | undefined) => Boolean(settings?.hideScores && settings.scores?.length);
 
@@ -41,21 +41,20 @@ export function closedTime({ accepting, closedAt, closesAt }: FormSettings, now 
 export type Logged = { respondent: string; response: string; cid: string; record: unknown; at: number };
 
 // The score again, from the answers: the one in a response was worked out in
-// the respondent's browser. Not if an option they chose has since been renamed
-// or removed, which would count it as nothing.
-export function rescore(items: FormItem[], settings: FormSettings, response: FormResponse): FormResponse {
+// the respondent's browser, which can write anything. A choice that isn't one of
+// the options, as only another app would send or as one deleted since, counts
+// as nothing, and `unlisted` says so. `at` is when it was sent.
+export function rescore(items: FormItem[], settings: FormSettings, response: FormResponse, at = Date.parse(response.updatedAt) || Date.now()): FormResponse {
   const counted = new Set((settings.scores ?? []).flatMap((score) => score.parts.map(({ question }) => question)));
-  const fits = items.every((item) => {
+  const unlisted = items.some((item) => {
     const answer = counted.has(item.id) && hasOptions(item.type) ? response.answers.get(item.id) : undefined;
-    if (!answer) return true;
-    const offered = new Set(offeredOptions(item));
-    return [...(answer.values ?? []), ...(answer.value ? [answer.value] : [])].every((value) => offered.has(value));
+    return Boolean(answer) && optionsChosen(item, answer!).includes(-1);
   });
-  if (!fits) return { ...response, scoreUnchecked: true };
   const plan = planOf({ items, settings });
   const links = new Map((response.linkValues ?? []).map(({ name, value }) => [name, value]));
-  const sent = new Date(Date.parse(response.updatedAt) || Date.now());
-  return { ...response, outcome: outcomeOf(plan, walk(plan, (item) => response.answers.get(item.id), localDate(sent), links)) };
+  // The date where they were. Responses from before it was kept go by yours.
+  const today = dateNear(response.outcome?.today, at) ?? localDate(new Date(at));
+  return { ...response, ...(unlisted ? { unlisted } : {}), outcome: outcomeOf(plan, walk(plan, (item) => response.answers.get(item.id), today, links), today) };
 }
 
 const cidOf = async (record: unknown) => (record ? String(await cidForLex(record as Parameters<typeof cidForLex>[0])) : '');
@@ -73,7 +72,7 @@ export async function reconcile(
     sent.set(key, [...(sent.get(key) ?? []), entry]);
   }
   const fromLog = (entry: Logged) => responseFrom(entry.respondent, entry.response, entry.record as Record<string, unknown>);
-  const checked: Array<{ response: FormResponse; check: Check; sends: number }> = [];
+  const checked: Array<{ response: FormResponse; check: Check; sends: number; at?: number }> = [];
   const found = new Set<string>();
   for (const response of responses) {
     const key = `${response.did}/${response.rkey}`;
@@ -83,16 +82,16 @@ export async function reconcile(
     const official = before.at(-1);
     if (!official) { checked.push({ response, check: entries.length ? 'late' : 'unlogged', sends: 0 }); continue; }
     const same = await cidOf(response.record) === official.cid;
-    checked.push({ response: same ? response : fromLog(official), check: same ? 'verified' : 'changed', sends: before.length });
+    checked.push({ response: same ? response : fromLog(official), check: same ? 'verified' : 'changed', sends: before.length, at: official.at });
   }
   for (const [key, entries] of sent) {
     const before = entries.filter((entry) => closed === undefined || entry.at <= closed);
     const official = before.at(-1);
     if (found.has(key) || !official || failed.includes(official.respondent) || failed.includes(allFrom(official.respondent))) continue;
-    checked.push({ response: fromLog(official), check: 'deleted', sends: before.length });
+    checked.push({ response: fromLog(official), check: 'deleted', sends: before.length, at: official.at });
   }
   return checked
-    .map(({ response, check, sends }) => ({ ...rescore(items, settings, response), check, sends }))
+    .map(({ response, check, sends, at }) => ({ ...rescore(items, settings, response, at), check, sends }))
     .sort((a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));
 }
 

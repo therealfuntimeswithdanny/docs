@@ -19,6 +19,13 @@ db.space.set(key(ALICE, D, F), { $type: D, createdAt: now, updatedAt: now, title
 const order = (p) => p.locator('.form-items [data-item]').evaluateAll((all) => all.map((li) => li.dataset.item).join(' '));
 const stored = () => db.space.get(key(ALICE, D, F)).items.map((item) => item.id).join(' ');
 const until = async (what, wanted) => { for (let i = 0; i < 80 && (await what()) !== wanted; i += 1) await new Promise((r) => setTimeout(r, 50)); return what(); };
+// From the top, so the bar there covers no card, and once fonts have loaded and
+// nothing is moving any more.
+const settled = async (p) => {
+  await p.evaluate(async () => { window.scrollTo(0, 0); await document.fonts.ready; });
+  let before;
+  await until(async () => { const box = JSON.stringify(await p.locator('[data-item="p"]').boundingBox()); const still = box === before; before = box; return still; }, true);
+};
 const middle = async (p, selector) => { const box = await p.locator(selector).boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
 
 const p = await open(ALICE);
@@ -26,7 +33,7 @@ await p.goto(`${origin}/app/forms/${F}`);
 await p.waitForSelector('.form-item');
 
 await step('dragging a card', async () => {
-  await p.locator('[data-item="a"] [data-drag]').scrollIntoViewIfNeeded();
+  await settled(p);
   await p.mouse.move(...(await middle(p, '[data-item="a"] [data-drag]')));
   await p.mouse.down();
   const [x, y] = await middle(p, '[data-item="p"]');
@@ -42,6 +49,7 @@ await step('dragging a card', async () => {
 });
 
 await step('changing your mind', async () => {
+  await settled(p);
   await p.mouse.move(...(await middle(p, '[data-item="b"] [data-drag]')));
   await p.mouse.down();
   await p.mouse.move(...(await middle(p, '[data-item="a"]')), { steps: 5 });
@@ -51,6 +59,7 @@ await step('changing your mind', async () => {
 });
 
 await step('dragging further than the page shows', async () => {
+  await settled(p);
   await p.mouse.move(...(await middle(p, '[data-item="b"] [data-drag]')));
   await p.mouse.down();
   await p.mouse.move(600, 500, { steps: 3 });

@@ -75,7 +75,7 @@ export const FEATURES: Feature[] = [
     id: 'responseCopy',
     name: 'Email copies in AT Forms',
     icon: 'fa-solid fa-envelope',
-    description: 'Let people have a copy of their response emailed to them. Needs AT Forms turned on. Each form has its own switch, on once you open the form.',
+    description: 'Let people have a copy of their response emailed to them. Needs AT Forms turned on. Each form has its own switch, in its settings.',
   },
   {
     id: 'icons',

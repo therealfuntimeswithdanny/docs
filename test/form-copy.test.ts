@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { Secp256k1Keypair } from '@atproto/crypto';
 import config from '../app.config.json' with { type: 'json' };
-import { COPIES_PER_ADDRESS, COPIES_PER_DAY, COPIES_PER_SENDER, COPY_FROM, COPY_SEND } from '../src/shared/formCopy.ts';
+import { CODE_MINUTES, CODE_TRIES, CODES_PER_DAY, COPIES_PER_ADDRESS, COPIES_PER_DAY, COPIES_PER_SENDER, COPY_FROM, COPY_SEND } from '../src/shared/formCopy.ts';
 import { logAudience, LOG_SEND } from '../src/shared/formLog.ts';
 import { copyEmail, copyRequest, formCopy, inbox, MailLimit } from '../src/worker/formCopy.ts';
 
@@ -43,7 +44,7 @@ const counter = () => {
       setAlarm: async (at: number) => { kept.set('alarm', at); },
     },
   } as unknown as DurableObjectState);
-  const ask = async (sender: string, address: string) => (await limit.fetch(new Request('https://limit/', { method: 'POST', body: JSON.stringify({ sender, address }) }))).status;
+  const ask = async (sender: string, address: string, code?: boolean) => (await limit.fetch(new Request('https://limit/', { method: 'POST', body: JSON.stringify({ sender, address, code }) }))).status;
   return { kept, ask, alarm: () => limit.alarm() };
 };
 
@@ -64,6 +65,9 @@ test('making more accounts doesn’t get more than the day’s total out', async
   const { kept, ask } = counter();
   for (let i = 0; i < COPIES_PER_DAY; i += 1) assert.equal(await ask(`a${i}`, `x${i}`), 204);
   assert.equal(await ask('new', 'new'), 429, 'everyone together is at the limit');
+  assert.equal(await ask('new', 'new', true), 204, 'codes are counted apart');
+  kept.set('code:all', CODES_PER_DAY);
+  assert.equal(await ask('newer', 'newer', true), 429, 'and have a limit too');
   assert.equal(kept.get('all'), COPIES_PER_DAY, 'and what was refused isn’t counted');
   kept.set('day', '2000-01-01');
   assert.equal(await ask('new', 'new'), 204, 'a new day starts again');
@@ -74,36 +78,92 @@ test('one inbox counts once, however its address is written', () => {
   assert.notEqual(inbox('maya@example.com'), inbox('theo@example.com'));
 });
 
-test('only the account’s own token, for this method, sends anything', async (t) => {
+function database() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../migrations/0007_copy_addresses.sql', import.meta.url), 'utf8'));
+  const prepare = (sql: string) => {
+    let args: Array<string | number> = [];
+    const statement = {
+      bind: (...values: Array<string | number>) => { args = values; return statement; },
+      first: async () => db.prepare(sql).get(...args) ?? null,
+      run: async () => db.prepare(sql).run(...args),
+    };
+    return statement;
+  };
+  return { prepare, batch: async (all: Array<{ run: () => Promise<unknown> }>) => { for (const one of all) await one.run(); return []; } };
+}
+
+test('an address gets only a code until its owner types it, and only the account’s own token asks', async (t) => {
   const key = await Secp256k1Keypair.create();
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ id: SENDER, verificationMethod: [{ id: `${SENDER}#atproto`, type: 'Multikey', publicKeyMultibase: key.did().slice('did:key:'.length) }] }));
-  const token = async (lxm: string) => {
+  t.mock.method(globalThis, 'fetch', async (input: string) => {
+    const did = input.split('/').pop()!;
+    return Response.json({ id: did, verificationMethod: [{ id: `${did}#atproto`, type: 'Multikey', publicKeyMultibase: key.did().slice('did:key:'.length) }] });
+  });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-29T10:00:00Z') });
+  const token = async (lxm: string, iss = SENDER) => {
     const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-    const signed = `${part({ alg: 'ES256K' })}.${part({ iss: SENDER, aud: logAudience(config.origin), lxm, exp: Math.floor(Date.now() / 1000) + 60 })}`;
+    const signed = `${part({ alg: 'ES256K' })}.${part({ iss, aud: logAudience(config.origin), lxm, exp: Math.floor(Date.now() / 1000) + 60 })}`;
     return `${signed}.${Buffer.from(await key.sign(new TextEncoder().encode(signed))).toString('base64url')}`;
   };
-  const sent: unknown[] = [];
-  const { ask } = counter();
+  const sent: Array<{ to: string; subject: string; text: string }> = [];
+  const { ask, kept } = counter();
   const env = {
-    EMAIL: { send: async (message: unknown) => { sent.push(message); return { messageId: '1' }; } },
+    FORM_LOG: database(),
+    EMAIL: { send: async (message: (typeof sent)[number]) => { sent.push(message); return { messageId: '1' }; } },
     MAIL_LIMIT: { idFromName: () => 'id', get: () => ({ fetch: async (_url: string, init: RequestInit) => {
-      const { sender, address } = JSON.parse(init.body as string);
-      return new Response(null, { status: await ask(sender, address) });
+      const { sender, address, code } = JSON.parse(init.body as string);
+      return new Response(null, { status: await ask(sender, address, code) });
     } }) },
-  } as never;
-  const post = async (authorization?: string, environment = env) => formCopy.request(`/api/form-copy/${OWNER}/3laaaaaaaaaaa`,
-    { method: 'POST', body: JSON.stringify(body), headers: authorization ? { Authorization: authorization } : {} }, environment);
+  };
+  const post = async (authorization?: string, more: Record<string, unknown> = {}, environment: unknown = env) => {
+    const response = await formCopy.request(`/api/form-copy/${OWNER}/3laaaaaaaaaaa`,
+      { method: 'POST', body: JSON.stringify({ ...body, ...more }), headers: authorization ? { Authorization: authorization } : {} }, environment as never);
+    return [response.status, ((await response.json()) as { error?: string }).error];
+  };
+  const good = async (more: Record<string, unknown> = {}, iss?: string) => post(`Bearer ${await token(COPY_SEND, iss)}`, more);
+  const codeIn = () => sent.at(-1)!.text.match(/\d{8}/)![0];
 
-  assert.equal((await post()).status, 401);
-  assert.equal((await post(`Bearer ${await token(LOG_SEND)}`)).status, 401);
-  assert.equal((await post(`Bearer ${await token(COPY_SEND)}`, {} as never)).status, 503);
+  assert.equal((await post())[0], 401);
+  assert.equal((await post(`Bearer ${await token(LOG_SEND)}`))[0], 401);
+  assert.equal((await post(`Bearer ${await token(COPY_SEND)}`, {}, {}))[0], 503);
   assert.equal(sent.length, 0);
-  const good = `Bearer ${await token(COPY_SEND)}`;
-  assert.equal((await post(good)).status, 200);
+
+  const phishing = { title: 'Your Google account', heading: 'Act now', message: 'https://evil.example', answers: [{ question: 'evil', answer: 'evil' }] };
+  assert.deepEqual(await good(phishing), [403, 'CodeSent']);
   assert.equal(sent.length, 1);
-  for (let i = 1; i < COPIES_PER_ADDRESS; i += 1) await post(good);
-  assert.equal((await post(good)).status, 429);
-  assert.equal(sent.length, COPIES_PER_ADDRESS);
+  assert.ok(!/evil|Google|Act now/.test(JSON.stringify(sent[0])), 'nothing the sender wrote is in it');
+  const first = codeIn();
+  assert.deepEqual(await good({ code: 'abc' }), [403, 'WrongCode']);
+  assert.deepEqual(await good({ code: first }, OWNER), [403, 'CodeExpired'], 'someone else’s code');
+  const wrong = first === '00000000' ? '00000001' : '00000000';
+  for (let i = 0; i < CODE_TRIES; i += 1) assert.deepEqual(await good({ code: wrong }), [403, 'WrongCode']);
+  assert.deepEqual(await good({ code: first }), [403, 'CodeExpired'], 'no more guesses');
+
+  await good();
+  const late = codeIn();
+  t.mock.timers.tick((CODE_MINUTES + 1) * 60_000);
+  assert.deepEqual(await good({ code: late }), [403, 'CodeExpired'], 'it runs out');
+  await good();
+  const code = codeIn();
+  assert.deepEqual(await good({ code: `${code.slice(0, 4)} ${code.slice(4)}` }), [200, undefined]);
+  assert.equal(sent.at(-1)!.subject, 'Your response to “Quiz”');
+  assert.deepEqual(await good(), [200, undefined], 'once is enough');
+  assert.deepEqual(await good({ to: 'someone@example.com' }), [403, 'CodeSent'], 'for that address only');
+  assert.deepEqual(await good({}, OWNER), [403, 'CodeSent'], 'and that account');
+  for (let i = 2; i < COPIES_PER_ADDRESS; i += 1) await good();
+  assert.deepEqual(await good(), [429, 'TooMany']);
+
+  kept.clear();
+  t.mock.timers.tick(366 * 86_400_000);
+  assert.deepEqual(await good(), [403, 'CodeSent'], 'and asked again after a year');
+});
+
+test('copies aren’t offered before the database is ready', async () => {
+  const offered = async (env: unknown) => ((await (await formCopy.request('/api/form-copy', {}, env as never)).json()) as { available: boolean }).available;
+  const bindings = { EMAIL: {}, MAIL_LIMIT: {} };
+  assert.equal(await offered(bindings), false);
+  assert.equal(await offered({ ...bindings, FORM_LOG: { prepare: () => ({ first: async () => { throw new Error('no such table'); } }) } }), false);
+  assert.equal(await offered({ ...bindings, FORM_LOG: database() }), true);
 });
 
 // See "Email copies" in the README. Half on would ask everyone for an address

@@ -299,6 +299,29 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     return line;
   };
 
+  // The first copy to an address waits for the code that was emailed to it. The
+  // response is sent whether or not they type it.
+  const askCode = (email: string, send: (code?: string) => Promise<'sent' | 'code'>) => {
+    const box = pageTemplate('respond-copy-code').firstElementChild as HTMLFormElement;
+    const input = box.querySelector('input')!, said = box.querySelector('[data-code-status]')!;
+    const buttons = box.querySelectorAll('button');
+    box.querySelector('[data-code-email]')!.textContent = email;
+    const ask = async (code?: string) => {
+      buttons.forEach((button) => { button.disabled = true; });
+      said.textContent = pageText('sending');
+      try {
+        if (await send(code) === 'sent') { box.replaceWith(notice(pageText('copy-sent', { email }))); return; }
+        said.textContent = pageText('code-again');
+        input.value = '';
+      } catch (error) { said.textContent = errorMessage(error); }
+      buttons.forEach((button) => { button.disabled = false; });
+      input.focus();
+    };
+    box.addEventListener('submit', (event) => { event.preventDefault(); void ask(input.value); });
+    box.querySelector('[data-code-again]')!.addEventListener('click', () => { void ask(); });
+    return box;
+  };
+
   // The form itself, filled in with `existing` when editing a response. Answers
   // typed before and not sent come back over it. `carry` keeps what's on the
   // page when the form has to be shown again.
@@ -403,15 +426,17 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
         own = [saved, ...own.filter((r) => r.rkey !== responseRkey)];
         dropDraft(existing);
         // After it's safely sent: a copy that fails doesn't undo that.
-        let copied: string | undefined;
+        let copied: Node | undefined;
         if (result.sendCopy && allowed.emailCopy && offer && 'email' in offer) {
           try {
-            await sendCopy(session!, did, rkey, offer.email, copyContent({
+            const { email } = offer;
+            const content = copyContent({
               title, items, answers, seen: result.outcome?.seen, scores: result.outcome?.scores, ending: shownEnding(result.ending), settings,
-            }));
-            copied = pageText('copy-sent', { email: offer.email });
+            });
+            const send = (code?: string) => sendCopy(session!, did, rkey, email, content, code);
+            copied = await send() === 'code' ? askCode(email, send) : notice(pageText('copy-sent', { email }));
           } catch (error) {
-            copied = pageText('copy-failed', { reason: errorMessage(error) });
+            copied = notice(pageText('copy-failed', { reason: errorMessage(error) }));
           }
         }
         showDone(saved, result.ending, copied);
@@ -462,7 +487,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     dropDraft();
     const now = new Date().toISOString();
     const { answers, outcome, ending } = result;
-    showDone({ did: '', rkey: '', key: '', createdAt: now, updatedAt: now, answers, record: {}, ...(outcome ? { outcome } : {}) }, ending, pageText('guest-sent'));
+    showDone({ did: '', rkey: '', key: '', createdAt: now, updatedAt: now, answers, record: {}, ...(outcome ? { outcome } : {}) }, ending, notice(pageText('guest-sent')));
     if (shownEnding(ending).confetti) celebrate(settings.look);
   };
 
@@ -502,13 +527,13 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     },
   });
 
-  const showDone = (response: FormResponse, reached: Ending, copied?: string) => {
+  const showDone = (response: FormResponse, reached: Ending, copied?: Node) => {
     const ending = shownEnding(reached);
     const actions: Array<{ label: string; primary?: boolean; run: () => void | Promise<void> }> = [];
     if (settings.allowEdit && isOpen(settings)) actions.push({ label: pageText('edit-action'), run: () => showForm(response) });
     if (!settings.limitOne && isOpen(settings)) actions.push({ label: pageText('another-action'), primary: true, run: () => showForm() });
     if (session) actions.push(deleteAction(response));
-    messageCard(endingHeading(ending), [endingBody(ending, imageUrl, answered(response))], actions, copied ? [notice(copied)] : []);
+    messageCard(endingHeading(ending), [endingBody(ending, imageUrl, answered(response))], actions, copied ? [copied] : []);
   };
 
   // One response each: offer to edit it, if the owner allows that.

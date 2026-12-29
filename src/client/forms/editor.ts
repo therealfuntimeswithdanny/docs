@@ -175,7 +175,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
             <label class="form-switch"><input type="checkbox" data-setting="limitOne"><span class="form-switch__text"><strong>Limit to 1 response</strong><small>Each account can answer once. Turn off to let people send more than one response.</small></span></label>
             <label class="form-switch"><input type="checkbox" data-setting="allowEdit"><span class="form-switch__text"><strong>Allow response editing</strong><small>People can change their answers after sending them, while the form is open.</small></span></label>
             <label class="form-switch" data-hide-scores hidden><input type="checkbox" data-setting="hideScores"><span class="form-switch__text"><strong>Hide scores until the form closes</strong> ${stageTag('hiddenScores')}<small>People see no score, and if a score picks the ending everyone gets the usual one, so change any wording that promises a score. AT Forms keeps a copy of each response on its server, so you can tell if one was changed. Not exam-proof: someone using browser developer tools can read the points.</small></span></label>
-            <label class="form-switch" data-email-copy hidden><input type="checkbox" data-setting="emailCopy"><span class="form-switch__text"><strong>Offer an email copy</strong> ${stageTag('responseCopy')}<small>People can tick “Send a copy of my responses to my email” before they submit.</small></span></label>
+            <label class="form-switch" data-email-copy hidden><input type="checkbox" data-setting="emailCopy"><span class="form-switch__text"><strong>Offer an email copy</strong> ${stageTag('responseCopy')}<small>People can tick “Send a copy of my responses to my email” before they submit. The first time, they type a code we email them, to show the address is theirs.</small></span></label>
           </div>
           <div class="form-card" data-block="presentation">
             <h2 class="form-settings__heading">Presentation</h2>
@@ -2153,11 +2153,6 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   showPageTitle();
   renderItems();
   renderLook();
-  // With email copies on, a form offers them from the first time it's opened:
-  // the page people answer on only has the form to go by. In a shared form,
-  // whoever opens it doesn't decide that for the others.
-  const offersCopyNow = !isTemplate && !form && featureOn('responseCopy') && state.settings.emailCopy === undefined && state.settings.requireSignIn !== false;
-  if (offersCopyNow) state.settings.emailCopy = true;
   renderSettings();
   endings.render();
   renderOrganize();
@@ -2172,7 +2167,6 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   if (!state.exists) { version += 1; saveQuietly(); headingInput.focus(); }
   else if (clash) { conflict = true; version += 1; showConflict(false); setStatus(`Not saved: ${CHANGED_ELSEWHERE}`); }
   else if (restored) { version += 1; setStatus('Saving the changes from last time…'); saveQuietly(); }
-  else if (offersCopyNow) markDirty();
   if (form ? form.live && form.canRead : state.published) {
     // The response count, in the background.
     void checkedResponses(personal.formSpaces(), rkey, form ? form.answered() : { items: storedItems(state.items), settings: state.settings }, form?.maker).then(({ responses }) => {

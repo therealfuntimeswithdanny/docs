@@ -187,7 +187,7 @@ const xrpc = (as, nsid, q, body, raw, type) => {
       return [200, { token: `${as}|${q.get('lxm')}` }];
     // db.email: the address, where the sign-in was allowed to read it.
     case 'com.atproto.server.getSession':
-      return [200, { did: as, ...(db.email ? { email: db.email, emailConfirmed: true } : {}) }];
+      return [200, { did: as, ...(db.email ? { email: db.email, emailConfirmed: false } : {}) }];
     case 'com.atproto.space.listSpaces':
       return [200, { spaces: [{ space: `at:space/${as}/cc.coffeencode.docs.space/self` }] }];
     // A form's own spaces. Everyone's records are kept together here, whatever
@@ -431,6 +431,14 @@ const server = createServer(async (req, res) => {
   // The Worker's emailed copies, in db.mails. Off unless db.mail is set.
   if (url.pathname.startsWith('/api/form-copy')) {
     const post = req.method === 'POST';
+    const sentCode = post && JSON.parse(raw.toString()).code;
+    // The first copy to an address waits for the code in db.copyCode, if set.
+    if (db.copyCode && post && sentCode !== db.copyCode) {
+      res.writeHead(403, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: sentCode ? 'WrongCode' : 'CodeSent' }));
+      return;
+    }
+    if (post) db.copyCode = undefined;
     res.writeHead(post && db.fail.has('mail') ? 502 : 200, { 'content-type': 'application/json' });
     if (post && !db.fail.has('mail')) db.mails.push({ path: url.pathname, ...JSON.parse(raw.toString()) });
     res.end(JSON.stringify(post ? {} : { available: db.mail }));

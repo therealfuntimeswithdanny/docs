@@ -30,6 +30,9 @@ export function outcomesIn(items: FormItem[], settings: FormSettings): Outcomes 
   };
 }
 
+// Said beside a score that leaves out an answer (hidden.ts).
+export const UNLISTED = 'An answer isn’t one of the choices, so it counts as nothing';
+
 // How many people reached each ending, for a form with a choice of them.
 export function endingCounts(settings: FormSettings, responses: FormResponse[]): { answered: number; counts: OptionCount[] } | undefined {
   const endings = endingsOf(settings);
@@ -89,6 +92,7 @@ export function extraColumns(items: FormItem[], settings: FormSettings, response
     ...(hasRoutes(settings, responses) ? [{ id: '@ending', title: 'Ending', text: outcomes.ending }, { id: '@path', title: 'Path', text: outcomes.path }] : []),
     ...(settings.scores || []).filter((score) => responses.some((response) => scoreIn(response, score)))
       .map((score) => ({ id: `@score-${score.id}`, title: scoreName(score), text: (response: FormResponse) => String(scoreIn(response, score)?.value ?? '') })),
+    ...(settings.scores && responses.some(({ unlisted }) => unlisted) ? [{ id: '@score-check', title: 'Score check', text: ({ unlisted }: FormResponse) => (unlisted ? UNLISTED : '') }] : []),
     ...(settings.linkValues || []).filter((name) => responses.some((response) => linkValueIn(response, name)))
       .map((name) => ({ id: `@link-${name}`, title: name, text: (response: FormResponse) => linkValueIn(response, name) ?? '' })),
   ];

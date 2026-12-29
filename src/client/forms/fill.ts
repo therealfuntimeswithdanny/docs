@@ -9,7 +9,7 @@ import { celebrate, showFooter, showHeader } from './lookView.ts';
 import {
   answerError, fileAccept, fileKindOf, fileKindsText, fittingAnswer, isQuestion, offeredOptions, DEFAULT_SETTINGS, type Answer, type AnswerFile, type FormItem, type FormSettings,
 } from './model.ts';
-import { itemName, nextFrom, outcomeOf, pageName, planOf, scoreName, scoreText, targetText, walk, whenText } from './walk.ts';
+import { itemName, localDate, nextFrom, outcomeOf, pageName, planOf, scoreName, scoreText, targetText, walk, whenText } from './walk.ts';
 
 // A form, ready to fill in: its header, one page at a time, and a Submit
 // button on the last page. Used by the page people answer on and by the
@@ -540,7 +540,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     const only = <T>(all: Map<string, T>) => new Map([...all].filter(([id]) => seen.has(id)));
     const result: FillResult = {
       answers: only(answers), files: only(files), ending: at.ending,
-      ...(reacts ? { outcome: outcomeOf(plan, at) } : {}), ...(wantsCopy && options.copy?.email ? { sendCopy: true } : {}), linkValues: [...links].map(([name, value]) => ({ name, value })),
+      ...(reacts ? { outcome: outcomeOf(plan, at, localDate()) } : {}), ...(wantsCopy && options.copy?.email ? { sendCopy: true } : {}), linkValues: [...links].map(([name, value]) => ({ name, value })),
     };
     const unsaved = keptUnsaved(settings, at.ending);
     if (options.tryOut || unsaved || !options.onSubmit) {

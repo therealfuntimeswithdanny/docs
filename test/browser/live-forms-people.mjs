@@ -27,7 +27,8 @@ const setAside = async (other) => {
   await openPeople(alice);
   await setRole(alice, 'bob.test', 'editor');
   await until(() => !readers().length, 'he is an editor for a moment');
-  await alice.keyboard.press('Escape');
+  // Escape does nothing while it's still saving that.
+  await dialog(alice).getByRole('button', { name: 'Done' }).click();
   await other.goto(shared);
   await ready(other);
 };
@@ -129,7 +130,7 @@ await step('from a tab she left open', async () => {
   await setRole(alice, 'bob.test', 'reviewer');
   await dialog(alice).locator('button').last().click();
   await until(() => readers().length === 1 && sentOut().readers === 1, 'she makes him a reviewer again');
-  await alice.keyboard.press('Escape');
+  await dialog(alice).getByRole('button', { name: 'Done' }).click();
   await title(other, 'notes').fill('Anything else?');
   await other.click('[data-update-now]');
   await until(() => sentOut().items.find(({ id }) => id === 'notes').title === 'Anything else?', 'and puts a change live from the other tab');

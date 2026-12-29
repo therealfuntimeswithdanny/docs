@@ -785,6 +785,13 @@ read it. Responses marks any that were changed, deleted or sent late, shows what
 was sent, and works the scores out again from the answers. Deleting the form
 erases its copies.
 
+Scores are worked out again from the answers, never taken from the response. A
+choice counts by its option's id (`optionIds` in the answer), so rewording an
+option changes nothing. One that isn't an option, as only another app would send
+or as you'd get by deleting the option, counts as nothing, and the summary, the
+response, the CSV file and the linked sheet say so. Rules about today go by the
+respondent's own date, which is kept with the response.
+
 It isn't exam-proof: the points are in the published form, so someone using
 browser developer tools can read them.
 
@@ -805,23 +812,29 @@ that hides scores.
 ## Email copies
 
 A form can offer **Send a copy of my responses to my email** beside Submit, in
-beta: turn on **Email copies in AT Forms** in Settings, then open the form once.
-Each form also has its own switch, and in a form shared with people that's the
-only way to turn it on. The copy comes from
+beta: turn on **Email copies in AT Forms** in Settings, then **Offer an email
+copy** in the form's own settings. The copy comes from
 `forms-response-copy@docs.coffeencode.cc`, through a Cloudflare `send_email`
 binding (`src/worker/formCopy.ts`), with the answers, the ending as the
 respondent saw it and a link to the form. Uploaded files are listed by name.
 
 The address is the respondent's account email, which needs the `account:email`
-permission, so anyone signed in from before has to sign in again. The server
-can't check the address, because it comes from the browser: someone with a
-script and any account could have it sent to another address. Each account gets
-10 copies a day and each address 5. Accounts are free to make, so there's also a
-limit of 300 a day for everyone together (`src/shared/formCopy.ts`). A Durable
-Object keeps the counts. Past a limit the response is still sent, without a copy.
+permission, so anyone signed in from before has to sign in again. It comes from
+the browser, so it could be anyone's. The first time an account uses an address,
+the server emails that address an 8-digit code, in words of its own, and sends
+the copy once the code is typed on the form's page. A code lasts 15 minutes and
+five tries. After that the pair of account and address is remembered for a year,
+as a hash (`migrations/0007_copy_addresses.sql`).
 
-Without the `EMAIL` and `MAIL_LIMIT` bindings (preview deployments) the box
-doesn't appear. `npm run dev` doesn't send: Wrangler prints the message instead.
+Each account gets 10 copies a day and each address 5. Accounts are free to make,
+so there's also a limit of 2,000 a day for everyone together, and one of 1,000
+for codes (`src/shared/formCopy.ts`). A Durable Object keeps the counts. Past a
+limit the response is still sent, without a copy. Workers Paid includes 3,000
+emails a month, and each 1,000 after that costs $0.35, so with both limits
+reached every day it's about $30 a month.
+
+Without the `EMAIL`, `MAIL_LIMIT` and `FORM_LOG` bindings (preview deployments),
+or before that migration is applied, the box doesn't appear. `npm run dev` doesn't send: Wrangler prints the message instead.
 
 `docs.coffeencode.cc` is set up for Cloudflare Email Sending (`npx wrangler email
 sending settings docs.coffeencode.cc`), which put its records under `cf-bounce`

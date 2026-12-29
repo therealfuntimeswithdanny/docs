@@ -3,7 +3,7 @@
 // allowed it.
 
 import type { OAuthSession } from '@atproto/oauth-client-browser';
-import { COPY_PATH, COPY_SEND, copyPath, type CopyContent } from '../../shared/formCopy.ts';
+import { COPY_PATH, COPY_SEND, type CopyError, copyPath, type CopyContent } from '../../shared/formCopy.ts';
 import { logAudience } from '../../shared/formLog.ts';
 import { APP_ORIGIN } from '../config.ts';
 import { type Ending, numberFrom, type Outcome } from './logic.ts';
@@ -25,14 +25,14 @@ export async function copyOffer(session: OAuthSession): Promise<CopyOffer> {
     if (!status.ok || !(await status.json() as { available?: boolean }).available) return undefined;
     const response = await session.fetchHandler('/xrpc/com.atproto.server.getSession', { signal: soon() });
     if (!response.ok) return undefined;
-    const { email, emailConfirmed } = await response.json() as { email?: unknown; emailConfirmed?: unknown };
+    const { email } = await response.json() as { email?: unknown };
     if (typeof email !== 'string' || !email) {
       // Allowed to read it and there is none: signing in again wouldn't help.
       const { scope } = await session.getTokenInfo(false);
       return /(^| )(account:email|transition:email)/.test(String(scope || '')) ? undefined : { signIn: true };
     }
-    // An address nobody has confirmed may not be theirs.
-    return emailConfirmed === false ? undefined : { email };
+    // Whether it's theirs is checked with a code, before the first copy.
+    return { email };
   } catch {
     return undefined;
   }
@@ -56,16 +56,24 @@ export function copyContent({ title, items, answers, seen, scores = [], ending, 
   };
 }
 
-// Throws with something to tell them.
-export async function sendCopy(session: OAuthSession, owner: string, form: string, to: string, content: CopyContent): Promise<void> {
+const REASONS: Partial<Record<CopyError, string>> = {
+  WrongCode: 'That isn’t the code we sent. Check the email and try again.',
+  CodeExpired: 'That code has run out. Get a new one.',
+  TooMany: 'Today’s limit for email copies has been reached.',
+};
+// Sent, or waiting for the code that was emailed to them instead. Throws with
+// something to tell them.
+export async function sendCopy(session: OAuthSession, owner: string, form: string, to: string, content: CopyContent, code?: string): Promise<'sent' | 'code'> {
   const query = new URLSearchParams({ aud: logAudience(APP_ORIGIN), lxm: COPY_SEND });
   const auth = await session.fetchHandler(`/xrpc/com.atproto.server.getServiceAuth?${query}`, { signal: soon() });
   const { token } = await auth.json().catch(() => ({})) as { token?: string };
   if (!auth.ok || !token) throw new Error('Your account’s host didn’t sign the request.');
   const response = await fetch(copyPath(owner, form), {
-    method: 'POST', cache: 'no-store', signal: soon(), body: JSON.stringify({ to, ...content }),
+    method: 'POST', cache: 'no-store', signal: soon(), body: JSON.stringify({ to, ...(code ? { code } : {}), ...content }),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
   }).catch(() => { throw new Error('The email couldn’t be sent.'); });
-  if (response.status === 429) throw new Error('Today’s limit for email copies has been reached.');
-  if (!response.ok) throw new Error('The email couldn’t be sent.');
+  if (response.ok) return 'sent';
+  const { error } = await response.json().catch(() => ({})) as { error?: CopyError };
+  if (error === 'CodeSent') return 'code';
+  throw new Error((error && REASONS[error]) ?? 'The email couldn’t be sent.');
 }

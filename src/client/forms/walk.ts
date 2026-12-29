@@ -25,7 +25,7 @@
 import {
   type Condition, DEFAULT_ENDING, type Ending, endingsOf, type Op, OTHER, numberFrom, type Outcome, type Rule, type Score, type ScorePart, START, type Target,
 } from './logic.ts';
-import { type Answer, type FormItem, type FormSettings, hasOptions, isAnswered, isQuestion, type Page, pagesOf } from './model.ts';
+import { type Answer, type FormItem, type FormSettings, hasOptions, isAnswered, isQuestion, optionsChosen, type Page, pagesOf } from './model.ts';
 
 export type LogicPage = Page & { id: string; number: number; name: string };
 export type Problem = { message: string; rule?: string; page?: string; ending?: string; score?: string; item?: string };
@@ -141,6 +141,9 @@ export function sortable(kind: Kind, value: string | undefined, today: string): 
   const from = dayFrom(today);
   return from === undefined ? undefined : from + (relative[1] === '-' ? -1 : 1) * Number(relative[2] || 0);
 }
+// A date someone says it is where they are, if it can be one somewhere at `now`.
+export const dateNear = (value: unknown, now: number): string | undefined =>
+  (typeof value === 'string' && [-DAY, 0, DAY].some((by) => new Date(now + by).toISOString().slice(0, 10) === value) ? value : undefined);
 // The person's own date, as they'd write it.
 export const localDate = (date = new Date()) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -345,8 +348,9 @@ export type Answers = (item: FormItem) => Answer | undefined;
 
 // The options someone chose, by id.
 function pickedIn(item: FormItem, answer: Answer): Set<string> {
-  const chosen = item.type === 'checkboxes' ? answer.values || [] : answer.value ? [answer.value] : [];
-  const picked = new Set((item.options || []).flatMap((option, index) => (chosen.includes(option) ? item.optionIds?.[index] ?? [] : [])));
+  // Two options can say the same, and someone who chose one chose both.
+  const chosen = new Set(optionsChosen(item, answer).flatMap((at) => item.options?.[at] ?? []));
+  const picked = new Set((item.options || []).flatMap((option, index) => (chosen.has(option) ? item.optionIds?.[index] ?? [] : [])));
   if (answer.other?.trim() && (item.type === 'checkboxes' || !answer.value)) picked.add(OTHER);
   return picked;
 }
@@ -502,9 +506,12 @@ export function nextFrom(result: Walk, page: number): Step {
   return { from: page, ...(step?.to !== undefined ? { to: step.to } : { ending: result.ending.id }), ...reason };
 }
 
-export const outcomeOf = (plan: Plan, result: Walk): Outcome => ({
+// `today` is kept if a rule goes by it, so it can be followed again elsewhere.
+const asksToday = ({ rules }: Plan) => rules.some(({ when }) => when.some(({ value, to }) => TODAY.test(value ?? '') || TODAY.test(to ?? '')));
+export const outcomeOf = (plan: Plan, result: Walk, today?: string): Outcome => ({
   ending: result.ending.id, path: result.path.map((index) => plan.pages[index].id), seen: [...result.seen],
   ...(result.scores.length ? { scores: result.scores.map(({ id, value, max }) => ({ id, value: String(value), ...(max === undefined ? {} : { max: String(max) }) })) } : {}),
+  ...(today && asksToday(plan) ? { today } : {}),
 });
 
 // A score as people read it: "$12.50", or "8 out of 10".

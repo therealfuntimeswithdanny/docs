@@ -78,15 +78,17 @@ export type FormSettings = {
   hideScores?: boolean;
   // Set once scores have been hidden, so deleting the form erases its copies.
   hadLog?: boolean;
-  // Whether people can have a copy of their response emailed to them. Unset
-  // until the owner has the feature on and opens the form.
+  // Whether people can have a copy of their response emailed to them, once its
+  // owner switches that on.
   emailCopy?: boolean;
   // When the owner switched accepting off (an ISO time).
   closedAt?: string;
 };
 
 export type AnswerFile = { file: unknown; name?: string };
-export type Answer = { question: string; value?: string; values?: string[]; other?: string; files?: AnswerFile[] };
+// `optionIds`: those of `value` or `values`, in the same order, for a question
+// that has them, so an answer still counts once its option is reworded.
+export type Answer = { question: string; value?: string; values?: string[]; optionIds?: string[]; other?: string; files?: AnswerFile[] };
 
 // A response as the owner reads it: who sent it, from which record, and when.
 export type FormResponse = {
@@ -106,7 +108,8 @@ export type FormResponse = {
   // For a form that hides its scores: how it compares with the log (hidden.ts).
   check?: Check;
   sends?: number;
-  scoreUnchecked?: boolean;
+  // A choice that counts isn't one of the options, so it counted as nothing.
+  unlisted?: boolean;
 };
 
 export type Check = 'verified' | 'changed' | 'deleted' | 'late' | 'unlogged';
@@ -298,16 +301,25 @@ export function optionProblems(item: FormItem): string[] {
   ];
 }
 
+// Where each choice in an answer is among a question's options, -1 for one that
+// isn't there: by its words, or by its id if it has been reworded since.
+export function optionsChosen(item: FormItem, answer: Answer): number[] {
+  const chosen = item.type === 'checkboxes' ? answer.values || [] : answer.value ? [answer.value] : [];
+  return chosen.map((value, index) => {
+    const at = (item.options || []).indexOf(value);
+    const id = answer.optionIds?.[index];
+    return at < 0 && id !== undefined ? item.optionIds?.indexOf(id) ?? -1 : at;
+  });
+}
+
 // An answer given earlier, without what the question no longer offers. Left in,
 // it can't be seen or unticked, but still stops the form from being sent.
 export function fittingAnswer(item: FormItem, answer: Answer): Answer | undefined {
   if (!hasOptions(item.type)) return answer;
   const offered = new Set(offeredOptions(item));
   const out: Answer = { question: answer.question };
-  if (item.type === 'checkboxes') {
-    const values = answer.values?.filter((value) => offered.has(value));
-    if (values?.length) out.values = values;
-  } else if (answer.value && offered.has(answer.value)) out.value = answer.value;
+  const values = [...new Set(optionsChosen(item, answer).flatMap((at) => (at >= 0 && offered.has(item.options![at]) ? [item.options![at]] : [])))];
+  if (item.type === 'checkboxes') { if (values.length) out.values = values; } else if (values.length) [out.value] = values;
   if (item.other && answer.other !== undefined) out.other = answer.other;
   return out.value !== undefined || out.values || out.other !== undefined ? out : undefined;
 }
@@ -427,6 +439,10 @@ export function storedAnswers(items: FormItem[], answers: Map<string, Answer>): 
       stored.value = item.type === 'paragraph' ? a.value : a.value.trim();
     }
     if (item.other && a.other?.trim() && (item.type === 'checkboxes' || !a.value)) stored.other = a.other.trim();
+    if (hasOptions(item.type) && item.optionIds) {
+      const ids = optionsChosen(item, stored).flatMap((at) => item.optionIds![at] ?? []);
+      if (ids.length && ids.length === (stored.values?.length ?? 1)) stored.optionIds = ids;
+    }
     out.push(stored);
   }
   return out;
@@ -441,6 +457,8 @@ export function answersFrom(value: unknown): Map<string, Answer> {
     const answer: Answer = { question: raw.question };
     if (typeof raw.value === 'string') answer.value = raw.value.slice(0, MAX_ANSWER_LENGTH);
     if (Array.isArray(raw.values)) answer.values = raw.values.filter((v): v is string => typeof v === 'string');
+    // All of them or none: each belongs to the choice in the same place.
+    if (Array.isArray(raw.optionIds) && raw.optionIds.length <= MAX_OPTIONS && raw.optionIds.every((o) => typeof o === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(o))) answer.optionIds = raw.optionIds as string[];
     if (typeof raw.other === 'string') answer.other = raw.other.slice(0, MAX_ANSWER_LENGTH);
     if (Array.isArray(raw.files)) {
       answer.files = raw.files.flatMap((f) => {

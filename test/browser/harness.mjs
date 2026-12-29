@@ -65,6 +65,8 @@ await build({
     ...(process.env.LIVE_TIMES ? [shorten(JSON.parse(process.env.LIVE_TIMES))] : []),
   ],
 });
+// What a presentation downloaded as a web page plays with.
+await build({ entryPoints: { 'deck-player': `${ROOT}/src/client/decks/standalone.ts` }, outdir: join(OUT, 'assets'), bundle: true, format: 'iife', platform: 'browser', target: 'es2022', minify: true, logLevel: 'error' });
 export const ALICE = 'did:plc:alicealicealicealicealic',
   BOB = 'did:plc:bobbobbobbobbobbobbobbob',
   CAROL = 'did:plc:carolcarolcarolcarolcaro';

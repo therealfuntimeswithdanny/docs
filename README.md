@@ -10,6 +10,7 @@ is at `/app/docs`, with `/app` listing every file and folder, and documents at `
 the spreadsheet side, lists your spreadsheets at `/app/sheets` and opens one at
 `/app/sheets/<rkey>`. **AT Forms** builds forms at `/app/forms` and
 `/app/forms/<rkey>`; people answer one at `/app/forms/<owner DID>/<rkey>`.
+**AT Deck** makes presentations, at `/app/decks` and `/app/decks/<rkey>`.
 
 ## Feature flags and Settings
 
@@ -23,7 +24,7 @@ Each feature that isn't finished has a stage in [`app.config.json`](app.config.j
 | `beta` | The same, under "Beta features" |
 | `on` | Shipped to everyone; the toggle is gone |
 
-Today AT Sheets, templates and logic in forms are alpha, and AT Forms, sharing documents,
+Today AT Sheets, AT Deck, templates and logic in forms are alpha, and AT Forms, sharing documents,
 merged cells and social embeds are beta; the document editor itself has no flag. A feature that's off is hidden from its
 owner only: answering a form and opening a shared link always work, and
 nothing is deleted. A form that already has logic keeps its logic controls. Choices are saved in the `cc.coffeencode.docs.settings`
@@ -97,6 +98,30 @@ in `src/shared/features.ts`.
   aren't read
 
 Not yet: comments on spreadsheets.
+
+### AT Deck
+
+- A Decks tab on the home page with the same new, import, move, tag, rename,
+  copy, delete and search as documents. Presentations share folders, tags,
+  versions, templates, groups and spelling.
+- Edit one with other people at the same time (Live editing, below), and follow
+  along on your own screen while someone presents.
+- Slides with text, pictures, shapes, connectors, tables, drawings (pen,
+  highlighter and eraser), video and sound. Ten themes, each light and dark,
+  and an editor for the master and its layouts.
+- Charts with typed-in numbers, or linked to a range in AT Sheets and updated
+  when asked. Diagrams such as steps, cycles and timelines, made from a list.
+- Transitions, with morph (things on both slides move to their new places), and
+  entrance, emphasis, exit and motion path animations with timing and triggers.
+- Presenting, with a presenter view in a second window: notes, the next slide,
+  a timer, a laser and pens.
+- Import PowerPoint (`.pptx`) files, with a list of what was simplified.
+  Download as PowerPoint, PDF (through the print dialog), a PNG or SVG of one
+  slide, or a web page that plays offline.
+- View-only sharing by link. Skipped slides are left out, and so are speaker
+  notes unless the owner includes them.
+
+Phones can view and present, but not edit. Not yet: comments.
 
 ### AT Forms
 
@@ -190,6 +215,9 @@ on your PDS. Its records:
 | `cc.coffeencode.docs.sheetTemplate` | TID | A spreadsheet template: title, description, `workbook`, and `source` |
 | `cc.coffeencode.drive.formTemplate` | TID | A form template: title, description, `form` (the form's own description, items and settings), and `source` |
 | `cc.coffeencode.drive.brandKit` | TID | A brand kit for forms: its name, `look` (in the shape of a form's `settings.look`) and `include`, what it sets besides the brand, logo, main color and fonts |
+| `cc.coffeencode.drive.deck` | TID | A presentation: title, `folder`, `tags` and the `deck` (its size, theme, master, layouts and slides), which is packed once it's over 90 KB, beside the `files` it uses |
+| `cc.coffeencode.drive.deckVersion` | TID | A saved version of one presentation |
+| `cc.coffeencode.drive.deckTemplate` | TID | A presentation template: title, description, `deck`, and `source` |
 | `cc.coffeencode.docs.settings` | `self` | Settings: `theme`, the alpha and beta `features` turned on, and which Templates rows are closed (`hideTemplates` for documents, `hideSheetTemplates`, `hideFormTemplates`) |
 | `cc.coffeencode.drive.form` | TID | A form's draft: title, description, items (questions, text, images, sections), settings, `folder`, `tags`, whether it's published, hidden responses, the linked sheet and the `brandKit` used last |
 
@@ -213,11 +241,11 @@ person answering one. Treat AT Drive: Docs as private from the public, not from 
 
 The Worker only serves the app and the OAuth client metadata. Every page of the
 app is its own static HTML file with its own script: all files (`/app`),
-documents (`/app/docs`), folders, sheets, forms, settings, sign-in, the three
+documents (`/app/docs`), folders, sheets, decks, forms, settings, sign-in, the four
 editors and the pages for shared files and for answering a form. The table in
 [`src/shared/pages.ts`](src/shared/pages.ts) lists them. They are plain HTML files in
 [`public/app/`](public/app) (the public site's own pages are in
-[`public/landing/`](public/landing)), and every page except the editors holds its layout and wording as HTML: the file browser (all files, folders, documents, sheets, forms), sign-in, settings, shared files, answering a form, and the "feature is off" pages. Scripts only fill in your data and switch which part shows; words they need live in a `<template id="page-text">` (see `src/client/pageText.ts`). The Worker maps every URL to its file. Sign-in happens
+[`public/landing/`](public/landing)), and every page except the editors holds its layout and wording as HTML: the file browser (all files, folders, documents, sheets, decks, forms), sign-in, settings, shared files, answering a form, and the "feature is off" pages. Scripts only fill in your data and switch which part shows; words they need live in a `<template id="page-text">` (see `src/client/pageText.ts`). The Worker maps every URL to its file. Sign-in happens
 in the browser (atproto OAuth with DPoP), and the browser talks to your PDS
 directly.
 
@@ -408,7 +436,7 @@ creator's `cc.coffeencode.drive.group/self` record holds its name and people.
   and is always dated after the copy it replaces.
 - A file moved into a group can't be moved back out yet.
 - Saving copies any image someone else added into your account first.
-- One person edits a file at a time, unless the group has live editing (below):
+- One person edits a file at a time when live editing (below) can't be used:
   the editor holds a
   `cc.coffeencode.drive.groupLock`, renewed while open, which lapses after 90
   seconds if it isn't let go. Others get a read-only view that refreshes.
@@ -422,16 +450,16 @@ creator's `cc.coffeencode.drive.group/self` record holds its name and people.
 **Not yet tried against real accounts.** Before release, two accounts on
 different hosts should check adding, reading, editing and removing a member.
 
-### One document, spreadsheet or form, shared with people
+### One file, shared with people
 
-With live editing (below) turned on in Settings (alpha, `liveEditing`), someone
-can share a single document, spreadsheet or form from its Share dialog, by handle, as
-editor or viewer, without making a group. The people they add don't need any
+Anyone can share a single document, spreadsheet, form or presentation from its Share dialog, by
+handle, as editor or viewer, without making a group. The people they add don't need any
 feature turned on, and get that file only. (`src/client/groups/shareDocument.ts`.)
 
 - A personal space can't have members, so adding the first person moves the
   file and its versions into a `groupSpace` of its own, whose `group` record
-  names the `document`, with `kind: 'sheet'` for a spreadsheet and `'form'` for a form. From there it is a group with one file, and everything
+  names the `document`, with `kind: 'sheet'` for a spreadsheet, `'form'` for a form and `'deck'` for a
+  presentation. From there it is a group with one file, and everything
   above holds. The private copy is deleted last, so a failure leaves it as it was.
 - Its address is `/app/shared/{owner}/{key}`. The old one goes there.
 - Each person has a `groupRef` for it in their private space, with the folder and
@@ -503,9 +531,9 @@ the editors, for everyone. Nothing is sent outside the app.
 
 ### Live editing
 
-Several people can edit a document, spreadsheet or form at the same time, in a group or
-in one shared as above, once whoever made it has turned it on (alpha,
-`liveEditing`). Other groups work as above and show nothing about it.
+Several people can edit a document, spreadsheet, form or presentation at the same time, in a
+group or in one shared as above. Everyone has it (`liveEditing` is `on`), within
+the hours below.
 
 It runs on a Durable Object, which costs money, so there are two limits, both in
 hours a UTC month (`src/worker/liveLimits.ts`):
@@ -528,11 +556,24 @@ hours a UTC month (`src/worker/liveLimits.ts`):
 - It doesn't know what kind of file it is. The page that talks to it
   (`src/client/live/session.ts`) is the same for all; what a change is, and how
   two at once go together, is in `src/client/live/doc.ts` for documents, and in
-  `changes.ts` and `live.ts` in `src/client/sheets/` and `src/client/forms/`.
-- In a form, everyone's mouse pointer is on it (`src/client/forms/pointers.ts`): sent as
-  the block it's over and how far across, so it's in the same place in a window
-  of any size. At most 8 a second, and nothing from a mouse that's still. Moving
-  it counts as time, like typing. File > Show my mouse to others turns yours off.
+  `changes.ts` and `live.ts` in `src/client/sheets/`, `src/client/forms/` and
+  `src/client/decks/`. Forms and presentations share `tree.ts` and `treeSide.ts`.
+- Everyone's mouse pointer is shown (`src/client/live/cursors.ts`). It's sent as what
+  it's over (a paragraph, a cell, a question, a spot on a slide) and how far across,
+  so it's in the same place in a window of any size. At most 8 a second, and
+  nothing from a mouse that's still. Moving it counts as time, like typing.
+- The pointer button beside everyone's faces hides other people's pointers, or
+  your own. Both are kept in the settings record (`hideCursors`, `hideMyCursor`),
+  for every file. Where someone writes and what they selected still shows.
+- Viewers see pointers too, but send none. Whoever made the group or shared the
+  file can turn that off for viewers: it's `hideCursors` in the `group` record, and
+  the server stops passing places on to them.
+- In a presentation, text is merged letter by letter (`src/client/live/styled.ts`), so
+  two people can type in the same box. Things on a slide merge by property: one
+  can move a shape while another colors it.
+- While someone presents, the others get a button to follow along
+  (`src/client/decks/following.ts`): the same slide and click, the laser pointer and
+  what's drawn. It works for viewers even with pointers off.
 - A spreadsheet's changes are small steps: these cells, this tab's settings, rows
   inserted, sorted. Every page applies them in the server's order, with its own
   unsent ones on top, so two people in different cells never clash, and in the
@@ -589,6 +630,8 @@ record, outside the private space, to your ordinary repo:
 | `cc.coffeencode.docs.templateShare` | the template's rkey | Title, description and content of a published document template |
 | `cc.coffeencode.docs.sheetTemplateShare` | the template's rkey | The same for a spreadsheet template |
 | `cc.coffeencode.drive.formTemplateShare` | the template's rkey | The same for a form template |
+| `cc.coffeencode.drive.deckShare` | the presentation's rkey | Title and slides of a shared presentation, and whether its speaker notes are in it (`notes`) |
+| `cc.coffeencode.drive.deckTemplateShare` | the template's rkey | The same as `templateShare`, for a presentation template |
 
 Every save updates it while sharing is on. Choosing **Restricted**, or deleting
 the document, deletes it. Version history stays private. Before sharing, the
@@ -620,6 +663,11 @@ page's `?view=og` layout (1200×630), and the result is kept in the R2 bucket
 `docs-previews` at `sessions/{host}/app/document/{did}/{rkey}/{cid}.png` (the
 shared page's URL without `https://`), one object per record CID, so an edit
 gets a fresh image.
+
+Shared presentations work the same way, view only, at
+`/app/decks/{did}/{rkey}`. The public record holds no skipped slides, no link
+to a spreadsheet a chart came from (only its numbers), and speaker notes only if the
+owner ticks the box.
 
 Shared spreadsheets work the same way, view only: the link is
 `/app/sheets/{did}/{rkey}`, readers can download it as Excel or CSV and make a
@@ -838,7 +886,7 @@ read the answers they have and delete their forms.
 
 ## Custom domains
 
-People can serve shared documents, spreadsheets and forms from their own domain
+People can serve shared documents, spreadsheets, presentations and forms from their own domain
 (`src/worker/domains.ts`), through
 [Cloudflare for SaaS](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/).
 The owner adds two DNS records:
@@ -847,7 +895,7 @@ The owner adds two DNS records:
   Only then is it registered with Cloudflare.
 - `CNAME <domain>` → `docs-dns.coffeencode.cc`.
 
-Documents and spreadsheets are read on the domain. Forms can need signing in, which
+Documents, spreadsheets and presentations are read on the domain. Forms can need signing in, which
 works only on the app's own address, so their links redirect there. The home
 page and unknown paths redirect there too. Cloudflare includes 100 domains and
 charges for each one after that; there's no limit per account.
@@ -899,10 +947,11 @@ Other scripts:
 - `npm run test:browser`: opens the template pages in Chromium with a pretend PDS and a stand-in for signing in, so no account is used. Add names to run some (`npm run test:browser -- row blanks`). Needs `npx playwright install chromium` once; CI doesn't run it. Screenshots go in `test/browser/.out/`
 - `npm run build`: bundles the client into `dist/`
 - `npm run lex`: regenerates `src/client/lexicons/` from `lexicons/`
-- `npm run screenshots -- --post <bsky.app post link>`: retakes the landing page screenshots (light and dark) from the real editor with demo documents; needs `npx playwright install chromium` once
+- `npm run screenshots -- --post <bsky.app post link>`: retakes the landing page screenshots (light and dark) from the real editors with demo files; `--only decks-editor` retakes the named ones. The pictures on `/decks` use the presentation in `scripts/screenshots/demoDeck.ts`. It needs `npx playwright install chromium` once.
 - `npm run docs-videos`: remakes the 13 videos on `/docs`, a tour (also on the homepage) and one for each feature, in light and dark (`public/videos/docs-*.mp4`, and a still of each), from the real app with the browser tests' pretend PDS. Needs a Mac and the network, and takes about a minute and a half for each file. Name some to make only those (`-- icons sharing dark`); `-- icons light --stills all` draws a picture every 0.75 seconds instead, to check it first. To go faster, run two at once with `--later`, then `npm run video-urls`. `live`, about a team editing together, runs the real live server (`test/liveWorker.mjs`) with three people's windows, is about 45 seconds long and takes longer to make; its story is in `scripts/videos/team.mjs`. What happens in the others is in `scripts/videos/docs.mjs`, the look they share in `film.mjs`, and the made-up people, posts and pictures in `coast.mjs`. Run it again for a feature whose look has changed.
 - `npm run forms-videos`: the same for the 16 videos on `/forms` (`public/videos/forms-*.mp4`), whose tour is on the homepage too. What happens in each one is in `scripts/videos/forms.mjs`, and the made-up form and answers in `cleanup.mjs`
 - `npm run sheets-videos`: the same for the 17 videos on `/sheets` (`public/videos/sheets-*.mp4`), whose tour is on the homepage too. What happens in each one is in `scripts/videos/sheets.mjs`, and the made-up budget in `budget.mjs`
+- `npm run og-images`: remakes the link previews of the site pages (`public/social/`) from the light screenshots
 - `npm run video-urls`: refreshes the `?v=` hash in the URL of each video on the site pages. The commands above run it
 
 ## Deploying
@@ -953,6 +1002,10 @@ AT Drive: Docs deploys as its own Cloudflare Worker with static assets.
    now also asks to add words to the dictionary, so someone who signed in that
    way before has their added words kept in the browser until they sign out
    and in again. Nobody else signs in again.
+   AT Deck adds `cc.coffeencode.drive.deck`, `deckVersion`, `deckTemplate`,
+   `deckShare` and `deckTemplateShare` to the spaces and the scopes: publish the
+   lexicons, then deploy. People who are already signed in are asked once to
+   sign in again, and can say not now (`src/client/deckAccess.ts`).
 
 The OAuth `client_id` is `https://<origin>/oauth-client-metadata.json`,
 served by the Worker from the same config. A preview deployment
@@ -977,6 +1030,13 @@ src/client/        browser app (every page starts in boot.ts)
   sheets/          AT Drive: Sheets: engine.ts (formulas), grid.ts, editor.ts,
                    ops.ts (rows, columns, tabs, paste), xlsx.ts and csv.ts,
                    shared.ts (the public page for a shared spreadsheet)
+  decks/           AT Deck: model.ts (what a deck is made of), render.ts,
+                   canvas.ts and editor.ts, panels.ts, drawing.ts (pen and
+                   eraser), charts.ts, diagrams.ts, themes.ts, player.ts with
+                   transitions.ts and animate.ts, show.ts and presenter.ts
+                   (presenting), pptxIn.ts and pptxOut.ts, exports.ts,
+                   shared.ts (the public page), changes.ts and live.ts
+                   (editing together), people.ts and following.ts
   forms/           AT Forms: model.ts (questions and answers), spaces.ts
                    (the question and response spaces), editor.ts, fill.ts
                    (renders a form to answer), respond.ts (the respondent
@@ -988,7 +1048,7 @@ src/client/        browser app (every page starts in boot.ts)
                    with people, and your list of them)
   live/            editing together: open.ts, session.ts (the connection and
                    who saves), doc.ts (merging changes), presence.ts,
-                   follow.ts (viewers), admin.ts
+                   cursors.ts (mouse pointers), follow.ts (viewers), admin.ts
   auth.ts          atproto OAuth in the browser
 src/worker/        Cloudflare Worker (Hono); share.ts writes link previews,
                    range.ts sends the site's videos in parts

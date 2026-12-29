@@ -119,7 +119,7 @@ export class LiveGroup extends DurableObject<LiveEnv> {
     const resumed = Boolean(row && join.epoch === row.epoch && join.from <= row.head && join.from >= this.oldest(row) - 1);
     this.send(ws, {
       t: 'hello', v: LIVE_VERSION, you: seat.id, people: this.people(join.file), lead: row?.lead ?? undefined, resumed,
-      session: row && this.start(row, resumed ? join.from : undefined),
+      session: row && this.start(row, resumed ? join.from : undefined), quiet: this.meta<boolean>('quiet'),
     });
     this.tell(join.file, { t: 'people', people: this.people(join.file), lead: row?.lead ?? undefined }, undefined, ws);
     return answer();
@@ -193,8 +193,20 @@ export class LiveGroup extends DurableObject<LiveEnv> {
         return;
       }
       case 'cursor':
-        if (row && text(message.data)) this.tell(file, { t: 'cursor', id: seat.id, by: seat.did, data: message.data }, undefined, ws);
+        if (row && text(message.data)) {
+          const quiet = message.all !== true && (this.meta<boolean>('quiet') ?? message.quiet === true);
+          this.tell(file, { t: 'cursor', id: seat.id, by: seat.did, data: message.data }, (s) => !quiet || s.role === 'editor', ws);
+        }
         return;
+      case 'quiet': {
+        // For every file in the group. It's in the group's own record as well,
+        // for when nobody is here and this is forgotten.
+        if (seat.did !== this.meta<{ owner: string }>('group')?.owner) return;
+        const on = message.on === true;
+        this.setMeta('quiet', on);
+        for (const other of this.ctx.getWebSockets()) if (this.seat(other)) this.send(other, { t: 'quiet', on });
+        return;
+      }
       case 'saving':
         // Asked before each save, so someone who was away can't save what they
         // had, and the time of every copy that gets written is known to all.

@@ -1,5 +1,5 @@
 // What the tests of editing spreadsheets together share.
-import { dialog } from './live-setup.mjs';
+import { alice, bob, carol, dialog } from './live-setup.mjs';
 import { db } from './harness.mjs';
 
 export const SHEETS = 'cc.coffeencode.docs.sheet';
@@ -12,6 +12,25 @@ export const pick = async (page, name) => { await cell(page, name).click(); };
 export const type = async (page, name, value, end = 'Enter') => { await pick(page, name); await page.keyboard.type(value); if (end) await page.keyboard.press(end); };
 export const formula = (page) => page.locator('[data-sheet-formula]').inputValue();
 export const line = (page) => page.locator('[data-doc-status]').textContent();
+// Whether the line at the top said this just now. Saving can put its own words
+// there a moment later, so all of them are kept.
+for (const page of [alice, bob, carol]) {
+  await page.addInitScript(() => {
+    window.lines = [];
+    new MutationObserver(() => {
+      const text = document.querySelector('[data-doc-status]')?.textContent;
+      if (text && window.lines.at(-1)?.text !== text) window.lines.push({ text, at: Date.now() });
+    }).observe(document, { childList: true, characterData: true, subtree: true });
+  });
+}
+export const heard = (page, words) => {
+  const from = Date.now() - 1500;
+  return async () => (await page.evaluate((since) => {
+    const { lines } = window;
+    // What it says now counts too, however long it has been there.
+    return lines.filter(({ at }, i) => at >= since || i === lines.length - 1).map(({ text }) => text);
+  }, from)).some((text) => words.test(text));
+};
 export const tabs = (page) => page.locator('.sheet-tab').evaluateAll((all) => all.map((tab) => tab.firstChild.textContent));
 export const menu = async (page, name, item) => {
   await page.locator('.doc-menubar').getByText(name, { exact: true }).click();

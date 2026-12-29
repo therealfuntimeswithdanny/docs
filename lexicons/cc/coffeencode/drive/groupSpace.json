@@ -20,6 +20,9 @@
         "cc.coffeencode.docs.template",
         "cc.coffeencode.docs.sheetTemplate",
         "cc.coffeencode.drive.formTemplate",
+        "cc.coffeencode.drive.deck",
+        "cc.coffeencode.drive.deckVersion",
+        "cc.coffeencode.drive.deckTemplate",
         "cc.coffeencode.drive.brandKit"
       ]
     }

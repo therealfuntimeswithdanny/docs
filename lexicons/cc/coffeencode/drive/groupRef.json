@@ -36,9 +36,10 @@
             "type": "string",
             "knownValues": [
               "sheet",
-              "form"
+              "form",
+              "deck"
             ],
-            "description": "What the shared file is: a cc.coffeencode.docs.sheet for sheet, a cc.coffeencode.drive.form for form. Without it, a cc.coffeencode.docs.document."
+            "description": "What the shared file is: a cc.coffeencode.docs.sheet for sheet, a cc.coffeencode.drive.form for form, a cc.coffeencode.drive.deck for deck. Without it, a cc.coffeencode.docs.document."
           },
           "folder": {
             "type": "string",

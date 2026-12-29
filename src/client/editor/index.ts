@@ -59,6 +59,8 @@ import { fileRef, movedTo } from '../groups/refs.ts';
 import { maySharePeople, shareDocument } from '../groups/shareDocument.ts';
 import { hiddenActions, groupChrome, type GroupFile } from '../groups/chrome.ts';
 import { changeTo, isRemote, keepSelection, liveTableEditing, repairFirst } from '../live/doc.ts';
+import { cursorsButton } from '../live/cursors.ts';
+import { docMouse, type DocPointers, mountDocPointers } from '../live/docPointers.ts';
 import { endedNotice } from '../live/notice.ts';
 import { cursorsPlugin, keepCursors, showCursor, showPeople } from '../live/presence.ts';
 import { createSpellcheck } from './spellcheck.ts';
@@ -1369,6 +1371,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     return;
   }
 
+  let pointers: DocPointers | undefined;
   const restoredState = initialHistory ? restoreHistory(initialHistory, initialDoc, createState) : undefined;
   if (initialHistory && !restoredState) console.warn('Saved undo history did not match this document; starting a fresh history.');
   view = new EditorView(mount, {
@@ -1381,6 +1384,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       if (live) keepSelection(tr, previous.selection);
       view.updateState(view.state.apply(tr));
       afterChange(tr, previous);
+      if (tr.docChanged) pointers?.carry(tr.mapping);
       live?.changed();
     },
     handleDOMEvents: {
@@ -1626,11 +1630,15 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     people.dataset.livePeople = '';
     people.setAttribute('role', 'group');
     people.hidden = true;
-    $('.doc-bar__actions')!.prepend(people);
+    $('.doc-bar__actions')!.prepend(people, cursorsButton({ store: personal, mine: true, viewers: group!.viewers }));
+    const onPage = { root: mount, doc: () => view.state.doc, element: (_index: number, at: number) => { const dom = view.nodeDOM(at); return dom instanceof HTMLElement ? dom : undefined; } };
+    pointers = mountDocPointers(onPage);
+    const mouse = docMouse({ ...onPage, moved: () => session.moved() });
 
     session.attach({
       state: () => view.state,
       dispatch: (tr) => view.dispatch(tr),
+      mouse,
       save: () => { if (unsaved()) void sync(); },
       saved: (_at, mine) => {
         state.exists = true;
@@ -1651,10 +1659,16 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
         void showPeople(people, session.people, did);
         const tr = keepCursors(session.people, view.state.tr, view.state);
         if (tr) view.dispatch(tr);
+        pointers!.keep(session.people.map(({ id }) => id));
       },
-      cursor: (cursor) => { void showCursor(cursor, () => view, () => session.people.some((p) => p.id === cursor.id)); },
+      cursor: (cursor) => {
+        const here = () => session.people.some((p) => p.id === cursor.id);
+        if (here()) pointers!.show(cursor);
+        void showCursor(cursor, () => view, here);
+      },
       connection: (up) => {
         people.classList.toggle('is-away', !up);
+        if (!up) pointers!.keep([]);
         setStatus(up ? 'Connected again' : 'Not connected. Your changes are sent once you\'re back online.');
       },
       stopping: () => {
@@ -1669,6 +1683,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
         // Opened again, changes kept in this browser go back in if they still fit.
         if (why === 'changed') { window.location.reload(); return; }
         people.hidden = true;
+        pointers!.keep([]);
         const record = documentRecord(new Date().toISOString());
         endedNotice(page, why, { unsaved: lost, back: group!.back, copy: () => saveMine(record), shared: Boolean(shared) });
         setStatus('Editing has stopped here');

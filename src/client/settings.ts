@@ -56,9 +56,13 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
       card.querySelector<HTMLElement>('[data-stage]')!.innerHTML = stageTag(id);
       card.querySelector('[data-feature]')!.setAttribute('aria-checked', String(on(id)));
       section.querySelector('ul')!.append(card);
-      if (id === 'liveEditing') void mountUsage(card, root.querySelector<HTMLElement>('[data-live-manage]')!, store.oauthSession);
     }
   }
+
+  // The hours of editing together that everyone has, and has used.
+  const hours = root.querySelector<HTMLElement>('[data-settings-live]')!;
+  hours.hidden = !featureOn('liveEditing');
+  if (!hours.hidden) void mountUsage(hours, store.oauthSession);
 
   const status = root.querySelector<HTMLElement>('[data-settings-status]')!;
   // The messages are attributes of the status line in the HTML.
@@ -107,10 +111,10 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
   const kits = root.querySelector<HTMLElement>('[data-settings-kits]')!;
   let kitsShown = false;
   const showKits = () => {
-    kits.hidden = !featureOn('forms');
-    if (kits.hidden || kitsShown) return;
+    if (kitsShown || !featureOn('forms')) { kits.hidden = !featureOn('forms'); return; }
     kitsShown = true;
-    void import('./forms/kitList.ts').then(({ mountKitList }) => mountKitList(kits, store));
+    // Shown once its buttons work.
+    void import('./forms/kitList.ts').then(({ mountKitList }) => { void mountKitList(kits, store); kits.hidden = !featureOn('forms'); });
   };
   showKits();
 

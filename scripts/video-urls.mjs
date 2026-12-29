@@ -17,7 +17,7 @@ const versionOf = async (path) => {
   return hashes.get(path);
 };
 
-const pages = ['landing/index.html', 'landing/docs.html', 'landing/sheets.html', 'landing/forms.html', 'legal/privacy.html', '404.html'];
+const pages = ['landing/index.html', 'landing/docs.html', 'landing/sheets.html', 'landing/forms.html', 'landing/decks.html', 'legal/privacy.html', '404.html'];
 let changed = 0;
 for (const page of pages) {
   const file = join(root, 'public', page);

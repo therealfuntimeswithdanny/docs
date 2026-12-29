@@ -1,4 +1,4 @@
-import { type GroupFileKind, type GroupRef, sharedDocumentPath, sharedKind } from '../../shared/groups.ts';
+import { type GroupRef, type SharedFileKind, sharedDocumentPath, sharedKind } from '../../shared/groups.ts';
 import { featureOn } from '../features.ts';
 import { copyOfForm } from '../forms/model.ts';
 import { leftOf, type Place, placeOf } from '../forms/place.ts';
@@ -12,13 +12,13 @@ import { movedTo } from './refs.ts';
 import { GroupError, GroupSpace } from './spaces.ts';
 import { GroupStore } from './store.ts';
 
-// Sharing one of your documents, spreadsheets or forms with people. Your
+// Sharing one of your documents, spreadsheets, presentations or forms with people. Your
 // private space is only yours, so adding the first person moves the file into a
 // space of its own. After that it's a group with one file. A form's link and
 // answers stay where they are (forms/shared.ts).
 
-// Whether you can add people to a file: it's turned on in Settings. Those you
-// add don't need that. Out of hours, one person edits it at a time.
+// Whether you can add people to a file. Out of hours, one person edits it at a
+// time.
 export const maySharePeople = () => featureOn('liveEditing');
 
 // Said before adding someone to a spreadsheet a form fills in.
@@ -36,7 +36,7 @@ type Kind = {
   removeMoved: (store: DocsStore, rkey: string, saved: Stored, place: Place) => Promise<unknown>;
   left: (record: Stored) => Stored;
 };
-const KINDS: Record<GroupFileKind, Kind> = {
+const KINDS: Record<SharedFileKind, Kind> = {
   document: {
     noun: 'document', versionOf: 'document',
     get: (store, rkey) => store.getDocument(rkey),
@@ -56,6 +56,15 @@ const KINDS: Record<GroupFileKind, Kind> = {
     // A form fills in the one that was shared, not this.
     left: (record) => ({ ...record, form: undefined }),
   },
+  deck: {
+    noun: 'presentation', versionOf: 'deck',
+    get: (store, rkey) => store.getDeck(rkey),
+    put: (store, rkey, record) => store.putDeck(rkey, record),
+    versions: (store) => store.listAllDeckVersions(),
+    putVersion: (store, rkey, record) => store.putDeckVersion(rkey, record),
+    removeMoved: (store, rkey) => store.removeMovedDeck(rkey),
+    left: (record) => record,
+  },
   form: {
     noun: 'form', versionOf: 'form',
     get: async (store, rkey) => { const form = await store.getOwnForm(rkey); return placeOf(form) ? undefined : form; },
@@ -68,7 +77,7 @@ const KINDS: Record<GroupFileKind, Kind> = {
 
 // The file has to be saved, with nothing else writing to it. Its private copy
 // goes last, so stopping anywhere before that changes nothing.
-export async function shareDocument(store: DocsStore, rkey: string, member: { did: string; role: Access }, say: (text: string) => void, kind: GroupFileKind = 'document'): Promise<string> {
+export async function shareDocument(store: DocsStore, rkey: string, member: { did: string; role: Access }, say: (text: string) => void, kind: SharedFileKind = 'document'): Promise<string> {
   const { noun, versionOf, ...files } = KINDS[kind];
   if (await movedTo(store, rkey)) throw new GroupError(`This ${noun} is already shared with people. Reload to open it.`);
   const saved = await files.get(store, rkey);

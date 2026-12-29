@@ -163,6 +163,7 @@ const PUBLIC_PARTS: Record<TemplateKind, string> = {
   document: 'its name, description, text and images',
   sheet: 'its name, description, and everything in its cells on every sheet',
   form: 'its name, description, questions, images and settings',
+  deck: 'its name, description, and everything on its slides. Speaker notes and skipped slides are left out',
 };
 export const confirmPublish = (kind: TemplateKind, title: string) => confirmDialog(
   `Anyone will be able to see this template and make ${nouns(kind)} from it: ${PUBLIC_PARTS[kind]}. `

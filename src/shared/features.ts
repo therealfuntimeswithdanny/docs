@@ -10,7 +10,7 @@
 // and opening a shared link work for everyone, whatever the owner has chosen.
 
 export type Stage = 'off' | 'alpha' | 'beta' | 'on';
-export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'responseCopy' | 'icons' | 'groups' | 'liveEditing' | 'customDomains';
+export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'decks' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'responseCopy' | 'icons' | 'groups' | 'liveEditing' | 'customDomains';
 export type Theme = 'system' | 'light' | 'dark';
 
 export type Feature = { id: FeatureId; name: string; icon: string; description: string };
@@ -36,6 +36,12 @@ export const FEATURES: Feature[] = [
     description: 'Make forms and surveys, collect answers from anyone with an Atmosphere account, and see the results.',
   },
   {
+    id: 'decks',
+    name: 'AT Deck',
+    icon: 'fa-solid fa-person-chalkboard',
+    description: 'Presentations with themes, drawing, charts, transitions, animations and a presenter view. Opens and saves PowerPoint files, and shares by link.',
+  },
+  {
     id: 'cellMerging',
     name: 'Merged cells in AT Sheets',
     icon: 'fa-solid fa-arrows-left-right-to-line',
@@ -51,7 +57,7 @@ export const FEATURES: Feature[] = [
     id: 'templates',
     name: 'Templates',
     icon: 'fa-solid fa-shapes',
-    description: 'Save a document, spreadsheet or form as a template and start new ones from it, or from a few ready-made ones. Templates are private unless you publish one, which gives it a public link.',
+    description: 'Save a document, spreadsheet, form or presentation as a template and start new ones from it, or from a few ready-made ones. Templates are private unless you publish one, which gives it a public link.',
   },
   {
     id: 'formLogic',
@@ -81,13 +87,13 @@ export const FEATURES: Feature[] = [
     id: 'groups',
     name: 'Groups',
     icon: 'fa-solid fa-users',
-    description: 'Work on documents, spreadsheets and forms with other people, and share templates and brand kits. You add people by their handle.',
+    description: 'Work on documents, spreadsheets, forms and presentations with other people, and share templates and brand kits. You add people by their handle.',
   },
   {
     id: 'liveEditing',
-    name: 'Live editing in AT Docs, Sheets and Forms',
+    name: 'Live editing',
     icon: 'fa-solid fa-user-group',
-    description: 'Work on a document, spreadsheet or form at the same time as other people: share one with a friend by their handle, or use it in groups you make. The people you add don\'t need to turn anything on. What you already edit together stays that way if you turn this off.',
+    description: 'Work on a document, spreadsheet, form or presentation at the same time as other people: share one with a friend by their handle, or use it in groups you make. The people you add don\'t need to turn anything on. What you already edit together stays that way if you turn this off.',
   },
   {
     id: 'customDomains',
@@ -108,12 +114,16 @@ export function stagesFrom(config: unknown): Record<FeatureId, Stage> {
   return Object.fromEntries(FEATURES.map(({ id }) => [id, isStage(raw[id]) ? raw[id] : 'off'])) as Record<FeatureId, Stage>;
 }
 
-// Whether the Templates row above the list of documents, spreadsheets or
-// forms is closed.
-export const HIDE_TEMPLATES = ['hideTemplates', 'hideSheetTemplates', 'hideFormTemplates'] as const;
+// Whether the Templates row above the list of documents, spreadsheets, forms
+// or presentations is closed.
+export const HIDE_TEMPLATES = ['hideTemplates', 'hideSheetTemplates', 'hideFormTemplates', 'hideDeckTemplates'] as const;
 export type HideTemplates = (typeof HIDE_TEMPLATES)[number];
-export type Settings = { theme: Theme; features: FeatureId[] } & Record<HideTemplates, boolean>;
-export const DEFAULT_SETTINGS: Settings = { theme: 'system', features: [], hideTemplates: false, hideSheetTemplates: false, hideFormTemplates: false };
+// While editing together: not seeing other people's mouse pointers, and not
+// showing them yours.
+export const HIDE_CURSORS = ['hideCursors', 'hideMyCursor'] as const;
+export type HideCursors = (typeof HIDE_CURSORS)[number];
+export type Settings = { theme: Theme; features: FeatureId[] } & Record<HideTemplates | HideCursors, boolean>;
+export const DEFAULT_SETTINGS: Settings = { theme: 'system', features: [], hideCursors: false, hideMyCursor: false, hideTemplates: false, hideSheetTemplates: false, hideFormTemplates: false, hideDeckTemplates: false };
 
 export const themeFrom = (value: unknown): Theme => (value === 'light' || value === 'dark' ? value : 'system');
 
@@ -121,8 +131,8 @@ export const themeFrom = (value: unknown): Theme => (value === 'light' || value 
 export function settingsFrom(value: unknown): Settings {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const features = Array.isArray(raw.features) ? [...new Set(raw.features.filter(isFeatureId))] : [];
-  const [hideTemplates, hideSheetTemplates, hideFormTemplates] = HIDE_TEMPLATES.map((key) => raw[key] === true);
-  return { theme: themeFrom(raw.theme), features, hideTemplates, hideSheetTemplates, hideFormTemplates };
+  const [hideTemplates, hideSheetTemplates, hideFormTemplates, hideDeckTemplates] = HIDE_TEMPLATES.map((key) => raw[key] === true);
+  return { theme: themeFrom(raw.theme), features, hideCursors: raw.hideCursors === true, hideMyCursor: raw.hideMyCursor === true, hideTemplates, hideSheetTemplates, hideFormTemplates, hideDeckTemplates };
 }
 
 export function isEnabled(id: FeatureId, stages: Record<FeatureId, Stage>, settings: Settings): boolean {

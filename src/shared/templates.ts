@@ -1,23 +1,25 @@
+import { type Deck, deckFrom, publicDeck, storedDeck } from '../client/decks/model.ts';
+import { deckDescription } from './deckShare.ts';
 import { itemsFrom, settingsFrom, storedItems } from '../client/forms/model.ts';
 import { workbookFrom } from '../client/sheets/model.ts';
 import { resolvePds, shareDescription } from './share.ts';
 import { isPacked } from './packedSheet.ts';
 import { sheetShareDescription } from './sheetShare.ts';
 
-// Templates for documents, spreadsheets and forms. A person's own are records
+// Templates for documents, spreadsheets, forms and presentations. A person's own are records
 // in their private space. Publishing one makes a public copy in their ordinary
-// repo with the same rkey, which changes only when they update it. All three
+// repo with the same rkey, which changes only when they update it. All the
 // kinds work alike; what differs is in TEMPLATE_KINDS and bodyOf below.
 //
 // Every record made here is built field by field, never by copying a record
 // whole: a private template also holds its undo history (which has deleted
 // text in it) and where it came from.
 
-export type TemplateKind = 'document' | 'sheet' | 'form';
+export type TemplateKind = 'document' | 'sheet' | 'form' | 'deck';
 
 // What a template's public copy is called among the other public records
 // (ShareKind in client/store.ts and worker/share.ts).
-export type TemplateShareKind = 'template' | 'sheetTemplate' | 'formTemplate';
+export type TemplateShareKind = 'template' | 'sheetTemplate' | 'formTemplate' | 'deckTemplate';
 
 type KindInfo = {
   share: TemplateShareKind;
@@ -47,6 +49,10 @@ export const TEMPLATE_KINDS: Record<TemplateKind, KindInfo> = {
   form: {
     share: 'formTemplate', collection: 'cc.coffeencode.drive.formTemplate', shareCollection: 'cc.coffeencode.drive.formTemplateShare',
     field: 'form', path: '/app/form-templates', image: 'form-template', noun: 'form',
+  },
+  deck: {
+    share: 'deckTemplate', collection: 'cc.coffeencode.drive.deckTemplate', shareCollection: 'cc.coffeencode.drive.deckTemplateShare',
+    field: 'deck', path: '/app/deck-templates', image: 'deck-template', noun: 'presentation',
   },
 };
 export const TEMPLATE_KIND_IDS = Object.keys(TEMPLATE_KINDS) as TemplateKind[];
@@ -87,7 +93,7 @@ export type Template = {
   title: string;
   description: string;
   // The contents, in the kind's own shape: a pub.leaflet.document, a
-  // workbook, or a form's { description, items, settings }.
+  // workbook, a form's { description, items, settings }, or a deck.
   body: Rec;
   createdAt: string;
   updatedAt: string;
@@ -111,6 +117,7 @@ export function parseTemplateUri(kind: TemplateKind, uri: unknown): { did: strin
 // part of the template.
 function bodyOf(kind: TemplateKind, body: Rec, title: string, author?: string): Rec {
   if (kind === 'sheet') return workbookFrom(body) as unknown as Rec;
+  if (kind === 'deck') return deckFrom(body) as unknown as Rec;
   if (kind === 'form') {
     const { closesAt: _closes, ...settings } = settingsFrom(body.settings);
     return {
@@ -126,6 +133,9 @@ function bodyOf(kind: TemplateKind, body: Rec, title: string, author?: string): 
     pages: Array.isArray(body.pages) ? body.pages : [],
   };
 }
+
+// The contents as a record holds them: a large deck is compressed there.
+const storedBody = (kind: TemplateKind, body: Rec): Rec => (kind === 'deck' ? storedDeck(body as unknown as Deck) : body);
 
 // What one of a person's own files holds, in the shape of a template's contents,
 // for drawing a picture of it. A form keeps its questions on the record itself.
@@ -163,7 +173,7 @@ export function newTemplateRecord(kind: TemplateKind, from: { title: string; des
     updatedAt: now,
     title,
     ...(description ? { description } : {}),
-    [TEMPLATE_KINDS[kind].field]: bodyOf(kind, from.body, title, did),
+    [TEMPLATE_KINDS[kind].field]: storedBody(kind, bodyOf(kind, from.body, title, did)),
     ...(parseTemplateUri(kind, from.source) ? { source: from.source } : {}),
   };
 }
@@ -191,15 +201,17 @@ export function renamedTemplateRecord(kind: TemplateKind, record: Rec, details: 
   };
 }
 
-// The public copy of a private template. `existing` is the one it replaces.
+// The public copy of a private template. `existing` is the one it replaces. A
+// deck's speaker notes and hidden slides stay private.
 export function publicTemplateRecord(kind: TemplateKind, record: Rec, did: string, now: string, existing?: Rec): Rec {
   const template = templateFrom(kind, record);
+  const body = bodyOf(kind, template.body, template.title, did);
   return {
     createdAt: str(existing?.createdAt) || now,
     updatedAt: template.updatedAt || now,
     title: template.title,
     ...(template.description ? { description: template.description } : {}),
-    [TEMPLATE_KINDS[kind].field]: bodyOf(kind, template.body, template.title, did),
+    [TEMPLATE_KINDS[kind].field]: storedBody(kind, kind === 'deck' ? publicDeck(body as unknown as Deck) as unknown as Rec : body),
   };
 }
 
@@ -215,7 +227,7 @@ export function fileFromTemplate(kind: TemplateKind, template: Pick<Template, 't
     createdAt: now,
     updatedAt: now,
     title: template.title,
-    ...(kind === 'form' ? body : { [TEMPLATE_KINDS[kind].field]: body }),
+    ...(kind === 'form' ? body : { [TEMPLATE_KINDS[kind].field]: storedBody(kind, body) }),
   };
 }
 
@@ -235,6 +247,7 @@ export function templateShareDescription(kind: TemplateKind, { description, body
   if (description) return description;
   if (kind === 'document') return shareDescription(body);
   if (kind === 'sheet') return sheetShareDescription(body);
+  if (kind === 'deck') return deckDescription(body);
   const text = str(body.description).trim() || itemsFrom(body.items).map((item) => item.title.trim()).filter(Boolean).slice(0, 4).join(' · ');
   return text.length > 200 ? `${text.slice(0, 199).trimEnd()}…` : text;
 }

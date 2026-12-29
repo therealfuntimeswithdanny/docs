@@ -11,21 +11,17 @@ for (const page of [alice, bob, carol]) {
   page.on('request', (request) => { if (new URL(request.url()).pathname.startsWith('/api/live')) sent.push(`${request.url()} ${request.postData() ?? ''}`); });
 }
 
-await step('until it is turned on in Settings, nothing changes', async () => {
-  const settings = key(ALICE, 'cc.coffeencode.docs.settings', 'self'), on = db.space.get(settings);
-  db.space.set(settings, { ...on, features: ['groups'] });
+await step('a group has it from the start, with nothing turned on', async () => {
   await makeGroup();
   await newDocument('Before');
-  ok(![...db.group].some(([k, v]) => k.includes('drive.group|') && v.live), 'no key is made');
-  ok(live.sockets.size === 0 && await alice.locator('[data-live-people]').count() === 0, 'and nothing connects');
+  ok(!db.space.get(key(ALICE, 'cc.coffeencode.docs.settings', 'self')).features.includes('liveEditing'), 'she never chose it');
+  await until(() => [...db.group].some(([k, v]) => k.includes('drive.group|') && v.live?.keys.length === 1), 'a key is made');
   await alice.click('.doc-bar__home');
   await alice.waitForURL(at.group);
   await addPerson('bob.test', /^Editor/);
-  ok(![...db.group].some(([k, v]) => k.includes('drive.group|') && v.live), 'nor when someone is added');
-  db.space.set(settings, on);
 });
 
-await step('once it is on, two people write at the same time and a third watches', async () => {
+await step('two people write at the same time and a third watches', async () => {
   await addPerson('carol.test', /^Viewer/);
   ok([...db.group].some(([k, v]) => k.includes('drive.group|') && v.live?.keys.length === 1), 'the group has a key, kept when people were added');
   await newDocument('Beach plan');

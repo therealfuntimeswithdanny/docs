@@ -17,11 +17,12 @@
 <body class="app-shell">
   <div id="app">
     <main class="signin">
+      <a class="signin__back" href="/app" data-login-back><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back</a>
       <div class="signin__card">
         <div data-login-variant="full" data-title="Sign in – AT Drive: Docs">
           <a href="/" class="signin__home" aria-label="@drive home"><i class="fa-solid fa-hard-drive signin__logo"></i></a>
           <h1>Sign into AT Drive</h1>
-          <p class="signin__lede">Sign in using your Atmosphere account <span class="signin__help"><a href="https://atmosphereaccount.com/" target="_blank" aria-label="About Atmosphere accounts" aria-describedby="atmosphere-tip"><i class="fa-regular fa-circle-question" aria-hidden="true"></i></a><span class="signin__tip" id="atmosphere-tip" role="tooltip">An Atmosphere account is a sign-in you can use across apps built on the AT Protocol, the open network behind Bluesky. If you use Bluesky, you already have one.</span></span></p>
+          <p class="signin__lede">Sign in using your Atmosphere account <span class="signin__help"><a href="https://atmosphereaccount.com/" target="_blank" aria-label="About Atmosphere accounts" aria-describedby="atmosphere-tip"><i class="fa-regular fa-circle-question" aria-hidden="true"></i></a><span class="signin__tip" id="atmosphere-tip" role="tooltip">An Atmosphere account is an account you can use with the open web. One account can works across apps built on the AT Protocol, the open network behind Bluesky. If you use Bluesky, Eurosky, Blacksky, pckt, etc, you already have one.</span></span></p>
         </div>
         <div data-login-variant="forms" data-title="Sign in to answer forms – AT Drive: Docs" hidden>
           <a href="/" class="signin__home" aria-label="AT Drive: Docs home"><i class="fa-solid fa-clipboard-list signin__logo" aria-hidden="true"></i></a>
@@ -32,7 +33,7 @@
           <label class="visually-hidden" for="signin-handle">Your handle</label>
           <div class="signin__field">
             <i class="fa-solid fa-at signin__at" aria-hidden="true"></i>
-            <input id="signin-handle" name="handle" placeholder="you.bsky.social" autocapitalize="none" spellcheck="false" required
+            <input id="signin-handle" name="handle" placeholder="you.atdrive.dev" autocapitalize="none" spellcheck="false" required
               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="signin-suggestions">
             <ul class="signin__suggestions" id="signin-suggestions" role="listbox" aria-label="Matching accounts" hidden></ul>
           </div>
@@ -42,19 +43,19 @@
         <div class="signin__alt" data-alt-signin hidden>
           <p class="signin__or">or</p>
           <div class="signin__alt-row">
-            <button type="button" class="button" data-create-account hidden><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Create an Atmosphere account</button>
+            <button type="button" class="button" data-create-account hidden><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Create account</button>
             <a class="button signin__provider" data-provider="github" aria-label="Continue with GitHub" title="Continue with GitHub" hidden><i class="fa-brands fa-github" aria-hidden="true"></i></a>
             <a class="button signin__provider" data-provider="google" aria-label="Continue with Google" title="Continue with Google" hidden><i class="fa-brands fa-google" aria-hidden="true"></i></a>
           </div>
           <div class="signin__invite" data-invite hidden>
-            <p>Copy this invite code. The next screen asks you to paste it.</p>
+            <p>To prevent abuse we use an invite code system, please copy this as it's needed on the next page.</p>
             <p class="signin__code"><code data-invite-code></code> <button type="button" class="button" data-invite-copy>Copy</button></p>
             <button type="button" class="button button--primary" data-invite-continue>Continue to create your account</button>
           </div>
         </div>
         <p class="signin__error" data-signin-error role="alert"></p>
         <p class="signin__error" data-login-notice="forms-only" role="alert" hidden>You signed in only to answer a form. To open AT Drive, sign in again and approve its permissions.</p>
-        <p class="signin__note"><i class="fa-solid fa-lock" aria-hidden="true"></i> <span data-login-variant="full">By signing in you agree to our <a href="/legal/privacy">privacy policy</a>.</span><span data-login-variant="forms" hidden>AT Forms only asks to read the forms you open, save your answers to your own account, where only each form's owner and the people they choose can read them, read your email address so a form can email you a copy if you ask, and add words to your spelling dictionary, which is public. <a href="/legal/privacy">Privacy policy</a></span></p>
+        <p class="signin__note"><i class="fa-solid fa-lock" aria-hidden="true"></i> <span data-login-variant="full">By signing in you agree to our <a href="/legal/privacy">privacy policy</a><br><i>Account Hosting is provided by <a href="https://coffeencode.cc">Coffee & Code</a></i></span><span data-login-variant="forms" hidden>AT Forms only asks to read the forms you open, save your answers to your own account, where only each form's owner and the people they choose can read them, read your email address so a form can email you a copy if you ask, and add words to your spelling dictionary, which is public. <a href="/legal/privacy">Privacy policy</a></span></p>
       </div>
     </main>
   </div>

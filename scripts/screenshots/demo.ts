@@ -6,13 +6,14 @@
 // demo, &post=<at-uri>&cid=<cid>&handle=<handle>&did=<did> fill in the post
 // and mention. ?home=<path> shows the home page at that path instead (for
 // example /app or /app/folders/garden). ?sheet=<rkey> opens a demo spreadsheet,
-// and ?form=<rkey> a demo form.
+// ?form=<rkey> a demo form and ?deck=<rkey> a demo presentation.
 // Every alpha and beta feature is on unless ?features=<comma list> names the
 // ones to turn on (empty for none); ?settings shows the Settings page.
 // ?shared=<rkey> starts with that document shared.
 import { DOMParser } from 'prosemirror-model';
 import { schema } from '../../src/client/editor/schema.ts';
 import { leafletBlocksFromDoc } from '../../src/client/editor/leaflet.ts';
+import { demoDeck } from './demoDeck.ts';
 import type { DocsStore, ListPage, StoredRecord } from '../../src/client/store.ts';
 import type { TemplateKind } from '../../src/shared/templates.ts';
 
@@ -160,6 +161,9 @@ const sheets = new Map<string, Record<string, unknown>>([
   ['volunteers', { createdAt: iso(2400), updatedAt: iso(300), title: 'Volunteer roster', workbook: { tabs: [{ id: 'v', name: 'Roster', cells: { A1: { v: 'Name', s: head } } }] }, folder: 'garden', tags: ['t-draft'] }],
   ['trip-costs', { createdAt: iso(5200), updatedAt: iso(4000), title: 'Trip costs', workbook: { tabs: [{ id: 't', name: 'Costs', cells: { A1: { v: 'Item', s: head } } }] }, folder: 'travel' }],
 ]);
+// --- Presentations ---
+const decks = new Map<string, Record<string, unknown>>([['cleanup', { title: 'Coast cleanup day', createdAt: iso(3000), updatedAt: iso(3), deck: demoDeck }]]);
+
 const sheetVersion = (minutesAgo: number, stage: number, kind: string, name?: string): StoredRecord => ({
   rkey: `sv${minutesAgo}`,
   value: { sheet: 'garden-budget', createdAt: iso(minutesAgo), kind, title: 'Garden budget', content: workbookOf(stage), ...(name ? { name } : {}) },
@@ -250,12 +254,22 @@ const store = {
   async deleteSheet(rkey: string) { sheets.delete(rkey); },
   async listSheetVersions(): Promise<ListPage> { return { records: sheetVersions }; },
   async putSheetVersion() { /* demo: keep the seeded list stable */ },
+  async listDecks() { return [...decks].map(([rkey, value]) => ({ rkey, value })); },
+  async getDeck(rkey: string) { return decks.get(rkey); },
+  async putDeck(rkey: string, record: Record<string, unknown>) { decks.set(rkey, record); },
+  async patchDeck(rkey: string, patch: Record<string, unknown>) {
+    const record = { ...decks.get(rkey), ...patch };
+    decks.set(rkey, record);
+    return record;
+  },
+  async listDeckVersions(): Promise<ListPage> { return { records: [] }; },
+  async putDeckVersion() { /* demo */ },
   async listForms() { return home === '/app/forms' ? forms : []; },
   async getForm(rkey: string) { return forms.find((form) => form.rkey === rkey)?.value; },
   async putForm() { /* demo */ },
   async listBrandKits() { return brandKits; },
   async putBrandKit() { /* demo */ },
-  async listTemplates(kind: TemplateKind) { return { document: templates, sheet: sheetTemplates, form: formTemplates }[kind]; },
+  async listTemplates(kind: TemplateKind) { return { document: templates, sheet: sheetTemplates, form: formTemplates, deck: [] }[kind]; },
   async listShares() { return new Map(); },
   async listFolders() { return folders; },
   async putFolder() { /* demo */ },
@@ -283,11 +297,15 @@ if (params.has('settings')) {
 } else if (home) {
   window.history.replaceState(null, '', home);
   const { mountHome } = await import('../../src/client/home.ts');
-  await mountHome({ root, store, accountLabel: '@demo', onSignOut: () => {}, onImport: () => {} });
+  await mountHome({ root, store, accountLabel: '@demo', onSignOut: () => {}, onImport: () => {}, onImportSheet: () => {}, onImportDeck: () => {} });
 } else if (params.get('form')) {
   document.body.classList.add('is-form');
   const { mountFormEditor } = await import('../../src/client/forms/editor.ts');
   await mountFormEditor({ root, store, rkey: params.get('form')!, accountLabel: '@demo', onSignOut: () => {} });
+} else if (params.get('deck')) {
+  document.body.classList.add('is-editor', 'is-deck');
+  const { mountDeckEditor } = await import('../../src/client/decks/editor.ts');
+  await mountDeckEditor({ root, store, rkey: params.get('deck')!, accountLabel: '@demo', onSignOut: () => {} });
 } else if (params.get('sheet')) {
   document.body.classList.add('is-editor', 'is-sheet');
   const { mountSheetEditor } = await import('../../src/client/sheets/editor.ts');

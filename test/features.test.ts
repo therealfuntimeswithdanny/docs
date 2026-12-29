@@ -9,8 +9,8 @@ import { themeCss } from '../scripts/theme-css.mjs';
 const stages = stagesFrom({ docSharing: 'beta', sheets: 'alpha', forms: 'beta', cellMerging: 'beta', socialEmbeds: 'beta', templates: 'alpha', formLogic: 'alpha', hiddenScores: 'beta' });
 
 test('stages default to off for missing or unknown values', () => {
-  assert.deepEqual(stagesFrom({ docSharing: 'on', sheets: 'nonsense' }), { docSharing: 'on', sheets: 'off', forms: 'off', cellMerging: 'off', socialEmbeds: 'off', templates: 'off', formLogic: 'off', hiddenScores: 'off', responseCopy: 'off', icons: 'off', groups: 'off', liveEditing: 'off', customDomains: 'off' });
-  assert.deepEqual(stagesFrom(undefined), { docSharing: 'off', sheets: 'off', forms: 'off', cellMerging: 'off', socialEmbeds: 'off', templates: 'off', formLogic: 'off', hiddenScores: 'off', responseCopy: 'off', icons: 'off', groups: 'off', liveEditing: 'off', customDomains: 'off' });
+  assert.deepEqual(stagesFrom({ docSharing: 'on', sheets: 'nonsense' }), { docSharing: 'on', sheets: 'off', forms: 'off', decks: 'off', cellMerging: 'off', socialEmbeds: 'off', templates: 'off', formLogic: 'off', hiddenScores: 'off', responseCopy: 'off', icons: 'off', groups: 'off', liveEditing: 'off', customDomains: 'off' });
+  assert.deepEqual(stagesFrom(undefined), { docSharing: 'off', sheets: 'off', forms: 'off', decks: 'off', cellMerging: 'off', socialEmbeds: 'off', templates: 'off', formLogic: 'off', hiddenScores: 'off', responseCopy: 'off', icons: 'off', groups: 'off', liveEditing: 'off', customDomains: 'off' });
 });
 
 test('alpha and beta features start off and follow the person\'s choice', () => {
@@ -30,9 +30,15 @@ test('on ignores the choice; off ignores it too', () => {
 });
 
 test('settings records are read leniently', () => {
-  assert.deepEqual(settingsFrom({ theme: 'dark', features: ['forms', 'forms', 'nope', 3] }), { theme: 'dark', features: ['forms'], hideTemplates: false, hideSheetTemplates: false, hideFormTemplates: false });
+  assert.deepEqual(settingsFrom({ theme: 'dark', features: ['forms', 'forms', 'nope', 3] }), { theme: 'dark', features: ['forms'], hideCursors: false, hideMyCursor: false, hideTemplates: false, hideSheetTemplates: false, hideFormTemplates: false, hideDeckTemplates: false });
   assert.deepEqual(settingsFrom({ theme: 'sepia' }), DEFAULT_SETTINGS);
   assert.deepEqual(settingsFrom(null), DEFAULT_SETTINGS);
+});
+
+test('hiding mouse pointers is remembered through other changes', () => {
+  const hidden = settingsFrom({ hideMyCursor: true, hideCursors: 'yes' });
+  assert.deepEqual([hidden.hideMyCursor, hidden.hideCursors], [true, false]);
+  assert.equal(withFeature(hidden, 'forms', true).hideMyCursor, true);
 });
 
 test('closing the Templates row is remembered through other changes', () => {

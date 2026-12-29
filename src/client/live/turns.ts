@@ -84,6 +84,8 @@ export interface Side<At> {
 export type Kind<T extends Shape> = {
   // The least time between two places sent, if it's not the usual.
   cursorMs?: number;
+  // A place viewers are told about even when they aren't shown where people point.
+  forAll?: (at: T['at']) => boolean;
   // What a session's snapshot and the changes since add up to, and when the
   // saved copy it began with was saved (null: there was none).
   open: (sealer: Sealer, snapshot: { seq: number; data: string }, entries: Entry[], owner: string) => Promise<{ doc: T['content']; seq: number; at: number | null }>;
@@ -93,6 +95,8 @@ export type Kind<T extends Shape> = {
     // The page it's on, once it's there.
     view: () => T['view'];
     send: (after: number, data: string) => void;
+    // Changes go to viewers too, so where you are then isn't sent with them.
+    quiet: () => boolean;
     cursor: (by: string, page: string, at: T['at']) => void;
   }) => T['side'];
 };

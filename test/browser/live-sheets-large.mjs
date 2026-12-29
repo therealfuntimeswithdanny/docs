@@ -6,7 +6,7 @@ import { copies, cell, line, ready, shows, type } from './live-sheets-setup.mjs'
 
 for (const did of [ALICE, BOB, CAROL]) {
   const k = key(did, 'cc.coffeencode.docs.settings', 'self');
-  db.space.set(k, { ...db.space.get(k), features: ['groups', 'sheets', ...(did === ALICE ? ['liveEditing'] : [])] });
+  db.space.set(k, { ...db.space.get(k), features: ['groups', 'sheets'] });
 }
 for (const page of [alice, bob, carol]) page.setDefaultTimeout(20_000);
 const rkey = () => at.file.split('/').pop();

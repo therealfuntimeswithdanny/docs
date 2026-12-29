@@ -170,6 +170,7 @@ export async function mountShared({ root, did, rkey, session, og = false }: Shar
 
   const copyButton = root.querySelector<HTMLButtonElement>('[data-shared-copy]');
   if (copyButton && session) {
+    copyButton.disabled = false;
     copyButton.addEventListener('click', () => {
       copyButton.disabled = true;
       setStatus(pageText('copying'));

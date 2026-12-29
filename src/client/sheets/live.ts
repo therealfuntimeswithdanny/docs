@@ -13,7 +13,9 @@ import { applyOps, type CellPatch, carryNear, changesBetween, cloneSheet, invers
 // change things around it.
 
 // Someone's selection: the cell they're in, and the opposite corner.
-export type Selected = { tab: string; a: [number, number]; h: [number, number] };
+// `mouse`: the cell it's over, and how far across and down that. Null when it's
+// somewhere else; missing, nothing is said about it.
+export type Selected = { tab: string; a: [number, number]; h: [number, number]; mouse?: { row: number; col: number; x: number; y: number } | null };
 type Batch = { client: number; page?: string; ops: unknown[]; at?: Selected; sum: string };
 
 export type SheetView = {
@@ -23,7 +25,7 @@ export type SheetView = {
   // Something done here was left out in the end: its cells are protected now.
   dropped: () => void;
 };
-type Host = SheetView & { send: (after: number, data: string) => void; cursor?: (by: string, page: string, at: Selected) => void; page?: string };
+type Host = SheetView & { send: (after: number, data: string) => void; quiet?: () => boolean; cursor?: (by: string, page: string, at: Selected) => void; page?: string };
 
 // What undoes a change. `made` is what it wrote, if it only wrote cells.
 type Step = { back: Op[]; made?: Op[] };
@@ -252,7 +254,7 @@ export class LiveSheet extends Turns<Batch> implements Side<Selected> {
       if (ops.length && size > MAX_BYTES) break;
       ops.push(op);
     }
-    const at = ops.length === this.pending.length ? this.host.selected() : undefined;
+    const at = ops.length === this.pending.length && !this.host.quiet?.() ? this.host.selected() : undefined;
     return { client: this.client, page: this.host.page, ops, ...(at ? { at } : {}), sum: this.baseSum() };
   }
 
@@ -264,16 +266,19 @@ export class LiveSheet extends Turns<Batch> implements Side<Selected> {
   here(seq: number, at: Selected) { return carrySelected([...this.log.filter((l) => l.seq > seq).flatMap((l) => l.ops), ...this.pending.map(({ op }) => op)], at); }
 }
 
-export function carrySelected(ops: Op[], { tab, a, h }: Selected): Selected | undefined {
+export function carrySelected(ops: Op[], { tab, a, h, mouse }: Selected): Selected | undefined {
   const [from, to] = [a, h].map(([row, col]) => carryNear(ops, { tab, row, col }));
-  return from && to && { tab, a: [from.row, from.col], h: [to.row, to.col] };
+  const over = mouse && carryNear(ops, { tab, row: mouse.row, col: mouse.col });
+  return from && to && { tab, a: [from.row, from.col], h: [to.row, to.col], ...(mouse === undefined ? {} : { mouse: over ? { ...mouse!, row: over.row, col: over.col } : null }) };
 }
 
 export type SheetShape = { content: Sheet; view: SheetView; at: Selected; side: LiveSheet };
 export const spreadsheets: Kind<SheetShape> = {
+  // Often enough for a mouse to be followed.
+  cursorMs: 125,
   open: (sealer, snapshot, entries, owner) => LiveSheet.open(sealer, snapshot, entries, owner),
   json: stored,
-  side: ({ sealer, me, owner, joined, page, view, send, cursor }) => new LiveSheet(sealer, me, owner, {
-    show: (ops, by) => view().show(ops, by), selected: () => view().selected(), dropped: () => view().dropped(), page, send, cursor,
+  side: ({ sealer, me, owner, joined, page, view, send, quiet, cursor }) => new LiveSheet(sealer, me, owner, {
+    show: (ops, by) => view().show(ops, by), selected: () => view().selected(), dropped: () => view().dropped(), page, send, quiet, cursor,
   }, joined.doc, joined.seq),
 };

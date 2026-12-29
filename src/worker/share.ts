@@ -1,4 +1,5 @@
 import config from '../../app.config.json' with { type: 'json' };
+import { deckDescription, deckPreviewImagePath, fetchSharedDeck, sharedDeckPath } from '../shared/deckShare.ts';
 import type { DomainPage } from '../shared/domains.ts';
 import { pageAsset, type PageId, TEMPLATE_PAGES } from '../shared/pages.ts';
 import {
@@ -8,7 +9,7 @@ import {
   fetchSharedSheet, sharedSheetPath, sheetPreviewImagePath, sheetShareDescription,
 } from '../shared/sheetShare.ts';
 import {
-  fetchSharedTemplate, sharedTemplatePath, type SharedTemplate, type TemplateKind, templatePreviewImagePath, type TemplateShareKind, templateShareDescription,
+  fetchSharedTemplate, sharedTemplatePath, type SharedTemplate, type TemplateKind, templatePreviewImagePath, TEMPLATE_KINDS, type TemplateShareKind, templateShareDescription,
 } from '../shared/templates.ts';
 
 // Shared documents, as the Worker serves them:
@@ -19,9 +20,10 @@ import {
 //   its ?view=og layout, and R2 keeps one image per record version (CID),
 //   under sessions/{the shared page's URL without https://}/{cid}.png.
 // Shared spreadsheets work the same way, at /app/sheets/{did}/{rkey} and
-// /og/sheet/{did}/{rkey}.png, and published templates at
+// /og/sheet/{did}/{rkey}.png, presentations at /app/decks/{did}/{rkey} and
+// /og/deck/{did}/{rkey}.png, and published templates at
 // /app/templates/{did}/{rkey} and /og/template/{did}/{rkey}.png (and the same
-// under sheet-templates and form-templates).
+// under sheet-templates, form-templates and deck-templates).
 
 export type ShareEnv = { ASSETS: Fetcher; BROWSER?: BrowserRun; PREVIEWS?: R2Bucket };
 
@@ -37,7 +39,7 @@ export const inlineJson = (value: unknown) => JSON.stringify(value)
   .replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')
   .replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 
-export type ShareKind = 'document' | 'sheet' | TemplateShareKind;
+export type ShareKind = 'document' | 'sheet' | 'deck' | TemplateShareKind;
 
 // What the Worker needs to know about one shared record, of either kind.
 type Shared = { did: string; rkey: string; cid?: string; title: string } & Record<string, unknown>;
@@ -53,12 +55,13 @@ type KindInfo = {
 
 const SHEETS_NAME = 'AT Drive: Sheets';
 const FORMS_NAME = 'AT Forms';
+const DECKS_NAME = 'AT Deck';
 
 const templateInfo = (kind: TemplateKind, siteName: string): KindInfo => ({
   siteName,
   page: TEMPLATE_PAGES[kind].shared,
   fetch: (did, rkey) => fetchSharedTemplate(kind, did, rkey, fetch, false),
-  describe: (shared) => templateShareDescription(kind, shared as unknown as SharedTemplate) || `A ${kind === 'sheet' ? 'spreadsheet' : kind} template made with ${siteName}.`,
+  describe: (shared) => templateShareDescription(kind, shared as unknown as SharedTemplate) || `A ${TEMPLATE_KINDS[kind].noun} template made with ${siteName}.`,
   path: (did, rkey) => sharedTemplatePath(kind, did, rkey),
   imagePath: (did, rkey) => templatePreviewImagePath(kind, did, rkey),
 });
@@ -80,9 +83,18 @@ const KINDS: Record<ShareKind, KindInfo> = {
     path: sharedSheetPath,
     imagePath: sheetPreviewImagePath,
   },
+  deck: {
+    siteName: DECKS_NAME,
+    page: 'shared-deck',
+    fetch: fetchSharedDeck,
+    describe: (shared) => deckDescription(shared.deck) || `A presentation shared with ${DECKS_NAME}.`,
+    path: sharedDeckPath,
+    imagePath: deckPreviewImagePath,
+  },
   template: templateInfo('document', config.name),
   sheetTemplate: templateInfo('sheet', SHEETS_NAME),
   formTemplate: templateInfo('form', FORMS_NAME),
+  deckTemplate: templateInfo('deck', DECKS_NAME),
 };
 
 // `canonical` is the file's address on its owner's domain, if it has one.

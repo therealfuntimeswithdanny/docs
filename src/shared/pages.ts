@@ -1,3 +1,4 @@
+import { SHARED_DECK_ROUTE } from './deckShare.ts';
 import { type GroupFileKind, GROUP_FILE_ROUTE, GROUP_ROUTE, GROUPS_ROUTE, SHARED_DOCUMENT_ROUTE } from './groups.ts';
 import { SHARED_ROUTE } from './share.ts';
 import { SHARED_SHEET_ROUTE } from './sheetShare.ts';
@@ -15,7 +16,9 @@ export type PageId =
   | 'groups' | 'group' | 'group-document' | 'group-sheet' | 'group-form' | 'live-admin'
   | 'template' | 'template-edit' | 'shared-template'
   | 'sheet-template' | 'sheet-template-edit' | 'shared-sheet-template'
-  | 'form-template' | 'form-template-edit' | 'shared-form-template';
+  | 'form-template' | 'form-template-edit' | 'shared-form-template'
+  | 'decks' | 'deck' | 'shared-deck' | 'group-deck'
+  | 'deck-template' | 'deck-template-edit' | 'shared-deck-template';
 
 export type Page = {
   id: PageId;
@@ -54,6 +57,13 @@ export const PAGES: Page[] = [
   { id: 'form-template', title: 'Template – AT Forms', bodyClass: 'app-shell is-respond is-form-template' },
   { id: 'form-template-edit', title: 'Edit template – AT Forms', bodyClass: 'app-shell is-form' },
   { id: 'shared-form-template', title: 'Template – AT Forms', bodyClass: 'app-shell is-respond is-form-template' },
+  { id: 'decks', title: 'AT Deck', bodyClass: 'app-shell' },
+  { id: 'deck', title: 'AT Deck', bodyClass: 'app-shell is-editor is-deck' },
+  { id: 'shared-deck', title: 'AT Deck', bodyClass: 'app-shell' },
+  { id: 'group-deck', title: 'AT Deck', bodyClass: 'app-shell' },
+  { id: 'deck-template', title: 'Template – AT Deck', bodyClass: 'app-shell is-shared is-shared-deck' },
+  { id: 'deck-template-edit', title: 'Edit template – AT Deck', bodyClass: 'app-shell is-editor is-deck' },
+  { id: 'shared-deck-template', title: 'Template – AT Deck', bodyClass: 'app-shell is-shared is-shared-deck' },
 ];
 
 // The asset that holds a page's HTML, and its file under public/. The first
@@ -67,6 +77,7 @@ export const TEMPLATE_PAGES: Record<TemplateKind, { own: PageId; edit: PageId; s
   document: { own: 'template', edit: 'template-edit', shared: 'shared-template' },
   sheet: { own: 'sheet-template', edit: 'sheet-template-edit', shared: 'shared-sheet-template' },
   form: { own: 'form-template', edit: 'form-template-edit', shared: 'shared-form-template' },
+  deck: { own: 'deck-template', edit: 'deck-template-edit', shared: 'shared-deck-template' },
 };
 
 const RESPOND = /^\/app\/forms\/did:[a-z]+:[a-zA-Z0-9._:%-]+\/[^/]+\/?$/;
@@ -82,12 +93,14 @@ export function pageFor(pathname: string): PageId | undefined {
   if (SHARED_DOCUMENT_ROUTE.test(pathname)) return 'group-document';
   if (SHARED_ROUTE.test(pathname)) return 'shared-document';
   if (SHARED_SHEET_ROUTE.test(pathname)) return 'shared-sheet';
+  if (SHARED_DECK_ROUTE.test(pathname)) return 'shared-deck';
   if (RESPOND.test(pathname)) return 'respond';
   if (/^\/app\/?$/.test(pathname)) return 'all';
   if (/^\/app\/docs\/?$/.test(pathname)) return 'docs';
   if (/^\/app\/folders(?:\/[^/]+)?\/?$/.test(pathname)) return 'folders';
   if (/^\/app\/sheets\/?$/.test(pathname)) return 'sheets';
   if (/^\/app\/forms\/?$/.test(pathname)) return 'forms';
+  if (/^\/app\/decks\/?$/.test(pathname)) return 'decks';
   if (/^\/app\/settings\/?$/.test(pathname)) return 'settings';
   if (/^\/app\/live-admin\/?$/.test(pathname)) return 'live-admin';
   if (/^\/app\/login\/?$/.test(pathname)) return 'login';
@@ -96,6 +109,7 @@ export function pageFor(pathname: string): PageId | undefined {
   if (/^\/app\/document\/[^/]+\/?$/.test(pathname)) return 'document';
   if (/^\/app\/sheets\/[^/]+\/?$/.test(pathname)) return 'sheet';
   if (/^\/app\/forms\/[^/]+\/?$/.test(pathname)) return 'form';
+  if (/^\/app\/decks\/[^/]+\/?$/.test(pathname)) return 'deck';
   const template = templateRoute(pathname);
   return template && TEMPLATE_PAGES[template.kind][template.view];
 }

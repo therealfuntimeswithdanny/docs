@@ -1,6 +1,6 @@
 import config from '../../app.config.json' with { type: 'json' };
 import {
-  DEFAULT_SETTINGS, type FeatureId, HIDE_TEMPLATES, isEnabled, type Settings, settingsFrom, stagesFrom, type Theme, withFeature,
+  DEFAULT_SETTINGS, type FeatureId, HIDE_CURSORS, HIDE_TEMPLATES, isEnabled, type Settings, settingsFrom, stagesFrom, type Theme, withFeature,
 } from '../shared/features.ts';
 import type { DocsStore } from './store.ts';
 
@@ -67,7 +67,7 @@ export function saveSettings(store: DocsStore, next: Settings): Promise<void> {
       await store.putSettings({
         theme: next.theme,
         features: next.features,
-        ...Object.fromEntries(HIDE_TEMPLATES.filter((key) => next[key]).map((key) => [key, true])),
+        ...Object.fromEntries([...HIDE_TEMPLATES, ...HIDE_CURSORS].filter((key) => next[key]).map((key) => [key, true])),
         updatedAt: new Date().toISOString(),
       });
       writeCache(store.did, next);
@@ -84,5 +84,8 @@ export function saveSettings(store: DocsStore, next: Settings): Promise<void> {
 // and this stops if they can't be: saving over settings that never loaded
 // would reset the theme and everything else that was turned on.
 export async function turnOn(store: DocsStore, id: FeatureId): Promise<void> {
-  await saveSettings(store, withFeature(settingsFrom(await store.getSettings()), id, true));
+  await changeSettings(store, (settings) => withFeature(settings, id, true));
+}
+export async function changeSettings(store: DocsStore, change: (settings: Settings) => Settings): Promise<void> {
+  await saveSettings(store, change(settingsFrom(await store.getSettings())));
 }

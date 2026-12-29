@@ -19,19 +19,24 @@ type Main = { $type: "cc.coffeencode.drive.group";"name":string;"members":(Membe
   "live"?:Live;
 
   /**
+   * Set when viewers can't see where the people editing point with their mouse.
+   */
+  "hideCursors"?:boolean;
+
+  /**
    * Set when this space holds one shared file rather than a group's files: its record key. The members are the people it's shared with.
    */
   "document"?:l.RecordKeyString;
 
   /**
-   * What the shared file is: a cc.coffeencode.docs.sheet for sheet, a cc.coffeencode.drive.form for form. Without it, a cc.coffeencode.docs.document.
+   * What the shared file is: a cc.coffeencode.docs.sheet for sheet, a cc.coffeencode.drive.form for form, a cc.coffeencode.drive.deck for deck. Without it, a cc.coffeencode.docs.document.
    */
-  "kind"?:"sheet" | "form" | l.UnknownString };
+  "kind"?:"sheet" | "form" | "deck" | l.UnknownString };
 
 export type { Main };
 
 /** A group's name and members, written by its creator in the group's space. */
-const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":800,"maxGraphemes":80}),"members":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<Member>((() => member) as any), {"maxLength":100}),"createdAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"updatedAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"live":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Live>((() => live) as any)),"document":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"kind":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["sheet","form"]}>())}));
+const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":800,"maxGraphemes":80}),"members":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<Member>((() => member) as any), {"maxLength":100}),"createdAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"updatedAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"live":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Live>((() => live) as any)),"hideCursors":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"document":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"kind":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["sheet","form","deck"]}>())}));
 
 export { main };
 

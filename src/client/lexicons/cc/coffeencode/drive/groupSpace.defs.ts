@@ -15,6 +15,9 @@ import * as DriveForm from "./form.defs.ts";
 import * as DocsTemplate from "../docs/template.defs.ts";
 import * as DocsSheetTemplate from "../docs/sheetTemplate.defs.ts";
 import * as DriveFormTemplate from "./formTemplate.defs.ts";
+import * as DriveDeck from "./deck.defs.ts";
+import * as DriveDeckVersion from "./deckVersion.defs.ts";
+import * as DriveDeckTemplate from "./deckTemplate.defs.ts";
 import * as DriveBrandKit from "./brandKit.defs.ts";
 
 const $nsid = "cc.coffeencode.drive.groupSpace";
@@ -24,7 +27,7 @@ type $nsid = typeof $nsid;
 export { $nsid };
 
 /** A group's shared files, on its creator's account. Governed by a memberspace policy: editors read and write, viewers read. Each member writes only to their own repo; the newest copy of a file is the one shown. */
-const main = /*#__PURE__*/ l.space("tid", $nsid, [/*#__PURE__*/ l.typedRef(() => DriveGroup.main),/*#__PURE__*/ l.typedRef(() => DriveGroupLock.main),/*#__PURE__*/ l.typedRef(() => DriveGroupTombstone.main),/*#__PURE__*/ l.typedRef(() => DriveGroupUpload.main),/*#__PURE__*/ l.typedRef(() => DocsDocument.main),/*#__PURE__*/ l.typedRef(() => DocsVersion.main),/*#__PURE__*/ l.typedRef(() => DocsSheet.main),/*#__PURE__*/ l.typedRef(() => DocsSheetVersion.main),/*#__PURE__*/ l.typedRef(() => DriveForm.main),/*#__PURE__*/ l.typedRef(() => DocsTemplate.main),/*#__PURE__*/ l.typedRef(() => DocsSheetTemplate.main),/*#__PURE__*/ l.typedRef(() => DriveFormTemplate.main),/*#__PURE__*/ l.typedRef(() => DriveBrandKit.main)]);
+const main = /*#__PURE__*/ l.space("tid", $nsid, [/*#__PURE__*/ l.typedRef(() => DriveGroup.main),/*#__PURE__*/ l.typedRef(() => DriveGroupLock.main),/*#__PURE__*/ l.typedRef(() => DriveGroupTombstone.main),/*#__PURE__*/ l.typedRef(() => DriveGroupUpload.main),/*#__PURE__*/ l.typedRef(() => DocsDocument.main),/*#__PURE__*/ l.typedRef(() => DocsVersion.main),/*#__PURE__*/ l.typedRef(() => DocsSheet.main),/*#__PURE__*/ l.typedRef(() => DocsSheetVersion.main),/*#__PURE__*/ l.typedRef(() => DriveForm.main),/*#__PURE__*/ l.typedRef(() => DocsTemplate.main),/*#__PURE__*/ l.typedRef(() => DocsSheetTemplate.main),/*#__PURE__*/ l.typedRef(() => DriveFormTemplate.main),/*#__PURE__*/ l.typedRef(() => DriveDeck.main),/*#__PURE__*/ l.typedRef(() => DriveDeckVersion.main),/*#__PURE__*/ l.typedRef(() => DriveDeckTemplate.main),/*#__PURE__*/ l.typedRef(() => DriveBrandKit.main)]);
 
 export { main };
 

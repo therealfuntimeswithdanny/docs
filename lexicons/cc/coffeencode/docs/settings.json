@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "literal:self",
-      "description": "A person's AT Drive settings, in their private AT Drive space: their theme, which Templates rows are closed, and the alpha and beta features they have turned on.",
+      "description": "A person's AT Drive settings, in their private AT Drive space: their theme, which Templates rows are closed, whose cursors show, and the alpha and beta features they have turned on.",
       "record": {
         "type": "object",
         "required": ["updatedAt"],
@@ -18,7 +18,7 @@
           "features": {
             "type": "array",
             "maxLength": 100,
-            "items": { "type": "string", "maxLength": 100, "knownValues": ["docSharing", "sheets", "forms", "cellMerging", "socialEmbeds", "templates", "formLogic", "hiddenScores", "responseCopy", "icons", "groups", "liveEditing", "customDomains"] },
+            "items": { "type": "string", "maxLength": 100, "knownValues": ["docSharing", "sheets", "forms", "decks", "cellMerging", "socialEmbeds", "templates", "formLogic", "hiddenScores", "responseCopy", "icons", "groups", "liveEditing", "customDomains"] },
             "description": "Alpha and beta features this person has turned on. Features that have shipped to everyone, or are switched off, ignore it."
           },
           "hideTemplates": {
@@ -32,6 +32,18 @@
           "hideFormTemplates": {
             "type": "boolean",
             "description": "The same for the Templates row above the form list."
+          },
+          "hideDeckTemplates": {
+            "type": "boolean",
+            "description": "The same for the Templates row above the presentation list."
+          },
+          "hideCursors": {
+            "type": "boolean",
+            "description": "Whether other people's mouse pointers are hidden from this person while editing together."
+          },
+          "hideMyCursor": {
+            "type": "boolean",
+            "description": "Whether this person's own mouse pointer is hidden from everyone else."
           },
           "updatedAt": { "type": "string", "format": "datetime" }
         }

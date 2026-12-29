@@ -78,7 +78,7 @@ export function mountBell(account: HTMLElement, session: OAuthSession) {
     const { kind, from, key } = notice;
     const { handle, avatar } = from ? await profileOf(from) : {};
     const who = handle ? `@${handle}` : 'Someone';
-    if (kind !== 'document' && kind !== 'group') return { text: hoursText(notice, who), href: kind === 'hours-asked' ? LIVE_ADMIN_PATH : `${SETTINGS_PATH}#feature-liveEditing`, avatar };
+    if (kind !== 'document' && kind !== 'group') return { text: hoursText(notice, who), href: kind === 'hours-asked' ? LIVE_ADMIN_PATH : `${SETTINGS_PATH}#live-hours`, avatar };
     // Until their account's host can be reached. Opening it says more.
     let text = kind === 'document' ? `${who} shared a file with you.` : `${who} added you to a group.`;
     try {

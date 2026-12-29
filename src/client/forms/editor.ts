@@ -46,7 +46,8 @@ import {
 } from './model.ts';
 import { picturesOf } from './pictures.ts';
 import { FormMoved } from './place.ts';
-import { hidePointer, mountPointers, pointerHidden, type Pointers } from './pointers.ts';
+import { mountPointers, type Pointers } from './pointers.ts';
+import { cursorsButton } from '../live/cursors.ts';
 import type { SharedForm } from './shared.ts';
 import { createDomainPicker } from '../domains/picker.ts';
 import { mountResults, type ResultsHandle } from './results.ts';
@@ -1722,7 +1723,6 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       { id: 'tags', label: 'Tags…', icon: 'fa-solid fa-tag' },
       'separator',
       { id: 'spellcheck', label: 'Spelling and grammar check', icon: 'fa-solid fa-spell-check' },
-      ...(live ? [{ id: 'pointer', label: 'Show my mouse to others', icon: 'fa-solid fa-arrow-pointer' }] : []),
       'separator',
       { id: 'save', label: 'Save now', shortcut: 'Mod+S', icon: 'fa-solid fa-floppy-disk' },
       { id: 'saveAsTemplate', label: 'Save as template…', icon: 'fa-solid fa-shapes' },
@@ -1731,7 +1731,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     ] },
   ];
   buildMenubar($('[data-form-menubar]'), {
-    state: (id) => (id === 'spellcheck' ? { enabled: true, checked: spelling.enabled() } : id === 'pointer' ? { enabled: true, checked: !pointerHidden() } : { enabled: true }),
+    state: (id) => (id === 'spellcheck' ? { enabled: true, checked: spelling.enabled() } : { enabled: true }),
     run: (id) => {
       if (id === 'send') openSend();
       else if (id === 'preview') $('[data-form-preview]').click();
@@ -1741,7 +1741,6 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       else if (id === 'save') void save().catch(() => {});
       else if (id === 'saveAsTemplate') void saveFormAsTemplate();
       else if (id === 'people') openPeople();
-      else if (id === 'pointer') { hidePointer(!pointerHidden()); live?.moved(); }
       else if (id === 'makeCopy') void uploading.then(() => openCopy(record(new Date().toISOString())));
       else if (id === 'delete') void (isTemplate ? removeTemplate() : deleteShared());
     },
@@ -1991,7 +1990,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     faces.dataset.livePeople = '';
     faces.setAttribute('role', 'group');
     faces.hidden = true;
-    $('.doc-bar__actions').prepend(faces);
+    $('.doc-bar__actions').prepend(faces, cursorsButton({ store: personal, mine: true, viewers: group!.viewers }));
     pointers = mountPointers({
       main: $('.form-main'), tab: () => shownTab, moved: () => session.moved(),
       label: (id) => { const item = state.items.find((entry) => entry.id === id); return item ? itemName(item) : ''; },

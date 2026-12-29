@@ -4,11 +4,11 @@ import { errorMessage } from '../store.ts';
 import { askForHours, LivePermissionError, liveStatus } from './api.ts';
 import { hoursOf, resetDay, share } from './hours.ts';
 
-// Your live editing hours, on its card in Settings: how many you've used this
+// Your live editing hours, in Settings: how many you've used this
 // month, and asking for more. The text is in public/app/settings.html.
-export async function mountUsage(card: HTMLElement, manage: HTMLElement, session: OAuthSession): Promise<void> {
-  const $ = <T extends HTMLElement>(name: string) => card.querySelector<T>(`[data-live-${name}]`)!;
-  const box = $('usage'), said = $('said'), ask = $('ask'), form = $<HTMLFormElement>('form');
+export async function mountUsage(section: HTMLElement, session: OAuthSession): Promise<void> {
+  const $ = <T extends HTMLElement>(name: string) => section.querySelector<T>(`[data-live-${name}]`)!;
+  const box = $('usage'), said = $('said'), ask = $('ask'), manage = $('manage'), form = $<HTMLFormElement>('form');
   const hours = form.querySelector<HTMLInputElement>('input')!, note = form.querySelector('textarea')!;
   const send = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
   const text = (name: string, values: Record<string, string> = {}) => (box.dataset[`text${name}`] ?? '').replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? '');

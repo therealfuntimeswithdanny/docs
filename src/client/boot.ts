@@ -1,13 +1,14 @@
 import { clearDrafts } from './forms/draft.ts';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { hasDriveAccess, initAuth, loadProfile, signOut } from './auth.ts';
+import { askForDeckAccess } from './deckAccess.ts';
 import { PDS_URL, RESPONDENT_SCOPE } from './config.ts';
 import { toast } from './dialog.ts';
 import { failedSignInFrom } from './finishSignIn.ts';
 import { wireLogin } from './login.ts';
 import { resumeHandoff } from './altSignIn.ts';
 import {
-  APP_PATH, type AuthType, DOCUMENT_ROUTE, documentPath, FORM_ROUTE, LOGIN_PATH, loginPath, loginTarget,
+  APP_PATH, type AuthType, DECK_ROUTE, deckPath, DOCUMENT_ROUTE, documentPath, FORM_ROUTE, LOGIN_PATH, loginPath, loginTarget,
   rememberNewDocumentFolder, RESPOND_ROUTE, safeNext, SHEET_ROUTE, sheetPath, withoutOAuthParams,
 } from './routes.ts';
 import { createTid, DocsStore, errorMessage, isRecordKey } from './store.ts';
@@ -18,6 +19,7 @@ import { type PageId, TEMPLATE_PAGES } from '../shared/pages.ts';
 import type { DomainPage } from '../shared/domains.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
 import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
+import { SHARED_DECK_ROUTE } from '../shared/deckShare.ts';
 import { TEMPLATE_KIND_IDS, templateRoute } from '../shared/templates.ts';
 
 // Start-up for every page of the app. Each page is its own HTML file with its
@@ -44,7 +46,8 @@ const showImporting = () => root.replaceChildren(document.querySelector<HTMLTemp
 // where to turn it on.
 const PAGE_FEATURES: Partial<Record<PageId, FeatureId[]>> = {
   groups: ['groups'], group: ['groups'], 'group-document': ['groups'], 'group-sheet': ['groups'], 'group-form': ['groups'],
-  sheets: ['sheets'], sheet: ['sheets'], forms: ['forms'], form: ['forms'],
+  sheets: ['sheets'], sheet: ['sheets'], forms: ['forms'], form: ['forms'], decks: ['decks'], deck: ['decks'], 'group-deck': ['groups', 'decks'],
+  'deck-template': ['templates', 'decks'], 'deck-template-edit': ['templates', 'decks'],
   template: ['templates'], 'template-edit': ['templates'],
   'sheet-template': ['templates', 'sheets'], 'sheet-template-edit': ['templates', 'sheets'],
   'form-template': ['templates', 'forms'], 'form-template-edit': ['templates', 'forms'],
@@ -107,6 +110,13 @@ async function showShared(page: PageId, session?: OAuthSession) {
     await mountSharedSheet({ root, did: match[1], rkey: decodeURIComponent(match[2]), session, og });
     return;
   }
+  if (page === 'shared-deck') {
+    const match = here().match(SHARED_DECK_ROUTE);
+    if (!match) { window.location.replace(APP_PATH); return; }
+    const { mountSharedDeck } = await import('./decks/shared.ts');
+    await mountSharedDeck({ root, did: match[1], rkey: decodeURIComponent(match[2]), session, og });
+    return;
+  }
   if (SHARED_TEMPLATE_PAGES.includes(page)) {
     const route = templateRoute(here());
     if (route?.view !== 'shared') { window.location.replace(APP_PATH); return; }
@@ -120,7 +130,7 @@ async function showShared(page: PageId, session?: OAuthSession) {
   await mountShared({ root, did: match[1], rkey: decodeURIComponent(match[2]), session, og });
 }
 
-const isShared = (page: PageId) => page === 'shared-document' || page === 'shared-sheet' || SHARED_TEMPLATE_PAGES.includes(page);
+const isShared = (page: PageId) => page === 'shared-document' || page === 'shared-sheet' || page === 'shared-deck' || SHARED_TEMPLATE_PAGES.includes(page);
 
 // The page for answering a form. It has its own sign-in, which asks for less
 // than AT Drive does.
@@ -151,6 +161,7 @@ async function showApp(page: PageId, session: OAuthSession) {
   const store = new DocsStore(session);
   // Settings decide the theme and which alpha and beta features show.
   const [profile] = await Promise.all([loadProfile(session.did), loadSettings(store)]);
+  if (await askForDeckAccess(store)) return;
   const accountLabel = profile.handle ? `@${profile.handle}` : session.did;
   const onSignOut = () => { clearDrafts(session.did); void signOut(session).then(() => window.location.assign('/')); };
   const common = { root, store, avatarUrl: profile.avatar, accountLabel, onSignOut };
@@ -185,7 +196,7 @@ async function showApp(page: PageId, session: OAuthSession) {
     await (page === 'groups' ? mountGroups(common) : mountGroup(common));
     return;
   }
-  if (page === 'group-document' || page === 'group-sheet' || page === 'group-form') {
+  if (page === 'group-document' || page === 'group-sheet' || page === 'group-form' || page === 'group-deck') {
     const { mountGroupFile } = await import('./groups/file.ts');
     await mountGroupFile(common);
     return;
@@ -211,6 +222,9 @@ async function showApp(page: PageId, session: OAuthSession) {
     } else if (template.kind === 'sheet') {
       const { mountSheetEditor } = await import('./sheets/editor.ts');
       await mountSheetEditor({ ...common, rkey, template: true });
+    } else if (template.kind === 'deck') {
+      const { mountDeckEditor } = await import('./decks/editor.ts');
+      await mountDeckEditor({ ...common, rkey, template: true });
     } else {
       const { mountFormEditor } = await import('./forms/editor.ts');
       await mountFormEditor({ ...common, rkey, template: true });
@@ -223,6 +237,14 @@ async function showApp(page: PageId, session: OAuthSession) {
     document.body.classList.add('is-editor', 'is-sheet');
     const { mountSheetEditor } = await import('./sheets/editor.ts');
     await mountSheetEditor({ ...common, rkey });
+    return;
+  }
+  if (page === 'deck') {
+    const rkey = recordKey(DECK_ROUTE);
+    if (!rkey) return;
+    document.body.classList.add('is-editor', 'is-deck');
+    const { mountDeckEditor } = await import('./decks/editor.ts');
+    await mountDeckEditor({ ...common, rkey });
     return;
   }
   if (page === 'form') {
@@ -257,6 +279,16 @@ async function showApp(page: PageId, session: OAuthSession) {
       showImporting();
       void import('./sheets/editor.ts').then(({ mountSheetEditor }) => mountSheetEditor({ ...common, rkey, importFile: file }));
     },
+    // And for a PowerPoint file, as a new presentation.
+    onImportDeck: (file, folder) => {
+      const rkey = createTid();
+      if (folder) rememberNewDocumentFolder(rkey, folder);
+      window.history.pushState(null, '', deckPath(rkey));
+      window.addEventListener('popstate', () => window.location.reload(), { once: true });
+      document.body.classList.add('is-editor', 'is-deck');
+      showImporting();
+      void import('./decks/editor.ts').then(({ mountDeckEditor }) => mountDeckEditor({ ...common, rkey, importFile: file }));
+    },
   });
 }
 
@@ -267,6 +299,9 @@ async function showOnDomain({ kind, did, rkey, app }: DomainPage) {
   if (kind === 'sheet') {
     const { mountSharedSheet } = await import('./sheets/shared.ts');
     await mountSharedSheet({ root, did, rkey });
+  } else if (kind === 'deck') {
+    const { mountSharedDeck } = await import('./decks/shared.ts');
+    await mountSharedDeck({ root, did, rkey });
   } else {
     const { mountShared } = await import('./shared.ts');
     await mountShared({ root, did, rkey });

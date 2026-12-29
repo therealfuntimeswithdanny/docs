@@ -34,7 +34,7 @@ await build({
 // tabs with a Templates row, and demo-form.html and demo-settings.html a form
 // and Settings.
 for (const [file, id, shellName] of [['app/all.html', 'all', 'demo.html'], ['app/docs.html', 'docs', 'demo-docs.html'], ['app/sheets.html', 'sheets', 'demo-sheets.html'], ['app/forms.html', 'forms', 'demo-forms.html'],
-  ['app/form.html', 'form', 'demo-form.html'], ['app/settings.html', 'settings', 'demo-settings.html']]) {
+  ['app/form.html', 'form', 'demo-form.html'], ['app/deck.html', 'deck', 'demo-deck.html'], ['app/settings.html', 'settings', 'demo-settings.html']]) {
   const appHtml = await readFile(join(root, 'dist', file), 'utf8');
   const shell = appHtml.replace(`/assets/pages/${id}.js`, '/assets/demo.js');
   if (shell === appHtml) throw new Error(`dist/${file} does not load /assets/pages/${id}.js; the demo shell would run the real app.`);
@@ -107,6 +107,34 @@ const allShots = [
     await page.waitForSelector('[data-version-list] button, [data-version-list] li');
     await page.locator('[data-version-list] button, [data-version-list] li').nth(1).click().catch(() => {});
   } },
+  { name: 'decks-editor', shell: 'demo-deck', deck: 'cleanup', size: [1280, 800], act: (page) => slide(page, 1) },
+  { name: 'decks-themes', shell: 'demo-deck', deck: 'cleanup', size: [1100, 720], act: (page) => panel(page, 0, 'design') },
+  { name: 'decks-drawing', shell: 'demo-deck', deck: 'cleanup', size: [1100, 720], act: async (page) => {
+    await slide(page, 2);
+    await page.click('.doc-toolbar [data-action="draw"]');
+  } },
+  { name: 'decks-charts', shell: 'demo-deck', deck: 'cleanup', size: [1100, 720], act: async (page) => {
+    await slide(page, 1);
+    const box = await page.locator('.deck-canvas__overlay').boundingBox();
+    await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.6);
+    await panel(page, 1, 'format');
+  } },
+  { name: 'decks-animations', shell: 'demo-deck', deck: 'cleanup', size: [1100, 720], act: (page) => panel(page, 1, 'animate') },
+  { name: 'decks-presenter', shell: 'demo-deck', deck: 'cleanup', size: [1100, 720], act: async (page) => {
+    await slide(page, 1);
+    await page.click('[data-deck-present] [data-action="presentHere"]');
+    await page.waitForTimeout(900);
+    for (let i = 0; i < 2; i += 1) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(900); }
+    const [popup] = await Promise.all([page.context().waitForEvent('page'), page.keyboard.press('s')]);
+    await popup.setViewportSize({ width: 1100, height: 720 });
+    await popup.evaluate(() => document.fonts.ready);
+    await popup.waitForTimeout(1500);
+    return popup;
+  } },
+  { name: 'decks-download', shell: 'demo-deck', deck: 'cleanup', size: [1100, 720], act: async (page) => {
+    await page.click('.doc-menubar__item >> nth=0');
+    await page.click('.doc-menu [role^=menuitem]:has-text("Download")');
+  } },
   { name: 'sheets-files', home: '/app', size: [1100, 720] },
   { name: 'dictionary', doc: 'spelling', size: [1100, 720], spell: true, act: async (page) => {
     const word = page.locator('.doc-lint--spelling', { hasText: 'Eurosky' }).first();
@@ -121,6 +149,16 @@ const allShots = [
   } }] : []),
 ];
 
+// Presentations: go to a slide, and open a side panel.
+async function slide(page, index) {
+  await page.click(`.deck-film__card >> nth=${index}`);
+  await page.waitForTimeout(500);
+}
+async function panel(page, index, name) {
+  if (!await page.locator('.deck-film__card').nth(index).evaluate((card) => card.classList.contains('is-current'))) await slide(page, index);
+  await page.click(`.doc-toolbar [data-action="panel:${name}"]`);
+}
+
 const shots = only ? allShots.filter((shot) => only.has(shot.name)) : allShots;
 
 const browser = await chromium.launch();
@@ -131,14 +169,14 @@ try {
       // Spelling marks on demo text are noise in a screenshot.
       if (!shot.spell) await context.addInitScript(() => localStorage.setItem('docs:spellcheck', 'off'));
       const page = await context.newPage();
-      await page.goto(`${origin}/${shot.shell || 'demo'}.html?${shot.home ? `home=${encodeURIComponent(shot.home)}` : shot.sheet ? `sheet=${shot.sheet}` : shot.form ? `form=${shot.form}` : shot.settings ? 'settings' : `doc=${shot.doc}`}${shot.query ? `&${shot.query}` : ''}`);
+      await page.goto(`${origin}/${shot.shell || 'demo'}.html?${shot.home ? `home=${encodeURIComponent(shot.home)}` : shot.deck ? `deck=${shot.deck}&features=decks` : shot.sheet ? `sheet=${shot.sheet}` : shot.form ? `form=${shot.form}` : shot.settings ? 'settings' : `doc=${shot.doc}`}${shot.query ? `&${shot.query}` : ''}`);
       await page.waitForSelector('body[data-ready="true"]');
       await page.evaluate(() => document.fonts.ready);
       await page.mouse.click(5, shot.size[1] - 10);
-      if (shot.act) await shot.act(page);
+      const shown = (shot.act && await shot.act(page)) || page;
       await page.waitForTimeout(600);
       const file = join(root, `public/screenshots/${shot.name}-${scheme}.png`);
-      await page.screenshot({ path: file });
+      await shown.screenshot({ path: file });
       console.log(`wrote ${file}`);
       await context.close();
     }

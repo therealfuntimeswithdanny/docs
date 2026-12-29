@@ -2,7 +2,7 @@ import { confirmSignOut } from './dialog.ts';
 import { wireAccountMenu } from './accountMenu.ts';
 import { featureOn } from './features.ts';
 import type { FeatureId } from '../shared/features.ts';
-import { documentPath, formPath, sheetPath } from './routes.ts';
+import { deckPath, documentPath, formPath, sheetPath } from './routes.ts';
 import { mountBell } from './notices/bell.ts';
 import { createTid, type DocsStore } from './store.ts';
 
@@ -11,12 +11,12 @@ import { createTid, type DocsStore } from './store.ts';
 // is written until the editor has something to save.
 //
 // The number keys pick the choice that shows the same number (1 Document,
-// 2 Spreadsheet, 3 Form). Spreadsheets and forms are only offered while their
-// alpha or beta switch is on.
+// 2 Spreadsheet, 3 Form, 4 Presentation). All but documents are only offered
+// while their alpha or beta switch is on.
 
-type Kind = 'document' | 'sheet' | 'form';
+type Kind = 'document' | 'sheet' | 'form' | 'deck';
 
-const PATH: Record<Kind, (rkey: string) => string> = { document: documentPath, sheet: sheetPath, form: formPath };
+const PATH: Record<Kind, (rkey: string) => string> = { document: documentPath, sheet: sheetPath, form: formPath, deck: deckPath };
 
 type NewPageOptions = {
   root: HTMLElement;

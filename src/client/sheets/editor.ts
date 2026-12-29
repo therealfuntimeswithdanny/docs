@@ -46,6 +46,8 @@ import {
   copyClip, deleteTab, duplicateTab, fill, mergeBlocker, mergeCells, mergeLosesContent, moveRows, moveTab,
   normalize, pasteClip, renameTab, setCell, setStyle, sortBlocker, sortOrder, structural, uniqueTabName, unmergeCells, type Clip, type Range,
 } from './ops.ts';
+import { cursorsButton } from '../live/cursors.ts';
+import { mountSheetPointers, sheetMouse } from './pointers.ts';
 import { SheetPeople } from './presence.ts';
 import { hasResponses, withoutNumbers, withoutResponses } from './template.ts';
 import { UndoHistory } from './undo.ts';
@@ -348,8 +350,10 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       if (!lockedHere(r1, c1)) return mark;
       return { css: mark?.css ?? '', className: `is-locked ${mark?.className ?? ''}`, title: `${mark?.title ? `${mark.title}. ` : ''}Only ${mayProtect ? 'you' : ownerName} can change these cells` };
     },
-    onRender: () => { charts?.draw(); chartPanel?.render(); others?.place(); },
+    onRender: () => { charts?.draw(); chartPanel?.render(); others?.place(); pointers?.place(); },
   });
+  const pointers = live && mountSheetPointers(grid, () => tab().id);
+  const mouseIn = live && sheetMouse(grid, () => live.moved());
   // Set up below (see Charts). `charted`: the cells the selected one shows.
   let charts: ChartLayer | undefined;
   let chartPanel: ReturnType<typeof createChartPanel> | undefined;
@@ -506,6 +510,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (made === 'large') return undone('That\u2019s too much to add at once. Add it in smaller parts.');
     workbook = on.sheet;
     others?.carry(made);
+    pointers?.carry(made);
     afterChange();
     return true;
   }
@@ -519,6 +524,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     state.title = on.sheet.title;
     showTitle();
     others?.carry(done.ops);
+    pointers?.carry(done.ops);
     // Goes to what it wrote, as that can be anywhere by now.
     const [first] = done.cells;
     const at = workbook.tabs.findIndex((t) => t.id === (first?.tab ?? here));
@@ -586,6 +592,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     // Looked for again once it's drawn; until then, these are where they went.
     if (findState.query) findState.matches = findState.matches.map((m) => (workbook.tabs[active]?.id === here && carryNear(ops, { tab: here, ...m })) || m);
     others?.carry(ops);
+    pointers?.carry(ops);
     others?.flash(written(ops, 400), by);
     if (state.title !== side.sheet.title) { state.title = side.sheet.title; showTitle(); }
     state.version += 1;
@@ -2544,7 +2551,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     faces.dataset.livePeople = '';
     faces.setAttribute('role', 'group');
     faces.hidden = true;
-    $('.doc-bar__actions').prepend(faces);
+    $('.doc-bar__actions').prepend(faces, cursorsButton({ store: personal, mine: true, viewers: group!.viewers }));
     const offerCopy = (message: string, record: Record<string, unknown>) => toast(message, { label: 'Save as a copy', run: () => { void openCopy(record); } });
 
     // Goes to where someone is.
@@ -2560,7 +2567,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
 
     session.attach({
       show: changedByOthers,
-      selected: () => (loaded ? { tab: tab().id, a: [grid.anchor.row, grid.anchor.col], h: [grid.focus.row, grid.focus.col] } : undefined),
+      selected: () => (loaded ? { tab: tab().id, a: [grid.anchor.row, grid.anchor.col], h: [grid.focus.row, grid.focus.col], mouse: mouseIn!() } : undefined),
       dropped: () => setStatus('Those cells were just protected, so your change there wasn\u2019t kept.'),
       save: () => { if (unsaved()) void sync(); },
       saved: (_at, mine) => {
@@ -2574,10 +2581,16 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       people: () => {
         void showPeople(faces, session.people, did, goTo);
         others!.keep(session.people);
+        pointers!.keep(session.people.map(({ id }) => id));
       },
-      cursor: (cursor) => { void others!.moved(cursor, () => session.people.some((p) => p.id === cursor.id)); },
+      cursor: (cursor) => {
+        const here = () => session.people.some((p) => p.id === cursor.id);
+        if (here()) pointers!.show(cursor);
+        void others!.moved(cursor, here);
+      },
       connection: (up) => {
         faces.classList.toggle('is-away', !up);
+        if (!up) pointers!.keep([]);
         setStatus(up ? 'Connected again' : 'Not connected. Your changes are sent once you\'re back online.');
       },
       stopping: () => {
@@ -2596,6 +2609,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         if (why === 'changed') { window.location.reload(); return; }
         faces.hidden = true;
         others!.keep([]);
+        pointers!.keep([]);
         const record = sheetRecord(new Date().toISOString());
         endedNotice(page, why, { unsaved: lost, back: group!.back, copy: () => openCopy(record), shared: Boolean(shared), noun: 'spreadsheet' });
         setStatus('Editing has stopped here');

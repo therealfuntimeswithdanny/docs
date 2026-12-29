@@ -11,8 +11,11 @@ import {
 } from './organize.ts';
 import {
   APP_PATH, DOCS_ROUTE, documentPath, folderPath, FOLDERS_ROUTE, formPath, FORMS_PATH, FORMS_ROUTE, rememberNewDocumentFolder, sheetPath,
-  SHEETS_PATH, SHEETS_ROUTE,
+  SHEETS_PATH, SHEETS_ROUTE, deckPath, DECKS_PATH, DECKS_ROUTE,
 } from './routes.ts';
+import { deckSearchText } from './decks/model.ts';
+import { DECK_IMPORT_ACCEPT, isDeckImportable } from './decks/files.ts';
+import { UNTITLED_DECK } from '../shared/deckShare.ts';
 import { copyOfForm, formSearchText } from './forms/model.ts';
 import { isSheetImportable, SHEET_IMPORT_ACCEPT } from './sheets/files.ts';
 import { copyOfRecord } from './copy.ts';
@@ -32,11 +35,11 @@ import { createTid, eachOf, errorMessage, PermissionError, type DocsStore, type 
 // The home page, in tabs. Documents: every document in the person's
 // private space, newest first (or by title, or by date created), with search
 // over titles and text, a tag filter, new, import, move, tag, rename, make a
-// copy and delete. Sheets (/app/sheets) and Forms (/app/forms): the same for
-// spreadsheets and forms. Folders (/app/folders/…): one folder at a time, its
+// copy and delete. Sheets (/app/sheets), Forms (/app/forms) and Decks
+// (/app/decks): the same for spreadsheets, forms and presentations. Folders (/app/folders/…): one folder at a time, its
 // subfolders and files; the top level also lists those that aren't in any folder.
 
-type Kind = 'document' | 'sheet' | 'form';
+type Kind = 'document' | 'sheet' | 'form' | 'deck';
 type Row = {
   kind: Kind; rkey: string; title: string; updatedAt: string; record: Record<string, unknown>;
   folder: string | undefined; tags: string[]; saving?: Promise<unknown>;
@@ -66,6 +69,14 @@ const formRowFrom = ({ rkey, value }: StoredRecord): Row => {
   return { kind: 'form', rkey, title, updatedAt, record: value, folder: docFolder(value), tags: docTags(value), ...(place ? { place, label: 'In a group' } : {}) };
 };
 
+const deckRowFrom = ({ rkey, value }: StoredRecord): Row => {
+  const updatedAt = typeof value.updatedAt === 'string' && Number.isFinite(Date.parse(value.updatedAt))
+    ? value.updatedAt
+    : typeof value.createdAt === 'string' ? value.createdAt : '';
+  const title = typeof value.title === 'string' && value.title.trim() ? value.title.trim() : UNTITLED_DECK;
+  return { kind: 'deck', rkey, title, updatedAt, record: value, folder: docFolder(value), tags: docTags(value) };
+};
+
 // The text of a spreadsheet's cells, for search. Formulas are left out.
 const sheetText = (stored: unknown) => {
   let workbook: unknown;
@@ -85,9 +96,10 @@ const sheetText = (stored: unknown) => {
   return parts.join(' ');
 };
 
-const linkOf = (row: Row) => (row.ref ? sharedDocumentPath(row.ref.owner, row.ref.key) : row.place ? placePath(row.place, row.rkey) : row.kind === 'sheet' ? sheetPath(row.rkey) : row.kind === 'form' ? formPath(row.rkey) : documentPath(row.rkey));
-const backupKeyOf = (did: string, row: Row) => (row.kind === 'sheet' ? `docs:sheet-backup:${did}:${row.rkey}`
-  : row.kind === 'form' ? `docs:form-backup:${did}:${row.rkey}` : `docs:backup:${did}:${row.rkey}`);
+const PATHS: Record<Kind, (rkey: string) => string> = { document: documentPath, sheet: sheetPath, form: formPath, deck: deckPath };
+const pathOf = (kind: Kind, rkey: string) => PATHS[kind](rkey);
+const linkOf = (row: Row) => (row.ref ? sharedDocumentPath(row.ref.owner, row.ref.key) : row.place ? placePath(row.place, row.rkey) : pathOf(row.kind, row.rkey));
+const backupKeyOf = (did: string, row: Row) => `docs:${row.kind === 'document' ? '' : `${row.kind}-`}backup:${did}:${row.rkey}`;
 
 const rowFrom = ({ rkey, value }: StoredRecord): Row => {
   const content = value.document as Record<string, unknown> | undefined;
@@ -99,6 +111,8 @@ const rowFrom = ({ rkey, value }: StoredRecord): Row => {
     : typeof value.createdAt === 'string' ? value.createdAt : '';
   return { kind: 'document', rkey, title, updatedAt, record: value, folder: docFolder(value), tags: docTags(value) };
 };
+
+const ROW_FROM: Record<Kind, (record: StoredRecord) => Row> = { document: rowFrom, sheet: sheetRowFrom, form: formRowFrom, deck: deckRowFrom };
 
 // What's known before it's read.
 const sharedRowFrom = (ref: GroupRef): Row => ({ kind: sharedKind(ref), rkey: ref.rkey, title: ref.name || `Untitled ${KIND_NOUNS[sharedKind(ref)]}`, updatedAt: ref.addedAt, record: {}, folder: ref.folder, tags: ref.tags, ref, label: 'Shared' });
@@ -113,6 +127,11 @@ const formatUpdated = (iso: string) => {
 };
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+// "2 documents", "1 form": the kinds there are any of.
+const kindCounts = (rows: Row[]) => (Object.keys(KIND_NOUNS) as Kind[])
+  .map((kind) => ({ kind, count: rows.filter((row) => row.kind === kind).length }))
+  .filter(({ count }) => count).map(({ kind, count }) => plural(count, KIND_NOUNS[kind]));
 
 // How the document lists are ordered; the choice is remembered in this browser.
 const SORTS = {
@@ -135,7 +154,7 @@ const LAYOUT_PREF_KEY = 'docs:home-layout';
 const savedLayout = (): Layout => {
   try { return localStorage.getItem(LAYOUT_PREF_KEY) === 'grid' ? 'grid' : 'list'; } catch { return 'list'; }
 };
-const KIND_ICONS: Record<Kind, string> = { document: 'fa-file-lines', sheet: 'fa-table', form: 'fa-clipboard-list' };
+const KIND_ICONS: Record<Kind, string> = { document: 'fa-file-lines', sheet: 'fa-table', form: 'fa-clipboard-list', deck: 'fa-person-chalkboard' };
 const time = (iso: unknown) => (typeof iso === 'string' ? Date.parse(iso) || 0 : 0);
 const titleOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const sortRows = (rows: Row[], sort: SortKey) => [...rows].sort(
@@ -149,7 +168,7 @@ const textCache = new WeakMap<Record<string, unknown>, string>();
 const textOf = (row: Row) => {
   let text = textCache.get(row.record);
   if (text === undefined) {
-    text = row.kind === 'sheet' ? sheetText(row.record.workbook) : row.kind === 'form' ? formSearchText(row.record) : documentText(row.record.document);
+    text = row.kind === 'sheet' ? sheetText(row.record.workbook) : row.kind === 'form' ? formSearchText(row.record) : row.kind === 'deck' ? deckSearchText(row.record.deck) : documentText(row.record.document);
     textCache.set(row.record, text);
   }
   return text;
@@ -166,26 +185,39 @@ export type HomeOptions = {
   onImport: (file: File, folder?: string) => void;
   // The same for a CSV or Excel file, as a new spreadsheet.
   onImportSheet: (file: File, folder?: string) => void;
+  // And for a PowerPoint file, as a new presentation.
+  onImportDeck: (file: File, folder?: string) => void;
 };
 
-type View = { tab: 'all' } | { tab: 'documents' } | { tab: 'sheets' } | { tab: 'forms' } | { tab: 'folders'; folder?: string };
+type View = { tab: 'all' } | { tab: 'documents' } | { tab: 'sheets' } | { tab: 'forms' } | { tab: 'decks' } | { tab: 'folders'; folder?: string };
+
+// The apps those are for.
+const TAB_APPS: Record<Kind, { name: string; home: string }> = {
+  document: { name: APP_NAME, home: APP_PATH }, sheet: { name: 'AT Drive: Sheets', home: SHEETS_PATH },
+  form: { name: 'AT Forms', home: FORMS_PATH }, deck: { name: 'AT Deck', home: DECKS_PATH },
+};
+// The tabs that list one kind of file.
+const TAB_KINDS = { documents: 'document', sheets: 'sheet', forms: 'form', decks: 'deck' } as const;
 
 const viewFromLocation = (): View => {
   if (SHEETS_ROUTE.test(window.location.pathname)) return { tab: 'sheets' };
   if (FORMS_ROUTE.test(window.location.pathname)) return { tab: 'forms' };
+  if (DECKS_ROUTE.test(window.location.pathname)) return { tab: 'decks' };
   const match = window.location.pathname.match(FOLDERS_ROUTE);
   if (DOCS_ROUTE.test(window.location.pathname)) return { tab: 'documents' };
   if (!match) return { tab: 'all' };
   return { tab: 'folders', folder: match[1] ? decodeURIComponent(match[1]) : undefined };
 };
 
-export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOut, onImport, onImportSheet }: HomeOptions) {
+export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOut, onImport, onImportSheet, onImportDeck }: HomeOptions) {
   document.title = APP_NAME;
-  // AT Sheets is an alpha feature and AT Forms a beta one: switched off, everything of
+  // AT Sheets and AT Deck are alpha features and AT Forms a beta one: switched off, everything of
   // theirs is hidden here (their files are left alone).
   const sheetsOn = featureOn('sheets');
   const formsOn = featureOn('forms');
-  const nouns = ['document', ...(sheetsOn ? ['spreadsheet'] : []), ...(formsOn ? ['form'] : [])];
+  const decksOn = featureOn('decks');
+  const kindOn: Record<Kind, boolean> = { document: true, sheet: sheetsOn, form: formsOn, deck: decksOn };
+  const nouns = (Object.keys(kindOn) as Kind[]).filter((kind) => kindOn[kind]).map((kind) => KIND_NOUNS[kind]);
   const listOf = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`);
   const plurals = listOf(nouns.map((noun) => `${noun}s`)).replace(/ or ([^ ]+)$/, ' and $1');
   // The page's markup is its own HTML file (public/app.html, public/app/docs.html, …);
@@ -274,11 +306,16 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     const rkey = createTid();
     const folder = currentFolder();
     if (folder) rememberNewDocumentFolder(rkey, folder);
-    window.location.assign(kind === 'sheet' ? sheetPath(rkey) : kind === 'form' ? formPath(rkey) : documentPath(rkey));
+    window.location.assign(pathOf(kind, rkey));
   };
-  newDocButton.addEventListener('click', () => newFile(view.tab === 'sheets' ? 'sheet' : view.tab === 'forms' ? 'form' : 'document'));
+  newDocButton.addEventListener('click', () => newFile(TAB_KINDS[view.tab as keyof typeof TAB_KINDS] ?? 'document'));
   const importInput = $<HTMLInputElement>('[data-home-import-file]');
   importButton.addEventListener('click', () => importInput.click());
+  const IMPORTS: Array<{ kind: Kind; app: string; files: string; accept: string; takes: (file: File) => boolean; open: (file: File, folder?: string) => void }> = [
+    { kind: 'document', app: 'AT Drive: Docs', files: 'Markdown (.md) and Word (.docx)', accept: IMPORT_ACCEPT, takes: isImportable, open: onImport },
+    { kind: 'sheet', app: 'AT Drive: Sheets', files: 'CSV (.csv, .tsv) and Excel (.xlsx)', accept: SHEET_IMPORT_ACCEPT, takes: isSheetImportable, open: onImportSheet },
+    { kind: 'deck', app: 'AT Deck', files: 'PowerPoint (.pptx)', accept: DECK_IMPORT_ACCEPT, takes: isDeckImportable, open: onImportDeck },
+  ];
   // The All files menus pick the kind of file themselves.
   let forcedImport: Kind | undefined;
   const closeMenus = () => {
@@ -306,7 +343,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   allActions.querySelectorAll<HTMLButtonElement>('[data-import-kind]').forEach((item) => {
     item.addEventListener('click', () => {
       forcedImport = item.dataset.importKind as Kind;
-      importInput.accept = forcedImport === 'sheet' ? SHEET_IMPORT_ACCEPT : IMPORT_ACCEPT;
+      importInput.accept = forcedImport === 'sheet' ? SHEET_IMPORT_ACCEPT : forcedImport === 'deck' ? DECK_IMPORT_ACCEPT : IMPORT_ACCEPT;
       closeMenus();
       importInput.click();
     });
@@ -317,21 +354,15 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     const forced = forcedImport;
     forcedImport = undefined;
     if (!file) return;
-    if (forced === 'sheet') {
-      if (isSheetImportable(file)) onImportSheet(file, currentFolder()); else status.textContent = 'AT Drive: Sheets can import CSV (.csv, .tsv) and Excel (.xlsx) files.';
-      return;
-    }
-    if (forced === 'document') {
-      if (isImportable(file)) onImport(file, currentFolder()); else status.textContent = 'AT Drive: Docs can import Markdown (.md) and Word (.docx) files.';
-      return;
-    }
-    // Each tab imports its own kind of file; a folder takes either.
-    if (sheetsOn && view.tab !== 'documents' && isSheetImportable(file)) { onImportSheet(file, currentFolder()); return; }
-    if (view.tab !== 'sheets' && isImportable(file)) { onImport(file, currentFolder()); return; }
-    status.textContent = view.tab === 'sheets' ? 'AT Drive: Sheets can import CSV (.csv, .tsv) and Excel (.xlsx) files.'
-      : view.tab === 'documents' ? 'AT Drive: Docs can import Markdown (.md) and Word (.docx) files.'
-        : sheetsOn ? 'AT Drive can import Markdown (.md) and Word (.docx) files as documents, and CSV (.csv, .tsv) and Excel (.xlsx) files as spreadsheets.'
-          : 'AT Drive: Docs can import Markdown (.md) and Word (.docx) files.';
+    // The All files menu says which kind, and each tab imports its own; a
+    // folder takes any of them.
+    const only = forced ?? TAB_KINDS[view.tab as keyof typeof TAB_KINDS];
+    const found = IMPORTS.find(({ kind, takes }) => kindOn[kind] && (!only || kind === only) && takes(file));
+    if (found) { found.open(file, currentFolder()); return; }
+    const offered = IMPORTS.filter(({ kind }) => kindOn[kind] && (!only || only === 'form' || kind === only));
+    const parts = offered.map(({ kind, files }) => `${files} files as ${KIND_NOUNS[kind]}s`);
+    status.textContent = offered.length === 1 ? `${offered[0].app} can import ${offered[0].files} files.`
+      : `AT Drive can import ${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}.`;
   });
   mountBell($('[data-home-account]'), store.oauthSession);
   wireAccountMenu($('[data-home-account]'), {
@@ -352,7 +383,8 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       if (row.ref) { await fileRef(store, row.rkey, row); return; }
       const patch = { folder: row.folder, tags: row.tags.length ? row.tags : undefined };
       row.record = row.kind === 'sheet' ? await store.patchSheet(row.rkey, patch)
-        : row.kind === 'form' ? await store.patchForm(row.rkey, patch) : await store.patchDocument(row.rkey, patch);
+        : row.kind === 'form' ? await store.patchForm(row.rkey, patch)
+          : row.kind === 'deck' ? await store.patchDeck(row.rkey, patch) : await store.patchDocument(row.rkey, patch);
     });
     row.saving.catch(showError);
     return row.saving;
@@ -418,7 +450,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         <button type="button" class="doc-list__action" data-move title="Move to folder" aria-label="Move ${esc(row.title)} to a folder" aria-haspopup="dialog"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i></button>
         <button type="button" class="doc-list__action" data-tags title="Tags" aria-label="Tags for ${esc(row.title)}" aria-haspopup="dialog"><i class="fa-solid fa-tag" aria-hidden="true"></i></button>
         ${row.ref || row.place ? '' : `<button type="button" class="doc-list__action" data-rename title="Rename" aria-label="Rename ${esc(row.title)}"><i class="fa-solid fa-i-cursor" aria-hidden="true"></i></button>`}
-        ${row.ref && ((row.kind === 'sheet' && !sheetsOn) || (row.kind === 'form' && !formsOn)) ? '' : `<button type="button" class="doc-list__action" data-copy title="Make a copy" aria-label="Make a copy of ${esc(row.title)}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>`}
+        ${row.ref && !kindOn[row.kind] ? '' : `<button type="button" class="doc-list__action" data-copy title="Make a copy" aria-label="Make a copy of ${esc(row.title)}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>`}
         ${row.place ? '' : `<button type="button" class="doc-list__action doc-list__action--danger" data-delete title="${gives(row)}" aria-label="${gives(row)}: ${esc(row.title)}"><i class="fa-solid ${row.ref && row.ref.owner !== store.did ? 'fa-xmark' : 'fa-trash'}" aria-hidden="true"></i></button>`}
       </span>`;
     const labels = item.querySelector<HTMLElement>('[data-labels]')!;
@@ -468,7 +500,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       });
     });
     item.querySelector('[data-rename]')?.addEventListener('click', () => void rename(row));
-    // Not there when it's a spreadsheet and AT Sheets is off: the copy wouldn't be listed.
+    // Not there when its feature is off: the copy wouldn't be listed.
     item.querySelector('[data-copy]')?.addEventListener('click', (event) => void makeCopy(row, event.currentTarget as HTMLButtonElement));
     item.querySelector('[data-delete]')?.addEventListener('click', () => void remove(row, item));
     return item;
@@ -479,12 +511,8 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     item.className = 'folder-card';
     const inside = folderDescendants(folders, folder.rkey);
     const contained = rows.filter((row) => row.folder && inside.has(row.folder));
-    const docCount = contained.filter((row) => row.kind === 'document').length;
-    const sheetCount = contained.filter((row) => row.kind === 'sheet').length;
-    const formCount = contained.filter((row) => row.kind === 'form').length;
     const subCount = folderChildren(folders, folder.rkey).length;
-    const detail = [subCount ? plural(subCount, 'folder') : '', docCount || (!sheetCount && !formCount) ? plural(docCount, 'document') : '', sheetCount ? plural(sheetCount, 'spreadsheet') : '', formCount ? plural(formCount, 'form') : '']
-      .filter(Boolean).join(' · ');
+    const detail = [subCount ? plural(subCount, 'folder') : '', ...(contained.length ? kindCounts(contained) : [plural(0, 'document')])].filter(Boolean).join(' · ');
     item.innerHTML = `
       <a class="folder-card__link" href="${folderPath(folder.rkey)}" data-nav>
         <span class="folder-card__text"><span class="folder-card__name">${esc(folder.name)}</span><span class="folder-card__meta">${esc(detail)}</span></span>
@@ -548,7 +576,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     const manage = document.createElement('button');
     manage.type = 'button';
     manage.className = 'home__tags-link home__tags-link--manage';
-    manage.innerHTML = `<i class="fa-solid fa-${all.length ? 'pen' : 'tag'}" aria-hidden="true"></i> ${all.length ? 'Edit tags' : `Make tags to sort your ${view.tab === 'sheets' ? 'spreadsheets' : view.tab === 'forms' ? 'forms' : 'documents'}`}`;
+    manage.innerHTML = `<i class="fa-solid fa-${all.length ? 'pen' : 'tag'}" aria-hidden="true"></i> ${all.length ? 'Edit tags' : `Make tags to sort your ${KIND_NOUNS[TAB_KINDS[view.tab as keyof typeof TAB_KINDS] ?? 'document']}s`}`;
     manage.addEventListener('click', manageTags);
     tagBar.append(manage);
   };
@@ -596,26 +624,25 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     let shownFolders: Folder[] = [];
     let empty: string;
 
-    const sheets = view.tab === 'sheets';
     const forms = view.tab === 'forms';
     const all = view.tab === 'all';
-    const appName = sheets ? 'AT Drive: Sheets' : forms ? 'AT Forms' : all ? 'AT Drive' : APP_NAME;
-    brand.href = sheets ? SHEETS_PATH : forms ? FORMS_PATH : APP_PATH;
-    brand.querySelector('i')!.className = `fa-solid ${sheets ? 'fa-table' : forms ? 'fa-clipboard-list' : all ? 'fa-hard-drive' : 'fa-file-lines'}`;
+    const tabKind: Kind | undefined = TAB_KINDS[view.tab as keyof typeof TAB_KINDS];
+    const appName = all ? 'AT Drive' : tabKind ? TAB_APPS[tabKind].name : APP_NAME;
+    brand.href = tabKind && tabKind !== 'document' ? TAB_APPS[tabKind].home : APP_PATH;
+    brand.querySelector('i')!.className = `fa-solid ${all ? 'fa-hard-drive' : KIND_ICONS[tabKind ?? 'document']}`;
     brand.querySelector('span')!.textContent = appName;
-    search.placeholder = sheets ? 'Search your spreadsheets' : forms ? 'Search your forms' : all ? 'Search your files' : view.tab === 'folders' ? 'Search this folder' : 'Search your documents';
-    newDocButton.innerHTML = `<i class="fa-solid fa-plus" aria-hidden="true"></i> ${sheets ? 'New spreadsheet' : forms ? 'New form' : 'New document'}`;
+    search.placeholder = all ? 'Search your files' : tabKind ? `Search your ${KIND_NOUNS[tabKind]}s` : 'Search this folder';
+    newDocButton.innerHTML = `<i class="fa-solid fa-plus" aria-hidden="true"></i> New ${KIND_NOUNS[tabKind ?? 'document']}`;
     // All files and Folders have dropdown menus in place of the single New and Import buttons.
-    const menus = view.tab === 'all' || view.tab === 'folders';
+    const menus = !tabKind;
     allActions.hidden = !menus;
     newDocButton.hidden = menus;
     // Forms have nothing to import.
     importButton.hidden = menus || forms;
     if (!menus) closeMenus();
-    importInput.accept = sheets ? SHEET_IMPORT_ACCEPT : sheetsOn && (view.tab === 'folders' || view.tab === 'all') ? `${IMPORT_ACCEPT},${SHEET_IMPORT_ACCEPT}` : IMPORT_ACCEPT;
-    importButton.title = sheets ? 'Import a CSV or Excel (.xlsx) file as a new spreadsheet'
-      : view.tab === 'folders' ? `Import a Markdown, Word${sheetsOn ? ', CSV or Excel' : ' or'} file into this folder`
-        : view.tab === 'all' ? `Import a Markdown${sheetsOn ? ', Word, CSV or Excel' : ' or Word'} file`
+    importInput.accept = IMPORTS.filter(({ kind }) => (tabKind ? kind === tabKind : kindOn[kind])).map(({ accept }) => accept).join(',');
+    importButton.title = view.tab === 'sheets' ? 'Import a CSV or Excel (.xlsx) file as a new spreadsheet'
+      : view.tab === 'decks' ? 'Import a PowerPoint (.pptx) file as a new presentation'
         : 'Import a Markdown (.md) or Word (.docx) file as a new document';
 
     if (view.tab === 'all') {
@@ -631,8 +658,8 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         : searching ? `Nothing matches “${search.value.trim()}”${tagFilter.size ? ' with those tags' : ''}.`
           : tagFilter.size ? 'No files have all of those tags.' : '';
     } else if (view.tab !== 'folders') {
-      const kind: Kind = sheets ? 'sheet' : forms ? 'form' : 'document';
-      const noun = sheets ? 'spreadsheets' : forms ? 'forms' : 'documents';
+      const kind = tabKind!;
+      const noun = `${KIND_NOUNS[kind]}s`;
       document.title = appName;
       heading.textContent = `Your ${noun}`;
       crumbs.hidden = true;
@@ -677,6 +704,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const rename = async (row: Row) => {
     if (row.kind === 'sheet') { await renameSheet(row); return; }
     if (row.kind === 'form') { await renameForm(row); return; }
+    if (row.kind === 'deck') { await renameDeck(row); return; }
     const name = await promptDialog('Enter a new name.', row.title === 'Untitled document' ? '' : row.title, { title: 'Rename document', confirmLabel: 'Rename' });
     if (name === null) return;
     const title = name.trim();
@@ -721,6 +749,29 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         sharedError = error instanceof PermissionError ? '' : errorMessage(error);
       }
       if (sharedError) notice = `Renamed, but the shared copy still has the old title: ${sharedError}`;
+      render();
+    } catch (error) {
+      showError(error);
+    }
+  };
+
+  const renameDeck = async (row: Row) => {
+    const name = await promptDialog('Enter a new name.', row.title === UNTITLED_DECK ? '' : row.title, { title: 'Rename presentation', confirmLabel: 'Rename' });
+    if (name === null) return;
+    const title = name.trim();
+    try {
+      const updatedAt = new Date().toISOString();
+      const record = await store.patchDeck(row.rkey, { title, updatedAt });
+      try { localStorage.removeItem(backupKeyOf(store.did, row)); } catch { /* best effort */ }
+      row.title = title || UNTITLED_DECK;
+      row.record = record;
+      row.updatedAt = updatedAt;
+      try {
+        const existing = await store.getShare(row.rkey, 'deck');
+        if (existing) await store.putShare(row.rkey, { ...existing, title, updatedAt }, 'deck');
+      } catch (error) {
+        if (!(error instanceof PermissionError)) notice = `Renamed, but the shared copy still has the old title: ${errorMessage(error)}`;
+      }
       render();
     } catch (error) {
       showError(error);
@@ -788,6 +839,12 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         const record = copyOfForm(place ? { ...latest, ...(folder ? { folder } : {}), ...(tags.length ? { tags } : {}) } : latest, now, `Copy of ${row.title}`);
         await store.putForm(rkey, record);
         rows.unshift(formRowFrom({ rkey, value: record }));
+      } else if (row.kind === 'deck') {
+        const { folder, tags } = row;
+        const latest = (row.ref ? await (await import('./groups/listed.ts')).takeCopy(store, row.ref) : await store.getDeck(row.rkey)) || row.record;
+        const record = { ...latest, ...(row.ref ? { ...(folder ? { folder } : {}), ...(tags.length ? { tags } : {}) } : {}), createdAt: now, updatedAt: now, title: `Copy of ${row.title}` };
+        await store.putDeck(rkey, record);
+        rows.unshift(deckRowFrom({ rkey, value: record }));
       } else {
         const latest = (row.ref ? await (await import('./groups/listed.ts')).takeCopy(store, row.ref) : await store.getDocument(row.rkey)) || row.record;
         const { folder, tags } = row;
@@ -823,6 +880,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       if (row.ref) await (await import('./groups/shareDocument.ts')).deleteSharedDocument(store, row.ref);
       else if (row.kind === 'sheet') await store.deleteSheet(row.rkey);
       else if (row.kind === 'form') await store.deleteForm(row.rkey);
+      else if (row.kind === 'deck') await store.deleteDeck(row.rkey);
       else await store.deleteDocument(row.rkey);
       try { localStorage.removeItem(backupKeyOf(store.did, row)); } catch { /* best effort */ }
       rows = rows.filter((other) => other !== row);
@@ -840,10 +898,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     const where = parent ? `“${folders.get(parent)!.name}”` : 'the top level';
     const docs = rows.filter((row) => row.folder === folder.rkey);
     const subfolders = folderChildren(folders, folder.rkey);
-    const docCount = docs.filter((row) => row.kind === 'document').length;
-    const sheetCount = docs.filter((row) => row.kind === 'sheet').length;
-    const formCount = docs.filter((row) => row.kind === 'form').length;
-    const parts = [subfolders.length ? plural(subfolders.length, 'folder') : '', docCount ? plural(docCount, 'document') : '', sheetCount ? plural(sheetCount, 'spreadsheet') : '', formCount ? plural(formCount, 'form') : ''].filter(Boolean);
+    const parts = [subfolders.length ? plural(subfolders.length, 'folder') : '', ...kindCounts(docs)].filter(Boolean);
     const contents = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts.join('');
     if (!await confirmDialog(contents ? `Its ${contents} will move to ${where}.` : 'The folder is empty.', { title: `Delete the folder “${folder.name}”?`, confirmLabel: 'Delete folder', danger: true })) return;
     try {
@@ -869,7 +924,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       try {
         const { record, label, imageUrl } = await readListed(store, listedPlace(row)!);
         Object.assign(row, { label: row.place ? 'In a group' : label, imageUrl });
-        if (record) { const { title, updatedAt } = (row.kind === 'sheet' ? sheetRowFrom : row.kind === 'form' ? formRowFrom : rowFrom)({ rkey: row.rkey, value: record }); Object.assign(row, { record, title, updatedAt }); }
+        if (record) { const { title, updatedAt } = ROW_FROM[row.kind]({ rkey: row.rkey, value: record }); Object.assign(row, { record, title, updatedAt }); }
       } catch { /* its name is still there to open it by */ }
     });
     render();
@@ -877,10 +932,11 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const load = async () => {
     try {
       // Spreadsheets, folders and tags are extras: if they can't load, the documents still do.
-      const [docs, sheetRecords, formRecords, folderRecords, tagRecords, refs] = await Promise.all([
+      const [docs, sheetRecords, formRecords, deckRecords, folderRecords, tagRecords, refs] = await Promise.all([
         store.listDocuments(),
         !sheetsOn ? [] : store.listSheets().catch((error) => { notice = `Spreadsheets couldn't load: ${errorMessage(error)}`; return []; }),
         !formsOn ? [] : store.listOwnForms().catch((error) => { notice = `Forms couldn't load: ${errorMessage(error)}`; return []; }),
+        !decksOn ? [] : store.listDecks().catch((error) => { notice = `Presentations couldn't load: ${errorMessage(error)}`; return []; }),
         store.listFolders().catch((error) => { notice = `Folders couldn't load: ${errorMessage(error)}`; return undefined; }),
         store.listTags().catch((error) => { notice = `Tags couldn't load: ${errorMessage(error)}`; return undefined; }),
         listRefs(store).catch((error) => { notice = `Files shared with people couldn't load: ${errorMessage(error)}`; return []; }),
@@ -897,7 +953,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       // One shared with people one by one has an entry of its own.
       const formRows = formRecords.map(formRowFrom).filter(({ place }) => !place?.shared);
       const shared = [...refRows, ...formRows.filter(({ place }) => place)];
-      rows = [...docs.map(rowFrom), ...sheetRecords.map(sheetRowFrom), ...formRows, ...refRows].sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+      rows = [...docs.map(rowFrom), ...sheetRecords.map(sheetRowFrom), ...deckRecords.map(deckRowFrom), ...formRows, ...refRows].sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
       loaded = true;
       render();
       if (shared.length) void readShared(shared);
@@ -908,7 +964,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     }
   };
   render();
-  // The Templates row is in the HTML of the Documents, Sheets and Forms pages,
+  // The Templates row is in the HTML of the Documents, Sheets, Forms and Decks pages,
   // which says what kind it shows. It loads by itself, so the files never wait
   // for it.
   const templates = root.querySelector<HTMLElement>('[data-templates]');

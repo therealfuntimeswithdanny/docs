@@ -1,9 +1,9 @@
-import { DOCS_PATH, documentPath, formPath, FORMS_PATH, sheetPath, SHEETS_PATH } from '../routes.ts';
+import { deckPath, DECKS_PATH, DOCS_PATH, documentPath, formPath, FORMS_PATH, sheetPath, SHEETS_PATH } from '../routes.ts';
 import type { DocsStore } from '../store.ts';
 import type { FeatureId, HideTemplates } from '../../shared/features.ts';
 import type { Template, TemplateKind } from '../../shared/templates.ts';
 
-// What differs between templates of documents, spreadsheets and forms in the
+// What differs between templates of documents, spreadsheets, forms and presentations in the
 // browser. How each kind looks is in its own module, loaded when it's needed,
 // so the Documents tab never loads the spreadsheet code, say.
 
@@ -51,6 +51,11 @@ export const TEMPLATE_FILES: Record<TemplateKind, FileInfo> = {
     home: FORMS_PATH, hide: 'hideFormTemplates', feature: 'forms', path: formPath,
     put: (store, rkey, record) => store.putForm(rkey, record),
     view: async () => (await import('./formView.ts')).formView,
+  },
+  deck: {
+    home: DECKS_PATH, hide: 'hideDeckTemplates', feature: 'decks', path: deckPath,
+    put: (store, rkey, record) => store.putDeck(rkey, record),
+    view: async () => (await import('./deckView.ts')).deckView,
   },
 };
 

@@ -11,6 +11,7 @@ const cases: Array<[string, PageId]> = [
   ['/app/groups/did:plc:abc/3abc/document/3def', 'group-document'],
   ['/app/groups/did:plc:abc/3abc/sheet/3def', 'group-sheet'],
   ['/app/groups/did:plc:abc/3abc/form/3def', 'group-form'],
+  ['/app/groups/did:plc:abc/3abc/deck/3def', 'group-deck'],
   ['/app/shared/did:plc:abc/3abc', 'group-document'],
   ['/app/live-admin', 'live-admin'],
   ['/app', 'all'],
@@ -24,6 +25,9 @@ const cases: Array<[string, PageId]> = [
   ['/app/forms', 'forms'],
   ['/app/forms/3lxyz', 'form'],
   [`/app/forms/${DID}/3lxyz`, 'respond'],
+  ['/app/decks', 'decks'],
+  ['/app/decks/3lxyz', 'deck'],
+  [`/app/decks/${DID}/3lxyz`, 'shared-deck'],
   ['/app/document/3lxyz', 'document'],
   [`/app/document/${DID}/3lxyz`, 'shared-document'],
   ['/app/templates/3lxyz', 'template'],
@@ -36,6 +40,9 @@ const cases: Array<[string, PageId]> = [
   ['/app/form-templates/3lxyz', 'form-template'],
   ['/app/form-templates/3lxyz/edit', 'form-template-edit'],
   [`/app/form-templates/${DID}/3lxyz`, 'shared-form-template'],
+  ['/app/deck-templates/3lxyz', 'deck-template'],
+  ['/app/deck-templates/3lxyz/edit', 'deck-template-edit'],
+  [`/app/deck-templates/${DID}/3lxyz`, 'shared-deck-template'],
   ['/app/settings', 'settings'],
   ['/app/login', 'login'],
   ['/app/signup', 'signup'],
@@ -51,7 +58,7 @@ test('every path of the app maps to its own page', () => {
 });
 
 test('unknown paths under /app go back to /app; other paths are not the app', () => {
-  for (const path of ['/app/nope', '/app/document', '/app/docs/extra', '/app/docs.html', '/app/document/a/b/c', '/app/templates', '/app/sheet-templates', '/app/form-templates/a/b', '/app/templates/3lxyz/nope']) {
+  for (const path of ['/app/nope', '/app/document', '/app/docs/extra', '/app/docs.html', '/app/document/a/b/c', '/app/templates', '/app/sheet-templates', '/app/deck-templates', '/app/form-templates/a/b', '/app/templates/3lxyz/nope']) {
     assert.deepEqual(routeFor(path), { redirect: '/app' }, path);
   }
   assert.equal(routeFor('/'), undefined);
@@ -81,6 +88,13 @@ test('each page is a plain HTML file that loads its own script', async () => {
     assert.ok(html.includes(`<title>${title}</title>`), `${id} title`);
     assert.ok(html.includes(`<body class="${bodyClass}">`), `${id} body class`);
   }
+});
+
+test('sign-in has a top-level back link with an app fallback', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../public/app/login.html', import.meta.url), 'utf8');
+  assert.match(html, /<a class="signin__back" href="\/app" data-login-back>/);
+  assert.match(html, /class="fa-solid fa-arrow-left" aria-hidden="true"><\/i> Back<\/a>/);
 });
 
 test('sign-in can return to /new, but not to the sign-in page or another site', async () => {

@@ -5,12 +5,11 @@ import type { GroupSpace } from '../groups/spaces.ts';
 import { liveCall, sendMembers } from './api.ts';
 
 // What a group's creator does for live editing: makes the key and tells the
-// server who's in the group. Nothing here happens for a creator who hasn't
-// turned it on.
+// server who's in the group.
 
-// On opening your group. Makes the key the first time, if it's turned on in
-// Settings. A group that has one keeps it when that's turned off, so the server
-// still has to be told who's in it.
+// On opening your group. Makes the key the first time. A group that has one
+// keeps it if live editing's stage (app.config.json) is ever lowered, so the
+// server still has to be told who's in it.
 export async function prepareLive(space: GroupSpace): Promise<void> {
   const group = await space.group();
   if (!group.live && !featureOn('liveEditing')) return;

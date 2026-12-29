@@ -32,6 +32,9 @@ export class SheetPeople {
   async moved(cursor: Cursor<Selected>, still: () => boolean) {
     const { name } = await faceOf(cursor.did);
     if (!still()) return;
+    // Their mouse moved, and nothing else (pointers.ts).
+    const before = this.shown.get(cursor.id);
+    if (before && JSON.stringify([before.tab, before.a, before.h]) === JSON.stringify([cursor.tab, cursor.a, cursor.h])) return;
     this.shown.set(cursor.id, { ...cursor, name, at: Date.now() });
     this.redraw();
   }

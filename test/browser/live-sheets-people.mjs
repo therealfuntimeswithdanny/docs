@@ -8,7 +8,7 @@ import { copies, menu, pick, ready, SHEETS, shows, type } from './live-sheets-se
 const VERSION = 'cc.coffeencode.docs.sheetVersion', SHARE = 'cc.coffeencode.docs.sheetShare', FORM = 'cc.coffeencode.drive.form', RESPONSE = 'cc.coffeencode.drive.formResponse';
 // Bob has nothing turned on, like most people who are sent one.
 const old = '2026-12-20T10:00:00.000Z', SHEET = '3lbudgetbudge', F = '3laaaaaaaaaaa';
-for (const [did, features] of [[ALICE, ['liveEditing', 'sheets', 'forms']], [BOB, []], [CAROL, ['sheets']]]) db.space.set(key(did, SETTINGS, 'self'), { features, updatedAt: old });
+for (const [did, features] of [[ALICE, ['sheets', 'forms']], [BOB, []], [CAROL, ['sheets']]]) db.space.set(key(did, SETTINGS, 'self'), { features, updatedAt: old });
 const budget = { tabs: [{ id: 'one', name: 'Costs', cells: { A1: { v: 'Gloves' }, B1: { v: '12' }, B3: { v: '=SUM(B1:B2)' } } }] };
 db.space.set(key(ALICE, SHEETS, SHEET), { createdAt: old, updatedAt: old, title: 'Cleanup budget', folder: '3lfolderfolde', workbook: budget });
 for (const n of ['a', 'b', 'c']) db.space.set(key(ALICE, VERSION, `3lversionver${n}`), { sheet: SHEET, createdAt: old, kind: 'auto', title: 'Cleanup budget', content: budget });

@@ -130,7 +130,7 @@ export async function mountGroup(options: GroupPageOptions) {
   // Puts one of your own files into the group. It's written there before it's
   // taken away here, so stopping halfway leaves two copies and loses nothing.
   async function moveIn(kind: GroupFileKind) {
-    const mine = kind === 'sheet' ? await store.listSheets() : kind === 'form' ? await store.listForms() : await store.listDocuments();
+    const mine = kind === 'sheet' ? await store.listSheets() : kind === 'form' ? await store.listForms() : kind === 'deck' ? await store.listDecks() : await store.listDocuments();
     if (!mine.length) { toast(`You have no ${KIND_NOUNS[kind]}s to move.`); return; }
     const what = kind === 'form' ? 'Editors here can change it. Its link and its answers stay yours: nobody here can read the answers unless you make them a reviewer, and only you can send it.'
       : 'It moves out of your own files, and its public link stops working if it has one. It can\'t be moved back yet.';
@@ -154,6 +154,10 @@ export async function mountGroup(options: GroupPageOptions) {
         await shared.putSheet(rkey, moved);
         for (const version of await store.sheetVersionsOf(rkey)) await shared.putSheetVersion(version.rkey, version.value);
         await store.deleteSheet(rkey);
+      } else if (kind === 'deck') {
+        await shared.putDeck(rkey, moved);
+        for (const version of (await store.listAllDeckVersions()).filter((v) => v.value.deck === rkey)) await shared.putDeckVersion(version.rkey, version.value);
+        await store.deleteDeck(rkey);
       } else {
         await shared.putDocument(rkey, moved);
         for (const version of (await store.listAllVersions()).filter((v) => v.value.document === rkey)) await shared.putVersion(version.rkey, version.value);
@@ -162,25 +166,29 @@ export async function mountGroup(options: GroupPageOptions) {
     });
   }
 
+  const KIND_ICONS: Record<GroupFileKind, string> = { document: 'fa-file-lines', sheet: 'fa-table', form: 'fa-clipboard-list', deck: 'fa-person-chalkboard' };
   async function files() {
-    const [documents, sheets, forms] = await Promise.all([shared.listDocuments(), shared.listSheets(), shared.listForms()]);
+    const [documents, sheets, forms, decks] = await Promise.all([shared.listDocuments(), shared.listSheets(), shared.listForms(), shared.listDecks()]);
     const all = [
       ...documents.map((file) => ({ ...file, kind: 'document' as const })),
       ...sheets.map((file) => ({ ...file, kind: 'sheet' as const })),
       ...forms.map((file) => ({ ...file, kind: 'form' as const })),
+      ...decks.map((file) => ({ ...file, kind: 'deck' as const })),
     ].sort((a, b) => (Date.parse(String(b.value.updatedAt)) || 0) - (Date.parse(String(a.value.updatedAt)) || 0));
-    const [sheetsOn, formsOn] = [featureOn('sheets'), featureOn('forms')];
+    const [sheetsOn, formsOn, decksOn] = [featureOn('sheets'), featureOn('forms'), featureOn('decks')];
     return [
       ...(canEdit(role) ? [toolbar(
         button('New document', () => window.location.assign(open('document', createTid(), true)), 'button--primary'),
         ...(sheetsOn ? [button('New spreadsheet', () => window.location.assign(open('sheet', createTid(), true)))] : []),
         ...(formsOn ? [button('New form', () => window.location.assign(open('form', createTid(), true)))] : []),
+        ...(decksOn ? [button('New presentation', () => window.location.assign(open('deck', createTid(), true)))] : []),
         button('Move in a document', () => moveIn('document')),
         ...(sheetsOn ? [button('Move in a spreadsheet', () => moveIn('sheet'))] : []),
         ...(formsOn ? [button('Move in a form', () => moveIn('form'))] : []),
+        ...(decksOn ? [button('Move in a presentation', () => moveIn('deck'))] : []),
       )] : []),
       listOf(all.map((file) => row(
-        el('a', { href: open(file.kind, file.rkey) }, icon(file.kind === 'sheet' ? 'fa-table' : file.kind === 'form' ? 'fa-clipboard-list' : 'fa-file-lines'), ' ', titleOf(file.value)),
+        el('a', { href: open(file.kind, file.rkey) }, icon(KIND_ICONS[file.kind]), ' ', titleOf(file.value)),
         dateOf(file.value),
       )), 'No files in this group yet.'),
     ];
@@ -204,7 +212,7 @@ export async function mountGroup(options: GroupPageOptions) {
     }, 'button--danger')] : []),
   )), empty);
 
-  const kinds = () => TEMPLATE_KIND_IDS.filter((kind) => kind === 'document' || featureOn(kind === 'sheet' ? 'sheets' : 'forms'));
+  const kinds = () => TEMPLATE_KIND_IDS.filter((kind) => kind === 'document' || featureOn(({ sheet: 'sheets', form: 'forms', deck: 'decks' } as const)[kind]));
 
   async function templates() {
     const held = (await Promise.all(TEMPLATE_KIND_IDS.map(async (kind) => (await shared.listTemplates(kind)).map((t) => ({

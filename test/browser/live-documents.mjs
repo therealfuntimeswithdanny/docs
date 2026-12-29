@@ -1,31 +1,20 @@
 // Sharing one of your own documents with people, and editing it together: from
-// the Share dialog, for someone who has it turned on in Settings.
+// the Share dialog.
 import { alice, bob, carol, dialog, DOCS, has, limit, text, typeAtEnd, until, used } from './live-setup.mjs';
 import { ALICE, BOB, CAROL, db, finish, key, live, ok, origin, priv, pub, shot, step } from './harness.mjs';
 import { add, all, at, editorOn, newest, old, REF, share, SHARE, pasteImage, SETTINGS, slowUploads, status, VERSION } from './live-documents-setup.mjs';
 
-// The switch for it, in Settings.
-const card = (page) => page.locator('[data-settings-stage="alpha"] [data-feature-card="liveEditing"]');
+// Everyone has it, so Settings only has their hours.
+const card = (page) => page.locator('#live-hours');
 const settingsOf = async (page) => { await page.goto(`${origin}/app/settings`); await page.locator('[data-feature-card="groups"]').waitFor(); await page.waitForTimeout(600); };
 
-await step('until it is turned on, the Share dialog is as it was', async () => {
-  db.space.set(key(ALICE, SETTINGS, 'self'), { ...db.space.get(key(ALICE, SETTINGS, 'self')), features: [] });
-  await alice.goto(at.own);
-  await editorOn(alice);
-  await share(alice);
-  await alice.waitForTimeout(600);
-  ok(!await alice.locator('[data-share-people]').isVisible() && await alice.locator('[data-share-access]').isVisible(), 'sharing is by link');
-  await alice.keyboard.press('Escape');
-});
-
-await step('anyone turns it on in Settings, and sees their hours', async () => {
+await step('Settings shows everyone their hours, with nothing to turn on', async () => {
   await used(ALICE, 1.25);
   await settingsOf(alice);
   await card(alice).getByText('1.2 of 6 hours used this month').waitFor();
   const next = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
   ok((await card(alice).innerText()).includes(`Starts again on ${next}.`), 'and when they start again', await card(alice).innerText());
-  await card(alice).getByRole('switch').click();
-  await until(() => db.space.get(key(ALICE, SETTINGS, 'self')).features.includes('liveEditing'), 'she turns it on');
+  ok(!await alice.locator('[data-feature="liveEditing"], .settings-feature:has-text("Live editing")').count() && !db.space.get(key(ALICE, SETTINGS, 'self')).features.includes('liveEditing'), 'there is no switch, and she never used one');
   await settingsOf(bob);
   await card(bob).getByText('0 of 6 hours used this month').waitFor();
   ok(!await bob.locator('[data-live-manage]').isVisible() && await alice.locator('[data-live-manage]').isVisible(), 'only whoever runs the site has the link to manage it');
@@ -58,7 +47,7 @@ await step('asking for more hours', async () => {
   await editorOn(bob);
   await share(bob);
   await bob.waitForTimeout(600);
-  ok(!await bob.locator('[data-share-people]').isVisible() && await bob.locator('[data-share-access]').isVisible(), 'and without the switch, he still shares by link only');
+  ok(await bob.locator('[data-share-people]').isVisible() && await bob.locator('[data-share-access]').isVisible(), 'he can share with people, or by link');
   await bob.keyboard.press('Escape');
 });
 

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 
 // Makes the link-preview images for the site pages: 1200x630 cards for the
-// homepage and for /docs, /sheets and /forms, written to public/social/<page>.png.
+// homepage and for /docs, /sheets, /forms and /decks, written to public/social/<page>.png.
 // (Not /og/, which the Worker uses for the previews of shared documents.)
 //
 //   npm run og-images
@@ -17,10 +17,11 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const shot = async (name) => `data:image/png;base64,${(await readFile(join(root, 'public/screenshots', `${name}-light.png`))).toString('base64')}`;
 
 const cards = [
-  { file: 'home', title: 'Docs, sheets and forms', line: 'In a private space on your Atmosphere account.', url: 'docs.coffeencode.cc', shots: ['editor', 'sheets-editor', 'forms-editor'] },
-  { file: 'docs', title: 'AT Docs', line: 'Write documents in your own private space.', url: 'docs.coffeencode.cc/docs', shots: ['editor'] },
-  { file: 'sheets', title: 'AT Sheets', stage: 'Alpha', line: 'Spreadsheets in your own private space.', url: 'docs.coffeencode.cc/sheets', shots: ['sheets-editor'] },
-  { file: 'forms', title: 'AT Forms', stage: 'Beta', line: 'Forms and surveys with private answers.', url: 'docs.coffeencode.cc/forms', shots: ['forms-editor'] },
+  { file: 'home', title: 'The productivity suite for the open web', line: 'Docs, sheets, slides and forms. Free, with no ads.', url: 'docs.coffeencode.cc', shots: ['editor', 'sheets-editor', 'forms-editor'] },
+  { file: 'docs', title: 'AT Docs', line: 'The advanced word processor with all the tools.', url: 'docs.coffeencode.cc/docs', shots: ['editor'] },
+  { file: 'sheets', title: 'AT Sheets', stage: 'Alpha', line: 'Build data sets and design beautiful graphs.', url: 'docs.coffeencode.cc/sheets', shots: ['sheets-editor'] },
+  { file: 'forms', title: 'AT Forms', stage: 'Beta', line: 'Design forms with advanced logic and functionality.', url: 'docs.coffeencode.cc/forms', shots: ['forms-editor'] },
+  { file: 'decks', title: 'AT Deck', stage: 'Alpha', line: 'Build presentations with advanced transitions.', url: 'docs.coffeencode.cc/decks', shots: ['decks-editor'] },
 ];
 
 const html = async (card) => {

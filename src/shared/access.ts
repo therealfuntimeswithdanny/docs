@@ -1,3 +1,4 @@
+import { DECK_SHARE_COLLECTION } from './deckShare.ts';
 import { TEMPLATE_KINDS, type TemplateKind } from './templates.ts';
 
 // Reads the permissions a sign-in was given, to tell whether it's from before
@@ -11,7 +12,7 @@ import { TEMPLATE_KINDS, type TemplateKind } from './templates.ts';
 // A record type the app has always asked for by name.
 const ALWAYS_ASKED = 'cc.coffeencode.docs.share';
 
-export function templateAccessOutdated(granted: unknown, kind: TemplateKind): boolean {
+function lacks(granted: unknown, collection: string): boolean {
   let text = typeof granted === 'string' ? granted : '';
   try { text = decodeURIComponent(text); } catch { /* read it as it is */ }
   // "repo:a", "repo:a?action=create" and "repo?collection=a&collection=b" all
@@ -20,5 +21,11 @@ export function templateAccessOutdated(granted: unknown, kind: TemplateKind): bo
   if (parts.some((part) => /^repo:\*|[?&]collection=\*/.test(part))) return false;
   const names = new Set(parts.flatMap((part) => part.split(/[:?&=,]/)));
   // Without this one, the server isn't listing records by name: can't tell.
-  return names.has(ALWAYS_ASKED) && !names.has(TEMPLATE_KINDS[kind].shareCollection);
+  return names.has(ALWAYS_ASKED) && !names.has(collection);
 }
+
+export const templateAccessOutdated = (granted: unknown, kind: TemplateKind) => lacks(granted, TEMPLATE_KINDS[kind].shareCollection);
+
+// The same for presentations, which everyone who signed in before them is
+// asked about once (see client/deckAccess.ts).
+export const deckAccessOutdated = (granted: unknown) => lacks(granted, DECK_SHARE_COLLECTION);

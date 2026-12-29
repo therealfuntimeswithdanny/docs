@@ -227,14 +227,16 @@ a { color: var(--accent); }
 .landing__nav nav a[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
 
 /* Workspace theme: each product wears its own colors, the way the apps it stands in for do.
-   Docs blue, Sheets green and Forms purple; the suite home page stays Drive blue. */
+   Docs blue, Sheets green, Forms purple and Deck pink; the suite home page stays Drive blue. */
 .landing--docs { --accent: #1a73e8; }
 .landing--sheets { --accent: #188038; }
 .landing--forms { --accent: #7248b9; }
+.landing--decks { --accent: #b4306f; }
 @media (prefers-color-scheme: dark) {
   .landing--docs { --accent: #8ab4f8; }
   .landing--sheets { --accent: #81c995; }
   .landing--forms { --accent: #c58af9; }
+  .landing--decks { --accent: #f7a1c8; }
 }
 .button { border-radius: 999px; }
 .button:not(.button--primary) { color: var(--accent); }
@@ -246,13 +248,13 @@ a { color: var(--accent); }
 
 /* Drive yellow: the suite home, settings, sign-in and landing page. Yellow fills carry dark text;
    links, icons and focus rings use a deeper amber so they stay readable on white. */
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) { --accent: #a35a00; --accent-rgb: 163, 90, 0; --accent-fill: #fbbc04; --accent-fill-hover: #f9ab00; --on-accent: #1f1f1f; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) { --accent: #a35a00; --accent-rgb: 163, 90, 0; --accent-fill: #fbbc04; --accent-fill-hover: #f9ab00; --on-accent: #1f1f1f; }
 @media (prefers-color-scheme: dark) {
-  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) { --accent: #fdd663; --accent-rgb: 253, 214, 99; --accent-fill: #fdd663; --accent-fill-hover: #fcc934; --on-accent: #1f1f1f; }
+  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) { --accent: #fdd663; --accent-rgb: 253, 214, 99; --accent-fill: #fdd663; --accent-fill-hover: #fcc934; --on-accent: #1f1f1f; }
 }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .button--primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .button--primary:hover { background: var(--accent-fill-hover); border-color: var(--accent-fill-hover); }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__eyebrow i { background: var(--accent-fill); color: var(--on-accent); }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .button--primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .button--primary:hover { background: var(--accent-fill-hover); border-color: var(--accent-fill-hover); }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__eyebrow i { background: var(--accent-fill); color: var(--on-accent); }
 
 /* Stage tags: alpha and beta are yellow. */
 .beta-tag { background: #fff3bf; border-color: #f9ab00; color: #6b4600; }
@@ -264,17 +266,25 @@ body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .lan
 
 /* Suite landing page: high contrast. Near-black text, deeper amber and yellow for labels and links,
    firm outlines on buttons and the privacy card, and heavier headings. No washes, glows or tinted fills. */
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) { --ink: #111111; --muted: #262626; --line: #7a7f84; --line-strong: #171717; --accent: #7a4300; --accent-rgb: 122, 67, 0; }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__hero h1, body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__showcase h3, body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__privacy h2 { font-weight: 700; }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__kicker { color: #6b4600; }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .button { border-width: 2px; }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .button:not(.button--primary) { border-color: var(--ink); color: var(--ink); }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__showcase-shot img, body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__shot img, body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__video video { border: 2px solid var(--ink); }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__privacy > div { background: var(--paper); border: 2px solid var(--ink); }
-body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__privacy a { color: var(--ink); text-decoration: underline; text-decoration-thickness: 2px; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) { --ink: #111111; --muted: #262626; --line: #7a7f84; --line-strong: #171717; --accent: #7a4300; --accent-rgb: 122, 67, 0; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__hero h1, body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__showcase h3, body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__privacy h2 { font-weight: 700; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker { color: var(--kicker-accent, #6b4600); }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker--docs { --kicker-accent: #1a73e8; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker--sheets { --kicker-accent: #188038; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker--forms { --kicker-accent: #7248b9; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker--decks { --kicker-accent: #b4306f; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .button { border-width: 2px; }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .button:not(.button--primary) { border-color: var(--ink); color: var(--ink); }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__showcase-shot img, body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__shot img, body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__video video { border: 2px solid var(--ink); }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__privacy > div { background: var(--paper); border: 2px solid var(--ink); }
+body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__privacy a { color: var(--ink); text-decoration: underline; text-decoration-thickness: 2px; }
 @media (prefers-color-scheme: dark) {
-  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) { --ink: #ffffff; --muted: #e7e7e7; --line: #aeb3b7; --line-strong: #f0f0f0; --accent: #fdd663; --accent-rgb: 253, 214, 99; }
-  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .landing__kicker { color: #fdd663; }
+  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) { --ink: #ffffff; --muted: #e7e7e7; --line: #aeb3b7; --line-strong: #f0f0f0; --accent: #fdd663; --accent-rgb: 253, 214, 99; }
+  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker { color: var(--kicker-accent, #fdd663); }
+  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker--docs { --kicker-accent: #8ab4f8; }
+  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker--sheets { --kicker-accent: #81c995; }
+  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker--forms { --kicker-accent: #c58af9; }
+  body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker--decks { --kicker-accent: #f7a1c8; }
 }
 
 /* Pricing: three plans side by side, one above the other on a narrow screen. */
@@ -291,3 +301,27 @@ body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms) .lan
 .pricing__same { font-weight: 700; margin: 0 auto; max-width: 640px; padding: 32px 24px 0; text-align: center; text-wrap: balance; }
 .pricing__note { color: var(--muted); font-size: 14px; margin: 0 auto; max-width: 1120px; padding: 12px 24px 96px; text-align: center; }
 @media (max-width: 860px) { .pricing { grid-template-columns: minmax(0, 1fr); max-width: 480px; } .pricing__who { min-height: 0; } }
+
+@media (min-width: 720px) { .landing__grid--pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* AT Drive next to Google and Microsoft. On a narrow screen each row is a small list of its own. */
+.compare { border-collapse: collapse; font-size: 16px; line-height: 1.45; width: 100%; }
+.compare th, .compare td { border-bottom: 1px solid var(--line); padding: 14px 16px; text-align: left; vertical-align: top; }
+.compare thead th { font: 600 18px/1.3 var(--heading-font); }
+.compare tbody th { font-weight: 700; width: 24%; }
+.compare tbody td { width: 25.33%; }
+.compare tr > :nth-child(2) { background: var(--paper-deep); font-weight: 700; }
+.compare thead tr > :nth-child(2) { border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
+.compare tbody tr:last-child > * { border-bottom: 0; }
+.compare tbody tr:last-child > :nth-child(2) { border-radius: 0 0 var(--radius-xl) var(--radius-xl); }
+.compare__note { color: var(--muted); font-size: 14px; margin: 20px 0 0; }
+.landing__steps { color: var(--muted); display: grid; gap: 14px; line-height: 1.6; margin: 0 0 16px; max-width: 680px; padding-left: 22px; }
+.landing__steps strong { color: var(--ink); }
+@media (max-width: 720px) {
+  .compare, .compare tbody, .compare tr, .compare th, .compare td { display: block; width: auto !important; }
+  .compare thead { clip: rect(0 0 0 0); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+  .compare tbody tr { border: 1px solid var(--line); border-radius: var(--radius-xl); margin: 0 0 14px; overflow: hidden; }
+  .compare tbody th { border: 0; font-size: 17px; padding-bottom: 8px; }
+  .compare tbody td { border: 0; border-radius: 0 !important; display: grid; gap: 12px; grid-template-columns: 112px minmax(0, 1fr); padding: 9px 16px; }
+  .compare tbody td::before { color: var(--muted); content: attr(data-for); font-weight: 400; }
+}

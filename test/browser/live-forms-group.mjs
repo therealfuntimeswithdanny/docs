@@ -7,7 +7,7 @@ import { copies, FORM, ready, RESPONSE, title, titles } from './live-forms-setup
 
 const old = '2026-12-20T10:00:00.000Z', F = '3lcleanupsign', SECRET = 'My knee is bad';
 const SPACE = `at:space/${BOB}/cc.coffeencode.drive.formResponseSpace/${F}`;
-for (const did of [ALICE, BOB]) db.space.set(key(did, SETTINGS, 'self'), { features: ['groups', 'liveEditing', 'forms'], updatedAt: old });
+for (const did of [ALICE, BOB]) db.space.set(key(did, SETTINGS, 'self'), { features: ['groups', 'forms'], updatedAt: old });
 const questions = { title: 'Cleanup sign-up', description: '', items: [{ id: 'name', type: 'short', title: 'Your name' }], settings: { accepting: true } };
 // Bob's, sent already, and Carol answered it.
 db.space.set(key(BOB, FORM, F), { createdAt: old, updatedAt: old, published: true, folder: '3lfolderfolde', ...questions });

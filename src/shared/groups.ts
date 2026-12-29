@@ -15,19 +15,22 @@ export const MAX_MEMBERS = 100;
 export type Role = 'editor' | 'viewer';
 export type Member = { did: string; role: Role };
 // `live`: the keys for editing documents together, if its creator has that.
+// `hideCursors`: viewers don't see where editors point.
 // `document`: this isn't a group people made, but one file shared with people,
 // in a space of its own. Its record key; `kind` says when it isn't a document.
-export type Group = { name: string; members: Member[]; createdAt: string; live?: { keys: LiveKey[] }; document?: string; kind?: OtherKind };
-export type GroupFileKind = 'document' | OtherKind;
-type OtherKind = 'sheet' | 'form';
-const otherKind = (value: unknown): value is OtherKind => value === 'sheet' || value === 'form';
-export const sharedKind = ({ kind }: { kind?: OtherKind }): GroupFileKind => kind ?? 'document';
-export const KIND_NOUNS: Record<GroupFileKind, string> = { document: 'document', sheet: 'spreadsheet', form: 'form' };
+export type Group = { name: string; members: Member[]; createdAt: string; live?: { keys: LiveKey[] }; hideCursors?: boolean; document?: string; kind?: OtherKind };
+type OtherKind = 'sheet' | 'form' | 'deck';
+// What can be in a group, or shared with people one by one.
+export type SharedFileKind = 'document' | OtherKind;
+export type GroupFileKind = SharedFileKind;
+const otherKind = (value: unknown): value is OtherKind => value === 'sheet' || value === 'form' || value === 'deck';
+export const sharedKind = ({ kind }: { kind?: OtherKind }): SharedFileKind => kind ?? 'document';
+export const KIND_NOUNS: Record<GroupFileKind, string> = { document: 'document', sheet: 'spreadsheet', form: 'form', deck: 'presentation' };
 
 export const GROUPS_PATH = '/app/groups';
 export const GROUPS_ROUTE = /^\/app\/groups\/?$/;
 export const GROUP_ROUTE = /^\/app\/groups\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~-]{1,512})\/?$/;
-export const GROUP_FILE_ROUTE = /^\/app\/groups\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~-]{1,512})\/(document|sheet|form)\/([a-zA-Z0-9._~-]{1,512})\/?$/;
+export const GROUP_FILE_ROUTE = /^\/app\/groups\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~-]{1,512})\/(document|sheet|form|deck)\/([a-zA-Z0-9._~-]{1,512})\/?$/;
 export const SHARED_DOCUMENT_ROUTE = /^\/app\/shared\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~-]{1,512})\/?$/;
 export const sharedDocumentPath = (owner: string, key: string) => `/app/shared/${owner}/${key}`;
 export const groupPath = (owner: string, key: string) => `${GROUPS_PATH}/${owner}/${key}`;
@@ -44,6 +47,7 @@ export function groupFrom(value: unknown): Group {
   return {
     ...(isRecordKey(raw.document) ? { document: raw.document, ...(otherKind(raw.kind) ? { kind: raw.kind } : {}) } : {}),
     ...(keys.length ? { live: { keys } } : {}),
+    ...(raw.hideCursors === true ? { hideCursors: true } : {}),
     name: text(raw.name).trim() || 'Untitled group',
     members: list(raw.members).flatMap((m) => (text(m?.did).startsWith('did:') ? [{ did: text(m.did), role: m.role === 'editor' ? 'editor' as const : 'viewer' as const }] : [])),
     createdAt: text(raw.createdAt),

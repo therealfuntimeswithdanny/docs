@@ -25,6 +25,9 @@ import { findBlanks, nextBlank } from '../../shared/blanks.ts';
 import { bytesIn, isPacked, MAX_SHEET_BYTES, PACKED_SHEET_BYTES, packedWorkbook, PLAIN_SHEET_BYTES, SheetTooLarge, sizeText, storedSheetRecord, storedWorkbook } from '../../shared/packedSheet.ts';
 import { editedTemplateRecord, type Template, templateFrom, templatePath } from '../../shared/templates.ts';
 import { sheetLinkFrom } from '../forms/sheetLink.ts';
+import { blockAround, readingOf } from './chartData.ts';
+import { createChartPanel } from './chartPanel.ts';
+import { ChartLayer } from './charts.ts';
 import { applyOps, carry, carryCells, carryNear, changesBetween, cloneSheet, diff, type Op, over, sheetFrom, written } from './changes.ts';
 import { parseCsv, toCsv } from './csv.ts';
 import { Engine, FUNCTION_NAMES, isFormula, numberText } from './engine.ts';
@@ -36,8 +39,8 @@ import { FUNCTION_HELP } from './help.ts';
 import type { LiveSheet, SheetShape } from './live.ts';
 import { sheetMarkup } from './markup.ts';
 import {
-  addr, clearHiddenCells, cleanFontSize, colName, DEFAULT_FONT, DEFAULT_FONT_SIZE, cleanLocks, emptyTab, heightForSize, isLocked, lockRects, locksWithout, MAX_COLS, MAX_FONT_SIZE, MAX_ROWS, MIN_FONT_SIZE, nextTabName, parseAddr, rectAddr, rectsOverlap, styleIn, usedExtent, withoutLocks, workbookFrom,
-  type CellStyle, type NumberFormat, type Workbook,
+  addr, chartRect, cleanChart, clearHiddenCells, cleanFontSize, colName, DEFAULT_FONT, DEFAULT_FONT_SIZE, cleanLocks, emptyTab, heightForSize, isLocked, lockRects, locksWithout, MAX_CHARTS, MAX_COLS, MAX_FONT_SIZE, MAX_ROWS, MIN_FONT_SIZE, newChartId, nextTabName, parseAddr, rectAddr, rectsOverlap, styleIn, usedExtent, withoutLocks, workbookFrom,
+  type CellStyle, type Chart, type NumberFormat, type Workbook,
 } from './model.ts';
 import {
   copyClip, deleteTab, duplicateTab, fill, mergeBlocker, mergeCells, mergeLosesContent, moveRows, moveTab,
@@ -142,6 +145,7 @@ const MENUS: Menu[] = [
     { id: 'colLeft', label: 'Column left' },
     { id: 'colRight', label: 'Column right' },
     'separator',
+    { id: 'insertChart', label: 'Chart', icon: 'fa-solid fa-chart-column' },
     { id: 'addTab', label: 'Sheet', icon: 'fa-solid fa-plus' },
     'separator',
     { id: 'insertSum', label: 'SUM', icon: 'fa-solid fa-square-root-variable' },
@@ -220,6 +224,8 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Number / date / currency / percent', 'Mod+Shift+1 / 3 / 4 / 5'],
   ['Clear formatting', 'Mod+\\'],
   ['Insert today’s date', 'Mod+;'],
+  ['Move / resize a selected chart', '↑↓←→ / Shift+↑↓←→'],
+  ['Edit / duplicate a selected chart', 'Enter / Mod+D'],
   ['Show formulas', 'Mod+`'],
   ['Find and replace', 'Mod+F'],
   ['Save now', 'Mod+S'],
@@ -336,14 +342,18 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     }),
     onContextMenu: (event) => showCellMenu(event.clientX, event.clientY),
     capturePointer: (at, phase) => pickReference(at, phase),
-    cellClass: (r, c) => (matchKeys.has(`${r}:${c}`) ? (findState.matches[findState.index]?.row === r && findState.matches[findState.index]?.col === c ? 'is-match is-current-match' : 'is-match') : ''),
+    cellClass: (r, c) => (matchKeys.has(`${r}:${c}`) ? (findState.matches[findState.index]?.row === r && findState.matches[findState.index]?.col === c ? 'is-match is-current-match' : 'is-match') : charted && r >= charted.r1 && r <= charted.r2 && c >= charted.c1 && c <= charted.c2 ? 'is-charted' : ''),
     cellMark: (r1, c1, r2, c2, on) => {
       const mark = others?.mark(r1, c1, r2, c2, on);
       if (!lockedHere(r1, c1)) return mark;
       return { css: mark?.css ?? '', className: `is-locked ${mark?.className ?? ''}`, title: `${mark?.title ? `${mark.title}. ` : ''}Only ${mayProtect ? 'you' : ownerName} can change these cells` };
     },
-    onRender: () => others?.place(),
+    onRender: () => { charts?.draw(); chartPanel?.render(); others?.place(); },
   });
+  // Set up below (see Charts). `charted`: the cells the selected one shows.
+  let charts: ChartLayer | undefined;
+  let chartPanel: ReturnType<typeof createChartPanel> | undefined;
+  let charted: Range | undefined;
   const others = live && new SheetPeople(grid, () => tab().id, () => drawSoon());
   // Protected blocks, looked up for every cell that's drawn. A whole tab that's
   // protected says so on the tab instead.
@@ -391,6 +401,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   };
   const afterChange = () => {
     engine.reset(workbook);
+    markCharted();
     markDirty();
     void ensureFonts(workbook);
     renderTabs();
@@ -585,6 +596,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (drawing || !loaded) return;
     drawing = requestAnimationFrame(() => {
       drawing = 0;
+      markCharted();
       void ensureFonts(workbook);
       drawTabs();
       if (findState.query) runFind(false); else grid.render();
@@ -1784,7 +1796,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   };
 
   // --- Import and download ---
-  const isBlankWorkbook = () => workbook.tabs.length === 1 && !Object.keys(workbook.tabs[0].cells).length;
+  const isBlankWorkbook = () => workbook.tabs.length === 1 && !Object.keys(workbook.tabs[0].cells).length && !workbook.tabs[0].charts;
   const importInto = async (file: File) => {
     setStatus(`Importing ${file.name}…`);
     const { tabs: imported, truncated } = await tabsFromFile(file);
@@ -1929,6 +1941,114 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     onDismiss: () => { if (!editing) grid.container.focus({ preventScroll: true }); },
   });
 
+  // --- Charts ---
+  const versionsPanel = $('[data-doc-versions]');
+  const chartSide = $('[data-chart-panel]');
+  // One panel at a time goes beside the cells.
+  const showSide = () => {
+    page.classList.toggle('has-side', !versionsPanel.hidden || !chartSide.hidden);
+    $('[data-action="versionHistory"]').setAttribute('aria-pressed', String(!versionsPanel.hidden));
+  };
+  const mayChart = () => !versionsOpen() && !shut() && !state.moving && !(group && !mayProtect && tab().locked);
+  // Changes one. What's undefined goes.
+  const changeChart = (id: string, parts: Partial<Chart>) => {
+    const { id: at } = tab();
+    change(() => {
+      const on = workbook.tabs[placeOf(at)];
+      const was = on?.charts?.[id];
+      if (was) on.charts = { ...on.charts, [id]: cleanChart({ ...was, ...parts }) ?? was };
+    });
+  };
+  const removeChart = (id: string) => {
+    if (!change(() => { const { [id]: _gone, ...left } = tab().charts ?? {}; if (Object.keys(left).length) tab().charts = left; else delete tab().charts; })) return;
+    setStatus(`Deleted the chart. Press ${keyLabel('Mod+Z')} to undo.`);
+  };
+  const closeChartPanel = () => { chartSide.hidden = true; charts!.select(undefined); };
+  const openChart = (id: string) => {
+    if (!mayChart()) { if (tab().locked) setStatus(protectedText()); return; }
+    charts!.select(id);
+    if (!versionsPanel.hidden) versions.togglePanel();
+    chartSide.hidden = false;
+    showSide();
+    chartPanel!.render();
+    // The panel may have taken the room it was in.
+    requestAnimationFrame(() => charts!.reveal(id));
+  };
+  const addChart = (chart: Chart): string | undefined => {
+    if (Object.keys(tab().charts ?? {}).length >= MAX_CHARTS) { setStatus(`A sheet can have up to ${MAX_CHARTS} charts.`); return undefined; }
+    const id = newChartId();
+    return change(() => { tab().charts = { ...tab().charts, [id]: cleanChart(chart)! }; }) ? id : undefined;
+  };
+  // Of the selected cells, or of the block of them around the one selected.
+  const insertChart = () => {
+    if (!mayChart()) { if (tab().locked) setStatus(protectedText()); return; }
+    const picked = grid.range();
+    const one = picked.r1 === picked.r2 && picked.c1 === picked.c2;
+    const cells = one || selectionIsOneMerge() ? blockAround(tab(), picked.r1, picked.c1) : picked;
+    if (!cells || usedExtent(tab()).rows < 0) { setStatus('A chart shows numbers from the sheet. Put some in first, then select them.'); return; }
+    // Beside the cells goes the panel first, so the chart's place is in what's left.
+    if (!versionsPanel.hidden) versions.togglePanel();
+    chartSide.hidden = false;
+    showSide();
+    const { dates, ...reading } = readingOf(active, engine, cells);
+    const w = Math.max(280, Math.min(520, grid.container.clientWidth - 78));
+    const size = { w, h: Math.round(w * 0.6) + 8 };
+    const used = usedExtent(tab());
+    const seen = { ...cells, r2: Math.max(cells.r1, Math.min(cells.r2, used.rows)), c2: Math.max(cells.c1, Math.min(cells.c2, used.cols)) };
+    const id = addChart({ kind: dates ? 'line' : 'column', tab: tab().id, cells: rectAddr(cells), ...reading, ...charts!.spotFor(seen, size), ...size });
+    if (!id) { chartSide.hidden = true; showSide(); return; }
+    charts!.select(id, true);
+    openChart(id);
+    setStatus('Added a chart. It changes along with its cells.');
+  };
+  const duplicateChart = (id: string) => {
+    const chart = charts!.chart(id);
+    if (!chart || !mayChart()) return;
+    const at = grid.cornerOf(chart);
+    const made = addChart({ ...chart, ...grid.cellAt(at.left + chart.x + 28, at.top + chart.y + 28) });
+    if (made) charts!.select(made, true);
+  };
+  charts = new ChartLayer(grid, {
+    workbook: () => workbook, tabIndex: () => active, engine: () => engine,
+    edit: {
+      allowed: mayChart, change: changeChart, remove: removeChart, open: openChart,
+      selected: (id) => {
+        if (id && editing) finishEdit(true);
+        if (!id && !chartSide.hidden) { chartSide.hidden = true; showSide(); }
+        drawSoon();
+      },
+      menu: (event, id) => showContextMenu(event.clientX, event.clientY, [
+        { id: 'edit', label: 'Edit chart' }, { id: 'duplicate', label: 'Duplicate' }, 'separator', { id: 'delete', label: 'Delete chart' },
+      ], {
+        state: () => ({ enabled: mayChart() }),
+        run: (what) => { if (what === 'edit') openChart(id); else if (what === 'duplicate') duplicateChart(id); else { removeChart(id); grid.container.focus({ preventScroll: true }); } },
+      }),
+      leave: () => grid.container.focus({ preventScroll: true }),
+      key: (event, id) => {
+        const key = event.key.toLowerCase();
+        if (!(event.ctrlKey || event.metaKey) || event.altKey) return false;
+        if (key === 'd') duplicateChart(id);
+        else if (key === 'z') run(event.shiftKey ? 'redo' : 'undo');
+        else if (key === 'y') run('redo');
+        else return false;
+        return true;
+      },
+    },
+  });
+  chartPanel = createChartPanel({
+    panel: chartSide,
+    workbook: () => workbook, engine: () => engine,
+    chart: () => charts!.chart(), data: () => charts!.data(),
+    here: () => tab().id, picked: () => grid.range(),
+    change: (parts) => { const id = charts!.selected; charts!.preview(); if (id) changeChart(id, parts); },
+    preview: (parts) => charts!.preview(parts),
+    remove: () => { const id = charts!.selected; if (id) removeChart(id); grid.container.focus({ preventScroll: true }); },
+    close: () => { chartSide.hidden = true; showSide(); const id = charts!.selected; if (id) charts!.select(id, true); },
+  });
+  const markCharted = () => { const chart = charts!.chart(); charted = chart?.tab === tab().id ? chartRect(chart) : undefined; };
+  // Clicking the cells lets go of a chart, unless it's being given other cells.
+  grid.container.addEventListener('mousedown', (event) => { if (charts!.selected && chartSide.hidden && !(event.target as Element).closest('.sheet-chart')) charts!.select(undefined); });
+
   // --- Context menu ---
   const showCellMenu = (x: number, y: number) => {
     const r = grid.range();
@@ -1948,6 +2068,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       { id: 'clear', label: 'Delete values' },
       'separator',
       { id: 'sortAsc', label: 'Sort A → Z' }, { id: 'sortDesc', label: 'Sort Z → A' },
+      { id: 'insertChart', label: 'Insert a chart' },
       ...(mayProtect ? ['separator' as const, { id: 'protectCells', label: `Protect ${rows > 1 || cols > 1 ? 'these cells' : 'this cell'}` }] : []),
     ], handlers);
   };
@@ -1969,7 +2090,6 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   };
 
   // --- Actions ---
-  const versionsPanel = $('[data-doc-versions]');
   const versionsOpen = () => !$('[data-version-viewer]').hidden;
   const clipboardAction = async (id: 'cut' | 'copy' | 'paste') => {
     try {
@@ -2135,6 +2255,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         if (change(() => { workbook.tabs.splice(active + 1, 0, emptyTab(nextTabName(workbook))); at = active + 1; })) switchTab(at);
         break;
       }
+      case 'insertChart': insertChart(); break;
       case 'insertSum': insertFunction('SUM'); break;
       case 'insertAverage': insertFunction('AVERAGE'); break;
       case 'insertCount': insertFunction('COUNT'); break;
@@ -2168,16 +2289,17 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
             if (unsaved() || !state.exists) await sync(true);
             await versions.save('manual', name.trim() || undefined);
             setStatus(`Saved the version${name.trim() ? ` “${name.trim()}”` : ''}.`);
+            closeChartPanel();
             versions.openPanel();
-            $('[data-action="versionHistory"]').setAttribute('aria-pressed', 'true');
+            showSide();
           } catch (error) { setStatus(`Could not save the version: ${errorMessage(error)}`); }
         })();
         break;
       }
       case 'versionHistory': {
+        closeChartPanel();
         versions.togglePanel();
-        $('[data-action="versionHistory"]').setAttribute('aria-pressed', String(!versionsPanel.hidden));
-        page.classList.toggle('has-side', !versionsPanel.hidden);
+        showSide();
         break;
       }
       case 'newSheet': window.location.assign(sheetPath(createTid())); break;
@@ -2193,7 +2315,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'shortcuts': $<HTMLDialogElement>('[data-shortcuts-dialog]').showModal(); break;
       default: break;
     }
-    if (!editing && !['find', 'functions', 'rename', 'shortcuts', 'share', 'moveToFolder', 'tags', 'textColor', 'fillColor', 'googleFonts', 'saveAsTemplate', 'templateDone'].includes(id)) {
+    if (!editing && !['find', 'functions', 'rename', 'shortcuts', 'share', 'moveToFolder', 'tags', 'textColor', 'fillColor', 'googleFonts', 'saveAsTemplate', 'templateDone', 'insertChart'].includes(id)) {
       grid.container.focus({ preventScroll: true });
     }
   }
@@ -2339,8 +2461,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     empty: 'No versions yet. One is saved every minute while you work, or every 10 minutes in a large spreadsheet.',
   });
   versionsPanel.querySelector('[data-version-close]')?.addEventListener('click', () => {
-    $('[data-action="versionHistory"]').setAttribute('aria-pressed', 'false');
-    page.classList.remove('has-side');
+    showSide();
   });
 
   const visibility = $('[data-doc-visibility]');

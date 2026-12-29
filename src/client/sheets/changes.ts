@@ -1,9 +1,9 @@
 import { adjustFormula, dropSheetInFormula, isFormula, renameSheetInFormula, shiftFormula } from './engine.ts';
 import {
-  addr, cleanLocks, cleanMerges, cleanStyle, cleanTabName, clearHiddenCells, colIndex, colName, isLocked, lockRects, MAX_COL_WIDTH, MAX_COLS, MAX_ROWS, mergeRects,
-  MIN_COL_WIDTH, parseAddr, parseRect, rectAddr, rectsOverlap, workbookFrom, type Cell, type CellStyle, type Rect, type Tab, type Workbook,
+  addr, cleanChart, cleanChartParts, cleanLocks, cleanMerges, cleanStyle, cleanTabName, clearHiddenCells, colIndex, colName, isChartId, isLocked, lockRects, MAX_CHARTS, MAX_COL_WIDTH, MAX_COLS, MAX_ROWS, mergeRects,
+  MIN_COL_WIDTH, parseAddr, parseRect, rectAddr, rectsOverlap, workbookFrom, type Cell, type CellStyle, type Chart, type Rect, type Tab, type Workbook,
 } from './model.ts';
-import { deleteTab, moveLine, moveRect, moveRows, moveTab, renameTab, setCell, sortBlocker, structural, uniqueTabName } from './ops.ts';
+import { deleteTab, moveChart, moveLine, moveRect, moveRows, moveTab, renameTab, setCell, sortBlocker, structural, uniqueTabName } from './ops.ts';
 
 // Changes to a spreadsheet as data, for editing it together (live.ts). Everyone
 // applies the same changes in the same order, so what applying one does may
@@ -18,11 +18,14 @@ export type Sheet = Workbook & { title: string };
 export type StylePatch = { [K in keyof CellStyle]?: CellStyle[K] | null };
 export type CellPatch = { v?: string; s?: StylePatch };
 type Patch<T> = Record<string, T | null>;
+// Where the cells a chart shows are is one thing: `tab` and `cells` go together.
+export type ChartPatch = { [K in keyof Chart]?: Chart[K] | null };
 export type TabPatch = {
   cols?: Patch<number>; rowKeys?: Patch<string>; colKeys?: Patch<string>;
   frozenRows?: number | null; frozenCols?: number | null; font?: string | null; size?: number | null;
   unmerge?: string[]; merge?: string[];
   locked?: boolean; locks?: string[];
+  charts?: Patch<ChartPatch>;
 };
 // `name` is what the tab is called at that point, which formulas know it by.
 type Shift = { t: 'shift'; tab: string; name: string; axis: 'row' | 'col'; at: number; count: number };
@@ -41,11 +44,11 @@ export type Op =
 
 export const MAX_TITLE = 500;
 const copyOf = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
-// Cells are shared with the original: they're replaced, never changed.
+// Cells and charts are shared with the original: they're replaced, never changed.
 const cloneTab = (tab: Tab): Tab => ({
   ...tab, cells: { ...tab.cells },
   ...(tab.cols && { cols: { ...tab.cols } }), ...(tab.rowKeys && { rowKeys: { ...tab.rowKeys } }), ...(tab.colKeys && { colKeys: { ...tab.colKeys } }),
-  ...(tab.merges && { merges: [...tab.merges] }), ...(tab.locks && { locks: [...tab.locks] }),
+  ...(tab.merges && { merges: [...tab.merges] }), ...(tab.locks && { locks: [...tab.locks] }), ...(tab.charts && { charts: { ...tab.charts } }),
 });
 export const cloneSheet = (sheet: Sheet): Sheet => ({ ...sheet, tabs: sheet.tabs.map(cloneTab) });
 export const sheetFrom = (value: unknown): Sheet => {
@@ -72,6 +75,23 @@ function patched(cell: Cell | undefined, patch: CellPatch): Cell {
   const s: Record<string, unknown> = { ...cell?.s };
   for (const [key, value] of Object.entries(patch.s ?? {})) if (value === null || value === undefined) delete s[key]; else s[key] = value;
   return { v: patch.v ?? cell?.v ?? '', ...(empty(s) ? {} : { s: s as CellStyle }) };
+}
+
+// Changes a tab's charts, and gives what came of it. One that's been deleted
+// isn't made again by a change to part of it.
+function patchCharts(tab: Tab, patch: Patch<ChartPatch> | undefined): Patch<ChartPatch> | undefined {
+  const charts = { ...tab.charts };
+  const done: Patch<ChartPatch> = {};
+  for (const [id, parts] of Object.entries(patch ?? {})) {
+    if (parts === null) { if (charts[id]) { delete charts[id]; done[id] = null; } continue; }
+    const next = cleanChart({ ...charts[id], ...parts });
+    if (!next || (!charts[id] && Object.keys(charts).length >= MAX_CHARTS)) continue;
+    charts[id] = next;
+    done[id] = parts;
+  }
+  if (empty(done)) return undefined;
+  if (empty(charts)) delete tab.charts; else tab.charts = charts;
+  return done;
 }
 
 const hidden = (merges: Rect[], row: number, col: number) => merges.some((m) => row >= m.r1 && row <= m.r2 && col >= m.c1 && col <= m.c2 && (row !== m.r1 || col !== m.c1));
@@ -164,7 +184,7 @@ function applyOne(sheet: Sheet, op: Op, owner: boolean, applied: Applied): Op | 
       return empty(cells) ? undefined : { ...op, cells };
     }
     case 'tab': {
-      const { locked, locks: blocks, ...rest } = op;
+      const { locked, locks: blocks, charts: parts, ...rest } = op;
       if (shut) return deny();
       if (!owner && (locked !== undefined || blocks !== undefined)) deny();
       const free = (text: string) => { const rect = parseRect(text)!; if (!locks.some((r) => rectsOverlap(r, rect))) return true; deny(); return false; };
@@ -182,9 +202,10 @@ function applyOne(sheet: Sheet, op: Op, owner: boolean, applied: Applied): Op | 
         const merges = cleanMerges([...kept, ...added].map(rectAddr));
         if (merges) { tab.merges = merges; clearHiddenCells(tab); } else delete tab.merges;
       }
+      const charts = patchCharts(tab, parts);
       if (done.locked !== undefined) { if (done.locked) tab.locked = true; else delete tab.locked; }
       if (done.locks) { const kept = cleanLocks(done.locks); if (kept) tab.locks = kept; else delete tab.locks; }
-      return done;
+      return { ...done, ...(charts ? { charts } : {}) };
     }
     default: return undefined;
   }
@@ -196,6 +217,22 @@ function patchOf<T>(before: Record<string, T> | undefined, after: Record<string,
   const patch: Patch<T> = {};
   for (const key of Object.keys(before ?? {})) if (!after || !(key in after)) patch[key] = null;
   for (const [key, value] of Object.entries(after ?? {})) if (before?.[key] !== value) patch[key] = value;
+  return empty(patch) ? undefined : patch;
+}
+
+function chartsPatch(before: Tab['charts'], after: Tab['charts']): Patch<ChartPatch> | undefined {
+  if (before === after) return undefined;
+  const patch: Patch<ChartPatch> = {};
+  for (const id of Object.keys(before ?? {})) if (!after?.[id]) patch[id] = null;
+  for (const [id, chart] of Object.entries(after ?? {})) {
+    const was = before?.[id];
+    if (was === chart) continue;
+    const parts = patchOf<unknown>(was && { ...was, colors: String(was.colors ?? '') }, { ...chart, colors: String(chart.colors ?? '') }) as ChartPatch | undefined;
+    if (!parts) continue;
+    if ('colors' in parts) { if (chart.colors) parts.colors = [...chart.colors]; else if (was) parts.colors = null; else delete parts.colors; }
+    if ('tab' in parts || 'cells' in parts) Object.assign(parts, { tab: chart.tab, cells: chart.cells });
+    patch[id] = parts;
+  }
   return empty(patch) ? undefined : patch;
 }
 
@@ -237,6 +274,8 @@ export function diff(before: Sheet, after: Sheet): Op[] {
     if (made.length) patch.merge = made;
     if (Boolean(was.locked) !== Boolean(tab.locked)) patch.locked = Boolean(tab.locked);
     if ((was.locks ?? []).join() !== (tab.locks ?? []).join()) patch.locks = tab.locks ?? [];
+    const charts = chartsPatch(was.charts, tab.charts);
+    if (charts) patch.charts = charts;
     if (!empty(patch)) add({ t: 'tab', tab: tab.id, ...patch });
     const { cells: from } = old();
     const cells: Record<string, CellPatch> = {};
@@ -328,7 +367,9 @@ function overOne(op: Op, by: Op, first: boolean): Op[] {
 function overShift(op: Op, by: Shift, first: boolean): Op[] {
   const { axis, at, count } = by;
   const here = opTab(op) === by.tab && op.t !== 'add';
-  const next = withFormulas(op, (formula, own) => adjustFormula(formula, here ? by.name : own, { tab: by.name, axis, at, count }));
+  const chartsMoved = <T extends ChartPatch | null>(charts: Record<string, T> | undefined) => charts && Object.fromEntries(Object.entries(charts).map(([id, chart]) => [id, chart && moveChart(chart as Partial<Chart>, here, chart.tab === by.tab, axis, at, count)])) as Record<string, T>;
+  const moved = op.t === 'tab' && op.charts ? { ...op, charts: chartsMoved(op.charts) } : op.t === 'add' && op.tab.charts ? { ...op, tab: { ...op.tab, charts: chartsMoved(op.tab.charts) } } : op;
+  const next = withFormulas(moved, (formula, own) => adjustFormula(formula, here ? by.name : own, { tab: by.name, axis, at, count }));
   if (!here) return [next];
   const line = (index: number) => moveLine(index, axis, at, count);
   const cell = (key: string) => {
@@ -484,6 +525,19 @@ function cleanPatch<T>(value: unknown, ok: (key: string, value: unknown) => bool
   return empty(kept) ? undefined : kept as Patch<T>;
 }
 
+// What a chart can do without can be taken away.
+const CHART_EXTRAS: Array<keyof Chart> = ['title', 'heads', 'names', 'byRow', 'noKey', 'values', 'stacked', 'smooth', 'colors'];
+function cleanCharts(value: unknown): Patch<ChartPatch> | undefined {
+  if (!isObject(value)) return undefined;
+  const kept = Object.entries(value).flatMap(([key, raw]): Array<[string, ChartPatch | null]> => {
+    if (!isChartId(key) || (raw !== null && !isObject(raw))) return [];
+    if (raw === null) return [[key, null]];
+    const parts = { ...cleanChartParts(raw), ...Object.fromEntries(CHART_EXTRAS.filter((field) => raw[field] === null).map((field) => [field, null])) };
+    return empty(parts) ? [] : [[key, parts]];
+  });
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
 // Whatever isn't a change anyone could have made here is left out. It ends up in
 // everyone's page, styles included, so nothing is taken as it comes.
 export function opsFrom(value: unknown): Op[] {
@@ -538,6 +592,7 @@ export function opsFrom(value: unknown): Op[] {
           colKeys: cleanPatch<string>(raw.colKeys, (key, v) => line(key, MAX_COLS) && text(v)),
           locked: typeof raw.locked === 'boolean' ? raw.locked : undefined,
           locks: Array.isArray(raw.locks) ? cleanLocks(raw.locks) ?? [] : undefined,
+          charts: cleanCharts(raw.charts),
         })];
       }
       default: return [];

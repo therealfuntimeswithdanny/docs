@@ -1,5 +1,5 @@
 import { cloneSheet, type Op, type Sheet } from '../src/client/sheets/changes.ts';
-import { addr, cleanLocks, type CellStyle, emptyTab, type Tab } from '../src/client/sheets/model.ts';
+import { addr, CHART_KINDS, type Chart, cleanLocks, type CellStyle, emptyTab, type Tab } from '../src/client/sheets/model.ts';
 import { deleteCols, deleteRows, deleteTab, duplicateTab, fill, insertCols, insertRows, mergeBlocker, mergeCells, moveRows, moveTab, renameTab, setCell, setStyle, sortBlocker, unmergeCells } from '../src/client/sheets/ops.ts';
 
 // Spreadsheets and things done to them at random, the same ones for the same seed.
@@ -31,6 +31,10 @@ export function randomSheet(r: Random): Sheet {
 }
 
 let ids = 0;
+const chart = ({ int, pick }: Random, sheet: Sheet): Chart => {
+  const [r1, c1] = [int(ROWS), int(COLS)];
+  return { kind: pick(CHART_KINDS), tab: pick(sheet.tabs).id, cells: `${addr(r1, c1)}:${addr(r1 + int(4), c1 + int(3))}`, row: int(ROWS), col: int(COLS), x: int(90), y: int(20), w: 160 + int(400), h: 120 + int(300) };
+};
 // Does something to the spreadsheet the way the editor does, and gives what
 // the editor knows about it (see changesBetween).
 export function act(r: Random, sheet: Sheet, owner = true): Op[] {
@@ -58,11 +62,23 @@ export function act(r: Random, sheet: Sheet, owner = true): Op[] {
     () => { unmergeCells(tab, range); },
     () => { renameTab(sheet, index, pick(['Sheet1', 'Total', 'Costs 24', 'It’s new'])); },
     () => { if (sheet.tabs.length > 1) deleteTab(sheet, index); },
-    () => { if (sheet.tabs.length < 6) { const at = duplicateTab(sheet, index); sheet.tabs[at].id = `d${ids += 1}`; } },
+    () => { if (sheet.tabs.length < 6) { const made = sheet.tabs[duplicateTab(sheet, index)], was = made.id; made.id = `d${ids += 1}`; for (const c of Object.values(made.charts ?? {})) if (c.tab === was) c.tab = made.id; } },
     () => { if (sheet.tabs.length < 6) sheet.tabs.push({ ...emptyTab(`New ${int(3)}${ids}`), id: `n${ids += 1}` }); },
     () => { moveTab(sheet, index, int(sheet.tabs.length)); },
     () => { tab.cols = { ...tab.cols, [pick(['A', 'B', 'C'])]: 60 + int(90) }; },
     () => { if (int(2)) tab.frozenRows = 1 + int(2); else delete tab.frozenRows; },
+    ...Array<() => void>(2).fill(() => { if (Object.keys(tab.charts ?? {}).length < 5) tab.charts = { ...tab.charts, [`c${ids += 1}`]: chart(r, sheet) }; }),
+    ...Array<() => void>(3).fill(() => {
+      const id = pick(Object.keys(tab.charts ?? {}));
+      if (!id) { tab.charts = { [`c${ids += 1}`]: chart(r, sheet) }; return; }
+      const charts = { ...tab.charts };
+      if (!int(4)) delete charts[id];
+      else {
+        const { cells, tab: from } = chart(r, sheet);
+        charts[id] = pick<() => Chart>([() => ({ ...charts[id], row: int(ROWS), x: int(50) }), () => ({ ...charts[id], w: 200 + int(99) }), () => ({ ...charts[id], cells, tab: from }), () => ({ ...charts[id], title: 'Costs', stacked: true }), () => ({ ...charts[id], colors: ['', '#ff0000'] }), () => { const { title: _t, stacked: _s, colors: _c, ...rest } = charts[id]; return rest; }])();
+      }
+      if (Object.keys(charts).length) tab.charts = charts; else delete tab.charts;
+    }),
     () => { sheet.title = pick(['Plan', 'Plan B', '']); },
     ...(owner ? [
       () => { const locks = cleanLocks([...(tab.locks ?? []), `${addr(range.r1, range.c1)}:${addr(range.r2, range.c2)}`]); if (int(3) && locks) tab.locks = locks; else delete tab.locks; },

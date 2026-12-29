@@ -7,7 +7,7 @@
 // and the encryption.
 
 // Goes up when the messages change: a page from before that is asked to reload.
-// 2: a large spreadsheet's snapshot is compressed.
+// 2: a large spreadsheet's snapshot is compressed, and they have charts.
 export const LIVE_VERSION = 2;
 // The WebSocket protocol the server answers with. The caller's token is offered
 // next to it, as a browser can't send headers with a WebSocket, and an address

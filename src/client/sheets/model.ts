@@ -73,6 +73,33 @@ export type Tab = {
   // tab, or blocks of cells as A1 ranges, a single one as "B2:B2".
   locked?: boolean;
   locks?: string[];
+  // Charts over the cells, by id. Those made later sort last, and are on top.
+  charts?: Record<string, Chart>;
+};
+
+export const CHART_KINDS = ['column', 'bar', 'line', 'area', 'pie', 'donut', 'scatter'] as const;
+export type ChartKind = typeof CHART_KINDS[number];
+// A chart holds no numbers of its own: it's drawn from the cells it shows.
+export type Chart = {
+  kind: ChartKind;
+  // The id of the tab those are in and which they are, like "A1:C9". No longer
+  // any once they've all been deleted.
+  tab: string;
+  cells: string;
+  // The cell its top left corner is in, how far into it, and its size in pixels.
+  row: number; col: number; x: number; y: number; w: number; h: number;
+  title?: string;
+  // The first row says what each column is; the first column, what each row is.
+  heads?: boolean;
+  names?: boolean;
+  // Each row is a line or color of its own, rather than each column.
+  byRow?: boolean;
+  noKey?: boolean; // without the key to its colors
+  values?: boolean; // with the numbers written on it
+  stacked?: boolean;
+  smooth?: boolean;
+  // Other colors for its series, in order; '' for its usual one.
+  colors?: string[];
 };
 
 export type Workbook = { tabs: Tab[] };
@@ -128,8 +155,9 @@ export function rectAddr(rect: Rect): string {
   return `${addr(rect.r1, rect.c1)}:${addr(rect.r2, rect.c2)}`;
 }
 
-// "B2:D3" as a rectangle, or undefined if it isn't a range of cells.
-function parseBlock(text: string): Rect | undefined {
+// "B2:D3" as a rectangle, or undefined if it isn't a range of cells. One of a
+// single cell is "B2:B2".
+export function parseRange(text: string): Rect | undefined {
   const parts = text.split(':');
   if (parts.length !== 2) return undefined;
   const a = parseAddr(parts[0]);
@@ -140,7 +168,7 @@ function parseBlock(text: string): Rect | undefined {
 
 // The same, of two or more cells.
 export function parseRect(text: string): Rect | undefined {
-  const rect = parseBlock(text);
+  const rect = parseRange(text);
   return !rect || (rect.r1 === rect.r2 && rect.c1 === rect.c2) ? undefined : rect;
 }
 
@@ -158,7 +186,7 @@ export function mergeRects(tab: Tab): Rect[] {
 
 // --- Protected cells ---
 export const MAX_LOCKS = 200;
-export const lockRects = (tab: Tab): Rect[] => (tab.locks || []).flatMap((text) => parseBlock(text) ?? []);
+export const lockRects = (tab: Tab): Rect[] => (tab.locks || []).flatMap((text) => parseRange(text) ?? []);
 export const isLocked = (tab: Tab, row: number, col: number): boolean =>
   Boolean(tab.locked) || Boolean(tab.locks && lockRects(tab).some((r) => row >= r.r1 && row <= r.r2 && col >= r.c1 && col <= r.c2));
 
@@ -168,7 +196,7 @@ export function cleanLocks(value: unknown): string[] | undefined {
   const inside = (a: Rect, b: Rect) => a.r1 >= b.r1 && a.r2 <= b.r2 && a.c1 >= b.c1 && a.c2 <= b.c2;
   let kept: Rect[] = [];
   for (const entry of value) {
-    const rect = typeof entry === 'string' ? parseBlock(entry) : undefined;
+    const rect = typeof entry === 'string' ? parseRange(entry) : undefined;
     if (!rect || kept.some((other) => inside(rect, other))) continue;
     kept = [...kept.filter((other) => !inside(other, rect)), rect].slice(0, MAX_LOCKS);
   }
@@ -182,6 +210,53 @@ export const locksWithout = (tab: Tab, free: Rect): string[] | undefined => clea
 ].filter((part) => part.r1 <= part.r2 && part.c1 <= part.c2))).map(rectAddr));
 // For a copy, which has nobody to protect them from yet.
 export const withoutLocks = (workbook: Workbook): Workbook => ({ ...workbook, tabs: workbook.tabs.map(({ locked: _locked, locks: _locks, ...tab }) => tab) });
+
+// --- Charts ---
+export const MAX_CHARTS = 50;
+// Its default colors are one each for this many.
+export const MAX_SERIES = 8;
+export const CHART_MIN = { w: 160, h: 120 };
+export const CHART_MAX = { w: 2000, h: 1500 };
+export const MAX_CHART_TITLE = 200;
+const chartNumbers = { row: [0, MAX_ROWS - 1], col: [0, MAX_COLS - 1], x: [0, MAX_COL_WIDTH], y: [0, 500], w: [CHART_MIN.w, CHART_MAX.w], h: [CHART_MIN.h, CHART_MAX.h] } as const;
+const chartFlags = ['heads', 'names', 'byRow', 'noKey', 'values', 'stacked', 'smooth'] as const;
+// In order of when they were made, so it's also the order they're drawn in.
+export const newChartId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+export const chartRect = (chart: Chart): Rect | undefined => parseRange(chart.cells);
+export const chartsOf = (tab: Tab): Array<[string, Chart]> => Object.entries(tab.charts ?? {}).sort(([a], [b]) => (a < b ? -1 : 1));
+
+// The valid parts of one, or of a change to one.
+export function cleanChartParts(value: unknown): Partial<Chart> {
+  if (!value || typeof value !== 'object') return {};
+  const raw = value as Record<string, unknown>;
+  const chart: Partial<Chart> = {};
+  if ((CHART_KINDS as readonly unknown[]).includes(raw.kind)) chart.kind = raw.kind as ChartKind;
+  const rect = typeof raw.cells === 'string' ? parseRange(raw.cells) : undefined;
+  if (typeof raw.tab === 'string' && raw.tab && raw.tab.length <= 32 && (rect || raw.cells === '')) { chart.tab = raw.tab; chart.cells = rect ? rectAddr(rect) : ''; }
+  for (const [field, [low, high]] of Object.entries(chartNumbers)) {
+    const number = int(raw[field], low, high);
+    if (number !== undefined) chart[field as keyof typeof chartNumbers] = number;
+  }
+  if (typeof raw.title === 'string' && raw.title.trim()) chart.title = raw.title.trim().slice(0, MAX_CHART_TITLE);
+  for (const flag of chartFlags) if (raw[flag] === true) chart[flag] = true;
+  if (Array.isArray(raw.colors)) {
+    const colors = raw.colors.slice(0, MAX_SERIES).map((color) => (typeof color === 'string' && COLOR.test(color) ? color.toLowerCase() : ''));
+    while (colors.length && !colors[colors.length - 1]) colors.pop();
+    if (colors.length) chart.colors = colors;
+  }
+  return chart;
+}
+export function cleanChart(value: unknown): Chart | undefined {
+  const chart = cleanChartParts(value);
+  return chart.kind && chart.tab && chart.cells !== undefined && Object.keys(chartNumbers).every((field) => field in chart) ? chart as Chart : undefined;
+}
+// Not a name every object has, which would look like a chart that's there.
+export const isChartId = (id: string) => /^[a-z0-9]{1,32}$/.test(id) && !(id in {});
+function cleanCharts(value: unknown): Record<string, Chart> | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const kept = Object.entries(value).flatMap(([id, raw]) => { const chart = isChartId(id) ? cleanChart(raw) : undefined; return chart ? [[id, chart] as const] : []; });
+  return kept.length ? Object.fromEntries(kept.slice(0, MAX_CHARTS)) : undefined;
+}
 
 // The merge a cell belongs to, if any.
 export function mergeAt(tab: Tab, row: number, col: number): Rect | undefined {
@@ -399,6 +474,8 @@ export function workbookFrom(value: unknown): Workbook {
     if (t.locked === true) tab.locked = true;
     const locks = cleanLocks(t.locks);
     if (locks) tab.locks = locks;
+    const charts = cleanCharts(t.charts);
+    if (charts) tab.charts = charts;
     tabs.push(tab);
   }
   return tabs.length ? { tabs } : emptyWorkbook();

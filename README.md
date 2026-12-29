@@ -85,7 +85,18 @@ in `src/shared/features.ts`.
 - Share by link, read-only, like documents (below).
 - Edit one with other people at the same time (Live editing, below).
 
-Not yet: charts, and comments on spreadsheets.
+- Charts (Insert, Chart, or the toolbar): column, bar, line, area, pie, donut
+  and scatter. A chart is made from the cells picked, or from the table around
+  the selected one, and changes when they do. The panel beside it sets the
+  title, the cells (on any sheet, whole columns too), which way they're read,
+  colors, stacking and written values. Drag it or its corners, or use the arrow
+  keys (Shift to resize). It moves with rows and columns, is in versions, copies,
+  templates and shared links, and people editing together can change the same one.
+  A sheet holds up to 50, each showing up to 8 series of 1,000 values. In an
+  Excel download they're Excel's own charts; those in an imported file
+  aren't read
+
+Not yet: comments on spreadsheets.
 
 ### AT Forms
 

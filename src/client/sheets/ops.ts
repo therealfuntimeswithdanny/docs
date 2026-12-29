@@ -2,8 +2,8 @@ import {
   adjustFormula, CellError, dropSheetInFormula, isFormula, renameSheetInFormula, shiftFormula, type Engine, type Scalar, type Structural,
 } from './engine.ts';
 import {
-  addr, cleanLocks, cleanMerges, cleanTabName, colIndex, colName, lockRects, MAX_COLS, MAX_ROWS, mergeRects, newTabId, parseAddr, rectAddr, rectsOverlap,
-  type Cell, type CellStyle, type Rect, type Tab, type Workbook,
+  addr, cleanLocks, cleanMerges, cleanTabName, colIndex, colName, lockRects, MAX_COLS, MAX_ROWS, mergeRects, newTabId, parseAddr, parseRange, rectAddr, rectsOverlap,
+  type Cell, type CellStyle, type Chart, type Rect, type Tab, type Workbook,
 } from './model.ts';
 
 // Changes to a workbook that rewrite formulas so they keep pointing at the
@@ -83,6 +83,9 @@ export function structural(workbook: Workbook, tabIndex: number, axis: 'row' | '
     const kept = cleanLocks(lockRects(tab).flatMap((r) => moveRect(r, axis, at, count) ?? []).map(rectAddr));
     if (kept) tab.locks = kept; else delete tab.locks;
   }
+  for (const owner of workbook.tabs) {
+    if (owner.charts) owner.charts = Object.fromEntries(Object.entries(owner.charts).map(([id, chart]) => [id, moveChart(chart, owner === tab, chart.tab === tab.id, axis, at, count)]));
+  }
   if (axis === 'col' && tab.cols) {
     const cols: Record<string, number> = {};
     for (const [name, width] of Object.entries(tab.cols)) {
@@ -114,6 +117,18 @@ export function moveRect(rect: Rect, axis: 'row' | 'col', at: number, count: num
   if (start >= limit) return undefined;
   end = Math.min(end, limit - 1);
   return axis === 'row' ? { ...rect, r1: start, r2: end } : { ...rect, c1: start, c2: end };
+}
+
+// A chart, or a change to one, does the same: `placed` when it's on the tab with
+// the insert or delete, `shown` when that's where the cells it shows are.
+export function moveChart<T extends Partial<Chart>>(chart: T, placed: boolean, shown: boolean, axis: 'row' | 'col', at: number, count: number): T {
+  const next = { ...chart };
+  const line = chart[axis];
+  // On a row that was deleted, it goes to the one now in its place.
+  if (placed && line !== undefined) next[axis] = Math.min(moveLine(line, axis, at, count) ?? at, (axis === 'row' ? MAX_ROWS : MAX_COLS) - 1);
+  const rect = shown && chart.cells ? parseRange(chart.cells) : undefined;
+  if (rect) { const moved = moveRect(rect, axis, at, count); next.cells = moved ? rectAddr(moved) : ''; }
+  return next;
 }
 
 export const insertRows = (wb: Workbook, tab: number, at: number, count = 1) => structural(wb, tab, 'row', at, count);
@@ -276,6 +291,8 @@ export function duplicateTab(wb: Workbook, index: number): number {
   const copy: Tab = JSON.parse(JSON.stringify(source)) as Tab;
   copy.id = newTabId();
   copy.name = uniqueTabName(wb, `Copy of ${source.name}`);
+  // Its charts show the copy's own cells, as its formulas do.
+  for (const chart of Object.values(copy.charts ?? {})) if (chart.tab === source.id) chart.tab = copy.id;
   wb.tabs.splice(index + 1, 0, copy);
   return index + 1;
 }

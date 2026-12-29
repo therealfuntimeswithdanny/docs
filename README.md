@@ -51,11 +51,11 @@ in `src/shared/features.ts`.
   and a spelling and grammar checker that runs in your browser
   ([Harper](https://writewithharper.com)).
 - Autosave every 15 seconds, with a local backup in case you go offline.
-- Open in two tabs or on two devices, it never saves over a newer version: it
-  asks, and what you typed can be kept as a copy (`src/client/elsewhere.ts`). A
-  host can't be told to write a record only if it hasn't changed, so each save
-  reads it first. Two devices saving in the same instant can still miss each
-  other; tabs of one browser take turns.
+- Open in two tabs or on two devices, what you type in one shows up in the other
+  (Live editing, below). When that can't be used, it never saves over a newer
+  version: it asks, and what you typed can be kept as a copy
+  (`src/client/elsewhere.ts`). A host can't be told to write a record only if it
+  hasn't changed, so each save reads it first.
 - Version history: a version every minute while you write, plus named
   versions you can view and restore.
 - Templates (alpha): save a document, spreadsheet or form as a private
@@ -557,7 +557,8 @@ It runs on a Durable Object, which costs money, so there are two limits, both in
 hours a UTC month (`src/worker/liveLimits.ts`):
 
 - Each person has 6 (`DEFAULT_USER_HOURS`), used up by whatever happens in the
-  groups they made and the files they shared, whoever is writing. Settings
+  groups they made, the files they shared and their own files while they're open
+  on two devices, whoever is writing. Settings
   shows how many they've used, and they can ask for more there.
 - Everyone together has 800, which is what keeps the cost down. Accounts are
   free to make, so someone could use that up with several: it protects the
@@ -614,6 +615,14 @@ hours a UTC month (`src/worker/liveLimits.ts`):
 - At either limit, or when it's turned off for whoever made the group, people
   get 30 seconds to save, then edit one at a time. Time is estimated a little high from when messages
   arrive, and added up in D1 every minute.
+- A file of your own that's open on two of your devices, or in two tabs, is edited
+  together too (`src/client/live/own.ts`, the `ownDevices` feature). Every one
+  that's open has a connection to an object of its own that says nothing, so it
+  sleeps. When there's a second, the first page saves and loads again to join.
+  A page that's been alone for a minute goes back to saving by itself, once it's
+  hidden or left alone, so writing on one device uses no hours. The key is
+  `liveKeys` in the settings record. The object keeps nothing once the file is
+  closed and saved, and `live_members` has no row for it.
 - The creator's app tells the server who is in the group, as the server can't
   read it. Removing someone disconnects them before anything else.
 
@@ -1086,8 +1095,9 @@ src/client/        browser app (every page starts in boot.ts)
                    pages.ts and file.ts (opening a file); shareDocument.ts,
                    people.ts, peopleList.ts and refs.ts (sharing one document
                    with people, and your list of them)
-  live/            editing together: open.ts, session.ts (the connection and
-                   who saves), doc.ts (merging changes), presence.ts,
+  live/            editing together: open.ts, own.ts (your own files, on two
+                   devices), session.ts (the connection and who saves),
+                   doc.ts (merging changes), presence.ts,
                    cursors.ts (mouse pointers), follow.ts (viewers), admin.ts
   auth.ts          atproto OAuth in the browser
 src/worker/        Cloudflare Worker (Hono); share.ts writes link previews,

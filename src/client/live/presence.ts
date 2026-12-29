@@ -20,6 +20,8 @@ export function faceOf(did: string): Promise<Face> {
   }
   return face;
 }
+// What someone is called here, whatever their profile says.
+export const faceIs = (did: string, name: string) => { faces.set(did, Promise.resolve({ name })); };
 
 // White text reads on each of these. The same person has the same one everywhere.
 const COLORS = ['#b4232c', '#1b6e3c', '#1f5fbf', '#8a3ab9', '#a04a00', '#0f6b78', '#b01e74', '#5a5f00'];

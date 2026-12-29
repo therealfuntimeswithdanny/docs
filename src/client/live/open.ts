@@ -73,30 +73,15 @@ async function tryOpening<T extends Shape>({ space, shared, keys, rkey, fresh, q
       before: (at) => session.beforeSave(at),
       after: (at) => { void session.afterSave(at); },
     };
-    const record = await read();
-    const at = record && writtenAt(record);
-    let leftBehind: T['content'] | undefined;
-    const fits = () => (at === undefined ? session.info?.savedSeq === -1 : session.times.has(at));
-    if (session.info) {
-      // A save may be going on right now: hearing about it can take a moment.
-      for (let i = 0; i < 20 && !fits(); i += 1) await wait(100);
-      if (!fits() && session.alone) {
-        if (session.unsaved && session.joined) leftBehind = session.joined.doc;
-        await session.reset();
-      }
-    }
-    if (!session.info) {
-      if (!record && !fresh) { session.leave(); return { missing: true }; }
-      await session.begin(contentOf(record), at ?? null);
-    }
-    // Saving from here would write over a copy whose changes nobody in it has.
-    if (!fits()) {
+    const agreed = await agree(session, { read, contentOf, fresh });
+    if (agreed === 'missing') { session.leave(); return { missing: true }; }
+    if (!agreed) {
       session.leave();
       shared.editing = undefined;
       shared.shared = new Set();
       return undefined;
     }
-    return { together: { session, record, leftBehind, hold: holdFile(space, rkey, session), uploads: heldUploads(space, rkey) } };
+    return { together: { session, ...agreed, hold: holdFile(space, rkey, session), uploads: heldUploads(space, rkey) } };
   } catch (error) {
     session.leave();
     shared.editing = undefined;
@@ -104,6 +89,29 @@ async function tryOpening<T extends Shape>({ space, shared, keys, rkey, fresh, q
     if (error instanceof LiveRefused) return { refused: error.why };
     throw error;
   }
+}
+
+// Makes sure that the session is about the copy that's saved, or begins one.
+// Nothing back: saving from here would write over a copy whose changes nobody in
+// it has.
+export async function agree<T extends Shape>(session: LiveSession<T>, { read, contentOf, fresh }: Pick<Opening<T>, 'read' | 'contentOf' | 'fresh'>) {
+  const record = await read();
+  const at = record && writtenAt(record);
+  let leftBehind: T['content'] | undefined;
+  const fits = () => (at === undefined ? session.info?.savedSeq === -1 : session.times.has(at));
+  if (session.info) {
+    // A save may be going on right now: hearing about it can take a moment.
+    for (let i = 0; i < 20 && !fits(); i += 1) await wait(100);
+    if (!fits() && session.alone) {
+      if (session.unsaved && session.joined) leftBehind = session.joined.doc;
+      await session.reset();
+    }
+  }
+  if (!session.info) {
+    if (!record && !fresh) return 'missing' as const;
+    await session.begin(contentOf(record), at ?? null);
+  }
+  return fits() ? { record, leftBehind } : undefined;
 }
 
 const SETTLE_MS = 1500;

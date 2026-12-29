@@ -8,6 +8,7 @@
 // device saving in the moment between looking and writing isn't noticed. Tabs of
 // one browser take turns, so between those there is no such moment.
 
+import { writtenAt } from '../shared/groups.ts';
 import { choiceDialog, toast } from './dialog.ts';
 
 type Rec = Record<string, unknown>;
@@ -44,6 +45,9 @@ export type ElsewhereOptions = {
   // There's nothing here to lose any more, so leaving needs no warning.
   leaving: () => void;
   setStatus: (text: string) => void;
+  // Edited together with your other devices (live/own.ts): copies saved by them
+  // are known, and only one page saves, when the server says so.
+  live?: { times: ReadonlySet<number>; beforeSave: (at: number) => Promise<void>; afterSave: (at: number) => Promise<void> };
   // Said when it's changed by something other than a person.
   why?: () => string | undefined;
 };
@@ -95,7 +99,7 @@ export async function offerAside(options: Copying, record?: Rec) {
 }
 
 export function watchElsewhere(options: ElsewhereOptions) {
-  const { noun, key, read, outside } = options;
+  const { noun, key, read, outside, live } = options;
   const page = crypto.randomUUID();
   const triedKey = `${key}:tried`;
   // The save this page's changes are on, or nothing for a new file.
@@ -106,14 +110,18 @@ export function watchElsewhere(options: ElsewhereOptions) {
   let asking = false;
   let lookedAt = Date.now();
 
+  // What was just set here, or by another of your devices, counts over what's
+  // stored: this page may not have seen every save since it was opened.
+  const set = new Set<string>();
   const remember = (record: Rec | undefined) => {
+    set.clear();
     known = record && { updatedAt: stampOf(record), ...Object.fromEntries(Object.keys(outside).map((name) => [name, record[name]])) };
   };
-  const isKnown = (latest: Rec) => Boolean(known && stampOf(latest) === known.updatedAt) || tried.includes(stampOf(latest));
+  const isKnown = (latest: Rec) => Boolean(known && stampOf(latest) === known.updatedAt) || tried.includes(stampOf(latest)) || Boolean(live?.times.has(writtenAt(latest)));
   const takeOver = (latest: Rec) => {
     for (const [name, { mine, take }] of Object.entries(outside)) {
       if (!known || same(latest[name], known[name])) continue;
-      if (same(mine(), known[name])) take(latest[name]);
+      if (!set.has(name) && same(mine(), known[name])) take(latest[name]);
       known[name] = latest[name];
     }
   };
@@ -121,7 +129,8 @@ export function watchElsewhere(options: ElsewhereOptions) {
     page,
     get stale() { return Boolean(stale); },
     // The save that what's here was made on, for what's kept in this browser.
-    base: () => known?.updatedAt as string | undefined,
+    base: () => (live ? new Date(Math.max(0, ...live.times)).toISOString() : known?.updatedAt as string | undefined),
+    justSet: (...names: string[]) => { for (const name of names) set.add(name); },
     // It was opened, or stored by something else on this page.
     opened: remember,
 
@@ -134,8 +143,10 @@ export function watchElsewhere(options: ElsewhereOptions) {
       const record = build();
       tried.push(stampOf(record));
       try { localStorage.setItem(triedKey, JSON.stringify({ page, stamps: tried.slice(-20) })); } catch { /* best effort */ }
+      await live?.beforeSave(writtenAt(record));
       await write(record);
       remember(record);
+      await live?.afterSave(writtenAt(record));
       return record;
     }),
     // From here on nothing is saved until the person has chosen.
@@ -175,6 +186,8 @@ export function watchElsewhere(options: ElsewhereOptions) {
       if (gone) window.location.assign(options.home); else window.location.reload();
     },
 
+    // Kept for when it's opened next.
+    keepAside: () => setAside(key, options.record()),
     offerAside: (record?: Rec) => offerAside(options, record),
 
     // Coming back to this page: better to hear now than after typing.

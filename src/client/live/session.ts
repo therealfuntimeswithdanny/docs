@@ -31,6 +31,8 @@ export type LiveHost<T extends Shape> = T['view'] & {
   // A copy was saved, by you or someone else, with everything up to now or not.
   saved: (at: number, mine: boolean) => void;
   people: () => void;
+  // Another editor told the rest something (tell).
+  note?: (value: Record<string, unknown>) => void;
   // Whether viewers see where people point was changed.
   quiet?: () => void;
   cursor: (cursor: Cursor<T['at']>) => void;
@@ -174,7 +176,7 @@ export class LiveSession<T extends Shape> {
   }
 
   private async welcome(hello: Extract<FromServer, { t: 'hello' }>) {
-    this.people = hello.people;
+    this.people = hello.people.filter(({ solo }) => !solo);
     this.lead = hello.lead;
     // Its owner may have changed that while away.
     if (this.mine && this.told !== undefined) this.send({ t: 'quiet', on: this.told }); else this.told = hello.quiet ?? this.told;
@@ -289,12 +291,15 @@ export class LiveSession<T extends Shape> {
         return;
       case 'refused': this.doc?.refused(); this.changed(); return;
       case 'cursor': await this.hearCursor(message); return;
+      case 'note': this.host?.note?.(await this.sealer!.open<Record<string, unknown>>(bound.note(message.by), message.data)); return;
       case 'quiet': this.told = message.on; this.lastCursor = ''; this.host?.quiet?.(); this.moved(); return;
       case 'people': {
         const before = this.lead;
+        // A page that has it to itself isn't in this (own.ts).
+        const people = message.people.filter(({ solo }) => !solo);
         // Someone new doesn't know yet where you are.
-        if (message.people.some(({ id }) => !this.people.some((p) => p.id === id))) this.lastCursor = '';
-        this.people = message.people;
+        if (people.some(({ id }) => !this.people.some((p) => p.id === id))) this.lastCursor = '';
+        this.people = people;
         this.lead = message.lead;
         // Taking over saving: at once if it's overdue.
         if (this.leading && before !== this.lead) this.savedOnce = this.unsavedSince && Date.now() - this.unsavedSince > AUTOSAVE_MS ? 0 : Date.now();
@@ -361,6 +366,16 @@ export class LiveSession<T extends Shape> {
       this.lastCursor = text;
       void this.sealer.seal(bound.cursor(this.me), at).then((data) => { this.send({ t: 'cursor', data, ...(this.quiet ? { quiet: true } : {}), ...(this.kind.forAll?.(at) ? { all: true } : {}) }); });
     }, this.kind.cursorMs ?? CURSOR_MS);
+  }
+
+  // Something the other editors should know that isn't a change to the file.
+  async tell(value: Record<string, unknown>): Promise<void> {
+    if (this.sealer) this.send({ t: 'note', data: await this.sealer.seal(bound.note(this.me), value) });
+  }
+  // Whoever saves does it now, with everything typed here so far.
+  async saveSoon(): Promise<void> {
+    await this.settle();
+    if (this.leading) this.host?.save(); else this.send({ t: 'save-please' });
   }
 
   // Everything typed here has reached the server.
@@ -490,6 +505,10 @@ export class LiveSession<T extends Shape> {
       this.finish(why);
     })();
   }
+
+  // The saved copy was changed by something that isn't in this session, so it's
+  // over for everyone in it. Only for a file of your own.
+  outside(gone: boolean) { this.send({ t: 'deleted' }); this.finish(gone ? 'deleted' : 'changed'); }
 
   // Something else has the file now.
   stop() { this.finish('changed'); }

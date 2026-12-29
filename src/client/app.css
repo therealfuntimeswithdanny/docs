@@ -1883,6 +1883,7 @@ button.live-face:hover { filter: brightness(1.08); }
 .live-cursors { max-width: min(320px, calc(100vw - 16px)); padding: 6px 14px; }
 .live-cursors .form-switch + .form-switch { border-top: 1px solid var(--line); }
 .live-cursors small { color: var(--muted); font-size: 12.5px; }
+.live-face--device { background: var(--paper-deep); border-color: var(--line); color: var(--ink); font-size: 12px; }
 .live-face--more { background: var(--paper-deep); border-color: var(--line); color: var(--ink); font-size: 11px; }
 .live-cursor { border-left: 2px solid var(--live); margin-left: -1px; margin-right: -1px; pointer-events: none; position: relative; }
 .live-cursor__name { animation: live-name 2.5s forwards; background: var(--live); border-radius: 3px 3px 3px 0; bottom: 100%; color: #fff; font: 600 11px/1.5 var(--ui-font); left: -2px; padding: 0 5px; position: absolute; user-select: none; white-space: nowrap; z-index: 5; }

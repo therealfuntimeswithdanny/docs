@@ -13,7 +13,7 @@ import {
 import { EditorView } from 'prosemirror-view';
 import { APP_NAME } from '../config.ts';
 import { copyOfRecord } from '../copy.ts';
-import { ChangedElsewhere, type Kept, watchElsewhere } from '../elsewhere.ts';
+import { ChangedElsewhere, type Kept, setAside as setAsideFor, watchElsewhere } from '../elsewhere.ts';
 import { APP_PATH, DOCS_PATH, documentPath, takeNewDocumentFolder } from '../routes.ts';
 import { deleteTemplate, leaveDeleted, saveAsTemplate, saveTemplateCopy, templateBackupKey } from '../templates/actions.ts';
 import { createFillBar, forgetFill, shouldFill } from '../templates/fill.ts';
@@ -59,10 +59,11 @@ import { ChangedError } from '../groups/store.ts';
 import { fileRef, movedTo } from '../groups/refs.ts';
 import { maySharePeople, shareDocument } from '../groups/shareDocument.ts';
 import { hiddenActions, groupChrome, type GroupFile } from '../groups/chrome.ts';
-import { changeTo, isRemote, keepSelection, liveTableEditing, repairFirst } from '../live/doc.ts';
+import { changeTo, isRemote, keepSelection, liveTableEditing, repairFirst, type DocShape } from '../live/doc.ts';
 import { cursorsButton } from '../live/cursors.ts';
 import { docMouse, type DocPointers, mountDocPointers } from '../live/docPointers.ts';
 import { endedNotice } from '../live/notice.ts';
+import { joinWhenOpened, leaveWhenAlone, ownEnded, type OwnFile, showDevices } from '../live/own.ts';
 import { cursorsPlugin, keepCursors, showCursor, showPeople } from '../live/presence.ts';
 import { createSpellcheck } from './spellcheck.ts';
 import { adoptOldDictionary } from '../spelling.ts';
@@ -88,9 +89,11 @@ export type EditorPageOptions = {
   template?: boolean;
   // A file that belongs to a group (groups/file.ts).
   group?: GroupFile;
+  // One of your own, which may be open on another of your devices (live/own.ts).
+  own?: OwnFile<DocShape>;
 };
 
-export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile: fileToImport, template: isTemplate = false, group }: EditorPageOptions) {
+export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile: fileToImport, template: isTemplate = false, group, own }: EditorPageOptions) {
   const did = store.did;
   root.innerHTML = editorMarkup;
   const page = root.querySelector<HTMLElement>('[data-doc-editor]')!;
@@ -112,7 +115,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const templatesOn = !isTemplate && !group && featureOn('templates');
   if (group) groupChrome(page, group);
   // Set when others can edit this at the same time (live/session.ts).
-  const together = group?.live;
+  const together = group?.live ?? own?.live;
   const live = together?.session;
   const readRecord = () => (isTemplate ? store.getTemplate('document', rkey) : store.getDocument(rkey));
   const writeRecord = (record: Record<string, unknown>) => (isTemplate ? store.putTemplate('document', rkey, record) : store.putDocument(rkey, record));
@@ -537,6 +540,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       }).catch((error) => setStatus(`Could not save its folder and tags: ${errorMessage(error)}`));
       return;
     }
+    // The page that saves does it, and the others show it.
+    if (live && own) { elsewhere?.justSet('folder', 'tags'); void live.tell({ folder: state.folder, tags: state.tags }); void saveFiled(); return; }
     markDirty();
     void sync();
   };
@@ -996,6 +1001,11 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     } catch { return undefined; }
   };
   const clearBackup = () => { try { localStorage.removeItem(backupKey); } catch { /* ignore */ } elsewhere?.forget(); };
+  const saveCopyOf = async (record: Record<string, unknown>) => {
+    const copy = createTid();
+    await store.putDocument(copy, copyOfRecord(record, new Date().toISOString()));
+    return documentPath(copy);
+  };
   // Yours alone, but maybe open twice (elsewhere.ts).
   const elsewhere = group ? undefined : watchElsewhere({
     noun: isTemplate ? 'template' : 'document', key: backupKey, home: DOCS_PATH, unsaved, setStatus,
@@ -1005,13 +1015,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       tags: { mine: () => (state.tags.length ? state.tags : undefined), take: (tags) => { state.tags = docTags({ tags }); renderOrganize(); } },
     },
     record: () => documentRecord(new Date().toISOString()),
-    saveCopy: async (record) => {
-      if (isTemplate) return saveTemplateCopy(store, 'document', record);
-      const copy = createTid();
-      await store.putDocument(copy, copyOfRecord(record, new Date().toISOString()));
-      return documentPath(copy);
-    },
+    saveCopy: (record) => (isTemplate ? saveTemplateCopy(store, 'document', record) : saveCopyOf(record)),
     leaving: () => { state.savedVersion = state.version; clearBackup(); },
+    live,
   });
   let backupTimer: number | undefined;
   const queueBackup = () => {
@@ -1045,7 +1051,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   // waits for it and then saves whatever changed since, so it never returns
   // before the latest edits are stored.
   let inFlight: Promise<void> | undefined;
-  group?.saveWith(async () => {
+  (group ? group.saveWith : own?.live?.hold)?.(async () => {
     if (state.deleted || live?.ended) return;
     // Someone else saves, or takes over saving, so the others having it is enough.
     if (live && !(live.leading && live.unsaved)) { await live.settle(); return; }
@@ -1059,6 +1065,12 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       return found;
     };
     while (waiting()) await new Promise((resolve) => { window.setTimeout(resolve, 100); });
+  };
+  // Its folder and tags aren't among the changes that make it unsaved, so this
+  // saves whatever else is going on.
+  const saveFiled = async () => {
+    while (inFlight) await inFlight.catch(() => {});
+    if (live?.leading) await sync();
   };
   // Something that writes to the document itself, with this page's saves waiting:
   // those that come up meanwhile skip their turn, or go after it. `leaving`: the
@@ -1168,6 +1180,12 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       if (error instanceof ChangedElsewhere) {
         // It may have been shared with people, which moves it.
         if (error.gone && await goneElsewhere(0)) return;
+        if (live) {
+          // Everyone opens it again as it is now, and what wasn't saved is offered.
+          if (live.unsaved && !error.gone) { clearBackup(); elsewhere!.keepAside(); }
+          live.outside(error.gone);
+          return;
+        }
         elsewhere!.stop(error);
         void elsewhere!.resolve();
       }
@@ -1323,8 +1341,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   if (shortcutList) renderShortcutList(shortcutList);
 
   // --- Changes that can't go into a group's document ---
-  const saveMine = (record: Record<string, unknown>) => group!.saveMine(record)
-    .then((copy) => window.location.assign(documentPath(copy)), (error) => setStatus(`Could not make a copy: ${errorMessage(error)}`));
+  const saveMine = (record: Record<string, unknown>) => (group ? group.saveMine(record).then(documentPath) : saveCopyOf(record))
+    .then((path) => window.location.assign(path), (error) => setStatus(`Could not make a copy: ${errorMessage(error)}`));
   const offerCopy = (message: string, record: Record<string, unknown>) => toast(message, { label: 'Save as a copy', run: () => { void saveMine(record); } });
 
   // --- Load the document ---
@@ -1367,6 +1385,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       state.exists = Boolean(remote);
       state.createdAt = typeof remote?.createdAt === 'string' ? remote.createdAt : undefined;
       initialDoc = live.joined!.doc;
+      if (own && remote) { state.folder = docFolder(remote); state.tags = docTags(remote); }
     } else if (remote) {
       state.exists = true;
       state.createdAt = typeof remote.createdAt === 'string' ? remote.createdAt : undefined;
@@ -1501,6 +1520,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       while (inFlight || versions.saving) await new Promise((resolve) => { window.setTimeout(resolve, 50); });
       if (backupTimer) window.clearTimeout(backupTimer);
       const path = await shareDocument(store, rkey, { did, role }, say);
+      live?.deleted();
       clearBackup();
       window.location.assign(path);
       return await new Promise<never>(() => {});
@@ -1667,7 +1687,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     people.dataset.livePeople = '';
     people.setAttribute('role', 'group');
     people.hidden = true;
-    $('.doc-bar__actions')!.prepend(people, cursorsButton({ store: personal, mine: true, viewers: group!.viewers }));
+    $('.doc-bar__actions')!.prepend(people, cursorsButton({ store: personal, mine: true, viewers: group?.viewers }));
     const onPage = { root: mount, doc: () => view.state.doc, element: (_index: number, at: number) => { const dom = view.nodeDOM(at); return dom instanceof HTMLElement ? dom : undefined; } };
     pointers = mountDocPointers(onPage);
     const mouse = docMouse({ ...onPage, moved: () => session.moved() });
@@ -1679,7 +1699,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       save: () => { if (unsaved()) void sync(); },
       saved: (_at, mine) => {
         state.exists = true;
-        if (!mine) void publishShared();
+        if (!mine && !own) void publishShared();
         if (session.unsaved) return;
         state.savedVersion = state.version;
         clearBackup();
@@ -1693,10 +1713,17 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
         together!.uploads.saved(inDocument);
       },
       people: () => {
-        void showPeople(people, session.people, did);
+        if (own) showDevices(people, session.people.length - 1); else void showPeople(people, session.people, did);
         const tr = keepCursors(session.people, view.state.tr, view.state);
         if (tr) view.dispatch(tr);
         pointers!.keep(session.people.map(({ id }) => id));
+      },
+      note: ({ folder, tags: chosen }) => {
+        state.folder = docFolder({ folder });
+        state.tags = docTags({ tags: chosen });
+        renderOrganize();
+        elsewhere?.justSet('folder', 'tags');
+        void saveFiled();
       },
       cursor: (cursor) => {
         const here = () => session.people.some((p) => p.id === cursor.id);
@@ -1717,12 +1744,20 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
         // What was sent stays with the others, unless it stopped for everyone.
         const lost = unsent || (session.unsaved && (why === 'cap' || why === 'withdrawn' || why === 'broken'));
         writeBackup();
+        const last = documentRecord(new Date().toISOString());
+        if (own) {
+          void ownEnded({
+            why, lost, unsaved: session.unsaved, page, noun: 'document', back: APP_PATH, copy: async () => { window.location.assign(await saveCopyOf(last)); },
+            stillThere: async () => Boolean(await readRecord() ?? await movedTo(store, rkey)),
+            aside: () => { clearBackup(); setAsideFor(backupKey, last); }, leaving: () => { state.savedVersion = state.version; },
+          });
+          return;
+        }
         // Opened again, changes kept in this browser go back in if they still fit.
         if (why === 'changed') { window.location.reload(); return; }
         people.hidden = true;
         pointers!.keep([]);
-        const record = documentRecord(new Date().toISOString());
-        endedNotice(page, why, { unsaved: lost, back: group!.back, copy: () => saveMine(record), shared: Boolean(shared) });
+        endedNotice(page, why, { unsaved: lost, back: group!.back, copy: () => saveMine(last), shared: Boolean(shared) });
         setStatus('Editing has stopped here');
       },
     });
@@ -1791,6 +1826,12 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   view.focus();
   if (live) goLive();
   void elsewhere?.offerAside(setAside);
+  const going = {
+    ready: () => !state.deleted && !state.moving && !elsewhere?.stale,
+    leaving: () => { if (unsaved()) writeBackup(); state.savedVersion = state.version; },
+  };
+  if (own?.watch) joinWhenOpened(own.watch, { ...going, save: async () => { await uploaded(); if (unsaved()) await sync(true); } });
+  if (own?.live) leaveWhenAlone(own.live.session, going);
   if (shared?.added) share.open();
   if (shouldFill(rkey)) {
     nextBlank();

@@ -17,13 +17,14 @@ import { groupChrome, type GroupFile, hiddenActions, type Hold } from '../groups
 import type { Access } from '../groups/peopleList.ts';
 import { fileRef, movedTo } from '../groups/refs.ts';
 import { maySharePeople, shareDocument } from '../groups/shareDocument.ts';
-import { ChangedElsewhere, type Kept, watchElsewhere } from '../elsewhere.ts';
+import { ChangedElsewhere, type Kept, setAside as setAsideFor, watchElsewhere } from '../elsewhere.ts';
 import { ChangedError } from '../groups/store.ts';
 import { blobsIn } from '../../shared/groups.ts';
 import { setText as fillField } from '../forms/fields.ts';
 import { mergeText } from '../live/tree.ts';
 import { cursorsButton, watchMouse } from '../live/cursors.ts';
 import { endedNotice } from '../live/notice.ts';
+import { joinWhenOpened, leaveWhenAlone, ownEnded, type OwnFile, showDevices } from '../live/own.ts';
 import { showPeople } from '../live/presence.ts';
 import type { DeckShape, Place, Showing } from './live.ts';
 import { createFollowing, showingOf } from './following.ts';
@@ -93,6 +94,8 @@ export type DeckEditorOptions = {
   // The record is a template (cc.coffeencode.drive.deckTemplate).
   template?: boolean;
   group?: GroupFile<DeckShape>;
+  // One of your own, which may be open on another of your devices (live/own.ts).
+  own?: OwnFile<DeckShape>;
 };
 type Clip = { from: string; items?: Item[]; slides?: Slide[]; layouts?: Layout[]; text: string };
 
@@ -100,7 +103,7 @@ const deckTitleOf = (record: Record<string, unknown> | undefined) => (typeof rec
 const timeNow = () => new Date().toLocaleTimeString(undefined, { timeStyle: 'short' });
 const ITEM_NAMES: Record<Item['type'], string> = { shape: 'Shape', image: 'Picture', line: 'Line', draw: 'Drawing', table: 'Table', chart: 'Chart', diagram: 'Diagram', media: 'Video' };
 
-export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile, template: isTemplate = false, group }: DeckEditorOptions) {
+export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile, template: isTemplate = false, group, own }: DeckEditorOptions) {
   const { did } = store;
   root.innerHTML = deckMarkup(shareDialogFor('deck'));
   const page = root.querySelector<HTMLElement>('[data-doc-editor]')!;
@@ -123,7 +126,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   const shared = group?.document;
   const personal = shared?.personal ?? store;
   // Set when others can edit this at the same time (live/session.ts).
-  const together = group?.live;
+  const together = group?.live ?? own?.live;
   const live = together?.session;
   const side = live?.makeDoc();
   const templatesOn = !isTemplate && !group && featureOn('templates');
@@ -1044,6 +1047,8 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       }).catch((error) => setStatus(`Could not save its folder and tags: ${errorMessage(error)}`));
       return;
     }
+    // The page that saves does it, and the others show it.
+    if (live && own) { elsewhere?.justSet('folder', 'tags'); void live.tell({ folder: state.folder, tags: state.tags }); void saveFiled(); return; }
     markDirty();
     void sync();
   };
@@ -1134,6 +1139,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       return saveAsOwnCopy(record);
     },
     leaving: () => { state.savedVersion = state.version; clearBackup(); },
+    live,
   });
   let backupTimer: number | undefined;
   function queueBackup() { if (backupTimer) window.clearTimeout(backupTimer); backupTimer = window.setTimeout(() => { if (live || unsaved()) writeBackup(); }, 1000); }
@@ -1162,6 +1168,12 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       setStatus(errorMessage(error));
       throw error;
     }
+  };
+  // Its folder and tags aren't among the changes that make it unsaved, so this
+  // saves whatever else is going on.
+  const saveFiled = async () => {
+    while (inFlight) await inFlight.catch(() => {});
+    if (live?.leading) await sync();
   };
   // Something that writes to the presentation itself, with this page's saves
   // waiting: those that come up meanwhile skip their turn, or go after it.
@@ -1231,6 +1243,12 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       if (error instanceof ChangedElsewhere) {
         // It may have been shared with people, which moves it.
         if (error.gone && await goneElsewhere(0)) return;
+        if (live) {
+          // Everyone opens it again as it is now, and what wasn't saved is offered.
+          if (live.unsaved && !error.gone) { clearBackup(); elsewhere!.keepAside(); }
+          live.outside(error.gone);
+          return;
+        }
         elsewhere!.stop(error);
         void elsewhere!.resolve();
       }
@@ -1242,7 +1260,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       if (manual) throw error;
     } finally { state.syncing = false; }
   };
-  group?.saveWith(async () => {
+  (group ? group.saveWith : own?.live?.hold)?.(async () => {
     if (state.deleted || live?.ended) return;
     // Someone else saves, or takes over saving, so the others having it is enough.
     if (live && !(live.leading && live.unsaved)) { await live.settle(); return; }
@@ -1859,6 +1877,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       while (inFlight || versions!.saving) await new Promise((resolve) => { window.setTimeout(resolve, 50); });
       if (backupTimer) window.clearTimeout(backupTimer);
       const path = await shareDocument(store, rkey, { did: who, role }, say, 'deck');
+      live?.deleted();
       clearBackup();
       window.location.assign(path);
       return await new Promise<never>(() => {});
@@ -1900,7 +1919,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     faces.dataset.livePeople = '';
     faces.setAttribute('role', 'group');
     faces.hidden = true;
-    $('.doc-bar__actions').prepend(faces, cursorsButton({ store: personal, mine: true, viewers: group!.viewers }));
+    $('.doc-bar__actions').prepend(faces, cursorsButton({ store: personal, mine: true, viewers: group?.viewers }));
     people = createPeople({ canvas, here: placeName, items: () => items().map(full), redraw: () => film.people() });
     const mouseAt = watchMouse((over) => canvas.root.contains(over), () => session.moved());
     // They write in one place and select in another, so both are told.
@@ -1946,7 +1965,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       save: () => { if (unsaved()) void sync(); },
       saved: (_at, byMe) => {
         state.exists = true;
-        if (!byMe) void publishShared();
+        if (!byMe && !own) void publishShared();
         if (session.unsaved) return;
         state.savedVersion = state.version;
         clearBackup();
@@ -1954,9 +1973,16 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
         if (!byMe) setStatus(`Saved at ${timeNow()}`);
       },
       people: () => {
-        void showPeople(faces, session.people, did, goToPerson);
+        if (own) showDevices(faces, session.people.length - 1); else void showPeople(faces, session.people, did, goToPerson);
         people!.keep(session.people);
         following.keep(session.people.map(({ id }) => id));
+      },
+      note: ({ folder, tags: chosen }) => {
+        state.folder = docFolder({ folder });
+        state.tags = docTags({ tags: chosen });
+        renderOrganize();
+        elsewhere?.justSet('folder', 'tags');
+        void saveFiled();
       },
       cursor: (cursor) => { if (session.people.some(({ id }) => id === cursor.id)) { people!.moved(cursor); following.moved(cursor); } },
       connection: (up) => {
@@ -1972,14 +1998,22 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
         // What was sent stays with the others, unless it stopped for everyone.
         const lost = unsent || (session.unsaved && (why === 'cap' || why === 'withdrawn' || why === 'broken'));
         writeBackup();
+        const last = deckRecord(new Date().toISOString());
+        if (own) {
+          void ownEnded({
+            why, lost, unsaved: session.unsaved, page, noun: 'presentation', back: DECKS_PATH, copy: async () => { window.location.assign(await saveAsOwnCopy(last)); },
+            stillThere: async () => Boolean(await store.getDeck(rkey) ?? await movedTo(store, rkey)),
+            aside: () => { clearBackup(); setAsideFor(backupKey, last); }, leaving: () => { state.savedVersion = state.version; },
+          });
+          return;
+        }
         // Opened again, changes kept in this browser go back in if they still fit.
         if (why === 'changed') { window.location.reload(); return; }
         stopEditing();
         faces.hidden = true;
         people!.keep([]);
         following.keep([]);
-        const record = deckRecord(new Date().toISOString());
-        endedNotice(page, why, { unsaved: lost, back: group!.back, copy: () => openCopy(record), shared: Boolean(shared), noun: 'presentation' });
+        endedNotice(page, why, { unsaved: lost, back: group!.back, copy: () => openCopy(last), shared: Boolean(shared), noun: 'presentation' });
         setStatus('Editing has stopped here');
       },
     });
@@ -2050,6 +2084,12 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   if (restoredFromBackup || !state.exists) { markDirty(); void sync(); } else state.savedVersion = state.version;
   setStatus(restoredFromBackup ? 'Restored unsaved changes from this browser — saving…' : state.exists ? 'All changes saved' : 'New presentation — it saves automatically');
   void elsewhere?.offerAside(setAside);
+  const going = {
+    ready: () => !state.deleted && !state.moving && !elsewhere?.stale && !showing?.(),
+    leaving: () => { canvas.stopEditing(); if (unsaved()) writeBackup(); state.savedVersion = state.version; },
+  };
+  if (own?.watch) joinWhenOpened(own.watch, { ...going, save: async () => { canvas.stopEditing(); if (unsaved()) await sync(true); } });
+  if (own?.live) leaveWhenAlone(own.live.session, going);
   if (live) goLive();
   if (!state.exists && !state.title && !importFile && !small.matches) showPanel('design');
   canvas.root.focus({ preventScroll: true });

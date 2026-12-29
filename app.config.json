@@ -18,6 +18,7 @@
     "icons": "on",
     "groups": "alpha",
     "liveEditing": "on",
+    "ownDevices": "on",
     "customDomains": "alpha"
   },
   "fontAwesome": {

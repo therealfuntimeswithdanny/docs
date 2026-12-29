@@ -11,6 +11,7 @@ import { FormMoved, isPrivateField, placeOf } from './forms/place.ts';
 import { cdnBlobUrl, isPublicBlob } from '../shared/cdn.ts';
 import { DECK_COLLECTION, DECK_SHARE_COLLECTION, DECK_VERSION_COLLECTION, deckPreviewImagePath } from '../shared/deckShare.ts';
 import { GROUP_REF_COLLECTION } from '../shared/groups.ts';
+import { type LiveKey, liveKeysFrom, newKey } from '../shared/live.ts';
 import { storedSheetRecord } from '../shared/packedSheet.ts';
 import { previewImagePath, SHARE_COLLECTION } from '../shared/share.ts';
 import { SHEET_SHARE_COLLECTION, sheetPreviewImagePath } from '../shared/sheetShare.ts';
@@ -406,8 +407,20 @@ export class DocsStore {
 
   // --- Settings ---
   getSettings() { return this.get(SETTINGS_COLLECTION, 'self'); }
-  putSettings(record: Record<string, unknown>) {
-    return this.put({ ...record, $type: SETTINGS_COLLECTION }, 'self');
+  // The keys for live editing between your own devices stay, whoever saves this.
+  async putSettings(record: Record<string, unknown>) {
+    const { liveKeys } = await this.getSettings() ?? {};
+    await this.put({ ...(liveKeys ? { liveKeys } : {}), ...record, $type: SETTINGS_COLLECTION }, 'self');
+  }
+  // Those keys, which only your own devices can read. The first two to need one
+  // may each make it, so it's read back once they have.
+  async ownLiveKeys(): Promise<LiveKey[]> {
+    const read = async () => { const record = await this.getSettings(); return { record, keys: liveKeysFrom({ keys: record?.liveKeys }) }; };
+    const { record, keys } = await read();
+    if (keys.length) return keys;
+    await this.put({ ...record, liveKeys: [newKey()], updatedAt: new Date().toISOString(), $type: SETTINGS_COLLECTION }, 'self');
+    await new Promise((resolve) => { setTimeout(resolve, 400); });
+    return (await read()).keys;
   }
 
   // --- Versions ---
@@ -490,10 +503,13 @@ export class DocsStore {
     throw new Error([payload?.error, payload?.message].filter(Boolean).join(': ') || `Upload failed (${response.status}).`);
   }
 
+  // While a file is open on two devices: one can show what the other just
+  // uploaded once it's in the saved copy, so it's asked for again until then.
+  awaitBlobs = false;
   blobUrl(cid: string): Promise<string | undefined> {
     let pending = this.blobUrls.get(cid);
     if (!pending) {
-      pending = (async () => {
+      const load = async () => {
         try {
           const space = await this.space();
           const response = await space.getBlob({ cid } as Parameters<typeof space.getBlob>[0]);
@@ -503,6 +519,14 @@ export class DocsStore {
         } catch {
           return undefined;
         }
+      };
+      pending = (async () => {
+        let url = await load();
+        for (let i = 0; !url && this.awaitBlobs && i < 30; i += 1) {
+          await new Promise((resolve) => { setTimeout(resolve, 1500); });
+          url = await load();
+        }
+        return url;
       })();
       this.blobUrls.set(cid, pending);
     }

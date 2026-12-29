@@ -12,14 +12,16 @@ import { maySharePeople, shareDocument } from '../groups/shareDocument.ts';
 import { ChangedError, type GroupStore } from '../groups/store.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
 import { endedNotice } from '../live/notice.ts';
+import { joinWhenOpened, leaveWhenAlone, ownEnded, type OwnFile, showDevices } from '../live/own.ts';
+import { offerAside, setAside as putAside } from '../elsewhere.ts';
 import { showPeople } from '../live/presence.ts';
 import {
   createFolder, createTag, docFolder, docTags, folderAncestors, folderFrom, nextTagColor, showFolderPicker, showTagPicker, tagChip, tagFrom,
   type Folder, type Tag,
 } from '../organize.ts';
 import { formPath, FORMS_PATH, respondPath, takeNewDocumentFolder } from '../routes.ts';
-import { errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
-import { type Group, blobsIn } from '../../shared/groups.ts';
+import { createTid, errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
+import { type Group, blobsIn, writtenAt } from '../../shared/groups.ts';
 import { deleteTemplate, leaveDeleted, saveAsTemplate, templateBackupKey } from '../templates/actions.ts';
 import { createFillBar, forgetFill, shouldFill } from '../templates/fill.ts';
 import { findBlanks, nextBlank } from '../../shared/blanks.ts';
@@ -88,6 +90,8 @@ export type FormEditorOptions = {
   // The record is a template (cc.coffeencode.drive.formTemplate).
   template?: boolean;
   group?: FormGroup;
+  // One of your own, which may be open on another of your devices (live/own.ts).
+  own?: OwnFile<FormShape>;
 };
 
 const SAVE_DELAY_MS = 800;
@@ -96,7 +100,7 @@ const SHARED_SAVE_DELAY_MS = 3000;
 const LIVE_CHECK_MS = 60_000;
 type Tab = 'questions' | 'responses' | 'settings';
 
-export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, template: isTemplate = false, group }: FormEditorOptions) {
+export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, template: isTemplate = false, group, own }: FormEditorOptions) {
   const templatesOn = !isTemplate && !group && featureOn('templates');
   document.title = `AT Forms — ${APP_NAME}`;
   root.innerHTML = `
@@ -250,7 +254,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const shared = group?.document;
   const personal = form?.personal ?? store;
   // Set when others can edit it at the same time (live/session.ts).
-  const together = group?.live;
+  const together = group?.live ?? own?.live;
   const live = together?.session;
   const side = live?.makeDoc();
 
@@ -291,7 +295,12 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     ...(brandKit ? { brandKit } : {}), ...(published ? { published } : {}), owner: form!.maker,
   });
   const contents = () => ({ description: state.description, items: storedItems(state.items), settings: settingsFrom(state.settings) });
-  const record = (now: string) => {
+  // As everyone in it has it: `contents` is what's being typed here, or that.
+  const ownRecord = (now: string, { title, description, items, settings, brandKit, published }: LiveContents): Record<string, unknown> => {
+    const { brandKit: _kit, published: _published, ...rest } = record(now);
+    return { ...rest, title, description, items: storedItems(items), settings: settingsFrom(settings), ...(brandKit ? { brandKit } : {}), ...(published ? { published } : {}) };
+  };
+  const record = (now: string): Record<string, unknown> => {
     if (state.template) return editedTemplateRecord('form', state.template, { title: state.title, body: contents() }, store.did, now);
     if (group) return sharedRecord(now, contentsNow());
     const r: Record<string, unknown> = {
@@ -340,12 +349,14 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       if (error instanceof FormMoved) goTo(error.path);
       throw error;
     }
-    if (!remote || (remote.updatedAt !== base.updatedAt && !written.has(String(remote.updatedAt)))) {
+    if (!remote || (remote.updatedAt !== base.updatedAt && !written.has(String(remote.updatedAt)) && !live?.times.has(writtenAt(remote)))) {
+      // Opened again on both, as it is now.
+      if (live) throw Object.assign(new ChangedError(CHANGED_ELSEWHERE), { gone: !remote });
       conflict = true;
       showConflict(!remote);
       throw new Error(remote ? CHANGED_ELSEWHERE : 'This form was deleted somewhere else.');
     }
-    if (isTemplate) return;
+    if (isTemplate || justSet) return;
     for (const key of OUTSIDE) {
       const theirs = outsideValue(key, remote);
       const known = outsideValue(key, base);
@@ -355,8 +366,24 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     }
   };
   const backupKey = isTemplate ? templateBackupKey(store.did, rkey) : `docs:form-backup:${store.did}:${rkey}`;
+  const keepAside = (value: Record<string, unknown>) => putAside(backupKey, value);
+  // What your other devices aren't sent with the form itself.
+  let outside = '';
+  // They were just set, here or there, so what's stored doesn't count.
+  let justSet = false;
+  const outsideNow = () => ({ sheet: state.sheet ?? null, folder: state.folder ?? null, tags: state.tags, hiddenResponses: state.hiddenResponses });
+  const tellOutside = () => {
+    if (!live || !own) return;
+    const next = JSON.stringify(outsideNow());
+    if (next === outside) return;
+    outside = next;
+    justSet = true;
+    void live.tell(outsideNow());
+    if (live.leading) saveQuietly();
+  };
   const markDirty = () => {
     if (!loaded || shut()) return;
+    tellOutside();
     version += 1;
     showFill();
     setStatus(live && !live.connected ? OFFLINE : 'Unsaved changes');
@@ -373,10 +400,10 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     if (state.deleted || state.moving) return;
     // What the others have too isn't lost with this browser.
     if (live && !live.unsent && !busy.size) { dropBackup(); return; }
-    if (group) {
+    if (group || live) {
       try {
         localStorage.setItem(backupKey, JSON.stringify({
-          savedAt: Date.now(), record: record(new Date().toISOString()), from: group.base(),
+          savedAt: Date.now(), record: record(new Date().toISOString()), from: group ? group.base() : basedOn,
           ...(live ? { tried: live.stamps(), epoch: live.info?.epoch, seq: live.seq } : {}),
         }));
       } catch { /* full */ }
@@ -415,10 +442,19 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     try {
       if (live) { setStatus('Saving…'); await live.settle(); live.mark(); } else if (version === savedVersion) return;
       const now = new Date().toISOString();
-      const next = sharedRecord(now, side ? side.contents : contentsNow());
+      if (own) await checkElsewhere();
+      const next = own ? ownRecord(now, side!.contents) : sharedRecord(now, side ? side.contents : contentsNow());
       if (tooLarge(next)) { live?.saveFailed(); return; }
       setStatus('Saving…');
+      if (own) await live!.beforeSave(writtenAt(next));
       await store.putForm(rkey, next);
+      if (own) {
+        justSet = false;
+        base = next;
+        basedOn = now;
+        await live!.afterSave(writtenAt(next));
+        if (next.published) await store.formSpaces().putQuestions(rkey, questionsRecord({ ...state, ...side!.contents }, now));
+      }
       state.exists = true;
       state.createdAt ||= now;
       savedVersion = Math.max(savedVersion, target);
@@ -430,7 +466,11 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       live?.saveFailed();
       if (error instanceof ChangedError) {
         // Opened again, it goes on from the newer copy, and offers what this one had.
-        if (live) live.stop();
+        if (live && own) {
+          const gone = 'gone' in error && error.gone === true;
+          if (live.unsaved && !gone) { dropBackup(); keepAside(record(new Date().toISOString())); }
+          live.outside(gone);
+        } else if (live) live.stop();
         else { conflict = true; showConflict(false); }
       }
       if (live) setStatus(`Not saved: ${errorMessage(error)}`); else failed(error);
@@ -449,7 +489,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     if (!live) window.clearTimeout(timer);
     window.clearTimeout(retry);
     saving = saving.catch(() => {}).then(async () => {
-      if (group) return saveShared(asked);
+      if (group || live) return saveShared(asked);
       if (state.deleted || state.moving || version === savedVersion) return;
       if (conflict) throw new Error(CHANGED_ELSEWHERE);
       try {
@@ -499,7 +539,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     });
     return saving;
   };
-  group?.saveWith(async () => {
+  (group ? group.saveWith : own?.live?.hold)?.(async () => {
     if (state.deleted || live?.ended) return;
     // Someone else saves, or takes over saving, so the others having it is enough.
     if (live && !(live.leading && live.unsaved)) { await live.settle(); return; }
@@ -550,7 +590,10 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const saveCopy = async (value: Record<string, unknown>) => {
     const now = new Date().toISOString();
     const title = typeof value.title === 'string' && value.title.trim() ? value.title : 'Untitled form';
-    const key = await group!.saveMine(copyOfForm(value, now, `Copy of ${title}`));
+    const copy = copyOfForm(value, now, `Copy of ${title}`);
+    if (group) return formPath(await group.saveMine(copy));
+    const key = createTid();
+    await store.putForm(key, copy);
     return formPath(key);
   };
   const openCopy = async (value: Record<string, unknown>) => {
@@ -1592,6 +1635,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       state.moving = true;
       await saving.catch(() => {});
       const path = await shareDocument(store, rkey, { did, role }, say, 'form');
+      live?.deleted();
       leaving = true;
       dropBackup();
       window.location.assign(path);
@@ -1862,7 +1906,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         await save();
         await store.formSpaces().publish(rkey, questionsRecord(state, new Date().toISOString()));
         state.published = true;
-        version += 1;
+        if (live) markDirty(); else version += 1;
       }
       await save();
       if (form) shareChanged();
@@ -2003,7 +2047,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     faces.dataset.livePeople = '';
     faces.setAttribute('role', 'group');
     faces.hidden = true;
-    $('.doc-bar__actions').prepend(faces, cursorsButton({ store: personal, mine: true, viewers: group!.viewers }));
+    $('.doc-bar__actions').prepend(faces, cursorsButton({ store: personal, mine: true, viewers: group?.viewers }));
     pointers = mountPointers({
       main: $('.form-main'), tab: () => shownTab, moved: () => session.moved(),
       label: (id) => { const item = state.items.find((entry) => entry.id === id); return item ? itemName(item) : ''; },
@@ -2026,8 +2070,16 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         if (!mine && !session.unsaved) savedNow();
       },
       people: () => {
-        void showPeople(faces, session.people, store.did, jumpTo);
+        if (own) showDevices(faces, session.people.length - 1); else void showPeople(faces, session.people, store.did, jumpTo);
         pointers!.keep(session.people.map(({ id }) => id));
+      },
+      note: ({ sheet, folder, tags: chosen, hiddenResponses }) => {
+        Object.assign(state, { sheet: sheet ?? undefined, folder: docFolder({ folder }), tags: docTags({ tags: chosen }), hiddenResponses: listOr(hiddenResponses) });
+        outside = JSON.stringify(outsideNow());
+        justSet = true;
+        renderOrganize();
+        results?.refreshHeader();
+        if (session.leading) saveQuietly();
       },
       cursor: (cursor) => { if (session.people.some(({ id }) => id === cursor.id)) pointers!.show(cursor); },
       connection: (up) => {
@@ -2048,6 +2100,14 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         const lost = unsent || (session.unsaved && (why === 'cap' || why === 'withdrawn' || why === 'broken'));
         const last = record(new Date().toISOString());
         keepBackup();
+        if (own) {
+          void ownEnded({
+            why, lost, unsaved: session.unsaved, page, noun: 'form', back: FORMS_PATH, copy: () => openCopy(last),
+            stillThere: async () => Boolean(await store.getOwnForm(rkey)),
+            aside: () => { dropBackup(); keepAside(last); }, leaving: () => { leaving = true; },
+          });
+          return;
+        }
         // Opened again, changes kept in this browser go back in if they still fit.
         if (why === 'changed') { leaving = true; window.location.reload(); return; }
         faces.hidden = true;
@@ -2099,9 +2159,11 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     for (const folder of folderRecords.map(folderFrom)) folders.set(folder.rkey, folder);
     for (const tag of tagRecords.map(tagFrom)) tags.set(tag.rkey, tag);
     let backup = loadBackup();
-    if (group) {
+    if (own?.live && remote) { hydrate(remote); base = remote; basedOn = String(remote.updatedAt); }
+    if (group || live) {
       state.exists = Boolean(remote);
-      if (remote) hydrate(remote); else state.items = [newItem('choice')];
+      if (own?.live) outside = JSON.stringify(outsideNow());
+      else if (remote) hydrate(remote); else state.items = [newItem('choice')];
       // What's in this browser is looked at once the form is on screen.
       if (side) { const { items, settings, ...rest } = side.contents; Object.assign(state, { items, settings, title: rest.title, description: rest.description, brandKit: rest.brandKit, published: rest.published === true }); }
       else if (backup) {
@@ -2167,6 +2229,13 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   setStatus(state.exists ? savedText() : 'New form');
   if (form) startShared(form);
   if (live) goLive();
+  if (!group && !isTemplate) void offerAside({ key: backupKey, saveCopy, setStatus, leaving: () => { leaving = true; } });
+  const going = {
+    ready: () => !state.deleted && !state.moving && !conflict && !busy.size,
+    leaving: () => { if (unsaved()) keepBackup(); leaving = true; },
+  };
+  if (own?.watch) joinWhenOpened(own.watch, { ...going, save: async () => { if (unsaved()) await saveAll(); } });
+  if (own?.live) leaveWhenAlone(own.live.session, going);
   if (!state.exists) { version += 1; saveQuietly(); headingInput.focus(); }
   else if (clash) { conflict = true; version += 1; showConflict(false); setStatus(`Not saved: ${CHANGED_ELSEWHERE}`); }
   else if (restored) { version += 1; setStatus('Saving the changes from last time…'); saveQuietly(); }

@@ -287,8 +287,8 @@ body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(
   body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(.landing--decks) .landing__kicker--decks { --kicker-accent: #f7a1c8; }
 }
 
-/* Pricing: three plans side by side, one above the other on a narrow screen. */
-.pricing { align-items: stretch; display: grid; gap: 20px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 auto; max-width: 1120px; padding: 32px 24px 0; }
+/* Pricing: two plans side by side, one above the other on a narrow screen. */
+.pricing { align-items: stretch; display: grid; gap: 20px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0 auto; max-width: 1120px; padding: 32px 24px 0; }
 .pricing__plan { border: 1px solid var(--line); border-radius: var(--radius-2xl); display: flex; flex-direction: column; padding: 28px 24px; }
 .pricing__plan h2 { font: 600 22px/1.25 var(--heading-font); margin: 0; }
 .pricing__who { color: var(--muted); margin: 8px 0 0; min-height: 3em; }
@@ -298,7 +298,6 @@ body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(
 .pricing__plan ul { border-top: 1px solid var(--line); display: grid; gap: 12px; list-style: none; margin: 24px 0 0; padding: 20px 0 0; }
 .pricing__plan li { align-items: baseline; display: flex; gap: 10px; }
 .pricing__plan li > i { color: var(--muted); flex: none; font-size: 13px; width: 14px; }
-.pricing__same { font-weight: 700; margin: 0 auto; max-width: 640px; padding: 32px 24px 0; text-align: center; text-wrap: balance; }
 .pricing__note { color: var(--muted); font-size: 14px; margin: 0 auto; max-width: 1120px; padding: 12px 24px 96px; text-align: center; }
 @media (max-width: 860px) { .pricing { grid-template-columns: minmax(0, 1fr); max-width: 480px; } .pricing__who { min-height: 0; } }
 

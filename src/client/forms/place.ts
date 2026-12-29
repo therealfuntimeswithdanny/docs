@@ -28,10 +28,11 @@ export function leftOf(form: Form, place: Place): Form {
   const kept = ['createdAt', 'updatedAt', 'title', 'published', 'hiddenResponses', 'sheet', 'reviewers', ...(place.shared ? [] : ['folder', 'tags'])];
   return { ...Object.fromEntries(kept.flatMap((field) => (form[field] === undefined ? [] : [[field, form[field]]]))), items: [], settings: logSettings(form.settings), group: place };
 }
-// Whether the server has copies of its answers, which have to go with it.
+// Whether the server has copies of its answers, or answers sent without signing
+// in, which have to go with it.
 export const logSettings = (settings: unknown) => {
-  const { hideScores, hadLog } = (settings ?? {}) as Record<string, unknown>;
-  return { ...(hideScores === true ? { hideScores } : {}), ...(hadLog === true ? { hadLog } : {}) };
+  const { hideScores, hadLog, requireSignIn, hadAnonymous } = (settings ?? {}) as Record<string, unknown>;
+  return { ...(hideScores === true ? { hideScores } : {}), ...(hadLog === true ? { hadLog } : {}), ...(requireSignIn === false || hadAnonymous === true ? { hadAnonymous: true } : {}) };
 };
 
 // Thrown instead of reading what's left as if it were the form, or writing over it.

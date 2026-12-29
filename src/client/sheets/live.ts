@@ -1,6 +1,7 @@
 import { bound, type Sealer } from '../../shared/live.ts';
+import { packedWorkbook } from '../../shared/packedSheet.ts';
 import { type Kind, type Side, Turns } from '../live/turns.ts';
-import { applyOps, carryNear, changesBetween, cloneSheet, inverse, type Op, opsFrom, over, type Place, type Sheet, sheetFrom, type StylePatch, sumOf, written } from './changes.ts';
+import { applyOps, type CellPatch, carryNear, changesBetween, cloneSheet, inverse, type Op, opsFrom, over, type Place, type Sheet, sheetFrom, type StylePatch, sumOf, written } from './changes.ts';
 
 // One person's side of a spreadsheet edited together (see live/turns.ts): what
 // everyone agrees on so far, and on top of it what was changed here since. What
@@ -34,6 +35,28 @@ const MAX_OPS = 200;
 const MAX_BYTES = 1_000_000;
 const KEEP_OPS = 100;
 const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+
+// A change that's too much for one batch, such as a file that was imported, as
+// several that come to the same: a new tab first, and then its cells.
+function inParts(op: Op): Op[] {
+  const cells = op.t === 'set' ? op.cells : op.t === 'add' ? op.tab.cells : undefined;
+  if (!cells || bytesOf(cells) <= MAX_BYTES / 2) return [op];
+  const parts: Op[] = op.t === 'add' ? [{ ...op, tab: { ...op.tab, cells: {} } }] : [];
+  const tab = op.t === 'add' ? op.tab.id : (op as Op & { t: 'set' }).tab;
+  let part: Record<string, CellPatch> = {};
+  let size = 0;
+  for (const [key, cell] of Object.entries(cells)) {
+    const more = bytesOf(cell) + key.length + 4;
+    if (size && size + more > MAX_BYTES / 2) { parts.push({ t: 'set', tab, cells: part }); part = {}; size = 0; }
+    part[key] = cell;
+    size += more;
+  }
+  if (size) parts.push({ t: 'set', tab, cells: part });
+  return parts;
+}
+
+// What's kept of it on the server, or sent whole.
+const stored = ({ title, tabs }: Sheet) => ({ title, ...packedWorkbook({ tabs }) });
 
 // `same`: nothing changed. `denied`: it's protected. `large`: too much at once.
 export type Edited = Op[] | 'same' | 'denied' | 'large';
@@ -79,7 +102,10 @@ export class LiveSheet extends Turns<Batch> implements Side<Selected> {
   }
 
   get unsent() { return this.pending.length > 0; }
-  content() { return this.base as unknown; }
+  content() { return stored(this.base) as unknown; }
+  // Worked out once for each change: it reads every cell.
+  private sum: string | undefined;
+  private baseSum() { return (this.sum ??= sumOf(this.base)); }
   private get mine() { return this.me === this.owner; }
 
   // --- Changing it here ---
@@ -102,10 +128,10 @@ export class LiveSheet extends Turns<Batch> implements Side<Selected> {
 
   private make(ops: Op[]): Edited {
     const next = cloneSheet(this.sheet);
-    const { ops: made, denied } = applyOps(next, ops, this.mine);
+    const { ops: made, denied } = applyOps(next, ops.flatMap(inParts), this.mine);
     if (denied) return 'denied';
     if (!made.length) return 'same';
-    if (bytesOf(made) > MAX_BYTES) return 'large';
+    if (made.some((op) => bytesOf(op) > MAX_BYTES)) return 'large';
     this.sheet = next;
     this.pending.push(...made.map((op) => ({ op })));
     return made;
@@ -163,8 +189,9 @@ export class LiveSheet extends Turns<Batch> implements Side<Selected> {
 
   // --- Others' changes ---
   protected take({ ops, at, page, sum }: Batch, mine: boolean, by: string) {
-    if (sum !== sumOf(this.base)) throw new Error('This page doesn\'t have the same spreadsheet as the others.');
+    if (sum !== this.baseSum()) throw new Error('This page doesn\'t have the same spreadsheet as the others.');
     const theirs = applyOps(this.base, opsFrom(ops), by === this.owner).ops;
+    this.sum = undefined;
     this.log.push({ seq: this.seq, ops: theirs });
     if (this.log.length > KEEP_OPS) this.log.shift();
     // Back in its place, with nothing in between: what's on screen is the same.
@@ -226,7 +253,7 @@ export class LiveSheet extends Turns<Batch> implements Side<Selected> {
       ops.push(op);
     }
     const at = ops.length === this.pending.length ? this.host.selected() : undefined;
-    return { client: this.client, page: this.host.page, ops, ...(at ? { at } : {}), sum: sumOf(this.base) };
+    return { client: this.client, page: this.host.page, ops, ...(at ? { at } : {}), sum: this.baseSum() };
   }
 
   // --- Where people are ---
@@ -245,7 +272,7 @@ export function carrySelected(ops: Op[], { tab, a, h }: Selected): Selected | un
 export type SheetShape = { content: Sheet; view: SheetView; at: Selected; side: LiveSheet };
 export const spreadsheets: Kind<SheetShape> = {
   open: (sealer, snapshot, entries, owner) => LiveSheet.open(sealer, snapshot, entries, owner),
-  json: (sheet) => sheet,
+  json: stored,
   side: ({ sealer, me, owner, joined, page, view, send, cursor }) => new LiveSheet(sealer, me, owner, {
     show: (ops, by) => view().show(ops, by), selected: () => view().selected(), dropped: () => view().dropped(), page, send, cursor,
   }, joined.doc, joined.seq),

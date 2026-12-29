@@ -1,6 +1,7 @@
 // The spreadsheet editor's static markup. It reuses the document editor's
 // bar, toolbar, side panel and dialogs, so the two look and work alike.
 import { shareDialogFor } from '../editor/share.ts';
+import { chartPanelMarkup } from './chartPanel.ts';
 import { FONT_SIZES } from './model.ts';
 import { SHEETS_PATH } from '../routes.ts';
 
@@ -75,6 +76,7 @@ export const sheetMarkup = `
       ${button('freezeRow', 'fa-solid fa-snowflake', 'Freeze rows up to the selected row (again to unfreeze)', ' aria-pressed="false"')}
       ${button('sortAsc', 'fa-solid fa-arrow-down-a-z', 'Sort by this column, A to Z')}
       ${button('sortDesc', 'fa-solid fa-arrow-down-z-a', 'Sort by this column, Z to A')}
+      ${button('insertChart', 'fa-solid fa-chart-column', 'Insert a chart')}
       ${button('functions', 'fa-solid fa-square-root-variable', 'Insert a function')}
       ${button('clearFormat', 'fa-solid fa-text-slash', 'Clear formatting', ' data-shortcut="Mod+\\\\"')}
       <span class="doc-toolbar__spacer" aria-hidden="true"></span>
@@ -116,10 +118,10 @@ export const sheetMarkup = `
     <aside class="doc-side doc-versions" data-doc-versions hidden aria-labelledby="doc-versions-title">
       <div class="doc-side__header"><h2 id="doc-versions-title">Version history</h2><button type="button" class="doc-bar__icon" data-version-close title="Close" aria-label="Close version history"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
       <button type="button" class="button doc-versions__save" data-action="saveVersion"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save a named version</button>
-      <p class="doc-side__hint">A version is saved about every minute while you work. Versions are private, like the spreadsheet.</p>
+      <p class="doc-side__hint">A version is saved about every minute while you work, or every 10 minutes in a large spreadsheet. Versions are private, like the spreadsheet.</p>
       <p class="doc-side__hint" data-version-status role="status" aria-live="polite"></p>
       <div class="doc-versions__list" data-version-list></div>
-    </aside>
+    </aside>${chartPanelMarkup}
   </div>
   <footer class="sheet-tabs" data-sheet-footer hidden>
     <button type="button" class="sheet-tabs__add" data-action="addTab" title="Add a sheet" aria-label="Add a sheet"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>

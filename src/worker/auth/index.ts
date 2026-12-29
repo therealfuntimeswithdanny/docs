@@ -5,7 +5,7 @@ import { link } from './link.ts';
 import { configured } from './providers.ts';
 import { signup } from './signup.ts';
 import { social } from './social.ts';
-import { type App, HANDOFF_COOKIE, sameOrigin, takeJsonCookie } from './util.ts';
+import { type App, HANDOFF_COOKIE, onPreview, sameOrigin, takeJsonCookie } from './util.ts';
 
 export const auth = new Hono<App>();
 
@@ -22,8 +22,8 @@ for (const path of ['/api/*', '/auth/*']) {
 // Which of the buttons the sign-in page should show.
 auth.get('/api/auth/options', (c) => c.json({
   create: Boolean(c.env.AUTH_KV),
-  google: configured(c.env, 'google'),
-  github: configured(c.env, 'github'),
+  google: !onPreview(c) && configured(c.env, 'google'),
+  github: !onPreview(c) && configured(c.env, 'github'),
 }));
 
 // The account to sign in to, once: after Google, GitHub or sign-up.

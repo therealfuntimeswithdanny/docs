@@ -4,15 +4,16 @@ import {
   type OAuthClientMetadataInput,
   type OAuthSession,
 } from '@atproto/oauth-client-browser';
-import { clientMetadata as clientMetadataFor } from '../shared/metadata.ts';
+import { clientMetadata as clientMetadataFor, signInOrigin } from '../shared/metadata.ts';
 import { cdnAvatar } from '../shared/cdn.ts';
 import { rememberSignIn } from './access.ts';
 import { finishSignIn, type SignInResult } from './finishSignIn.ts';
 import { APP_NAME, APP_ORIGIN, APP_SCOPE, DRIVE_SPACE_SCOPE, OAUTH_SCOPE } from './config.ts';
 
 // Sign-in with any AT Protocol account (Bluesky or any PDS) over OAuth. In
-// production the client is the metadata document served by the Worker; on
-// 127.0.0.1 it is a loopback client, so local development needs no setup.
+// production, and on a preview deployment, the client is the metadata document
+// served by the Worker there; on 127.0.0.1 it is a loopback client, so local
+// development needs no setup.
 
 const HANDLE_RESOLVER = 'https://public.api.bsky.app';
 const LAST_ACCOUNT_KEY = 'docs:last-account';
@@ -28,7 +29,7 @@ function clientMetadata(): OAuthClientMetadataInput {
     const clientId = `http://localhost?${new URLSearchParams({ redirect_uri: redirect, scope: OAUTH_SCOPE })}`;
     return atprotoLoopbackClientMetadata(clientId) as OAuthClientMetadataInput;
   }
-  return clientMetadataFor({ name: APP_NAME, origin: APP_ORIGIN, scope: APP_SCOPE }) as OAuthClientMetadataInput;
+  return clientMetadataFor({ name: APP_NAME, origin: signInOrigin(APP_ORIGIN, window.location), scope: APP_SCOPE }) as OAuthClientMetadataInput;
 }
 
 let client: BrowserOAuthClient | undefined;

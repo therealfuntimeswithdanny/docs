@@ -87,7 +87,7 @@ await step('more than can be saved', async () => {
   await pick(bob, 'F1');
   await bob.evaluate(() => {
     const data = new DataTransfer();
-    data.setData('text/plain', Array.from({ length: 900 }, (_, i) => `row ${i} ${'x'.repeat(180)}`).join('\n'));
+    data.setData('text/plain', Array.from({ length: 16_000 }, (_, i) => `row ${i} ${'x'.repeat(180)}`).join('\n'));
     document.querySelector('[data-sheet-grid]').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
   });
   await says(bob, /too large to save/);

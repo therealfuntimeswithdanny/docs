@@ -10,7 +10,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** One response to a form, in the respondent's own repo inside the form's cc.coffeencode.drive.formResponseSpace. Its rkey is 'self' when the form takes one response per account, otherwise a TID. */
+/** One response to a form, in the respondent's own repo inside the form's cc.coffeencode.drive.formResponseSpace. Its rkey is 'self' when the form takes one response per account, otherwise a TID. When its author wasn't signed in, it's in the repo of the account AT Forms saves those on, with a random rkey. */
 type Main = { $type: "cc.coffeencode.drive.formResponse";"createdAt":l.DatetimeString;"updatedAt":l.DatetimeString;"answers":(Answer)[];
 
   /**
@@ -25,7 +25,7 @@ type Main = { $type: "cc.coffeencode.drive.formResponse";"createdAt":l.DatetimeS
 
 export type { Main };
 
-/** One response to a form, in the respondent's own repo inside the form's cc.coffeencode.drive.formResponseSpace. Its rkey is 'self' when the form takes one response per account, otherwise a TID. */
+/** One response to a form, in the respondent's own repo inside the form's cc.coffeencode.drive.formResponseSpace. Its rkey is 'self' when the form takes one response per account, otherwise a TID. When its author wasn't signed in, it's in the repo of the account AT Forms saves those on, with a random rkey. */
 const main = /*#__PURE__*/ l.record<"any", Main>("any", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"answers":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<Answer>((() => answer) as any), {"maxLength":500}),"outcome":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"linkValues":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<LinkValue>((() => linkValue) as any), {"maxLength":20}))}));
 
 export { main };

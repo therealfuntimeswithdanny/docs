@@ -6,10 +6,11 @@ import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { type Dictionary, dictionaryFrom, type LoadedDictionary, type RepoCall, RepoDictionary } from './dictionary.ts';
 import * as docsSpace from './lexicons/cc/coffeencode/docs/space.ts';
 import { FormSpaces } from './forms/spaces.ts';
-import { eraseLog } from './forms/formLogClient.ts';
+import { eraseAnonymous, eraseLog } from './forms/formLogClient.ts';
 import { FormMoved, isPrivateField, placeOf } from './forms/place.ts';
 import { cdnBlobUrl, isPublicBlob } from '../shared/cdn.ts';
 import { GROUP_REF_COLLECTION } from '../shared/groups.ts';
+import { storedSheetRecord } from '../shared/packedSheet.ts';
 import { previewImagePath, SHARE_COLLECTION } from '../shared/share.ts';
 import { SHEET_SHARE_COLLECTION, sheetPreviewImagePath } from '../shared/sheetShare.ts';
 import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, type TemplateKind, templatePreviewImagePath, type TemplateShareKind } from '../shared/templates.ts';
@@ -40,6 +41,8 @@ export const SPACE_TYPE = docsSpace.$spaceType;
 // The reference PDS rejects JSON request bodies over 150 KB; leave headroom
 // for the request envelope.
 export const RECORD_BYTE_BUDGET = 140 * 1024;
+// How many are read at a time of what can be up to 1 MB each.
+const SHEET_PAGE = 50, SHEET_VERSION_PAGE = 25;
 
 export type StoredRecord = { rkey: string; value: Record<string, unknown> };
 export type ListPage = { records: StoredRecord[]; cursor?: string };
@@ -52,12 +55,17 @@ const errorText = (error: unknown) => {
   return [e.error, e.message].filter((part) => typeof part === 'string' && part).join(': ') || String(error);
 };
 
+// The account's host takes less than AT Drive counts on.
+const isTooLarge = (text: string) => /PayloadTooLarge|entity too large|Record too large|\b413\b/i.test(text);
+const TOO_LARGE = 'It\u2019s too large for your account\u2019s host to save. Remove some of it, or split it in two.';
+
 const isNotFound = (error: unknown) => /RecordNotFound|not found|404/i.test(errorText(error));
 
 export class PermissionError extends Error {}
 
 const wrap = (error: unknown): Error => {
   const text = errorText(error);
+  if (isTooLarge(text)) return new Error(TOO_LARGE);
   if (/AuthMissing|Forbidden|InsufficientScope|scope|401|403/i.test(text)) {
     return new PermissionError('AT Drive: Docs doesn\'t have permission to use your private space yet. Sign out, then sign in again and approve the permissions.');
   }
@@ -76,6 +84,7 @@ export const repoCaller = (session: OAuthSession): RepoCall => async (method, ns
   if (response.ok) return payload || {};
   const text = [payload?.error, payload?.message].filter((part) => typeof part === 'string').join(': ') || `${response.status}`;
   if (isNotFound(text) || payload?.error === 'RecordNotFound') return undefined;
+  if (response.status === 413 || isTooLarge(text)) throw new Error(TOO_LARGE);
   if (response.status === 401 || response.status === 403 || /scope|Forbidden|AuthMissing/i.test(text)) {
     throw new PermissionError('AT Drive: Docs doesn\'t have permission to share yet. Sign out, then sign in again and approve the new permission.');
   }
@@ -139,12 +148,12 @@ export class DocsStore {
     } catch (error) { throw wrap(error); }
   }
 
-  protected async listAll(collection: string): Promise<StoredRecord[]> {
+  protected async listAll(collection: string, limit?: number): Promise<StoredRecord[]> {
     const all: StoredRecord[] = [];
     const seen = new Set<string>();
     let cursor: string | undefined;
     do {
-      const page = await this.list(collection, cursor);
+      const page = await this.list(collection, cursor, limit);
       all.push(...page.records);
       if (!page.cursor || seen.has(page.cursor) || !page.records.length) break;
       seen.add(page.cursor);
@@ -227,7 +236,7 @@ export class DocsStore {
   listTemplates(kind: TemplateKind) { return this.listAll(TEMPLATE_KINDS[kind].collection); }
   getTemplate(kind: TemplateKind, rkey: string) { return this.get(TEMPLATE_KINDS[kind].collection, rkey); }
   putTemplate(kind: TemplateKind, rkey: string, record: Record<string, unknown>) {
-    return this.put({ ...record, $type: TEMPLATE_KINDS[kind].collection }, rkey);
+    return this.put({ ...(kind === 'sheet' ? storedSheetRecord(record) : record), $type: TEMPLATE_KINDS[kind].collection }, rkey);
   }
   async deleteTemplate(kind: TemplateKind, rkey: string) {
     // A document template can have versions copied from the document. They go
@@ -237,10 +246,12 @@ export class DocsStore {
   }
 
   // --- Spreadsheets ---
-  listSheets() { return this.listAll(SHEET_COLLECTION); }
+  // A large one is compressed as it's stored (shared/packedSheet.ts), and read
+  // with workbookFrom (sheets/model.ts).
+  listSheets() { return this.listAll(SHEET_COLLECTION, SHEET_PAGE); }
   getSheet(rkey: string) { return this.get(SHEET_COLLECTION, rkey); }
   putSheet(rkey: string, record: Record<string, unknown>) {
-    return this.put({ ...record, $type: SHEET_COLLECTION }, rkey);
+    return this.put({ ...storedSheetRecord(record), $type: SHEET_COLLECTION }, rkey);
   }
   async patchSheet(rkey: string, patch: Record<string, unknown>) {
     const latest = await this.getSheet(rkey);
@@ -257,15 +268,26 @@ export class DocsStore {
   async removeMovedSheet(rkey: string) {
     await this.remove(SHEET_COLLECTION, rkey);
     try {
-      for (const version of await this.listAllSheetVersions()) {
-        if (version.value.sheet === rkey) await this.remove(SHEET_VERSION_COLLECTION, version.rkey);
-      }
+      for (const version of await this.sheetVersionsOf(rkey)) await this.remove(SHEET_VERSION_COLLECTION, version.rkey);
     } catch { /* orphaned versions are harmless */ }
   }
-  listAllSheetVersions() { return this.listAll(SHEET_VERSION_COLLECTION); }
-  listSheetVersions(cursor?: string) { return this.list(SHEET_VERSION_COLLECTION, cursor); }
+  listSheetVersions(cursor?: string) { return this.list(SHEET_VERSION_COLLECTION, cursor, SHEET_VERSION_PAGE); }
+  // One spreadsheet's, from what are everyone's, which can be more together than
+  // fits in memory.
+  async sheetVersionsOf(sheet: string): Promise<StoredRecord[]> {
+    const own: StoredRecord[] = [];
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const page = await this.listSheetVersions(cursor);
+      own.push(...page.records.filter(({ value }) => value.sheet === sheet));
+      cursor = page.cursor && !seen.has(page.cursor) && page.records.length ? page.cursor : undefined;
+      if (cursor) seen.add(cursor);
+    } while (cursor);
+    return own;
+  }
   putSheetVersion(rkey: string, record: Record<string, unknown>) {
-    return this.put({ ...record, $type: SHEET_VERSION_COLLECTION }, rkey);
+    return this.put({ ...storedSheetRecord(record, 'content'), $type: SHEET_VERSION_COLLECTION }, rkey);
   }
 
   // --- Forms ---
@@ -303,14 +325,13 @@ export class DocsStore {
   // Its link and its answers, and not yet the form.
   async eraseForm(rkey: string, record: Record<string, unknown> | undefined) {
     if (record?.published) {
-      // Copies of its responses go too. Only a form that has hidden scores has
-      // to have that work before it's deleted.
-      try {
-        await eraseLog(this.session, rkey);
-      } catch (error) {
-        const settings = record.settings as { hideScores?: unknown; hadLog?: unknown } | undefined;
-        if (settings?.hideScores || settings?.hadLog) throw error;
-      }
+      // Copies of its responses go too, and those from people who weren't
+      // signed in. Only a form that has had them has to have that work before
+      // it's deleted.
+      const settings = record.settings as { hideScores?: unknown; hadLog?: unknown; requireSignIn?: unknown; hadAnonymous?: unknown } | undefined;
+      const [log, anonymous] = await Promise.allSettled([eraseLog(this.session, rkey), eraseAnonymous(this.session, rkey)]);
+      if (log.status === 'rejected' && (settings?.hideScores || settings?.hadLog)) throw log.reason;
+      if (anonymous.status === 'rejected' && (settings?.requireSignIn === false || settings?.hadAnonymous)) throw anonymous.reason;
     }
     // One shared with people can have a space for its answers before it's sent.
     if (record?.published || placeOf(record)) await this.formSpaces().deleteSpaces(rkey);
@@ -402,7 +423,7 @@ export class DocsStore {
   async putShare(rkey: string, record: Record<string, unknown>, kind: ShareKind = 'document') {
     await this.repoCall('POST', 'com.atproto.repo.putRecord', {
       repo: this.did, collection: shareCollection(kind), rkey, validate: false,
-      record: { ...record, $type: shareCollection(kind) },
+      record: { ...(kind === 'sheet' || kind === 'sheetTemplate' ? storedSheetRecord(record) : record), $type: shareCollection(kind) },
     });
   }
   async deleteShare(rkey: string, kind: ShareKind = 'document') {

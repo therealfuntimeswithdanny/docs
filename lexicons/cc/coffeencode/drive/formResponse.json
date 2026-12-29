@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "any",
-      "description": "One response to a form, in the respondent's own repo inside the form's cc.coffeencode.drive.formResponseSpace. Its rkey is 'self' when the form takes one response per account, otherwise a TID.",
+      "description": "One response to a form, in the respondent's own repo inside the form's cc.coffeencode.drive.formResponseSpace. Its rkey is 'self' when the form takes one response per account, otherwise a TID. When its author wasn't signed in, it's in the repo of the account AT Forms saves those on, with a random rkey.",
       "record": {
         "type": "object",
         "required": ["createdAt", "updatedAt", "answers"],

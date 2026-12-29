@@ -7,7 +7,8 @@ import { featureOn } from '../features.ts';
 import { errorMessage, type DocsStore } from '../store.ts';
 import { checkedResponses } from './formLogClient.ts';
 import { checkLabel } from './hidden.ts';
-import { createFormSheet, LinkedSheetMissing, loadProfiles, syncFormSheet, unmatchedNote, whoLabel, type Profile } from './linked.ts';
+import { anonymousStatus } from './guest.ts';
+import { ANONYMOUS_NAME, createFormSheet, LinkedSheetMissing, loadProfiles, syncFormSheet, unmatchedNote, whoLabel, type Profile } from './linked.ts';
 import {
   allFrom, answerText, hasClosed, isHidden, isOpen, isQuestion, summarize, type AnswerFile, type FormItem, type FormResponse, type FormSettings, type OptionCount,
 } from './model.ts';
@@ -85,6 +86,8 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
   let unchecked: string | undefined;
   let unsafe: boolean | undefined;
   let profiles = new Map<string, Profile>();
+  // Some may be from people who weren't signed in, and which can't be told now.
+  let unsure = false;
   let index = 0;
   let loading = false;
   let loaded = false;
@@ -203,6 +206,8 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
     try {
       ({ responses, failed, unchecked, unsafe } = await checkedResponses(spaces, rkey, ctx.record(), reviewing?.maker));
       profiles = await loadProfiles(responses.map((r) => r.did));
+      const settings = ctx.state().settings;
+      unsure = (settings.requireSignIn === false || Boolean(settings.hadAnonymous)) && !await anonymousStatus();
       loaded = true;
       status.textContent = '';
       ctx.onCount(visible().length);
@@ -233,6 +238,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
   // --- Rendering ---
   const who = (did: string) => {
     const p = profiles.get(did) || {};
+    if (p.anonymous) return { name: ANONYMOUS_NAME, handle: ANONYMOUS_NAME, avatar: undefined };
     return { name: p.displayName || (p.handle ? `@${p.handle}` : did), handle: p.handle ? `@${p.handle}` : did, avatar: p.avatar };
   };
 
@@ -402,8 +408,11 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
       refreshHeader();
     };
     if (reviewing) pager.querySelectorAll<HTMLElement>('.button--danger').forEach((button) => { button.hidden = true; });
+    // One account holds everyone's who didn't sign in.
+    const anonymous = profiles.get(response.did)?.anonymous;
+    if (anonymous || unsure) pager.querySelector<HTMLElement>('[data-hide-account]')!.hidden = true;
     pager.querySelector('[data-hide]')!.addEventListener('click', async () => {
-      if (!await confirmDialog('It won\'t show here or be added to a linked spreadsheet, until you restore it. It stays on the account of the person who answered, and only they can change it there.', { title: 'Remove this response?', confirmLabel: 'Remove', danger: true })) return;
+      if (!await confirmDialog(`It won't show here or be added to a linked spreadsheet, until you restore it. ${anonymous ? 'It was sent without signing in, so AT Forms keeps it until you delete the form.' : 'It stays on the account of the person who answered, and only they can change it there.'}`, { title: 'Remove this response?', confirmLabel: 'Remove', danger: true })) return;
       remove(response.key);
     });
     pager.querySelector('[data-hide-account]')!.addEventListener('click', async () => {

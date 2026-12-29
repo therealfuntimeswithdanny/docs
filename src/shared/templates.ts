@@ -1,6 +1,7 @@
 import { itemsFrom, settingsFrom, storedItems } from '../client/forms/model.ts';
 import { workbookFrom } from '../client/sheets/model.ts';
 import { resolvePds, shareDescription } from './share.ts';
+import { isPacked } from './packedSheet.ts';
 import { sheetShareDescription } from './sheetShare.ts';
 
 // Templates for documents, spreadsheets and forms. A person's own are records
@@ -238,8 +239,10 @@ export function templateShareDescription(kind: TemplateKind, { description, body
   return text.length > 200 ? `${text.slice(0, 199).trimEnd()}…` : text;
 }
 
-// Reads a public template straight from its author's PDS.
-export async function fetchSharedTemplate(kind: TemplateKind, did: string, rkey: string, fetcher: typeof fetch = fetch): Promise<SharedTemplate | undefined> {
+// Reads a public template straight from its author's PDS. Only for its
+// description, a large spreadsheet is left compressed: unpacking 3 MB is a lot
+// for the Worker.
+export async function fetchSharedTemplate(kind: TemplateKind, did: string, rkey: string, fetcher: typeof fetch = fetch, whole = true): Promise<SharedTemplate | undefined> {
   const pds = await resolvePds(did, fetcher);
   if (!pds) return undefined;
   const { shareCollection, field } = TEMPLATE_KINDS[kind];
@@ -247,7 +250,9 @@ export async function fetchSharedTemplate(kind: TemplateKind, did: string, rkey:
   const response = await fetcher(`${pds}/xrpc/com.atproto.repo.getRecord?${query}`);
   if (!response.ok) return undefined;
   const record = await response.json() as { cid?: string; value?: Rec };
-  if (!record.value || !isObject(record.value[field])) return undefined;
-  const { title, description, body, updatedAt } = templateFrom(kind, record.value);
-  return { did, rkey, pds, cid: record.cid, title, description, updatedAt: updatedAt || undefined, body };
+  const stored = record.value?.[field];
+  if (!record.value || !isObject(stored)) return undefined;
+  const packed = !whole && isPacked(stored) ? stored : undefined;
+  const { title, description, body, updatedAt } = templateFrom(kind, packed ? { ...record.value, [field]: {} } : record.value);
+  return { did, rkey, pds, cid: record.cid, title, description, updatedAt: updatedAt || undefined, body: packed ?? body };
 }

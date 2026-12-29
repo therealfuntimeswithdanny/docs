@@ -45,8 +45,7 @@ const visit = async (path, options = {}) => {
       const kept = await asset(url.href);
       return kept ? route.fulfill(kept) : route.abort();
     }
-    const picture = url.host.startsWith('imrs.') && new URL(url.searchParams.get('url')).pathname;
-    return picture ? route.fulfill({ contentType: 'image/png', body: await readFile(join(PUBLIC, picture)) }) : route.abort();
+    return route.abort();
   });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);

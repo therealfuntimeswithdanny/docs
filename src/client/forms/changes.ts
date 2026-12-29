@@ -63,6 +63,7 @@ const ITEM = fields({
 
 const SETTINGS = fields({
   accepting: flag, limitOne: flag, allowEdit: flag, progressBar: flag, numbers: flag, celebrate: flag, hideScores: flag, hadLog: flag, emailCopy: flag,
+  requireSignIn: when((value) => value === false), hadAnonymous: flag,
   closesAt: time, closedAt: time,
   closedMessage: text(5000), confirmation: text(5000), submitLabel: text(MAX_SUBMIT_LABEL), thanksHeading: text(MAX_THANKS_HEADING),
   look: fields({

@@ -16,7 +16,11 @@ import { jsonToLex } from '@atproto/lex-json';
 import { createRecordMacHeaders, decapsulate, parseMacRequest, RECORD_MAC_PROFILE } from '@atproto/space';
 import { PAGES, pageAsset, pageFor } from '../../src/shared/pages.ts';
 import { connect } from 'node:net';
+import { itemsFrom, settingsFrom, takesAnonymous } from '../../src/client/forms/model.ts';
+import { ANONYMOUS_PATH } from '../../src/shared/anonymousForm.ts';
+import { LOG_MANAGE } from '../../src/shared/formLog.ts';
 import { LIVE_METHOD } from '../../src/shared/live.ts';
+import { responseTo } from '../../src/worker/anonymousForm.ts';
 import { themeCssPlugin } from '../../scripts/theme-css.mjs';
 import { shorten, startWorker } from '../liveWorker.mjs';
 const HERE = import.meta.dirname,
@@ -105,7 +109,8 @@ const formOf = (space) => String(space ?? '').split('/').pop();
 // away, so this one has words of its own.
 const RESPONSES = 'cc.coffeencode.drive.formResponseSpace', REVIEW = 'cc.coffeencode.drive.formReview';
 const spaceOwner = (space) => String(space ?? '').split('/')[1];
-export const db = { blobs: undefined, space: new Map(), questions: new Map(), repo: new Map(), fail: new Set(), uploads: 0, log: [], sent: [], blobGone: false, mail: false, email: undefined, mails: [], group: new Map(), members: new Map(), uploadedBy: new Map() };
+export const db = { blobs: undefined, space: new Map(), questions: new Map(), repo: new Map(), fail: new Set(), uploads: 0, log: [], sent: [], blobGone: false, mail: false, email: undefined, mails: [], guests: undefined, posts: [], group: new Map(), members: new Map(), uploadedBy: new Map() };
+const RESPONSE = 'cc.coffeencode.drive.formResponse';
 const key = (did, c, r) => `${did}|${c}|${r}`;
 export const priv = (did, c) => [...db.space].filter(([k]) => k.startsWith(`${did}|${c}|`)).map(([k, v]) => ({ rkey: k.split('|')[2], value: v }));
 export const pub = (did, c) => [...db.repo].filter(([k]) => k.startsWith(`${did}|${c}|`)).map(([k, v]) => ({ rkey: k.split('|')[2], value: v }));
@@ -345,6 +350,12 @@ const server = createServer(async (req, res) => {
       res.end(JSON.stringify(refused ? { error: 'InsufficientScope', message: 'missing scope' } : { token: await live.worker.token(req.headers['x-as']) }));
       return;
     }
+    // What an account's host takes: more for a record, or a file.
+    if (body && raw.length > (/\.(put|create)Record$|\.applyWrites$/.test(nsid) ? db.most ?? 1_000_000 : 150 * 1024) && !nsid.endsWith('uploadBlob')) {
+      res.writeHead(413, { 'content-type': 'application/json' });
+      res.end('{"error":"PayloadTooLarge","message":"request entity too large"}');
+      return;
+    }
     const [status, out] = xrpc(req.headers['x-as'], nsid, url.searchParams, body, raw, req.headers['content-type']);
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(out));
@@ -377,6 +388,43 @@ const server = createServer(async (req, res) => {
     }
     if (who !== owner) return json(401, {});
     return json(200, { entries: db.sent.filter((e) => e.owner === owner && e.form === form && e.id > Number(url.searchParams.get('after') || 0)) });
+  }
+  // The Worker's part in answering without signing in, checking answers as it
+  // does. Off unless db.guests is set, to the account they're saved on.
+  if (url.pathname.startsWith(ANONYMOUS_PATH)) {
+    const json = (status, out) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(out));
+    };
+    const [owner, form, image] = url.pathname.slice(ANONYMOUS_PATH.length + 1).split('/').map(decodeURIComponent);
+    if (db.fail.has('guests')) return json(502, { error: 'Unreachable' });
+    if (!owner) return json(200, { available: Boolean(db.guests), account: db.guests });
+    if (!db.guests) return json(503, { error: 'NotConfigured' });
+    if (req.method === 'DELETE') {
+      if (String(req.headers.authorization) !== `Bearer ${owner}|${LOG_MANAGE}`) return json(401, { error: 'Unauthorized' });
+      for (const { rkey } of priv(db.guests, RESPONSE)) db.space.delete(key(db.guests, RESPONSE, rkey));
+      db.erased = form;
+      return json(200, { ok: true });
+    }
+    const record = db.questions.get(form);
+    if (!record) return json(404, { error: 'NotFound' });
+    const items = itemsFrom(record.items), settings = settingsFrom(record.settings);
+    if (!takesAnonymous(settings, items)) return json(403, { error: 'SignInRequired' });
+    if (image) {
+      res.writeHead(200, { 'content-type': 'application/octet-stream' });
+      res.end(PNG);
+      return;
+    }
+    if (req.method === 'GET') return json(200, { siteKey: 'site-key', form: record });
+    const sent = JSON.parse(raw.toString());
+    db.posts.push(sent);
+    if (db.fail.has('guest-limit')) return json(429, { error: 'TooMany' });
+    const response = responseTo({ items, settings }, sent);
+    if (!response) return json(409, { error: 'Changed' });
+    if (!db.space.has(key(db.guests, RESPONSE, sent.key))) db.space.set(key(db.guests, RESPONSE, sent.key), response);
+    // It was saved, and the page never hears.
+    if (db.fail.delete('guest-reply')) return json(502, { error: 'NotSaved' });
+    return json(200, { ok: true });
   }
   // The Worker's emailed copies, in db.mails. Off unless db.mail is set.
   if (url.pathname.startsWith('/api/form-copy')) {
@@ -448,6 +496,8 @@ export async function open(as, { spelling = false, ...opts } = {}) {
         return r ? route.fulfill(r) : route.abort();
       }
       external.push(u.href);
+      // Turnstile, which nobody has to answer.
+      if (u.host === 'challenges.cloudflare.com') return db.fail.has('turnstile') ? route.abort() : route.fulfill({ contentType: 'text/javascript', body: 'window.turnstile = { render: (_, { callback }) => { setTimeout(() => callback("human"), 50); return "1"; }, remove() {} };' });
       if (u.host === 'plc.directory') return route.fulfill({ headers: cors, json: await didDocument(decodeURIComponent(u.pathname.slice(1))) });
       if (u.host === 'pds.example') {
         if (u.pathname.endsWith('getBlob'))

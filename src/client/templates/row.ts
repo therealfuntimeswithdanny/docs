@@ -287,7 +287,7 @@ export async function mountTemplateRow(section: HTMLElement, store: DocsStore) {
       const own: Own[] = (await listing).map(({ rkey, value }) => ({ rkey, record: value }))
         .filter(({ rkey }) => !deleted.has(rkey));
       if (current !== run) return;
-      const date = ({ record }: Own) => Date.parse(templateFrom(kind, record).updatedAt) || 0;
+      const date = ({ record }: Own) => Date.parse(String(record.updatedAt || record.createdAt)) || 0;
       const cards = own.sort((a, b) => date(b) - date(a)).map((one) => ownCard(one, view));
       row.querySelectorAll('[data-template-key], .template-card--loading').forEach((card) => card.remove());
       row.prepend(...cards);

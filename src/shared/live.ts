@@ -7,7 +7,8 @@
 // and the encryption.
 
 // Goes up when the messages change: a page from before that is asked to reload.
-export const LIVE_VERSION = 1;
+// 2: a large spreadsheet's snapshot is compressed, and they have charts.
+export const LIVE_VERSION = 2;
 // The WebSocket protocol the server answers with. The caller's token is offered
 // next to it, as a browser can't send headers with a WebSocket, and an address
 // can end up in logs.
@@ -23,7 +24,7 @@ export const LIVE_ADMIN_API = '/api/live-admin';
 export const LIVE_ADMIN_PATH = '/app/live-admin';
 
 // The longest a message's encrypted part may be, in characters. A document is
-// at most 140 KB when saved.
+// at most 140 KB when saved, and a spreadsheet, compressed, under 1 MB.
 export const MAX_DATA = 1_500_000;
 // The same for a save's time, which is short.
 export const MAX_TIME_DATA = 2_000;

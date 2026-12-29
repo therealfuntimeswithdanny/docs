@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
-import { clientMetadata } from '../shared/metadata.ts';
+import { clientMetadata, signInOrigin } from '../shared/metadata.ts';
+import { anonymousForm, type AnonymousFormEnv } from './anonymousForm.ts';
 import { auth } from './auth/index.ts';
 import { formCopy, type FormCopyEnv } from './formCopy.ts';
 import { canonicalFor, cleanUpDomains, customTarget, domains, type DomainsEnv, hostRole } from './domains.ts';
@@ -9,6 +10,7 @@ import { live, type LiveEnv } from './live.ts';
 import { notices } from './notices.ts';
 import type { AuthEnv } from './auth/util.ts';
 import { withRanges } from './range.ts';
+import { pageAsset } from '../shared/pages.ts';
 import { routeFor } from './routes.ts';
 import { previewImage, purgePreviewImages, sharedPage, type ShareEnv } from './share.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
@@ -22,16 +24,19 @@ import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, templateRoute } from '../shared/temp
 // a while, changes to group documents being edited together (see live.ts), and
 // who shared something with whom, to notify them (see notices.ts). It also
 // creates accounts and remembers Google and GitHub links (see auth/).
-// It emails people copies of their form responses when they ask (formCopy.ts).
+// It emails people copies of their form responses when they ask (formCopy.ts),
+// and saves the answers of people who don't sign in (anonymousForm.ts).
 // Shared documents and published templates are public records it reads to write link previews, and
 // their preview images are kept in R2 (see share.ts). People can serve their
 // shared files from their own domains too (see domains.ts).
 
-type Env = ShareEnv & AuthEnv & FormLogEnv & FormCopyEnv & LiveEnv & DomainsEnv;
+type Env = ShareEnv & AuthEnv & FormLogEnv & FormCopyEnv & LiveEnv & DomainsEnv & AnonymousFormEnv;
 
 const app = new Hono<{ Bindings: Env }>();
 
-const securityHeaders = (headers: Headers) => {
+// `respond`: the page people answer a form on, which can load Turnstile for
+// someone who isn't signed in.
+const securityHeaders = (headers: Headers, respond = false) => {
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   headers.set('X-Frame-Options', 'DENY');
@@ -42,7 +47,7 @@ const securityHeaders = (headers: Headers) => {
       // The Font Awesome kit, for icons in documents: its loader, and the
       // files it then runs inline, each allowed only by its fingerprint.
       // Cloudflare Web Analytics, whose script Cloudflare adds to each page.
-      `script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com https://kit.fontawesome.com ${config.fontAwesome.scriptHashes.map((hash) => `'${hash}'`).join(' ')}`,
+      `script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com https://kit.fontawesome.com ${config.fontAwesome.scriptHashes.map((hash) => `'${hash}'`).join(' ')}${respond ? ' https://challenges.cloudflare.com' : ''}`,
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com",
       "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com",
       "img-src 'self' blob: data: https:",
@@ -92,7 +97,7 @@ app.use('*', async (c, next) => {
   return new Response(response.body, { status: response.status, headers: securityHeaders(new Headers(response.headers)) });
 });
 
-app.get('/oauth-client-metadata.json', (c) => c.json(clientMetadata(config), 200, {
+app.get('/oauth-client-metadata.json', (c) => c.json(clientMetadata({ ...config, origin: signInOrigin(config.origin, new URL(c.req.url)) }), 200, {
   'Cache-Control': 'public, max-age=300',
   'Access-Control-Allow-Origin': '*',
 }));
@@ -102,6 +107,7 @@ app.get('/healthz', (c) => c.text('ok'));
 app.route('/', auth);
 app.route('/', formLog);
 app.route('/', formCopy);
+app.route('/', anonymousForm);
 app.route('/', live);
 app.route('/', notices);
 app.route('/', domains);
@@ -163,17 +169,17 @@ app.all('*', async (c) => {
   const route = routeFor(url.pathname);
   if (route && 'redirect' in route) return c.redirect(`${route.redirect}${url.search}`, 301);
   const request = route ? new Request(new URL(route.asset, url), c.req.raw) : c.req.raw;
-  return asset(c.env, c.req.raw, request);
+  return asset(c.env, c.req.raw, request, route?.asset === pageAsset('respond'));
 });
 
 // A static file, with its security and cache headers.
-async function asset(env: Env, asked: Request, request: Request): Promise<Response> {
+async function asset(env: Env, asked: Request, request: Request, respond = false): Promise<Response> {
   const url = new URL(asked.url);
   const path = url.pathname;
   const video = path.startsWith('/videos/');
   const found = await env.ASSETS.fetch(request);
   const response = video ? await withRanges(asked, found) : found;
-  const headers = securityHeaders(new Headers(response.headers));
+  const headers = securityHeaders(new Headers(response.headers), respond);
   // The site's pages ask for a video by its version, so that copy never changes.
   if (video && response.ok && url.searchParams.has('v')) headers.set('Cache-Control', 'public, max-age=31536000, immutable');
   if (path.startsWith('/assets/') && response.ok) headers.set('Cache-Control', 'public, max-age=300, must-revalidate');

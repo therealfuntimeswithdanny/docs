@@ -18,12 +18,16 @@ import {
   type Folder, type Tag,
 } from '../organize.ts';
 import { sheetPath, SHEETS_PATH, takeNewDocumentFolder } from '../routes.ts';
-import { createTid, errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
+import { createTid, errorMessage, PermissionError, type DocsStore } from '../store.ts';
 import { deleteTemplate, leaveDeleted, saveAsTemplate, templateBackupKey } from '../templates/actions.ts';
 import { createFillBar, forgetFill, shouldFill } from '../templates/fill.ts';
 import { findBlanks, nextBlank } from '../../shared/blanks.ts';
+import { bytesIn, isPacked, MAX_SHEET_BYTES, PACKED_SHEET_BYTES, packedWorkbook, PLAIN_SHEET_BYTES, SheetTooLarge, sizeText, storedSheetRecord, storedWorkbook } from '../../shared/packedSheet.ts';
 import { editedTemplateRecord, type Template, templateFrom, templatePath } from '../../shared/templates.ts';
 import { sheetLinkFrom } from '../forms/sheetLink.ts';
+import { blockAround, readingOf } from './chartData.ts';
+import { createChartPanel } from './chartPanel.ts';
+import { ChartLayer } from './charts.ts';
 import { applyOps, carry, carryCells, carryNear, changesBetween, cloneSheet, diff, type Op, over, sheetFrom, written } from './changes.ts';
 import { parseCsv, toCsv } from './csv.ts';
 import { Engine, FUNCTION_NAMES, isFormula, numberText } from './engine.ts';
@@ -35,8 +39,8 @@ import { FUNCTION_HELP } from './help.ts';
 import type { LiveSheet, SheetShape } from './live.ts';
 import { sheetMarkup } from './markup.ts';
 import {
-  addr, clearHiddenCells, cleanFontSize, colName, DEFAULT_FONT, DEFAULT_FONT_SIZE, cleanLocks, emptyTab, heightForSize, isLocked, lockRects, locksWithout, MAX_COLS, MAX_FONT_SIZE, MAX_ROWS, MIN_FONT_SIZE, nextTabName, parseAddr, rectAddr, rectsOverlap, styleIn, usedExtent, withoutLocks, workbookFrom,
-  type CellStyle, type NumberFormat, type Workbook,
+  addr, chartRect, cleanChart, clearHiddenCells, cleanFontSize, colName, DEFAULT_FONT, DEFAULT_FONT_SIZE, cleanLocks, emptyTab, heightForSize, isLocked, lockRects, locksWithout, MAX_CHARTS, MAX_COLS, MAX_FONT_SIZE, MAX_ROWS, MIN_FONT_SIZE, newChartId, nextTabName, parseAddr, rectAddr, rectsOverlap, styleIn, usedExtent, withoutLocks, workbookFrom,
+  type CellStyle, type Chart, type NumberFormat, type Workbook,
 } from './model.ts';
 import {
   copyClip, deleteTab, duplicateTab, fill, mergeBlocker, mergeCells, mergeLosesContent, moveRows, moveTab,
@@ -46,13 +50,15 @@ import { cursorsButton } from '../live/cursors.ts';
 import { mountSheetPointers, sheetMouse } from './pointers.ts';
 import { SheetPeople } from './presence.ts';
 import { hasResponses, withoutNumbers, withoutResponses } from './template.ts';
+import { UndoHistory } from './undo.ts';
 import { mountReadOnlyWorkbook } from './viewer.ts';
 import { ensureFonts, workbookFonts } from './webFonts.ts';
 
 // The spreadsheet editor at /app/sheets/{rkey}. The workbook lives in a
 // cc.coffeencode.docs.sheet record in the person's private space; it saves
 // every 15 seconds while there are changes, keeps a local backup, saves a
-// version every minute and, while shared, updates the public copy.
+// version every minute (every ten, once it's large) and, while shared, updates
+// the public copy.
 //
 // It also edits templates, at /app/sheet-templates/{rkey}/edit. Those have no
 // sharing, versions, folder, tags or form.
@@ -61,7 +67,9 @@ import { ensureFonts, workbookFonts } from './webFonts.ts';
 // screen belongs to live.ts: changes go through it, and others' arrive from it.
 
 const SYNC_INTERVAL_MS = 15000;
-const UNDO_LIMIT = 100;
+// A large spreadsheet has to be read and compressed for these, so it waits longer.
+const BACKUP_MS = 1000, LARGE_BACKUP_MS = 5000;
+const LARGE_VERSION_MS = 10 * 60_000;
 
 export type SheetEditorOptions = {
   root: HTMLElement;
@@ -139,6 +147,7 @@ const MENUS: Menu[] = [
     { id: 'colLeft', label: 'Column left' },
     { id: 'colRight', label: 'Column right' },
     'separator',
+    { id: 'insertChart', label: 'Chart', icon: 'fa-solid fa-chart-column' },
     { id: 'addTab', label: 'Sheet', icon: 'fa-solid fa-plus' },
     'separator',
     { id: 'insertSum', label: 'SUM', icon: 'fa-solid fa-square-root-variable' },
@@ -217,6 +226,8 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Number / date / currency / percent', 'Mod+Shift+1 / 3 / 4 / 5'],
   ['Clear formatting', 'Mod+\\'],
   ['Insert today’s date', 'Mod+;'],
+  ['Move / resize a selected chart', '↑↓←→ / Shift+↑↓←→'],
+  ['Edit / duplicate a selected chart', 'Enter / Mod+D'],
   ['Show formulas', 'Mod+`'],
   ['Find and replace', 'Mod+F'],
   ['Save now', 'Mod+S'],
@@ -333,16 +344,20 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     }),
     onContextMenu: (event) => showCellMenu(event.clientX, event.clientY),
     capturePointer: (at, phase) => pickReference(at, phase),
-    cellClass: (r, c) => (matchKeys.has(`${r}:${c}`) ? (findState.matches[findState.index]?.row === r && findState.matches[findState.index]?.col === c ? 'is-match is-current-match' : 'is-match') : ''),
+    cellClass: (r, c) => (matchKeys.has(`${r}:${c}`) ? (findState.matches[findState.index]?.row === r && findState.matches[findState.index]?.col === c ? 'is-match is-current-match' : 'is-match') : charted && r >= charted.r1 && r <= charted.r2 && c >= charted.c1 && c <= charted.c2 ? 'is-charted' : ''),
     cellMark: (r1, c1, r2, c2, on) => {
       const mark = others?.mark(r1, c1, r2, c2, on);
       if (!lockedHere(r1, c1)) return mark;
       return { css: mark?.css ?? '', className: `is-locked ${mark?.className ?? ''}`, title: `${mark?.title ? `${mark.title}. ` : ''}Only ${mayProtect ? 'you' : ownerName} can change these cells` };
     },
-    onRender: () => { others?.place(); pointers?.place(); },
+    onRender: () => { charts?.draw(); chartPanel?.render(); others?.place(); pointers?.place(); },
   });
   const pointers = live && mountSheetPointers(grid, () => tab().id);
   const mouseIn = live && sheetMouse(grid, () => live.moved());
+  // Set up below (see Charts). `charted`: the cells the selected one shows.
+  let charts: ChartLayer | undefined;
+  let chartPanel: ReturnType<typeof createChartPanel> | undefined;
+  let charted: Range | undefined;
   const others = live && new SheetPeople(grid, () => tab().id, () => drawSoon());
   // Protected blocks, looked up for every cell that's drawn. A whole tab that's
   // protected says so on the tab instead.
@@ -371,23 +386,26 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     return r.r1 === r.r2 && r.c1 === r.c2 ? a : `${a}:${addr(r.r2, r.c2)}`;
   };
   const showActiveCell = () => {
-    nameBox.value = rangeLabel();
+    // Others' changes come while a place to go to is being typed.
+    if (document.activeElement !== nameBox) nameBox.value = rangeLabel();
     formulaInput.value = rawAt(grid.active);
   };
 
   // --- Undo ---
-  type Snapshot = { json: string; active: number; anchor: Point; focus: Point };
-  const undoStack: Snapshot[] = [];
-  const redoStack: Snapshot[] = [];
-  const snapshot = (): Snapshot => ({ json: JSON.stringify(workbook), active, anchor: grid.anchor, focus: grid.focus });
-  const restoreSnapshot = (s: Snapshot) => {
-    workbook = workbookFrom(JSON.parse(s.json));
-    active = Math.min(s.active, workbook.tabs.length - 1);
+  type Where = { active: number; anchor: Point; focus: Point };
+  const past = new UndoHistory<Where>();
+  const where = (): Where => ({ active, anchor: grid.anchor, focus: grid.focus });
+  const step = (which: 'undo' | 'redo') => {
+    const found = past[which](JSON.stringify(workbook), where());
+    if (!found) return;
+    workbook = workbookFrom(JSON.parse(found.text));
+    active = Math.min(found.where.active, workbook.tabs.length - 1);
     afterChange();
-    grid.select(s.anchor, s.focus);
+    grid.select(found.where.anchor, found.where.focus);
   };
   const afterChange = () => {
     engine.reset(workbook);
+    markCharted();
     markDirty();
     void ensureFonts(workbook);
     renderTabs();
@@ -411,10 +429,11 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const change = (mutate: () => void, known: Op[] = [], undoable = true): boolean => {
     if (shut() || state.moving) return false;
     if (side) return changeTogether(side, mutate, known, undoable);
-    const before = snapshot();
+    const before = JSON.stringify(workbook);
+    const at = where();
     const undone = (why: string) => {
-      workbook = workbookFrom(JSON.parse(before.json));
-      active = before.active;
+      workbook = workbookFrom(JSON.parse(before));
+      active = at.active;
       setStatus(why);
       engine.reset(workbook);
       grid.render();
@@ -424,39 +443,44 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       mutate();
       tidy();
     } catch (error) { return undone(errorMessage(error)); }
-    if (JSON.stringify(workbook) === before.json) { grid.render(); return false; }
-    if (group && !mayProtect && workbook.tabs.concat((JSON.parse(before.json) as Workbook).tabs).some((t) => t.locked || t.locks)) {
-      const was = { title: '', ...JSON.parse(before.json) as Workbook };
+    const after = JSON.stringify(workbook);
+    if (after === before) { grid.render(); return false; }
+    if (group && !mayProtect && /"lock(ed|s)":/.test(before)) {
+      const was = { title: '', ...JSON.parse(before) as Workbook };
       if (applyOps(cloneSheet(was), changesBetween(was, { title: '', tabs: workbook.tabs }, known), false).denied) return undone(protectedText());
     }
     // Taking it back would take others' work with it (see addResponses).
-    if (undoable) undoStack.push(before); else undoStack.length = 0;
-    if (undoStack.length > UNDO_LIMIT) undoStack.shift();
-    redoStack.length = 0;
+    if (undoable) past.add(before, after, at); else past.clear();
     afterChange();
     return true;
   };
   const undo = () => {
-    if (side) { stepTogether(side, 'undo'); return; }
-    const s = undoStack.pop();
-    if (!s) return;
-    redoStack.push(snapshot());
-    restoreSnapshot(s);
+    if (side) stepTogether(side, 'undo'); else step('undo');
   };
   const redo = () => {
-    if (side) { stepTogether(side, 'redo'); return; }
-    const s = redoStack.pop();
-    if (!s) return;
-    undoStack.push(snapshot());
-    restoreSnapshot(s);
+    if (side) stepTogether(side, 'redo'); else step('redo');
   };
-  const canUndo = () => side?.canUndo ?? undoStack.length > 0;
-  const canRedo = () => side?.canRedo ?? redoStack.length > 0;
+  const canUndo = () => side?.canUndo ?? past.canUndo;
+  const canRedo = () => side?.canRedo ?? past.canRedo;
 
   // --- Changing it together ---
-  const sizeOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
-  // What's left of the most that can be saved, for the rest of the record.
-  const MOST = RECORD_BYTE_BUDGET - 4096;
+  const sizeOf = (value: unknown) => bytesIn(JSON.stringify(value));
+  // Why nobody could save it like this, if so. Whether it fits once compressed
+  // is only found out as it nears that: `room` is how large it may get before
+  // that has to be looked at again.
+  let room = 0;
+  const tooLarge = (next: Workbook, size: number): string | undefined => {
+    if (size <= PLAIN_SHEET_BYTES || (size <= room && size <= MAX_SHEET_BYTES)) return undefined;
+    try {
+      const { packed } = storedWorkbook({ tabs: next.tabs }) as { packed?: string };
+      // At worst what's added isn't made any smaller, and a third is lost to writing it as text.
+      room = size + (PACKED_SHEET_BYTES - (packed?.length ?? 0)) / 2;
+      return undefined;
+    } catch (error) {
+      if (error instanceof SheetTooLarge) return `That would make this spreadsheet too large to save (${error.sizes}). Remove some cells or formatting first.`;
+      throw error;
+    }
+  };
   function changeTogether(on: LiveSheet, mutate: () => void, known: Op[], undoable: boolean): boolean {
     const was = active;
     const next = cloneSheet(on.sheet);
@@ -478,7 +502,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     next.title = state.title;
     // Nobody could save it. Making it smaller always works.
     const size = sizeOf(next);
-    if (size > MOST && size > sizeOf(on.sheet)) return undone(`That would make this spreadsheet too large to save (your account takes about ${Math.round(MOST / 1024)} KB). Remove some cells or formatting first.`);
+    const why = tooLarge(next, size);
+    if (why && size > sizeOf(on.sheet)) return undone(why);
     const made = on.edit(next, known, undoable);
     if (made === 'same') return undone();
     if (made === 'denied') return undone(protectedText());
@@ -578,6 +603,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (drawing || !loaded) return;
     drawing = requestAnimationFrame(() => {
       drawing = 0;
+      markCharted();
       void ensureFonts(workbook);
       drawTabs();
       if (findState.query) runFind(false); else grid.render();
@@ -916,7 +942,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
 
   // The name box: type a cell or range to go there.
   nameBox.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') { showActiveCell(); grid.container.focus(); return; }
+    if (event.key === 'Escape') { grid.container.focus(); showActiveCell(); return; }
     if (event.key !== 'Enter') return;
     event.preventDefault();
     const text = nameBox.value.trim().toUpperCase();
@@ -924,8 +950,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const p1 = parseAddr(a || '');
     const p2 = b ? parseAddr(b) : p1;
     if (!p1 || !p2) { setStatus(`“${nameBox.value}” isn't a cell like B4 or a range like A1:C10.`); return; }
-    grid.select(p1, p2);
     grid.container.focus();
+    grid.select(p1, p2);
   });
   nameBox.addEventListener('focus', () => nameBox.select());
 
@@ -1454,13 +1480,15 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     return record;
   };
   const backupKey = isTemplate ? templateBackupKey(did, rkey) : `docs:sheet-backup:${did}:${rkey}`;
+  // Browsers keep about 5 MB for a site.
+  const packedRecord = (record: Record<string, unknown>) => ({ ...record, workbook: packedWorkbook(record.workbook as Record<string, unknown>) });
   const writeBackup = () => {
     if (state.deleted || state.moving) return;
     // What the others have too isn't lost with this browser.
     if (live && !live.unsent) { clearBackup(); return; }
     try {
       localStorage.setItem(backupKey, JSON.stringify({
-        savedAt: Date.now(), base: group ? group.base() : state.remoteAt, record: sheetRecord(new Date().toISOString()),
+        savedAt: Date.now(), base: group ? group.base() : state.remoteAt, record: packedRecord(sheetRecord(new Date().toISOString())),
         ...(live ? { bases: live.stamps(), epoch: live.info?.epoch, seq: live.seq } : {}),
       }));
     } catch { /* full or unavailable */ }
@@ -1477,10 +1505,12 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     } catch { return undefined; }
   };
   const clearBackup = () => { try { localStorage.removeItem(backupKey); } catch { /* ignore */ } };
+  // Whether it was too large to be stored as it is, as of the last save.
+  let large = false;
   let backupTimer: number | undefined;
   function queueBackup() {
     if (backupTimer) window.clearTimeout(backupTimer);
-    backupTimer = window.setTimeout(writeBackup, 1000);
+    backupTimer = window.setTimeout(writeBackup, large ? LARGE_BACKUP_MS : BACKUP_MS);
   }
 
   let inFlight: Promise<void> | undefined;
@@ -1561,10 +1591,16 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       if (state.deleted) return;
       const now = new Date().toISOString();
       state.createdAt = state.createdAt || now;
-      const record = sheetRecord(now);
-      const size = new TextEncoder().encode(JSON.stringify(record)).length;
-      if (size > RECORD_BYTE_BUDGET) {
-        throw new Error(`This spreadsheet is too large to save (${Math.round(size / 1024)} KB; your account takes about ${Math.round(RECORD_BYTE_BUDGET / 1024)} KB). Remove some cells or formatting, or split it into two spreadsheets. Your changes are kept in this browser for now.`);
+      let record = sheetRecord(now);
+      try {
+        // Once for both copies, if it's shared.
+        record = storedSheetRecord(record);
+        large = isPacked(record.workbook);
+      } catch (error) {
+        if (!(error instanceof SheetTooLarge)) throw error;
+        large = true;
+        room = 0;
+        throw new Error(`${error.message} Your changes are kept in this browser for now.`);
       }
       // New form responses are added from elsewhere, and saving over them
       // would lose them. A group's store checks that by itself.
@@ -1767,11 +1803,18 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   };
 
   // --- Import and download ---
-  const isBlankWorkbook = () => workbook.tabs.length === 1 && !Object.keys(workbook.tabs[0].cells).length;
+  const isBlankWorkbook = () => workbook.tabs.length === 1 && !Object.keys(workbook.tabs[0].cells).length && !workbook.tabs[0].charts;
   const importInto = async (file: File) => {
     setStatus(`Importing ${file.name}…`);
     const { tabs: imported, truncated } = await tabsFromFile(file);
     const replace = isBlankWorkbook();
+    // Said now rather than when it's saved, with the file still at hand.
+    try {
+      storedWorkbook({ tabs: replace ? imported : [...workbook.tabs, ...imported] });
+    } catch (error) {
+      if (!(error instanceof SheetTooLarge)) throw error;
+      throw new Error(`${replace ? 'it\u2019s' : 'with it, this spreadsheet would be'} too large to save (${error.sizes}). Split it into smaller files.`);
+    }
     const name = file.name.replace(/\.[^.]+$/, '');
     const added = change(() => {
       if (replace) workbook.tabs = [];
@@ -1905,6 +1948,114 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     onDismiss: () => { if (!editing) grid.container.focus({ preventScroll: true }); },
   });
 
+  // --- Charts ---
+  const versionsPanel = $('[data-doc-versions]');
+  const chartSide = $('[data-chart-panel]');
+  // One panel at a time goes beside the cells.
+  const showSide = () => {
+    page.classList.toggle('has-side', !versionsPanel.hidden || !chartSide.hidden);
+    $('[data-action="versionHistory"]').setAttribute('aria-pressed', String(!versionsPanel.hidden));
+  };
+  const mayChart = () => !versionsOpen() && !shut() && !state.moving && !(group && !mayProtect && tab().locked);
+  // Changes one. What's undefined goes.
+  const changeChart = (id: string, parts: Partial<Chart>) => {
+    const { id: at } = tab();
+    change(() => {
+      const on = workbook.tabs[placeOf(at)];
+      const was = on?.charts?.[id];
+      if (was) on.charts = { ...on.charts, [id]: cleanChart({ ...was, ...parts }) ?? was };
+    });
+  };
+  const removeChart = (id: string) => {
+    if (!change(() => { const { [id]: _gone, ...left } = tab().charts ?? {}; if (Object.keys(left).length) tab().charts = left; else delete tab().charts; })) return;
+    setStatus(`Deleted the chart. Press ${keyLabel('Mod+Z')} to undo.`);
+  };
+  const closeChartPanel = () => { chartSide.hidden = true; charts!.select(undefined); };
+  const openChart = (id: string) => {
+    if (!mayChart()) { if (tab().locked) setStatus(protectedText()); return; }
+    charts!.select(id);
+    if (!versionsPanel.hidden) versions.togglePanel();
+    chartSide.hidden = false;
+    showSide();
+    chartPanel!.render();
+    // The panel may have taken the room it was in.
+    requestAnimationFrame(() => charts!.reveal(id));
+  };
+  const addChart = (chart: Chart): string | undefined => {
+    if (Object.keys(tab().charts ?? {}).length >= MAX_CHARTS) { setStatus(`A sheet can have up to ${MAX_CHARTS} charts.`); return undefined; }
+    const id = newChartId();
+    return change(() => { tab().charts = { ...tab().charts, [id]: cleanChart(chart)! }; }) ? id : undefined;
+  };
+  // Of the selected cells, or of the block of them around the one selected.
+  const insertChart = () => {
+    if (!mayChart()) { if (tab().locked) setStatus(protectedText()); return; }
+    const picked = grid.range();
+    const one = picked.r1 === picked.r2 && picked.c1 === picked.c2;
+    const cells = one || selectionIsOneMerge() ? blockAround(tab(), picked.r1, picked.c1) : picked;
+    if (!cells || usedExtent(tab()).rows < 0) { setStatus('A chart shows numbers from the sheet. Put some in first, then select them.'); return; }
+    // Beside the cells goes the panel first, so the chart's place is in what's left.
+    if (!versionsPanel.hidden) versions.togglePanel();
+    chartSide.hidden = false;
+    showSide();
+    const { dates, ...reading } = readingOf(active, engine, cells);
+    const w = Math.max(280, Math.min(520, grid.container.clientWidth - 78));
+    const size = { w, h: Math.round(w * 0.6) + 8 };
+    const used = usedExtent(tab());
+    const seen = { ...cells, r2: Math.max(cells.r1, Math.min(cells.r2, used.rows)), c2: Math.max(cells.c1, Math.min(cells.c2, used.cols)) };
+    const id = addChart({ kind: dates ? 'line' : 'column', tab: tab().id, cells: rectAddr(cells), ...reading, ...charts!.spotFor(seen, size), ...size });
+    if (!id) { chartSide.hidden = true; showSide(); return; }
+    charts!.select(id, true);
+    openChart(id);
+    setStatus('Added a chart. It changes along with its cells.');
+  };
+  const duplicateChart = (id: string) => {
+    const chart = charts!.chart(id);
+    if (!chart || !mayChart()) return;
+    const at = grid.cornerOf(chart);
+    const made = addChart({ ...chart, ...grid.cellAt(at.left + chart.x + 28, at.top + chart.y + 28) });
+    if (made) charts!.select(made, true);
+  };
+  charts = new ChartLayer(grid, {
+    workbook: () => workbook, tabIndex: () => active, engine: () => engine,
+    edit: {
+      allowed: mayChart, change: changeChart, remove: removeChart, open: openChart,
+      selected: (id) => {
+        if (id && editing) finishEdit(true);
+        if (!id && !chartSide.hidden) { chartSide.hidden = true; showSide(); }
+        drawSoon();
+      },
+      menu: (event, id) => showContextMenu(event.clientX, event.clientY, [
+        { id: 'edit', label: 'Edit chart' }, { id: 'duplicate', label: 'Duplicate' }, 'separator', { id: 'delete', label: 'Delete chart' },
+      ], {
+        state: () => ({ enabled: mayChart() }),
+        run: (what) => { if (what === 'edit') openChart(id); else if (what === 'duplicate') duplicateChart(id); else { removeChart(id); grid.container.focus({ preventScroll: true }); } },
+      }),
+      leave: () => grid.container.focus({ preventScroll: true }),
+      key: (event, id) => {
+        const key = event.key.toLowerCase();
+        if (!(event.ctrlKey || event.metaKey) || event.altKey) return false;
+        if (key === 'd') duplicateChart(id);
+        else if (key === 'z') run(event.shiftKey ? 'redo' : 'undo');
+        else if (key === 'y') run('redo');
+        else return false;
+        return true;
+      },
+    },
+  });
+  chartPanel = createChartPanel({
+    panel: chartSide,
+    workbook: () => workbook, engine: () => engine,
+    chart: () => charts!.chart(), data: () => charts!.data(),
+    here: () => tab().id, picked: () => grid.range(),
+    change: (parts) => { const id = charts!.selected; charts!.preview(); if (id) changeChart(id, parts); },
+    preview: (parts) => charts!.preview(parts),
+    remove: () => { const id = charts!.selected; if (id) removeChart(id); grid.container.focus({ preventScroll: true }); },
+    close: () => { chartSide.hidden = true; showSide(); const id = charts!.selected; if (id) charts!.select(id, true); },
+  });
+  const markCharted = () => { const chart = charts!.chart(); charted = chart?.tab === tab().id ? chartRect(chart) : undefined; };
+  // Clicking the cells lets go of a chart, unless it's being given other cells.
+  grid.container.addEventListener('mousedown', (event) => { if (charts!.selected && chartSide.hidden && !(event.target as Element).closest('.sheet-chart')) charts!.select(undefined); });
+
   // --- Context menu ---
   const showCellMenu = (x: number, y: number) => {
     const r = grid.range();
@@ -1924,6 +2075,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       { id: 'clear', label: 'Delete values' },
       'separator',
       { id: 'sortAsc', label: 'Sort A → Z' }, { id: 'sortDesc', label: 'Sort Z → A' },
+      { id: 'insertChart', label: 'Insert a chart' },
       ...(mayProtect ? ['separator' as const, { id: 'protectCells', label: `Protect ${rows > 1 || cols > 1 ? 'these cells' : 'this cell'}` }] : []),
     ], handlers);
   };
@@ -1945,7 +2097,6 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   };
 
   // --- Actions ---
-  const versionsPanel = $('[data-doc-versions]');
   const versionsOpen = () => !$('[data-version-viewer]').hidden;
   const clipboardAction = async (id: 'cut' | 'copy' | 'paste') => {
     try {
@@ -2111,6 +2262,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         if (change(() => { workbook.tabs.splice(active + 1, 0, emptyTab(nextTabName(workbook))); at = active + 1; })) switchTab(at);
         break;
       }
+      case 'insertChart': insertChart(); break;
       case 'insertSum': insertFunction('SUM'); break;
       case 'insertAverage': insertFunction('AVERAGE'); break;
       case 'insertCount': insertFunction('COUNT'); break;
@@ -2144,16 +2296,17 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
             if (unsaved() || !state.exists) await sync(true);
             await versions.save('manual', name.trim() || undefined);
             setStatus(`Saved the version${name.trim() ? ` “${name.trim()}”` : ''}.`);
+            closeChartPanel();
             versions.openPanel();
-            $('[data-action="versionHistory"]').setAttribute('aria-pressed', 'true');
+            showSide();
           } catch (error) { setStatus(`Could not save the version: ${errorMessage(error)}`); }
         })();
         break;
       }
       case 'versionHistory': {
+        closeChartPanel();
         versions.togglePanel();
-        $('[data-action="versionHistory"]').setAttribute('aria-pressed', String(!versionsPanel.hidden));
-        page.classList.toggle('has-side', !versionsPanel.hidden);
+        showSide();
         break;
       }
       case 'newSheet': window.location.assign(sheetPath(createTid())); break;
@@ -2169,7 +2322,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'shortcuts': $<HTMLDialogElement>('[data-shortcuts-dialog]').showModal(); break;
       default: break;
     }
-    if (!editing && !['find', 'functions', 'rename', 'shortcuts', 'share', 'moveToFolder', 'tags', 'textColor', 'fillColor', 'googleFonts', 'saveAsTemplate', 'templateDone'].includes(id)) {
+    if (!editing && !['find', 'functions', 'rename', 'shortcuts', 'share', 'moveToFolder', 'tags', 'textColor', 'fillColor', 'googleFonts', 'saveAsTemplate', 'templateDone', 'insertChart'].includes(id)) {
       grid.container.focus({ preventScroll: true });
     }
   }
@@ -2213,6 +2366,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (typeof value.createdAt === 'string' && !state.createdAt) state.createdAt = value.createdAt;
     state.title = sheetTitleOf(value);
     workbook = workbookFrom(value.workbook);
+    large = isPacked(value.workbook);
     if (isTemplate) { state.template = templateFrom('sheet', value); return; }
     if (!shared) { state.folder = docFolder(value); state.tags = docTags(value); }
     state.form = typeof value.form === 'string' && value.form ? value.form : undefined;
@@ -2287,7 +2441,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const versions = createVersionHistory({
     store,
     documentRkey: rkey,
-    currentDocument: () => JSON.parse(JSON.stringify(contents())) as Record<string, unknown>,
+    // One is kept for each version saved while this is open.
+    currentDocument: () => packedWorkbook(JSON.parse(JSON.stringify(contents())) as Record<string, unknown>),
     restore: (content) => {
       const restored = workbookFrom(content);
       const before = JSON.stringify(workbook.tabs);
@@ -2305,15 +2460,15 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     versions: {
       put: (key, record) => store.putSheetVersion(key, record),
       list: (cursor) => store.listSheetVersions(cursor),
+      pages: 20,
       owner: 'sheet',
       title: () => state.title || 'Untitled spreadsheet',
       render: (body, content) => { mountReadOnlyWorkbook(body, workbookFrom(content)); },
     },
-    empty: 'No versions yet. One is saved every minute while you work.',
+    empty: 'No versions yet. One is saved every minute while you work, or every 10 minutes in a large spreadsheet.',
   });
   versionsPanel.querySelector('[data-version-close]')?.addEventListener('click', () => {
-    $('[data-action="versionHistory"]').setAttribute('aria-pressed', 'false');
-    page.classList.remove('has-side');
+    showSide();
   });
 
   const visibility = $('[data-doc-visibility]');
@@ -2528,11 +2683,14 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   // Together, live/session.ts says when.
   if (!live) window.setInterval(() => { if (unsaved()) void sync(); }, SYNC_INTERVAL_MS);
   else document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && live.leading && unsaved()) void sync(); });
+  let versionAt = Date.now();
   window.setInterval(() => {
+    if (large && Date.now() - versionAt < LARGE_VERSION_MS) return;
+    versionAt = Date.now();
     if (!isTemplate && state.exists && !state.deleted && !state.moving && !versions.saving && (!live || (live.leading && live.connected))) void versions.save('auto');
   }, VERSION_INTERVAL_MS);
   window.addEventListener('pagehide', () => { if (unsaved() && !state.deleted) writeBackup(); });
-  try { versions.markSaved(JSON.parse(JSON.stringify(contents())) as Record<string, unknown>); } catch { /* the first auto version captures it */ }
+  try { versions.markSaved(packedWorkbook(JSON.parse(JSON.stringify(contents())) as Record<string, unknown>)); } catch { /* the first auto version captures it */ }
 
   loaded = true;
   showTitle();

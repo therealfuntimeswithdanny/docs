@@ -5,12 +5,13 @@ import {
   addr, cleanFont, cleanFontSize, cleanMerges, cleanTabName, clearHiddenCells, colIndex, colName, DEFAULT_COL_WIDTH, DEFAULT_FONT, DEFAULT_FONT_SIZE, MAX_COLS, MAX_ROWS, newTabId, parseAddr, styleIn,
   type CellStyle, type NumberFormat, type Tab, type Workbook,
 } from './model.ts';
+import { chartFiles } from './xlsxCharts.ts';
 import { child, children, escapeXml, find, parseXml, type XmlNode } from './xml.ts';
 
 // Excel workbooks (.xlsx) in and out, written by hand on top of a zip
 // library: values, formulas (with their last results), fonts and font sizes,
 // bold, italic, underline, strikethrough, text and fill colors, alignment,
-// number formats, column widths and frozen rows and columns.
+// number formats, column widths and frozen rows and columns. Charts only go out.
 
 const PX_PER_CHAR = 7;
 
@@ -145,7 +146,7 @@ function cellXml(cell: XlsxCell, styleId: number): string {
   return `<c r="${cell.ref}"${s} t="inlineStr"><is><t xml:space="preserve">${escapeXml(v)}</t></is></c>`;
 }
 
-function sheetXml(tab: Tab, tabIndex: number, engine: Engine, styles: StyleTable): string {
+function sheetXml(tab: Tab, tabIndex: number, engine: Engine, styles: StyleTable, drawn: boolean): string {
   const rows = new Map<number, string[]>();
   const keys = Object.keys(tab.cells)
     .map((key) => ({ key, at: parseAddr(key)! }))
@@ -172,19 +173,33 @@ function sheetXml(tab: Tab, tabIndex: number, engine: Engine, styles: StyleTable
   const pane = fr || fc
     ? `<pane${fc ? ` xSplit="${fc}"` : ''}${fr ? ` ySplit="${fr}"` : ''} topLeftCell="${addr(fr, fc)}" activePane="${fr && fc ? 'bottomRight' : fr ? 'bottomLeft' : 'topRight'}" state="frozen"/>` : '';
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0"${tabIndex === 0 ? ' tabSelected="1"' : ''}>${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/>${cols ? `<cols>${cols}</cols>` : ''}<sheetData>${[...rows.entries()].map(([row, cells]) => `<row r="${row + 1}">${cells.join('')}</row>`).join('')}</sheetData>${merges}</worksheet>`;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0"${tabIndex === 0 ? ' tabSelected="1"' : ''}>${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/>${cols ? `<cols>${cols}</cols>` : ''}<sheetData>${[...rows.entries()].map(([row, cells]) => `<row r="${row + 1}">${cells.join('')}</row>`).join('')}</sheetData>${merges}${drawn ? '<drawing r:id="rId1"/>' : ''}</worksheet>`;
 }
 
 export function workbookToXlsx(workbook: Workbook, title = 'Spreadsheet'): Uint8Array {
   const engine = new Engine(workbook);
   const styles = new StyleTable(workbook.tabs[0]);
   const files: Record<string, Uint8Array> = {};
-  workbook.tabs.forEach((tab, i) => { files[`xl/worksheets/sheet${i + 1}.xml`] = strToU8(sheetXml(tab, i, engine, styles)); });
+  const parts: string[] = [];
+  const codeOf = (index: number, { row, col }: { row: number; col: number }) => {
+    const style = withHint(workbook.tabs[index].cells[addr(row, col)]?.s, engine.result(index, row, col).hint);
+    return numFmtCode(style?.fmt || 'auto', style?.dp) ?? 'General';
+  };
+  let drawings = 0;
+  workbook.tabs.forEach((tab, i) => {
+    const charts = Object.entries(chartFiles(workbook, i, engine, drawings + 1, parts.filter((path) => /\/charts\//.test(path)).length + 1, codeOf));
+    files[`xl/worksheets/sheet${i + 1}.xml`] = strToU8(sheetXml(tab, i, engine, styles, charts.length > 0));
+    if (!charts.length) return;
+    drawings += 1;
+    for (const [path, xml] of charts) { files[path] = strToU8(xml); if (!path.endsWith('.rels')) parts.push(`/${path}`); }
+    files[`xl/worksheets/_rels/sheet${i + 1}.xml.rels`] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing${drawings}.xml"/></Relationships>`);
+  });
   const sheetList = workbook.tabs.map((tab, i) => `<sheet name="${escapeXml(tab.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('');
   const rels = workbook.tabs.map((_tab, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('');
   const n = workbook.tabs.length;
   files['[Content_Types].xml'] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${workbook.tabs.map((_t, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`);
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${workbook.tabs.map((_t, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}${parts.map((path) => `<Override PartName="${path}" ContentType="application/vnd.openxmlformats-officedocument.${path.includes('/charts/') ? 'drawingml.chart' : 'drawing'}+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`);
   files['_rels/.rels'] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`);
   files['docProps/core.xml'] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

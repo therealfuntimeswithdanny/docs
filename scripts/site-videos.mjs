@@ -17,7 +17,7 @@ import { make, pace } from './videos/film.mjs';
 //
 // Writes public/videos/<docs, forms or sheets>-<name>-<scheme>.mp4 and a still of each
 // to public/screenshots. Rerun one after changing how what it shows looks. Add
-// --later when running two at once, then run `npm run image-urls` after both.
+// --later when running two at once, then run `npm run video-urls` after both.
 
 const [set, ...given] = process.argv.slice(2);
 const { STORIES } = await import(`./videos/${set}.mjs`);
@@ -37,5 +37,5 @@ try {
 } finally {
   await close();
 }
-// The pages ask for the videos and stills by version.
-if (!later && (!stills || stills === 'poster')) execFileSync('node', ['scripts/image-urls.mjs'], { cwd: fileURLToPath(new URL('../', import.meta.url)), stdio: 'inherit' });
+// The pages ask for the videos by version.
+if (!later && (!stills || stills === 'poster')) execFileSync('node', ['scripts/video-urls.mjs'], { cwd: fileURLToPath(new URL('../', import.meta.url)), stdio: 'inherit' });

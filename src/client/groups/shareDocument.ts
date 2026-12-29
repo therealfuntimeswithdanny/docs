@@ -31,7 +31,7 @@ type Kind = {
   noun: string; versionOf: string;
   get: (store: DocsStore, rkey: string) => Promise<Stored | undefined>;
   put: (store: DocsStore, rkey: string, record: Stored) => Promise<unknown>;
-  versions: (store: DocsStore) => Promise<StoredRecord[]>;
+  versions: (store: DocsStore, rkey: string) => Promise<StoredRecord[]>;
   putVersion: (store: DocsStore, rkey: string, record: Stored) => Promise<unknown>;
   removeMoved: (store: DocsStore, rkey: string, saved: Stored, place: Place) => Promise<unknown>;
   left: (record: Stored) => Stored;
@@ -50,7 +50,7 @@ const KINDS: Record<SharedFileKind, Kind> = {
     noun: 'spreadsheet', versionOf: 'sheet',
     get: (store, rkey) => store.getSheet(rkey),
     put: (store, rkey, record) => store.putSheet(rkey, record),
-    versions: (store) => store.listAllSheetVersions(),
+    versions: (store, rkey) => store.sheetVersionsOf(rkey),
     putVersion: (store, rkey, record) => store.putSheetVersion(rkey, record),
     removeMoved: (store, rkey) => store.removeMovedSheet(rkey),
     // A form fills in the one that was shared, not this.
@@ -94,7 +94,7 @@ export async function shareDocument(store: DocsStore, rkey: string, member: { di
     shared.own(record);
     await files.put(shared, rkey, kind === 'form' ? { ...record, owner: store.did } : record);
   // One a minute while writing, so a long document has hundreds.
-    const versions = (await files.versions(store)).filter((version) => version.value[versionOf] === rkey);
+    const versions = (await files.versions(store, rkey)).filter((version) => version.value[versionOf] === rkey);
     let done = 0;
     await eachOf(versions, async (version) => {
       shared.own(version.value);

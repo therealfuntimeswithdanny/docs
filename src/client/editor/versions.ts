@@ -47,6 +47,8 @@ export type VersionDeps = {
     owner: string;
     title: () => string;
     render: (body: HTMLElement, content: Record<string, unknown>) => void;
+    // The most pages looked through at a time.
+    pages?: number;
   };
 };
 
@@ -106,7 +108,7 @@ export function createVersionHistory(deps: VersionDeps) {
     // Versions of every document share the collection, so keep paging until
     // this document has a screenful.
     let found = 0;
-    for (let page = 0; page < 5 && !listDone && found < 30; page += 1) {
+    for (let page = 0; page < (deps.versions?.pages ?? 5) && !listDone && found < 30; page += 1) {
       const page = await listPage(listCursor);
       for (const record of page.records) {
         const value = record.value;

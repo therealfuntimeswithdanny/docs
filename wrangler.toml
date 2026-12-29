@@ -1,6 +1,8 @@
 name = 'atdocs'
 main = "src/worker/main.ts"
 compatibility_date = "2026-12-01"
+# Reading a form's space asks for redirects to be errors (src/worker/anonymousForm.ts).
+compatibility_flags = ["fetch_redirect_error"]
 workers_dev = true
 
 # Production: docs.coffeencode.cc (set the same origin in app.config.json).
@@ -104,6 +106,19 @@ class_name = "MailLimit"
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["MailLimit"]
+
+# Answering forms without signing in (src/worker/anonymousForm.ts): the sign-in
+# of the account that saves those answers, and counts for the limits. Off until
+# its four secrets are set (README, "Answering without signing in"), and off in
+# previews, which have no binding. The first deploy with this has to be
+# `wrangler deploy` too.
+[[durable_objects.bindings]]
+name = "ANSWERS"
+class_name = "AnswerDesk"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["AnswerDesk"]
 
 [previews.browser]
 binding = "BROWSER"

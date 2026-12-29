@@ -75,12 +75,29 @@ in `src/shared/features.ts`.
 - Find and replace, undo and redo, keyboard shortcuts, a Sum / Average / Count
   of the selection, and the same autosave, local backup and version history as
   documents.
+- Up to 3 MB in one spreadsheet, 50,000 rows by 200 columns a sheet. An account
+  takes about 1 MB for a record, so anything over 136 KB is stored compressed
+  (`src/shared/packedSheet.ts`): `workbook` is then `{ packed, about }`, where
+  `about` is the text for link previews. That's enough for nearly any 3 MB of
+  numbers, words and formulas; long random codes, which barely compress, reach
+  the limit sooner.
 - Import CSV, TSV or Excel (`.xlsx`) files; download as Excel (all sheets, with
   formulas and formatting) or the current sheet as CSV.
 - Share by link, read-only, like documents (below).
 - Edit one with other people at the same time (Live editing, below).
 
-Not yet: charts, and comments on spreadsheets.
+- Charts (Insert, Chart, or the toolbar): column, bar, line, area, pie, donut
+  and scatter. A chart is made from the cells picked, or from the table around
+  the selected one, and changes when they do. The panel beside it sets the
+  title, the cells (on any sheet, whole columns too), which way they're read,
+  colors, stacking and written values. Drag it or its corners, or use the arrow
+  keys (Shift to resize). It moves with rows and columns, is in versions, copies,
+  templates and shared links, and people editing together can change the same one.
+  A sheet holds up to 50, each showing up to 8 series of 1,000 values. In an
+  Excel download they're Excel's own charts; those in an imported file
+  aren't read
+
+Not yet: comments on spreadsheets.
 
 ### AT Deck
 
@@ -146,6 +163,12 @@ Phones can view and present, but not edit. Not yet: comments.
   like, in Settings or from a form, and use it on other forms. When a kit
   changes you pick which forms to update. Every form still ends with "Built
   using AT Forms by AT Drive".
+- Require sign in, on for every form until its owner turns it off. Without it,
+  anyone with the link can answer straight away, and shows as Anonymous in the
+  responses. It's needed for one response each, response editing, email copies,
+  hidden scores and file questions, so turning it off turns those off, and using
+  one turns it back on. See
+  [Answering without signing in](#answering-without-signing-in).
 - Send makes a link (with a QR code). Respondents sign in with any atproto
   account, granting only the permissions answering needs (reading the form,
   saving their answer, and adding words to their dictionary), and see their handle
@@ -318,7 +341,9 @@ form's record key and both `memberspace` spaces:
 Because every account writes only to its own repo, nobody can edit or delete
 anyone else's answers, the owner included. A response is keyed `self` when the
 form allows one per account, otherwise by TID. Uploaded files are blobs on the
-respondent's PDS, referenced from their response.
+respondent's PDS, referenced from their response. Answers from people who
+aren't signed in are in the repo of an account AT Forms runs (see
+[Answering without signing in](#answering-without-signing-in)).
 
 Things the protocol doesn't enforce, which the app does instead:
 
@@ -796,6 +821,70 @@ To switch copies off again, set `responseCopy` to `off` in `app.config.json`, ta
 wording out of the privacy policy and the two sign-in pages. The `v2` migration
 and the `MailLimit` export stay: Cloudflare keeps the class.
 
+## Answering without signing in
+
+An owner can turn off **Require sign in** in a form's settings. The setting
+only appears once the server is set up for it, as below; until then every form
+asks people to sign in.
+
+Reading a form's space, and writing to its response space, both take an account.
+So the server has one of its own, and does both for people who aren't signed in
+(`src/worker/anonymousForm.ts`). Their answers go in the same response space as
+everyone else's, in that account's repo, so results, reviewers, CSV files and
+linked spreadsheets work as they do for any respondent.
+
+- Nothing the browser says is trusted. When answers arrive the server reads the
+  form again, and works out itself whether it's open, whether the answers fit
+  its questions and rules, and what they score.
+- Cloudflare Turnstile checks that a person sent them, and there's a limit of 60
+  an hour from one IP address, which is scrambled first, and 1,000 a day for one
+  form (`src/shared/anonymousForm.ts`). The PDS has its own limits for the
+  account, about 1,600 answers an hour and 11,600 a day across every form. Past
+  a limit people can still sign in to answer.
+- They can't be changed or deleted by whoever sent them. Deleting the form
+  deletes them all, and the form isn't deleted if that doesn't work.
+- We host the account, so we could read them. The privacy policy says so.
+
+A Durable Object (`AnswerDesk`) holds the limits' counts and the account's
+session, because hosts limit how often an account can sign in. The
+`fetch_redirect_error` compatibility flag is for `@atproto/lex-space`, which
+asks for redirects to be errors when it reads a space.
+
+### Setting it up
+
+1. Make an account for this and nothing else on `account.coffeencode.cc`, the
+   `pds` in `app.config.json`, with a long password that's used nowhere else.
+   The server needs that password itself: a PDS doesn't let app passwords read
+   or write spaces. Leave email codes at sign-in (two-factor) off, since the
+   server can't answer them.
+2. In the Cloudflare dashboard, add a Turnstile widget for `docs.coffeencode.cc`,
+   in Managed mode.
+3. Deploy once with `npm run deploy`. `wrangler versions upload` refuses a new
+   Durable Object class.
+4. Set the four values. Each command asks for the value, so it isn't kept in
+   your shell's history:
+
+   ```sh
+   npx wrangler secret put ANSWERS_DID           # the account's did:plc:…
+   npx wrangler secret put ANSWERS_PASSWORD      # its password
+   npx wrangler secret put TURNSTILE_SITE_KEY
+   npx wrangler secret put TURNSTILE_SECRET_KEY
+   ```
+
+5. In the dashboard, add a rate limiting rule for paths that start with
+   `/api/anonymous-form/`, such as 300 requests a minute from one IP address.
+   The limits above are for sending. Opening a form isn't limited by the app,
+   and each one asks the account's host for access, which could use up what
+   that host allows the account.
+6. `/api/anonymous-form` should now say `"available":true`. Turn off **Require
+   sign in** on a form, and answer it in a private window. If the form asks you
+   to sign in, `npx wrangler tail` says why.
+
+Keep the same account from then on: answers already sent stay on it, and only
+its password can delete them. To stop taking new ones, delete only
+`TURNSTILE_SECRET_KEY`: forms then ask people to sign in, and owners can still
+read the answers they have and delete their forms.
+
 ## Custom domains
 
 People can serve shared documents, spreadsheets, presentations and forms from their own domain
@@ -807,7 +896,7 @@ The owner adds two DNS records:
   Only then is it registered with Cloudflare.
 - `CNAME <domain>` → `docs-dns.coffeencode.cc`.
 
-Documents, spreadsheets and presentations are read on the domain. Forms need signing in, which
+Documents, spreadsheets and presentations are read on the domain. Forms can need signing in, which
 works only on the app's own address, so their links redirect there. The home
 page and unknown paths redirect there too. Cloudflare includes 100 domains and
 charges for each one after that; there's no limit per account.
@@ -859,12 +948,12 @@ Other scripts:
 - `npm run test:browser`: opens the template pages in Chromium with a pretend PDS and a stand-in for signing in, so no account is used. Add names to run some (`npm run test:browser -- row blanks`). Needs `npx playwright install chromium` once; CI doesn't run it. Screenshots go in `test/browser/.out/`
 - `npm run build`: bundles the client into `dist/`
 - `npm run lex`: regenerates `src/client/lexicons/` from `lexicons/`
-- `npm run screenshots -- --post <bsky.app post link>`: retakes the landing page screenshots (light and dark) from the real editors with demo files; `--only decks-editor` retakes the named ones. The pictures on `/decks` use the presentation in `scripts/screenshots/demoDeck.ts`. It needs `npx playwright install chromium` once. It then runs `npm run image-urls`
-- `npm run docs-videos`: remakes the 13 videos on `/docs`, a tour (also on the homepage) and one for each feature, in light and dark (`public/videos/docs-*.mp4`, and a still of each), from the real app with the browser tests' pretend PDS. Needs a Mac and the network, and takes about a minute and a half for each file. Name some to make only those (`-- icons sharing dark`); `-- icons light --stills all` draws a picture every 0.75 seconds instead, to check it first. To go faster, run two at once with `--later`, then `npm run image-urls`. `live`, about a team editing together, runs the real live server (`test/liveWorker.mjs`) with three people's windows, is about 45 seconds long and takes longer to make; its story is in `scripts/videos/team.mjs`. What happens in the others is in `scripts/videos/docs.mjs`, the look they share in `film.mjs`, and the made-up people, posts and pictures in `coast.mjs`. Run it again for a feature whose look has changed.
+- `npm run screenshots -- --post <bsky.app post link>`: retakes the landing page screenshots (light and dark) from the real editors with demo files; `--only decks-editor` retakes the named ones. The pictures on `/decks` use the presentation in `scripts/screenshots/demoDeck.ts`. It needs `npx playwright install chromium` once.
+- `npm run docs-videos`: remakes the 13 videos on `/docs`, a tour (also on the homepage) and one for each feature, in light and dark (`public/videos/docs-*.mp4`, and a still of each), from the real app with the browser tests' pretend PDS. Needs a Mac and the network, and takes about a minute and a half for each file. Name some to make only those (`-- icons sharing dark`); `-- icons light --stills all` draws a picture every 0.75 seconds instead, to check it first. To go faster, run two at once with `--later`, then `npm run video-urls`. `live`, about a team editing together, runs the real live server (`test/liveWorker.mjs`) with three people's windows, is about 45 seconds long and takes longer to make; its story is in `scripts/videos/team.mjs`. What happens in the others is in `scripts/videos/docs.mjs`, the look they share in `film.mjs`, and the made-up people, posts and pictures in `coast.mjs`. Run it again for a feature whose look has changed.
 - `npm run forms-videos`: the same for the 16 videos on `/forms` (`public/videos/forms-*.mp4`), whose tour is on the homepage too. What happens in each one is in `scripts/videos/forms.mjs`, and the made-up form and answers in `cleanup.mjs`
 - `npm run sheets-videos`: the same for the 17 videos on `/sheets` (`public/videos/sheets-*.mp4`), whose tour is on the homepage too. What happens in each one is in `scripts/videos/sheets.mjs`, and the made-up budget in `budget.mjs`
 - `npm run og-images`: remakes the link previews of the site pages (`public/social/`) from the light screenshots
-- `npm run image-urls`: points the site pages' screenshots at IMRS (`imrs.coffeencode.cc/?url=`, AVIF, with the local PNG as the fallback) and refreshes the `?v=` hash in each URL. IMRS fetches the live copy and caches it for a year, so deploy changed screenshots in the same release as the HTML this writes
+- `npm run video-urls`: refreshes the `?v=` hash in the URL of each video on the site pages. The commands above run it
 
 ## Deploying
 

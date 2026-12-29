@@ -30,7 +30,7 @@ export const shorten = (times) => ({
 
 const b64 = (value) => Buffer.from(value).toString('base64url');
 
-export async function startWorker({ admin, dids, times = {} }) {
+export async function startWorker({ admin, dids, times = {}, bindings = {}, outside }) {
   const keys = new Map(await Promise.all(dids.map(async (did) => [did, await P256Keypair.create()])));
   const { outputFiles } = await build({
     entryPoints: [`${ROOT}/src/worker/main.ts`], bundle: true, write: false, format: 'esm', platform: 'browser', target: 'es2022',
@@ -38,11 +38,13 @@ export async function startWorker({ admin, dids, times = {} }) {
   });
   const mf = new Miniflare(convertV4MiniflareOptions({
     workers: [{
-      name: 'docs', modules: true, script: outputFiles[0].text, compatibilityDate: '2026-12-01',
-      bindings: { LIVE_ADMIN_DID: admin },
-      durableObjects: { LIVE: { className: 'LiveGroup', useSQLite: true } },
+      name: 'docs', modules: true, script: outputFiles[0].text, compatibilityDate: '2026-12-01', compatibilityFlags: ['fetch_redirect_error'],
+      bindings: { LIVE_ADMIN_DID: admin, ...bindings },
+      durableObjects: { LIVE: { className: 'LiveGroup', useSQLite: true }, ANSWERS: { className: 'AnswerDesk', useSQLite: true } },
       d1Databases: ['LIVE_DB'],
-      outboundService: (request) => {
+      outboundService: async (request) => {
+        const answer = await outside?.(request, keys);
+        if (answer) return answer;
         const did = decodeURIComponent(new URL(request.url).pathname.slice(1));
         const key = keys.get(did);
         return key

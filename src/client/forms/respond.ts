@@ -2,20 +2,22 @@ import { alertDialog, confirmDialog } from '../dialog.ts';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { hasDriveAccess, loadProfile, signIn, signOut } from '../auth.ts';
 import { OAUTH_SCOPE, RESPONDENT_SCOPE } from '../config.ts';
-import { wireLogin } from '../login.ts';
+import { showLoginVariant, wireLogin } from '../login.ts';
 import { pageTemplate, pageText } from '../pageText.ts';
 import { createTid, errorMessage } from '../store.ts';
 import { type Answered, endingBody, endingHeading, hasExtras } from './endingView.ts';
 import { copyContent, copyOffer, type CopyOffer, sendCopy } from './formCopyClient.ts';
-import { clearDraft, draftKey, readDraft, saveDraft, sweepDrafts } from './draft.ts';
+import { clearDraft, draftKey, GUEST, keepGuestDraft, readDraft, saveDraft, sweepDrafts } from './draft.ts';
 import { mountFill, paragraphs, type FillResult } from './fill.ts';
 import { logAvailable, logResponse, logToken, serverNow } from './formLogClient.ts';
+import { GuestError, GuestForm, loadTurnstile } from './guest.ts';
 import { endingFor, hidesScores, isReleased } from './hidden.ts';
 import { DEFAULT_ENDING, type Ending, endingsOf, linkValuesIn } from './logic.ts';
 import { applyLook, celebrate, showFooter, showHeader, showTabIcon } from './lookView.ts';
 import { isOpen, itemsFrom, settingsFrom, storedAnswers, storedItems, type Answer, type AnswerFile, type FormResponse } from './model.ts';
 import { FormNotFoundError, FormSpaces, RESPONSE_COLLECTION, ResponseExistsError, uploadBlob } from './spaces.ts';
 import { answerSpelling } from './spelling.ts';
+import { localDate } from './walk.ts';
 import { LOG_SEND } from '../../shared/formLog.ts';
 
 // The page people answer a form on: /app/forms/{did}/{rkey}. Answering needs
@@ -23,6 +25,10 @@ import { LOG_SEND } from '../../shared/formLog.ts';
 // write your own response to your own PDS, in the form's response space,
 // where only the form's owner can read it, with the reviewers they pick, and add
 // words to your own spelling dictionary, which answers are checked with.
+//
+// A form whose owner lets people answer without signing in opens straight away
+// for someone who isn't: a guest. The server reads and saves for them
+// (guest.ts), and they can still sign in from the page.
 
 // How many others its owner lets read the answers.
 const readersOf = ({ readers }: Record<string, unknown>) => (Number.isSafeInteger(readers) && (readers as number) > 0 ? readers as number : 0);
@@ -35,14 +41,24 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   // The page's own HTML holds the sign-in card, the loading line and every
   // message (public/app/respond.html); this shows the part that's needed.
   const main = root.querySelector<HTMLElement>('[data-respond-main]')!;
-  if (!session) {
+  const card = root.querySelector<HTMLElement>('.signin')!;
+  const askSignIn = (variant: 'respond' | 'respond-optional', text = '') => {
     main.hidden = true;
-    wireLogin(root, { next: `${window.location.pathname}${window.location.search}`, message, scope: RESPONDENT_SCOPE, variant: 'respond' });
-    return;
-  }
+    wireLogin(root, { next: `${window.location.pathname}${window.location.search}`, message: text, scope: RESPONDENT_SCOPE, variant });
+  };
+  const guest = session ? undefined : new GuestForm(did, rkey);
+  // Whatever the reason it can't be shown to a guest, signing in may do it.
+  const shown = guest?.getQuestions().catch((error: unknown) => {
+    if (error instanceof FormNotFoundError) throw error;
+    return undefined;
+  });
+  if (shown && !await shown.catch(() => true)) { askSignIn('respond', message); return; }
+  if (session) keepGuestDraft(session.did, did, rkey);
 
   document.title = 'AT Forms';
-  const spaces = new FormSpaces(session);
+  // A guest has none, and never gets to what uses it.
+  const spaces = session && new FormSpaces(session);
+  const readForm = () => (guest ? guest.getQuestions() : spaces!.getQuestions(did, rkey));
   const linkReports = (scope: ParentNode) => {
     for (const link of scope.querySelectorAll<HTMLAnchorElement>('[data-report]')) {
       const url = new URL(link.href);
@@ -51,7 +67,35 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     }
   };
 
+  // For a guest: the sign-in card in place of the form, which stays as it is.
+  // `needed`: its owner has just switched off answering without it.
+  let wired = false;
+  const offerSignIn = (text = '', needed = false) => {
+    flushDraft();
+    // They may be about to leave the page, and what they typed is kept.
+    const had = unsent;
+    unsent = false;
+    if (wired) card.querySelector('[data-signin-error]')!.textContent = text; else askSignIn('respond-optional', text);
+    wired = true;
+    showLoginVariant(root, needed ? 'respond' : 'respond-optional');
+    card.querySelector<HTMLElement>('[data-guest-back]')!.onclick = () => {
+      card.hidden = true;
+      main.hidden = false;
+      unsent = had;
+      document.title = pageText('title-suffix', { title });
+    };
+    main.hidden = true;
+    card.hidden = false;
+    window.scrollTo(0, 0);
+  };
+  const guestBanner = () => {
+    const box = pageTemplate('respond-guest').firstElementChild as HTMLElement;
+    if (form.readers) box.querySelector('[data-banner-readers]')!.textContent = pageText(form.readers === 1 ? 'guest-readers-one' : 'guest-readers-many', { who: maker, count: form.readers });
+    box.querySelector('[data-guest-sign-in]')!.addEventListener('click', () => offerSignIn());
+    return box;
+  };
   const banner = (profile: { handle?: string; avatar?: string }) => {
+    if (!session) return guestBanner();
     const box = pageTemplate('respond-banner').firstElementChild as HTMLElement;
     box.querySelector('[data-banner-who]')!.textContent = profile.handle ? `@${profile.handle}` : session.did;
     if (form.readers) box.querySelector('[data-banner-readers]')!.textContent = pageText(form.readers === 1 ? 'readers-one' : 'readers-many', { who: maker, count: form.readers });
@@ -67,6 +111,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     return box;
   };
 
+  const account = session?.did ?? GUEST;
   // Set once the form is read: whether responses to it are copied.
   let keeping = false;
   // Whoever made it, for saying who can read the answers.
@@ -76,18 +121,18 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   let profile: { handle?: string; avatar?: string };
   try {
     [questions, own, profile] = await Promise.all([
-      spaces.getQuestions(did, rkey),
+      shown ? shown.then((record) => record!) : readForm(),
       // Never taken to be none when it can't be read: sending would then
       // replace the answer they gave before.
-      spaces.ownResponses(did, rkey),
-      loadProfile(session.did),
+      spaces ? spaces.ownResponses(did, rkey) : [],
+      session ? loadProfile(session.did) : {},
     ]);
     // Asked before they answer, not after: a sign-in without the permission
     // has to be replaced, and chosen files wouldn't survive that.
     const opening = settingsFrom(questions.settings);
     if (readersOf(questions)) maker = await loadProfile(did).then(({ handle }) => (handle ? `@${handle}` : maker), () => maker);
     keeping = await logAvailable();
-    if (keeping && hidesScores(opening) && isOpen(opening)) await logToken(session, LOG_SEND);
+    if (session && keeping && hidesScores(opening) && isOpen(opening)) await logToken(session, LOG_SEND);
   } catch (error) {
     const missing = error instanceof FormNotFoundError;
     main.replaceChildren(pageTemplate('respond-error'));
@@ -97,8 +142,8 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     main.querySelector('[data-retry]')!.addEventListener('click', () => window.location.reload());
     const again = main.querySelector<HTMLButtonElement>('[data-sign-in-again]')!;
     // A sign-in without the permission this needs can only be replaced.
-    again.hidden = missing;
-    again.addEventListener('click', () => { void signOut(session).then(() => window.location.reload()); });
+    again.hidden = missing || !session;
+    again.addEventListener('click', () => { if (session) void signOut(session).then(() => window.location.reload()); });
     return;
   }
 
@@ -123,9 +168,10 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   let { title, description, items, settings } = form;
   const use = (next: typeof form) => { form = next; ({ title, description, items, settings } = next); };
   // Asked once: who a copy would go to.
-  const offer: CopyOffer = settings.emailCopy ? await copyOffer(session) : undefined;
+  const offer: CopyOffer = session && settings.emailCopy ? await copyOffer(session) : undefined;
   // To approve reading their address, asking for no more than they had.
   const allowEmail = async () => {
+    if (!session) return;
     try {
       flushDraft();
       unsent = false;
@@ -134,7 +180,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
       await alertDialog(errorMessage(error), { title: 'Couldn’t sign in again' });
     }
   };
-  const imageUrl = (blob: unknown) => spaces.imageUrl(did, rkey, blob);
+  const imageUrl = (blob: unknown) => (guest ? guest.imageUrl(blob) : spaces!.imageUrl(did, rkey, blob));
   const spelling = answerSpelling(session, { title, description, items });
   // This page is only the form, so all of it takes the form's look.
   applyLook(document.body, settings.look, imageUrl);
@@ -157,9 +203,9 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
   let unlogged = false;
   // Which responses still need their copy, kept in this browser. Nothing sent
   // without the notice is ever copied.
-  const pendingKey = (responseRkey: string) => `docs:form-unlogged:${session.did}:${did}/${rkey}/${responseRkey}`;
+  const pendingKey = (responseRkey: string) => `docs:form-unlogged:${account}:${did}/${rkey}/${responseRkey}`;
   const log = async (responseRkey: string, record: unknown) => {
-    if (!keeping || !hidesScores(settings)) return;
+    if (!session || !keeping || !hidesScores(settings)) return;
     try {
       await logResponse(session, did, rkey, responseRkey, record);
       unlogged = false;
@@ -196,7 +242,8 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     unsent = false;
     main.replaceChildren(pageTemplate('respond-message'));
     const wrap = main.querySelector<HTMLElement>('.form-fill')!;
-    wrap.prepend(banner(profile));
+    // Nothing here is a guest's to save any more.
+    if (!guest) wrap.prepend(banner(profile));
     showHeader(main.querySelector<HTMLElement>('.form-card--head')!, settings.look, imageUrl);
     showFooter(main.querySelector<HTMLElement>('[data-message-foot]')!, settings.look);
     linkReports(main);
@@ -224,7 +271,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     return [...kept, ...carried.filter(({ name }) => !kept.some((value) => value.name === name))];
   };
 
-  const keyFor = (existing?: FormResponse) => draftKey(session.did, did, rkey, existing?.rkey);
+  const keyFor = (existing?: FormResponse) => draftKey(account, did, rkey, existing?.rkey);
   let saveTimer: number | undefined;
   let pending: (() => void) | undefined;
   const flushDraft = () => { window.clearTimeout(saveTimer); pending?.(); pending = undefined; };
@@ -273,6 +320,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
       initial,
       onChange: (answers) => {
         unsent = true;
+        if (guest) void loadTurnstile().catch(() => {});
         window.clearTimeout(saveTimer);
         pending = () => saveDraft(keyFor(existing), answers);
         saveTimer = window.setTimeout(flushDraft, 300);
@@ -294,9 +342,10 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
         // changed since. If it can't be read just now, sending goes ahead.
         let latest: typeof form | undefined;
         try {
-          latest = formFrom(await spaces.getQuestions(did, rkey));
+          latest = formFrom(await readForm());
         } catch (error) {
           if (error instanceof FormNotFoundError) throw error;
+          if (needsSignIn(error)) { offerSignIn(pageText('guest-sign-in-now'), true); throw new Error(pageText('guest-sign-in-now')); }
         }
         if (latest && !isOpen(latest.settings)) { use(latest); await checkReleased(); showClosed(true); return; }
         const again = (note: string) => {
@@ -317,7 +366,8 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
         const toldAlready = hidesScores(settings);
         if (latest) use(latest);
         if (!toldAlready && hidesScores(settings)) { again(pageText('changed-note')); return; }
-        if (keeping && hidesScores(settings)) await logToken(session, LOG_SEND);
+        if (guest) { await sendAsGuest(guest, result, box, setStatus, again); return; }
+        if (keeping && hidesScores(settings)) await logToken(session!, LOG_SEND);
         // What the owner allows may have changed too.
         const allowed = latest?.settings ?? settings;
         if (latest && (existing ? !allowed.allowEdit : allowed.limitOne && own.length > 0)) { use(latest); showAnswered(own[0]); return; }
@@ -333,25 +383,25 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
           ...extra,
         };
         try {
-          if (!existing && responseRkey === 'self') await spaces.createResponse(did, rkey, responseRkey, record);
-          else await spaces.putResponse(did, rkey, responseRkey, record);
+          if (!existing && responseRkey === 'self') await spaces!.createResponse(did, rkey, responseRkey, record);
+          else await spaces!.putResponse(did, rkey, responseRkey, record);
         } catch (error) {
           if (!(error instanceof ResponseExistsError)) throw error;
           // Answered elsewhere since this page opened: show that answer instead.
-          own = newestFirst(await spaces.ownResponses(did, rkey));
+          own = newestFirst(await spaces!.ownResponses(did, rkey));
           showAnswered(own.find((r) => r.rkey === responseRkey) ?? own[0]);
           return;
         }
         const stored = { ...record, $type: RESPONSE_COLLECTION };
         await log(responseRkey, stored);
-        const saved: FormResponse = { did: session.did, rkey: responseRkey, key: '', createdAt: existing?.createdAt || now, updatedAt: now, answers, record: stored, ...extra };
+        const saved: FormResponse = { did: account, rkey: responseRkey, key: '', createdAt: existing?.createdAt || now, updatedAt: now, answers, record: stored, ...extra };
         own = [saved, ...own.filter((r) => r.rkey !== responseRkey)];
         dropDraft(existing);
         // After it's safely sent: a copy that fails doesn't undo that.
         let copied: string | undefined;
         if (result.sendCopy && allowed.emailCopy && offer && 'email' in offer) {
           try {
-            await sendCopy(session, did, rkey, offer.email, copyContent({
+            await sendCopy(session!, did, rkey, offer.email, copyContent({
               title, items, answers, seen: result.outcome?.seen, scores: result.outcome?.scores, ending: shownEnding(result.ending), settings,
             }));
             copied = pageText('copy-sent', { email: offer.email });
@@ -374,10 +424,41 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
       }));
     }
     if (!existing && !settings.limitOne && own.length) top.append(notice(pageText('answered-before'), { label: pageText('see-earlier'), run: showEarlier }));
-    box.querySelector('.form-fill')!.append(pageTemplate('respond-foot'));
+    box.querySelector('.form-fill')!.append(...(guest ? [pageTemplate('respond-guest-foot')] : []), pageTemplate('respond-foot'));
     linkReports(box);
     spelling.watch(box);
     window.scrollTo(0, 0);
+  };
+
+  const needsSignIn = (error: unknown) => error instanceof GuestError && error.code === 'SignInRequired';
+  // Sends a guest's answers. The server follows them through the form again,
+  // so only what they gave is sent.
+  const sendAsGuest = async (to: GuestForm, result: FillResult, box: HTMLElement, setStatus: (text: string) => void, again: (note: string) => void) => {
+    const holder = document.createElement('div');
+    holder.className = 'form-fill__check';
+    box.querySelector('.form-fill__nav')!.after(holder);
+    try {
+      setStatus(pageText('guest-checking'));
+      await to.send({ today: localDate(), answers: storedAnswers(items, result.answers), linkValues: result.linkValues }, holder);
+    } catch (error) {
+      if (!(error instanceof GuestError)) throw error;
+      if (error.code === 'Changed' || error.code === 'Closed') {
+        const latest = formFrom(await readForm().catch(() => { throw new Error(pageText('guest-not-sent')); }));
+        const same = latest.shape === form.shape;
+        use(latest);
+        if (!isOpen(settings)) { showClosed(true); return; }
+        if (!same) { again(pageText('changed-note')); return; }
+        throw new Error(pageText('guest-refused'));
+      }
+      if (needsSignIn(error)) offerSignIn(pageText('guest-sign-in-now'), true);
+      throw new Error(pageText(needsSignIn(error) ? 'guest-sign-in-now' : error.code === 'CheckFailed' ? 'guest-check-failed'
+        : error.code === 'TooMany' ? 'guest-too-many' : 'guest-not-sent'));
+    } finally { holder.remove(); }
+    dropDraft();
+    const now = new Date().toISOString();
+    const { answers, outcome, ending } = result;
+    showDone({ did: '', rkey: '', key: '', createdAt: now, updatedAt: now, answers, record: {}, ...(outcome ? { outcome } : {}) }, ending, pageText('guest-sent'));
+    if (shownEnding(ending).confetti) celebrate(settings.look);
   };
 
   // Files chosen on the form are uploaded to the respondent's PDS now.
@@ -391,7 +472,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
         if (!(file instanceof File)) { uploaded.push(file); continue; }
         done += 1;
         setStatus(total > 1 ? pageText('uploading-many', { done, total }) : pageText('uploading-one', { name: file.name }));
-        uploaded.push({ file: await uploadBlob(session, file), name: file.name });
+        uploaded.push({ file: await uploadBlob(session!, file), name: file.name });
       }
       out.set(question, { question, files: uploaded });
     }
@@ -404,7 +485,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     run: async () => {
       if (!await confirmDialog(pageText(keeping && hidesScores(settings) ? 'delete-body-kept' : 'delete-body'), { title: pageText('delete-title'), confirmLabel: pageText('delete-confirm'), danger: true })) return;
       try {
-        await spaces.deleteResponse(did, rkey, response.rkey);
+        await spaces!.deleteResponse(did, rkey, response.rkey);
       } catch (error) {
         await alertDialog(errorMessage(error), { title: pageText('delete-failed') });
         return;
@@ -421,7 +502,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     const actions: Array<{ label: string; primary?: boolean; run: () => void | Promise<void> }> = [];
     if (settings.allowEdit && isOpen(settings)) actions.push({ label: pageText('edit-action'), run: () => showForm(response) });
     if (!settings.limitOne && isOpen(settings)) actions.push({ label: pageText('another-action'), primary: true, run: () => showForm() });
-    actions.push(deleteAction(response));
+    if (session) actions.push(deleteAction(response));
     messageCard(endingHeading(ending), [endingBody(ending, imageUrl, answered(response))], actions, copied ? [notice(copied)] : []);
   };
 
@@ -462,9 +543,12 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
       [...(justNow ? [notice(pageText('closed-unsent'))] : []), ...(mine ? endingAgain(mine) : [])]);
   };
 
+  // A guest who tried to sign in, and couldn't.
+  const signInFailed = guest && (message || new URLSearchParams(window.location.search).has('auth_error'));
   const latest = own[0];
   if (!isOpen(settings)) {
     showClosed();
+    if (signInFailed) offerSignIn(message);
     return;
   }
   if (latest && settings.limitOne) {
@@ -472,4 +556,5 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     return;
   }
   showForm();
+  if (signInFailed) offerSignIn(message);
 }

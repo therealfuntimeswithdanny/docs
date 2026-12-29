@@ -38,7 +38,9 @@ async function searchActors(query: string, signal: AbortSignal): Promise<Actor[]
 // - forms: signing in only to answer forms, with the smaller scope
 //   (RESPONDENT_SCOPE).
 // - respond: signing in to answer one particular form.
-export type LoginVariant = 'full' | 'forms' | 'respond';
+// - respond-optional: the same, for a form that doesn't need it.
+// Wording can be for more than one, with spaces between.
+export type LoginVariant = 'full' | 'forms' | 'respond' | 'respond-optional';
 
 export type LoginOptions = {
   next: string;
@@ -51,6 +53,10 @@ export type LoginOptions = {
   scope?: string;
 };
 
+export function showLoginVariant(root: HTMLElement, variant: LoginVariant) {
+  root.querySelectorAll<HTMLElement>('[data-login-variant]').forEach((part) => { part.hidden = !part.dataset.loginVariant!.split(' ').includes(variant); });
+}
+
 // Wires up the sign-in card already in the page.
 export function wireLogin(root: HTMLElement, { next, variant = 'full', notice, message = '', scope }: LoginOptions) {
   const card = root.querySelector<HTMLElement>('.signin')!;
@@ -61,9 +67,9 @@ export function wireLogin(root: HTMLElement, { next, variant = 'full', notice, m
       window.history.back();
     }
   });
-  root.querySelectorAll<HTMLElement>('[data-login-variant]').forEach((part) => { part.hidden = part.dataset.loginVariant !== variant; });
+  showLoginVariant(root, variant);
   root.querySelectorAll<HTMLElement>('[data-login-notice]').forEach((part) => { part.hidden = part.dataset.loginNotice !== notice; });
-  document.title = root.querySelector<HTMLElement>(`[data-login-variant="${variant}"]`)?.dataset.title ?? document.title;
+  document.title = root.querySelector<HTMLElement>(`[data-login-variant~="${variant}"]`)?.dataset.title ?? document.title;
   document.body.classList.remove('is-editor');
   const form = root.querySelector<HTMLFormElement>('[data-signin]')!;
   const input = form.querySelector<HTMLInputElement>('input')!;

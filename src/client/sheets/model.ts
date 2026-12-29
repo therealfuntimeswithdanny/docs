@@ -1,4 +1,5 @@
 import { cleanFont } from '../../shared/fonts.ts';
+import { unpackedWorkbook } from '../../shared/packedSheet.ts';
 
 export { cleanFont };
 
@@ -6,9 +7,9 @@ export { cleanFont };
 // record's `workbook`. Cells are kept sparse, keyed by their A1 address, and
 // every value is the text the person typed (a number, some text or a formula
 // starting with "="), so records never hold floats (the atproto data model
-// allows integers only).
+// allows integers only). A large one is compressed (shared/packedSheet.ts).
 
-export const MAX_ROWS = 10_000;
+export const MAX_ROWS = 50_000;
 export const MAX_COLS = 200;
 export const DEFAULT_COL_WIDTH = 100;
 export const MIN_COL_WIDTH = 24;
@@ -72,6 +73,33 @@ export type Tab = {
   // tab, or blocks of cells as A1 ranges, a single one as "B2:B2".
   locked?: boolean;
   locks?: string[];
+  // Charts over the cells, by id. Those made later sort last, and are on top.
+  charts?: Record<string, Chart>;
+};
+
+export const CHART_KINDS = ['column', 'bar', 'line', 'area', 'pie', 'donut', 'scatter'] as const;
+export type ChartKind = typeof CHART_KINDS[number];
+// A chart holds no numbers of its own: it's drawn from the cells it shows.
+export type Chart = {
+  kind: ChartKind;
+  // The id of the tab those are in and which they are, like "A1:C9". No longer
+  // any once they've all been deleted.
+  tab: string;
+  cells: string;
+  // The cell its top left corner is in, how far into it, and its size in pixels.
+  row: number; col: number; x: number; y: number; w: number; h: number;
+  title?: string;
+  // The first row says what each column is; the first column, what each row is.
+  heads?: boolean;
+  names?: boolean;
+  // Each row is a line or color of its own, rather than each column.
+  byRow?: boolean;
+  noKey?: boolean; // without the key to its colors
+  values?: boolean; // with the numbers written on it
+  stacked?: boolean;
+  smooth?: boolean;
+  // Other colors for its series, in order; '' for its usual one.
+  colors?: string[];
 };
 
 export type Workbook = { tabs: Tab[] };
@@ -96,13 +124,26 @@ export function colIndex(name: string): number {
 
 export const addr = (row: number, col: number) => `${colName(col)}${row + 1}`;
 
+// Up to three letters, then up to six digits. Read by hand, as it's done for
+// every cell of a spreadsheet at a time.
 export function parseAddr(text: string): { row: number; col: number } | undefined {
-  const match = /^([A-Za-z]{1,3})(\d{1,6})$/.exec(text);
-  if (!match) return undefined;
-  const row = Number(match[2]) - 1;
-  const col = colIndex(match[1]);
-  if (row < 0 || row >= MAX_ROWS || col < 0 || col >= MAX_COLS) return undefined;
-  return { row, col };
+  const { length } = text;
+  let i = 0;
+  let col = 0;
+  for (; i < length; i += 1) {
+    const letter = text.charCodeAt(i) | 32;
+    if (letter < 97 || letter > 122 || text.charCodeAt(i) > 122) break;
+    col = col * 26 + letter - 96;
+  }
+  if (!i || i > 3 || i === length || length - i > 6) return undefined;
+  let row = 0;
+  for (; i < length; i += 1) {
+    const digit = text.charCodeAt(i) - 48;
+    if (digit < 0 || digit > 9) return undefined;
+    row = row * 10 + digit;
+  }
+  if (row < 1 || row > MAX_ROWS || col > MAX_COLS) return undefined;
+  return { row: row - 1, col: col - 1 };
 }
 
 // A rectangle of cells, both corners included, with r1 <= r2 and c1 <= c2.
@@ -114,8 +155,9 @@ export function rectAddr(rect: Rect): string {
   return `${addr(rect.r1, rect.c1)}:${addr(rect.r2, rect.c2)}`;
 }
 
-// "B2:D3" as a rectangle, or undefined if it isn't a range of cells.
-function parseBlock(text: string): Rect | undefined {
+// "B2:D3" as a rectangle, or undefined if it isn't a range of cells. One of a
+// single cell is "B2:B2".
+export function parseRange(text: string): Rect | undefined {
   const parts = text.split(':');
   if (parts.length !== 2) return undefined;
   const a = parseAddr(parts[0]);
@@ -126,7 +168,7 @@ function parseBlock(text: string): Rect | undefined {
 
 // The same, of two or more cells.
 export function parseRect(text: string): Rect | undefined {
-  const rect = parseBlock(text);
+  const rect = parseRange(text);
   return !rect || (rect.r1 === rect.r2 && rect.c1 === rect.c2) ? undefined : rect;
 }
 
@@ -144,7 +186,7 @@ export function mergeRects(tab: Tab): Rect[] {
 
 // --- Protected cells ---
 export const MAX_LOCKS = 200;
-export const lockRects = (tab: Tab): Rect[] => (tab.locks || []).flatMap((text) => parseBlock(text) ?? []);
+export const lockRects = (tab: Tab): Rect[] => (tab.locks || []).flatMap((text) => parseRange(text) ?? []);
 export const isLocked = (tab: Tab, row: number, col: number): boolean =>
   Boolean(tab.locked) || Boolean(tab.locks && lockRects(tab).some((r) => row >= r.r1 && row <= r.r2 && col >= r.c1 && col <= r.c2));
 
@@ -154,7 +196,7 @@ export function cleanLocks(value: unknown): string[] | undefined {
   const inside = (a: Rect, b: Rect) => a.r1 >= b.r1 && a.r2 <= b.r2 && a.c1 >= b.c1 && a.c2 <= b.c2;
   let kept: Rect[] = [];
   for (const entry of value) {
-    const rect = typeof entry === 'string' ? parseBlock(entry) : undefined;
+    const rect = typeof entry === 'string' ? parseRange(entry) : undefined;
     if (!rect || kept.some((other) => inside(rect, other))) continue;
     kept = [...kept.filter((other) => !inside(other, rect)), rect].slice(0, MAX_LOCKS);
   }
@@ -168,6 +210,53 @@ export const locksWithout = (tab: Tab, free: Rect): string[] | undefined => clea
 ].filter((part) => part.r1 <= part.r2 && part.c1 <= part.c2))).map(rectAddr));
 // For a copy, which has nobody to protect them from yet.
 export const withoutLocks = (workbook: Workbook): Workbook => ({ ...workbook, tabs: workbook.tabs.map(({ locked: _locked, locks: _locks, ...tab }) => tab) });
+
+// --- Charts ---
+export const MAX_CHARTS = 50;
+// Its default colors are one each for this many.
+export const MAX_SERIES = 8;
+export const CHART_MIN = { w: 160, h: 120 };
+export const CHART_MAX = { w: 2000, h: 1500 };
+export const MAX_CHART_TITLE = 200;
+const chartNumbers = { row: [0, MAX_ROWS - 1], col: [0, MAX_COLS - 1], x: [0, MAX_COL_WIDTH], y: [0, 500], w: [CHART_MIN.w, CHART_MAX.w], h: [CHART_MIN.h, CHART_MAX.h] } as const;
+const chartFlags = ['heads', 'names', 'byRow', 'noKey', 'values', 'stacked', 'smooth'] as const;
+// In order of when they were made, so it's also the order they're drawn in.
+export const newChartId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+export const chartRect = (chart: Chart): Rect | undefined => parseRange(chart.cells);
+export const chartsOf = (tab: Tab): Array<[string, Chart]> => Object.entries(tab.charts ?? {}).sort(([a], [b]) => (a < b ? -1 : 1));
+
+// The valid parts of one, or of a change to one.
+export function cleanChartParts(value: unknown): Partial<Chart> {
+  if (!value || typeof value !== 'object') return {};
+  const raw = value as Record<string, unknown>;
+  const chart: Partial<Chart> = {};
+  if ((CHART_KINDS as readonly unknown[]).includes(raw.kind)) chart.kind = raw.kind as ChartKind;
+  const rect = typeof raw.cells === 'string' ? parseRange(raw.cells) : undefined;
+  if (typeof raw.tab === 'string' && raw.tab && raw.tab.length <= 32 && (rect || raw.cells === '')) { chart.tab = raw.tab; chart.cells = rect ? rectAddr(rect) : ''; }
+  for (const [field, [low, high]] of Object.entries(chartNumbers)) {
+    const number = int(raw[field], low, high);
+    if (number !== undefined) chart[field as keyof typeof chartNumbers] = number;
+  }
+  if (typeof raw.title === 'string' && raw.title.trim()) chart.title = raw.title.trim().slice(0, MAX_CHART_TITLE);
+  for (const flag of chartFlags) if (raw[flag] === true) chart[flag] = true;
+  if (Array.isArray(raw.colors)) {
+    const colors = raw.colors.slice(0, MAX_SERIES).map((color) => (typeof color === 'string' && COLOR.test(color) ? color.toLowerCase() : ''));
+    while (colors.length && !colors[colors.length - 1]) colors.pop();
+    if (colors.length) chart.colors = colors;
+  }
+  return chart;
+}
+export function cleanChart(value: unknown): Chart | undefined {
+  const chart = cleanChartParts(value);
+  return chart.kind && chart.tab && chart.cells !== undefined && Object.keys(chartNumbers).every((field) => field in chart) ? chart as Chart : undefined;
+}
+// Not a name every object has, which would look like a chart that's there.
+export const isChartId = (id: string) => /^[a-z0-9]{1,32}$/.test(id) && !(id in {});
+function cleanCharts(value: unknown): Record<string, Chart> | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const kept = Object.entries(value).flatMap(([id, raw]) => { const chart = isChartId(id) ? cleanChart(raw) : undefined; return chart ? [[id, chart] as const] : []; });
+  return kept.length ? Object.fromEntries(kept.slice(0, MAX_CHARTS)) : undefined;
+}
 
 // The merge a cell belongs to, if any.
 export function mergeAt(tab: Tab, row: number, col: number): Rect | undefined {
@@ -196,7 +285,13 @@ export function cleanMerges(value: unknown, maxRow = MAX_ROWS - 1, maxCol = MAX_
 export function clearHiddenCells(tab: Tab) {
   const merges = mergeRects(tab);
   if (!merges.length) return;
-  for (const key of Object.keys(tab.cells)) {
+  // Whichever is fewer: the cells in the merges, or those with anything in them.
+  const keys = Object.keys(tab.cells);
+  if (merges.reduce((sum, m) => sum + (m.r2 - m.r1 + 1) * (m.c2 - m.c1 + 1), 0) < keys.length) {
+    for (const m of merges) for (let r = m.r1; r <= m.r2; r += 1) for (let c = m.c1; c <= m.c2; c += 1) if (r !== m.r1 || c !== m.c1) delete tab.cells[addr(r, c)];
+    return;
+  }
+  for (const key of keys) {
     const at = parseAddr(key);
     if (!at) continue;
     if (merges.some((m) => at.row >= m.r1 && at.row <= m.r2 && at.col >= m.c1 && at.col <= m.c2 && (at.row !== m.r1 || at.col !== m.c1))) delete tab.cells[key];
@@ -234,8 +329,8 @@ export function rowLayout(tab: Tab): RowLayout {
   const heights = new Map<number, number>();
   const height = (row: number) => heights.get(row) ?? ROW_HEIGHT;
   const spanning: Array<{ rect: Rect; need: number }> = [];
-  for (const [key, cell] of Object.entries(tab.cells)) {
-    const need = heightForSize(cell.s?.size ?? tab.size);
+  for (const key in tab.cells) {
+    const need = heightForSize(tab.cells[key].s?.size ?? tab.size);
     if (need === ROW_HEIGHT) continue;
     const at = parseAddr(key);
     if (!at) continue;
@@ -325,8 +420,10 @@ function cleanKeys(value: unknown, limit: number): Record<string, string> | unde
   return entries.length ? Object.fromEntries(entries) as Record<string, string> : undefined;
 }
 
+// Throws for one that's packed and can't be read (shared/packedSheet.ts).
 export function workbookFrom(value: unknown): Workbook {
-  const raw = value && typeof value === 'object' ? value as { tabs?: unknown } : {};
+  const stored = unpackedWorkbook(value);
+  const raw = stored && typeof stored === 'object' ? stored as { tabs?: unknown } : {};
   const tabs: Tab[] = [];
   const ids = new Set<string>();
   const names = new Set<string>();
@@ -377,6 +474,8 @@ export function workbookFrom(value: unknown): Workbook {
     if (t.locked === true) tab.locked = true;
     const locks = cleanLocks(t.locks);
     if (locks) tab.locks = locks;
+    const charts = cleanCharts(t.charts);
+    if (charts) tab.charts = charts;
     tabs.push(tab);
   }
   return tabs.length ? { tabs } : emptyWorkbook();
@@ -391,7 +490,7 @@ export function cleanTabName(name: string): string {
 export function usedExtent(tab: Tab): { rows: number; cols: number } {
   let rows = -1;
   let cols = -1;
-  for (const key of Object.keys(tab.cells)) {
+  for (const key in tab.cells) {
     const at = parseAddr(key);
     if (!at) continue;
     if (at.row > rows) rows = at.row;

@@ -46,6 +46,11 @@ export type FormSettings = {
   limitOne: boolean;
   allowEdit: boolean;
   confirmation: string;
+  // Only ever false: its owner lets people answer without signing in. Whether
+  // they can also takes the rest of the form (takesAnonymous).
+  requireSignIn?: false;
+  // Set once they could, so deleting the form deletes what they sent.
+  hadAnonymous?: boolean;
   // Left out unless the owner changed them.
   submitLabel?: string;
   thanksHeading?: string;
@@ -222,7 +227,8 @@ export function settingsFrom(value: unknown): FormSettings {
   const thanksHeading = str(raw.thanksHeading, MAX_THANKS_HEADING).trim();
   if (submitLabel) optional.submitLabel = submitLabel;
   if (thanksHeading) optional.thanksHeading = thanksHeading;
-  for (const key of ['progressBar', 'numbers', 'celebrate', 'hideScores', 'hadLog'] as const) if (raw[key] === true) optional[key] = true;
+  for (const key of ['progressBar', 'numbers', 'celebrate', 'hideScores', 'hadLog', 'hadAnonymous'] as const) if (raw[key] === true) optional[key] = true;
+  if (raw.requireSignIn === false) optional.requireSignIn = false;
   if (typeof raw.emailCopy === 'boolean') optional.emailCopy = raw.emailCopy;
   const look = lookFrom(raw.look);
   if (look) optional.look = look;
@@ -252,6 +258,22 @@ export function settingsFrom(value: unknown): FormSettings {
 // time is applied by AT Forms: no server enforces either.
 export const hasClosed = (settings: FormSettings, now = Date.now()) => Boolean(settings.closesAt) && Date.parse(settings.closesAt!) <= now;
 export const isOpen = (settings: FormSettings, now = Date.now()) => settings.accepting && !hasClosed(settings, now);
+
+// What only works for someone with an account, in the words of the Settings tab.
+export const SIGN_IN_SETTINGS = {
+  limitOne: 'Limit to 1 response',
+  allowEdit: 'Allow response editing',
+  hideScores: 'Hide scores until the form closes',
+  emailCopy: 'Offer an email copy',
+} as const;
+export const settingsNeedingSignIn = (settings: FormSettings) =>
+  (Object.keys(SIGN_IN_SETTINGS) as Array<keyof typeof SIGN_IN_SETTINGS>).filter((key) => settings[key]);
+
+// Whether people can answer without signing in. The settings above and file
+// questions need an account whatever `requireSignIn` says: people editing a
+// form together, or an older app, can leave a form with both.
+export const takesAnonymous = (settings: FormSettings, items: FormItem[]) =>
+  settings.requireSignIn === false && !settingsNeedingSignIn(settings).length && !items.some((item) => item.type === 'file');
 
 // The options people can be offered: an empty one can't be answered with, and
 // two the same can't be told apart. Both happen while a form is being edited.
@@ -526,8 +548,9 @@ export const questionsRecord = (form: { title: string; description: string; item
 export function copyOfForm(record: Record<string, unknown>, now: string, title: string): Record<string, unknown> {
   const { published: _p, hiddenResponses: _h, sheet: _s, owner: _o, group: _g, reviewers: _r, ...rest } = record;
   // A copy starts open: the original's closing time may already have passed.
+  // Nobody has answered it yet, signed in or not.
   if (rest.settings && typeof rest.settings === 'object') {
-    const { closesAt: _c, ...settings } = rest.settings as Record<string, unknown>;
+    const { closesAt: _c, hadAnonymous: _a, ...settings } = rest.settings as Record<string, unknown>;
     rest.settings = settings;
   }
   return { ...rest, title, createdAt: now, updatedAt: now };

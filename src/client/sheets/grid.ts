@@ -2,7 +2,7 @@ import { fontStack } from '../../shared/fonts.ts';
 import type { Engine } from './engine.ts';
 import { displayOf } from './format.ts';
 import {
-  addr, colName, colWidth, emptyTab, heightForSize, MAX_COLS, MAX_ROWS, mergeRects, MIN_COL_WIDTH, MAX_COL_WIDTH, ROW_HEIGHT, rowLayout, styleIn, usedExtent,
+  addr, chartsOf, colName, colWidth, emptyTab, heightForSize, MAX_COLS, MAX_ROWS, mergeRects, MIN_COL_WIDTH, MAX_COL_WIDTH, ROW_HEIGHT, rowLayout, styleIn, usedExtent,
   type CellStyle, type Rect, type RowLayout, type Tab,
 } from './model.ts';
 import { normalize, type Range } from './ops.ts';
@@ -73,6 +73,8 @@ export class Grid {
   private frame = 0;
   // Row heights of the tab, as of the last render.
   private rows: RowLayout = rowLayout(emptyTab());
+  // The tab it was read from.
+  private drawn: Tab | undefined;
   private dragging = false;
   private lastPointer = 'mouse';
 
@@ -86,8 +88,8 @@ export class Grid {
     this.table = document.createElement('table');
     this.table.className = 'sheet-grid';
     container.replaceChildren(this.table);
-    container.addEventListener('scroll', () => this.queueRender(false), { passive: true });
-    window.addEventListener('resize', () => this.queueRender(false));
+    container.addEventListener('scroll', () => this.queueRender(), { passive: true });
+    window.addEventListener('resize', () => this.queueRender());
     this.table.addEventListener('pointerdown', (event) => { this.lastPointer = event.pointerType; });
     this.table.addEventListener('mousedown', (event) => this.onMouseDown(event));
     this.table.addEventListener('dblclick', (event) => {
@@ -154,7 +156,7 @@ export class Grid {
     this.anchor = merge ? { row: merge.r1, col: merge.c1 } : start;
     this.focus = this.clamp(focus);
     this.grow(this.focus);
-    this.render();
+    this.render(true);
     if (scroll) this.scrollTo(this.focus);
     this.options.onSelectionChange?.();
   }
@@ -219,17 +221,30 @@ export class Grid {
   }
   private fit() {
     const used = usedExtent(this.model.tab());
+    for (const [, chart] of chartsOf(this.model.tab())) { used.rows = Math.max(used.rows, chart.row); used.cols = Math.max(used.cols, chart.col); }
     this.rowCount = Math.min(MAX_ROWS, Math.max(this.rowCount, 100, used.rows + 50));
     this.colCount = Math.min(MAX_COLS, Math.max(this.colCount, 26, used.cols + 5));
   }
   // Called when the tab changes: start from the defaults again.
-  resetSize() { this.rowCount = 100; this.colCount = 26; }
+  resetSize() { this.rowCount = 100; this.colCount = 26; this.drawn = undefined; }
 
   colLeft(col: number) {
     let x = ROW_HEADER_WIDTH;
     const tab = this.model.tab();
     for (let c = 0; c < col; c += 1) x += colWidth(tab, c);
     return x;
+  }
+
+  // Where a cell's corner is over the cells, and which cell a spot there is in:
+  // how whatever lies on top of them (charts.ts) finds its place.
+  cornerOf(p: Point) { return { left: this.colLeft(p.col), top: HEADER_HEIGHT + this.rows.top(p.row) }; }
+  cellAt(left: number, top: number): Point & { x: number; y: number } {
+    const tab = this.model.tab();
+    const row = this.rows.at(Math.max(0, top - HEADER_HEIGHT));
+    let col = 0;
+    let edge = ROW_HEADER_WIDTH;
+    while (col < MAX_COLS - 1 && edge + colWidth(tab, col) <= left) { edge += colWidth(tab, col); col += 1; }
+    return { row, col, x: Math.max(0, Math.min(MAX_COL_WIDTH, Math.round(left - edge))), y: Math.max(0, Math.min(ROW_HEIGHT * 20, Math.round(top - HEADER_HEIGHT - this.rows.top(row)))) };
   }
 
   scrollTo(p: Point) {
@@ -251,15 +266,16 @@ export class Grid {
       if (left < box.scrollLeft + frozenRight) box.scrollLeft = left - frozenRight;
       else if (right > box.scrollLeft + box.clientWidth) box.scrollLeft = right - box.clientWidth;
     }
-    this.queueRender(false);
+    this.queueRender();
   }
 
-  private queueRender(force: boolean) {
+  // Draws the rows that scrolled into view, if any did.
+  private queueRender() {
     if (this.frame) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
       const { start, end } = this.visibleRows();
-      if (force || start < this.window.start || end > this.window.end) this.render();
+      if (start < this.window.start || end > this.window.end) this.render(true);
     });
   }
 
@@ -290,13 +306,17 @@ export class Grid {
     return { left: rect.left, top: rect.top, bottom: rect.bottom, edge };
   }
 
-  render() {
-    this.fit();
+  // `moved`: only what's selected or in view has changed, so what takes reading
+  // every cell is as it was.
+  render(moved = false) {
     const tab = this.model.tab();
+    const same = moved && tab === this.drawn;
+    this.drawn = tab;
+    if (!same) this.fit();
     const tabIndex = this.model.tabIndex();
     const engine = this.model.engine();
     const showFormulas = this.model.showFormulas?.() ?? false;
-    const rows = this.rows = rowLayout(tab);
+    const rows = this.rows = same ? this.rows : rowLayout(tab);
     const fr = Math.min(tab.frozenRows || 0, this.rowCount);
     const fc = Math.min(tab.frozenCols || 0, this.colCount);
     const { start, end } = this.visibleRows();
@@ -409,8 +429,9 @@ export class Grid {
   }
 
   private pointFromEvent(event: MouseEvent): Point | undefined {
-    const el = document.elementFromPoint(event.clientX, event.clientY) as HTMLElement | null;
-    if (!el || !this.table.contains(el)) {
+    // The cells go on under a chart.
+    const el = document.elementsFromPoint(event.clientX, event.clientY).find((e) => this.table.contains(e)) as HTMLElement | undefined;
+    if (!el) {
       // Past the edge while dragging: keep extending toward the pointer.
       const box = this.container.getBoundingClientRect();
       if (event.clientY > box.bottom) this.container.scrollTop += ROW_HEIGHT;

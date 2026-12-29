@@ -3,6 +3,7 @@
 
 import { lexParse, lexStringify } from '@atproto/lex-json';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
+import { anonymousPath } from '../../shared/anonymousForm.ts';
 import { LOG_MANAGE, LOG_PAGE, LOG_SEND, logAudience, logPath, type LogEntry } from '../../shared/formLog.ts';
 import { APP_ORIGIN } from '../config.ts';
 import { hidesScores, reconcile } from './hidden.ts';
@@ -17,7 +18,8 @@ export async function logToken(session: OAuthSession, method: typeof LOG_SEND | 
   const body = await response.json().catch(() => null) as { token?: string; error?: string; message?: string } | null;
   if (response.ok && body?.token) return body.token;
   if (response.status === 401 || response.status === 403 || /scope|permission/i.test(`${body?.error} ${body?.message}`)) {
-    throw new FormPermissionError('This form hides its scores, which needs a new permission. Sign out, then sign in again and approve it.');
+    throw new FormPermissionError(method === LOG_SEND ? 'This form hides its scores, which needs a new permission. Sign out, then sign in again and approve it.'
+      : 'The server keeps responses to this form, and reaching them needs a new permission. Sign out, then sign in again and approve it.');
   }
   throw new Error(body?.message || `Your account's host didn't sign the request (${response.status}).`);
 }
@@ -51,6 +53,12 @@ export async function readLog(session: OAuthSession, form: string): Promise<LogE
 
 export async function eraseLog(session: OAuthSession, form: string): Promise<void> {
   await call(session, LOG_MANAGE, logPath(session.did, form), { method: 'DELETE' });
+}
+
+// Deletes the answers of people who weren't signed in, which are on the
+// server's own account (src/worker/anonymousForm.ts).
+export async function eraseAnonymous(session: OAuthSession, form: string): Promise<void> {
+  if (!await call(session, LOG_MANAGE, anonymousPath(session.did, form), { method: 'DELETE' })) throw new Error('The answers from people who didn\'t sign in can\'t be deleted right now, so the form wasn\'t. Try again later.');
 }
 
 // Whether this server keeps a log at all, so nobody is told of a copy that

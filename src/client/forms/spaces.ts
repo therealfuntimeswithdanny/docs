@@ -19,7 +19,8 @@ import { plainRecord } from '../plainRecord.ts';
 //   add a cc.coffeencode.drive.formResponse to its own repo in the space, and
 //   only the owner can read them, with the reviewers they add as its members.
 //   Each person writes only to their own repo, so nobody can change anyone
-//   else's response.
+//   else's response. People who aren't signed in are the exception: the server
+//   reads and writes for them, with an account of its own (guest.ts).
 //
 // Space records never reach the public firehose, so neither the questions
 // nor the answers can be listed by anyone else.

@@ -34,6 +34,7 @@ import { keepFocus, setText } from './fields.ts';
 import { mountFill } from './fill.ts';
 import { onKitUpdate } from './kitForms.ts';
 import { applyKit, kitFrom } from './kits.ts';
+import { anonymousStatus } from './guest.ts';
 import { type FormShape } from './live.ts';
 import { DEFAULT_ENDING, LOGIC_MAX, type Target } from './logic.ts';
 import type { LogicPanel } from './logicPanel.ts';
@@ -41,7 +42,7 @@ import type { FormLook } from './look.ts';
 import { applyLook, showFooter, showHeader } from './lookView.ts';
 import {
   addOption, copyOfForm, DEFAULT_SETTINGS, FILE_KINDS, hasClosed, hasOptions, isHidden, isQuestion, itemsFrom, MAX_FILES, MAX_ITEMS, MAX_OPTIONS, MAX_SUBMIT_LABEL, MAX_THANKS_HEADING, newItem, newItemId, optionIdsOf, optionProblems, questionsRecord, QUESTION_TYPES,
-  removeOption, settingsFrom, storedItems, typeLabel, type FileKind, type FormItem, type FormSettings, type ItemType, type QuestionType,
+  removeOption, settingsFrom, settingsNeedingSignIn, SIGN_IN_SETTINGS, storedItems, takesAnonymous, typeLabel, type FileKind, type FormItem, type FormSettings, type ItemType, type QuestionType,
 } from './model.ts';
 import { picturesOf } from './pictures.ts';
 import { FormMoved } from './place.ts';
@@ -169,6 +170,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
             <label class="form-settings__field" data-closed-message-field><span>Message for respondents when the form is closed</span><textarea class="form-field form-field--area" rows="2" data-setting-text="closedMessage"></textarea></label>
             <label class="form-settings__field" data-closes-field><span>Stop taking responses at <small>optional, in your time zone</small></span><input type="datetime-local" class="form-field" data-closes-at></label>
             <p class="form-settings__closes" data-closes-note role="status" hidden></p>
+            <label class="form-switch" data-sign-in-row hidden><input type="checkbox" data-require-sign-in><span class="form-switch__text"><strong>Require sign in</strong><small data-sign-in-note></small></span></label>
             <label class="form-switch"><input type="checkbox" data-setting="limitOne"><span class="form-switch__text"><strong>Limit to 1 response</strong><small>Each account can answer once. Turn off to let people send more than one response.</small></span></label>
             <label class="form-switch"><input type="checkbox" data-setting="allowEdit"><span class="form-switch__text"><strong>Allow response editing</strong><small>People can change their answers after sending them, while the form is open.</small></span></label>
             <label class="form-switch" data-hide-scores hidden><input type="checkbox" data-setting="hideScores"><span class="form-switch__text"><strong>Hide scores until the form closes</strong> ${stageTag('hiddenScores')}<small>People see no score, and if a score picks the ending everyone gets the usual one, so change any wording that promises a score. AT Forms keeps a copy of each response on its server, so you can tell if one was changed. Not exam-proof: someone using browser developer tools can read the points.</small></span></label>
@@ -184,9 +186,9 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
           <div class="form-card form-settings__about" data-block="about">
             <h2 class="form-settings__heading"><i class="fa-solid fa-lock" aria-hidden="true"></i> Who can see what</h2>
             <ul>
-              <li><strong>Questions:</strong> anyone you send the link to, once they sign in with an Atmosphere account. The questions are kept in their own space on your account. They are never public records, so nobody can find them without the link.</li>
-              <li><strong>Answers:</strong> each person's answers are saved to their own account, in this form's response space. <span data-who-reads>Only you</span> can read them there, and nobody can change anyone else's.<span data-log-privacy hidden> Because this form hides scores, the AT Docs server also keeps a copy of each response until you delete the form.</span></li>
-              <li><strong>Who answered:</strong> people sign in to answer, so you see each respondent's handle.</li>
+              <li><strong>Questions:</strong> anyone you send the link to, <span data-signed-only>once they sign in with an Atmosphere account</span><span data-guests hidden>whether or not they sign in</span>. The questions are kept in their own space on your account. They are never public records, so nobody can find them without the link.</li>
+              <li><strong>Answers:</strong> each person's answers are saved to their own account, in this form's response space. <span data-who-reads>Only you</span> can read them there, and nobody can change anyone else's.<span data-guests hidden> Answers from people who don't sign in are saved on an account AT Forms runs, in the same space, until you delete the form.</span><span data-log-privacy hidden> Because this form hides scores, the AT Docs server also keeps a copy of each response until you delete the form.</span></li>
+              <li><strong>Who answered:</strong> <span data-signed-only>people sign in to answer, so you see each respondent's handle.</span><span data-guests hidden>you see the handle of anyone who signs in. Everyone else shows as Anonymous.</span></li>
               <li><strong>Closing the form</strong> (by hand or at a set time) and the one-response limit are applied by AT Forms when people open and send the form.</li>
             </ul>
           </div>
@@ -199,11 +201,11 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
           <h1 id="form-send-title">Send form</h1>
           <div class="form-send__problems" data-send-problems hidden></div>
           <div data-send-unpublished>
-            <p>Sending makes a link to this form. Anyone you give the link to can sign in with an Atmosphere account, such as their Bluesky account, and answer it.</p>
+            <p>Sending makes a link to this form. Anyone you give the link to can <span data-signed-only>sign in with an Atmosphere account, such as their Bluesky account, and answer it.</span><span data-guests hidden>answer it. They don't have to sign in.</span></p>
             <ul class="form-send__points">
               <li><i class="fa-solid fa-link" aria-hidden="true"></i> Only people with the link can see the questions.</li>
               <li><i class="fa-solid fa-lock" aria-hidden="true"></i> <span data-who-reads>Only you</span> can read the answers.</li>
-              <li><i class="fa-solid fa-user" aria-hidden="true"></i> You'll see the handle of each person who answers.</li>
+              <li><i class="fa-solid fa-user" aria-hidden="true"></i> <span data-signed-only>You'll see the handle of each person who answers.</span><span data-guests hidden>You'll see the handle of anyone who signs in. Everyone else shows as Anonymous.</span></li>
             </ul>
             <p class="form-send__footer"><button type="button" class="button" data-send-close>Cancel</button><button type="button" class="button button--primary" data-send-publish><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Get link</button></p>
           </div>
@@ -212,7 +214,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
             <fieldset class="form-send__values" data-send-values hidden></fieldset>
             <label class="form-send__label" for="form-send-link">Link</label>
             <div class="form-send__link"><input id="form-send-link" type="text" readonly data-send-link><button type="button" class="button button--primary" data-send-copy><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button></div>
-            <p class="form-send__note">Anyone with this link can sign in and answer. <span data-who-reads>Only you</span> can read the answers.</p>
+            <p class="form-send__note">Anyone with this link can <span data-signed-only>sign in and answer.</span><span data-guests hidden>answer, without signing in.</span> <span data-who-reads>Only you</span> can read the answers.</p>
             <div class="domain-pick" data-send-domain hidden></div>
             <div class="share-dialog__qr" data-send-qr hidden><div data-send-qr-code></div><p>Scan to open the form</p></div>
             <p class="form-send__footer">
@@ -791,6 +793,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     toast(isQuestion(item) ? 'Question deleted' : 'Deleted', { label: 'Undo', run: () => {
       if (state.items.includes(item) || state.items.length >= MAX_ITEMS) return;
       state.items.splice(Math.min(at, state.items.length), 0, item);
+      keepSignIn();
       renderItems(`[data-item="${item.id}"] [data-field="title"]`);
       markDirty();
     } });
@@ -806,6 +809,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     if (type === 'paragraph' && item.validation) delete item.validation.format;
     if (type === 'file') item.files ??= { types: ['image', 'video', 'document'], max: 1 };
     else delete item.files;
+    keepSignIn();
   };
 
   const fillScorePick = (pick: HTMLSelectElement, item: FormItem) => {
@@ -1270,7 +1274,56 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
 
   // --- Settings ---
   const closedField = $('[data-closed-message-field]');
+  // Whether this server can take answers from people who aren't signed in.
+  let takesGuests = false;
+  const signInBox = $<HTMLInputElement>('[data-require-sign-in]');
+  const renderSignIn = () => {
+    const guests = takesAnonymous(state.settings, state.items);
+    $('[data-sign-in-row]').hidden = !takesGuests && state.settings.requireSignIn !== false;
+    signInBox.checked = !guests;
+    $('[data-sign-in-note]').textContent = guests
+      ? 'Anyone with the link can answer. AT Forms saves the answers of people who don\'t sign in, and you see them as Anonymous.'
+      : `People answer with an Atmosphere account, and you see their handle. It's needed for one response each, editing, ${featureOn('responseCopy') || state.settings.emailCopy ? 'email copies, ' : ''}hidden scores and file questions.`;
+    root.querySelectorAll<HTMLElement>('[data-guests]').forEach((part) => { part.hidden = !guests; });
+    root.querySelectorAll<HTMLElement>('[data-signed-only]').forEach((part) => { part.hidden = guests; });
+  };
+  const requireSignIn = () => {
+    delete state.settings.requireSignIn;
+    state.settings.hadAnonymous = true;
+  };
+  // Something that needs an account was switched on, or a file question added.
+  const keepSignIn = () => {
+    if (state.settings.requireSignIn === false && !takesAnonymous(state.settings, state.items)) {
+      requireSignIn();
+      toast('“Require sign in” is on again, because this needs it');
+    }
+    renderSignIn();
+  };
+  signInBox.addEventListener('change', () => void (async () => {
+    if (signInBox.checked) requireSignIn();
+    else {
+      // Until they've said so, it's as it was.
+      signInBox.checked = true;
+      const file = state.items.find((item) => item.type === 'file');
+      if (file) {
+        await alertDialog(`A file someone adds is saved to their own account, so a form that asks for one needs people to sign in. Delete “${file.title.trim() || 'Untitled question'}” or change its type first${state.items.filter((item) => item.type === 'file').length > 1 ? ', and any other file questions' : ''}.`, { title: 'This form asks for a file' });
+        return;
+      }
+      const lost = settingsNeedingSignIn(state.settings);
+      if (lost.length && !await confirmDialog(`These need an account, so they'll be turned off:\n${lost.map((key) => `• ${SIGN_IN_SETTINGS[key]}`).join('\n')}`, { title: 'Let people answer without signing in?', confirmLabel: lost.length > 1 ? 'Turn them off' : 'Turn it off' })) return;
+      for (const key of settingsNeedingSignIn(state.settings)) state.settings[key] = false;
+      if (!state.settings.hideScores) delete state.settings.hideScores;
+      state.settings.requireSignIn = false;
+      state.settings.hadAnonymous = true;
+    }
+    renderSettings();
+    results?.refreshHeader();
+    markDirty();
+  })());
+  void anonymousStatus().then((status) => { takesGuests = Boolean(status?.available); renderSignIn(); });
+
   const renderSettings = () => {
+    renderSignIn();
     root.querySelectorAll<HTMLInputElement>('[data-setting]').forEach((box) => { box.checked = Boolean(state.settings[box.dataset.setting as 'accepting']); });
     root.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('[data-setting-text]').forEach((area) => setText(area, String(state.settings[area.dataset.settingText as 'confirmation'] ?? '')));
     closedField.hidden = state.settings.accepting && !state.settings.closesAt;
@@ -1324,6 +1377,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     (state.settings as Record<string, unknown>)[box.dataset.setting!] = box.checked;
     if (box.dataset.setting === 'accepting') noteClosing(box.checked);
     if (box.dataset.setting === 'hideScores' && box.checked) state.settings.hadLog = true;
+    keepSignIn();
     renderSettings();
     results?.refreshHeader();
     markDirty();
@@ -2089,7 +2143,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   // With email copies on, a form offers them from the first time it's opened:
   // the page people answer on only has the form to go by. In a shared form,
   // whoever opens it doesn't decide that for the others.
-  const offersCopyNow = !isTemplate && !form && featureOn('responseCopy') && state.settings.emailCopy === undefined;
+  const offersCopyNow = !isTemplate && !form && featureOn('responseCopy') && state.settings.emailCopy === undefined && state.settings.requireSignIn !== false;
   if (offersCopyNow) state.settings.emailCopy = true;
   renderSettings();
   endings.render();

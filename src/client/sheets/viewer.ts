@@ -1,3 +1,4 @@
+import { ChartLayer } from './charts.ts';
 import { Engine, isFormula } from './engine.ts';
 import { Grid } from './grid.ts';
 import { addr, colName, type Tab, type Workbook } from './model.ts';
@@ -32,7 +33,8 @@ export function mountReadOnlyWorkbook(container: HTMLElement, workbook: Workbook
     tab: () => book.tabs[active],
     tabIndex: () => active,
     engine: () => engine,
-  }, { readOnly: true, onSelectionChange: () => onSelect?.(grid), onRender });
+  }, { readOnly: true, onSelectionChange: () => onSelect?.(grid), onRender: () => { charts?.draw(); onRender?.(); } });
+  const charts: ChartLayer | undefined = new ChartLayer(grid, { workbook: () => book, tabIndex: () => active, engine: () => engine });
   gridBox.setAttribute('aria-readonly', 'true');
   gridBox.addEventListener('keydown', (event) => { if (grid.handleNavKey(event)) event.preventDefault(); });
   const renderTabs = () => {

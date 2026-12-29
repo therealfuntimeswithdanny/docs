@@ -9,6 +9,7 @@
 import {
   type Ending, endingsFrom, type LinkValue, linkNamesFrom, linkValuesFrom, type Logic, logicFrom, numberFrom, type Outcome, outcomeFrom, type Score, scoresFrom,
 } from './logic.ts';
+import { type PlainIcon, plainIcon } from '../../shared/icons.ts';
 import { type FormLook, lookFrom } from './look.ts';
 
 export type QuestionType = 'short' | 'paragraph' | 'choice' | 'checkboxes' | 'dropdown' | 'date' | 'time' | 'file';
@@ -21,6 +22,8 @@ export type FormItem = {
   id: string;
   type: ItemType;
   title: string;
+  // Shown before the title. Images have none.
+  icon?: PlainIcon;
   description?: string;
   required?: boolean;
   // choice, checkboxes and dropdown
@@ -57,6 +60,8 @@ export type FormSettings = {
   progressBar?: boolean;
   numbers?: boolean;
   celebrate?: boolean;
+  // Shown before the form's title.
+  icon?: PlainIcon;
   look?: FormLook;
   // Rules, and where each page leads (see logic.ts and walk.ts).
   logic?: Logic;
@@ -186,6 +191,8 @@ export function itemsFrom(value: unknown): FormItem[] {
     const item: FormItem = { id, type, title: str(raw.title, 5000) };
     const description = str(raw.description);
     if (description) item.description = description;
+    const icon = type === 'image' ? undefined : plainIcon(raw.icon);
+    if (icon) item.icon = icon;
     if (isQuestion(item) && raw.required === true) item.required = true;
     if (hasOptions(type)) {
       const options = Array.isArray(raw.options) ? raw.options.filter((o): o is string => typeof o === 'string').map((o) => o.slice(0, 1000)) : [];
@@ -230,6 +237,8 @@ export function settingsFrom(value: unknown): FormSettings {
   for (const key of ['progressBar', 'numbers', 'celebrate', 'hideScores', 'hadLog', 'hadAnonymous'] as const) if (raw[key] === true) optional[key] = true;
   if (raw.requireSignIn === false) optional.requireSignIn = false;
   if (typeof raw.emailCopy === 'boolean') optional.emailCopy = raw.emailCopy;
+  const icon = plainIcon(raw.icon);
+  if (icon) optional.icon = icon;
   const look = lookFrom(raw.look);
   if (look) optional.look = look;
   const logic = logicFrom(raw.logic);
@@ -307,6 +316,7 @@ export function fittingAnswer(item: FormItem, answer: Answer): Answer | undefine
 export function storedItems(items: FormItem[]): Record<string, unknown>[] {
   return items.map((item) => {
     const out: Record<string, unknown> = { id: item.id, type: item.type, title: item.title };
+    if (item.icon) out.icon = item.icon;
     if (item.description) out.description = item.description;
     if (item.required && isQuestion(item)) out.required = true;
     if (hasOptions(item.type)) out.options = item.options || [];

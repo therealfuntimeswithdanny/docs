@@ -4,6 +4,8 @@ import { draftEscapeHtml as esc } from '../html.ts';
 import type { LiveContents } from './changes.ts';
 import { forms } from './live.ts';
 import { DEFAULT_ENDING } from './logic.ts';
+import { iconBeside } from './icons.ts';
+import { hydrateIcons } from '../icons/kit.ts';
 import { applyLook, type ImageUrl, loadLookFonts, showFooter, showHeader } from './lookView.ts';
 import { type FormItem, hasOptions, MAX_FILES, typeLabel } from './model.ts';
 import { mountPointers, type Pointers } from './pointers.ts';
@@ -71,12 +73,12 @@ export function mountFormViewer(box: HTMLElement, imageUrl: ImageUrl): FormViewe
     const { items, settings } = next;
     const plan = planOf({ items, settings });
     const numbers = new Map(logicPages(items).map((page) => [page.id, page.number]));
-    $('.form-fill__title').textContent = next.title || 'Untitled form';
+    $('.form-fill__title').innerHTML = `${iconBeside(settings.icon)}${esc(next.title || 'Untitled form')}`;
     $('[data-about]').innerHTML = words(next.description);
     list.replaceChildren(...items.map((item) => {
       const score = (settings.scores ?? []).find(({ id }) => id === item.score);
       const label = item.type === 'section' ? `<div class="form-item__section-label">Page ${numbers.get(item.id) ?? ''}</div>` : '';
-      const title = item.title ? `<h3 class="form-fill__question">${esc(item.title)}${item.required ? ' <span class="form-required">*</span>' : ''}</h3>` : item.type === 'image' || item.type === 'section' ? '' : `<h3 class="form-fill__question">${esc(typeLabel(item.type))}</h3>`;
+      const title = item.title || item.icon ? `<h3 class="form-fill__question">${iconBeside(item.icon)}${esc(item.title)}${item.required ? ' <span class="form-required">*</span>' : ''}</h3>` : item.type === 'image' || item.type === 'section' ? '' : `<h3 class="form-fill__question">${esc(typeLabel(item.type))}</h3>`;
       return card(`item:${item.id}`, 'li', 'data-item', `form-item form-item--${item.type}`, `${label}${title}${words(item.description)}${bodyOf(item, score ? scoreName(score) : 'A score')}`, item.image, item.alt);
     }));
     if (!items.length) list.innerHTML = '<li class="form-items__empty">This form has no questions yet.</li>';
@@ -95,6 +97,7 @@ export function mountFormViewer(box: HTMLElement, imageUrl: ImageUrl): FormViewe
       showFooter($('[data-foot]'), settings.look);
       void loadLookFonts(settings.look);
     }
+    void hydrateIcons(box);
     pointers?.place();
   };
   return {

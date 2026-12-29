@@ -3,7 +3,8 @@ import { NodeSelection, Plugin, PluginKey, TextSelection } from 'prosemirror-sta
 import type { EditorView, NodeView } from 'prosemirror-view';
 import { ICON_SIZES, ICON_STYLES, iconElementAttrs, iconFrom, type IconAttrs } from '../../shared/icons.ts';
 import { hydrateIcons, iconShape, iconSvg } from '../icons/kit.ts';
-import { recentIcons, rememberIcon, searchIcons, type IconChoice } from '../icons/search.ts';
+import { openIconPicker as openPicker, placeBeside } from '../icons/picker.ts';
+import { rememberIcon, searchIcons, type IconChoice } from '../icons/search.ts';
 import { endUndoGroup } from './history.ts';
 import { schema } from './schema.ts';
 
@@ -53,84 +54,16 @@ function insertIcon(view: EditorView, choice: IconChoice, range?: { from: number
   rememberIcon(choice);
 }
 
-const choiceButton = (choice: IconChoice, pick: () => void) => {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'icon-picker__icon';
-  button.title = choice.label;
-  button.setAttribute('aria-label', choice.label);
-  void iconSvg(iconFrom(choice)!).then((svg) => { if (svg) button.replaceChildren(svg); }, () => {});
-  button.addEventListener('click', pick);
-  return button;
-};
-
-const place = (element: HTMLElement, view: EditorView, pos: number) => {
-  const coords = view.coordsAtPos(pos);
-  const { offsetWidth: width, offsetHeight: height } = element;
-  element.style.left = `${Math.max(8, Math.min(coords.left, window.innerWidth - width - 8))}px`;
-  const below = coords.bottom + 8;
-  element.style.top = `${below + height > window.innerHeight - 8 ? Math.max(8, coords.top - height - 8) : below}px`;
-};
+const place = (element: HTMLElement, view: EditorView, pos: number) => placeBeside(element, view.coordsAtPos(pos));
 
 // The search box. With `onPick`, the choice goes there instead of into the text.
 export function openIconPicker(view: EditorView, onPick?: (choice: IconChoice) => void) {
-  document.querySelector('.icon-picker')?.remove();
-  const picker = document.createElement('div');
-  picker.className = 'icon-picker';
-  picker.setAttribute('role', 'dialog');
-  picker.setAttribute('aria-label', 'Insert an icon');
-  picker.innerHTML = '<input type="search" class="icon-picker__search" placeholder="Search Font Awesome icons" aria-label="Search icons" autocomplete="off" spellcheck="false"><p class="icon-picker__status" role="status" aria-live="polite"></p><div class="icon-picker__grid"></div>';
-  const input = picker.querySelector('input')!;
-  const status = picker.querySelector<HTMLElement>('.icon-picker__status')!;
-  const grid = picker.querySelector<HTMLElement>('.icon-picker__grid')!;
   const at = view.state.selection.from;
-  let ticket = 0;
-  let timer: number | undefined;
-
-  const close = () => {
-    ticket += 1;
-    window.clearTimeout(timer);
-    picker.remove();
-    document.removeEventListener('pointerdown', outside, true);
-  };
-  const outside = (event: Event) => { if (!picker.contains(event.target as Node)) close(); };
-  const show = (icons: IconChoice[], message: string) => {
-    status.textContent = message;
-    grid.replaceChildren(...icons.map((choice) => choiceButton(choice, () => {
-      close();
-      if (onPick) onPick(choice);
-      else if (canInsertIcon(view)) { insertIcon(view, choice); view.focus(); }
-    })));
-    place(picker, view, at);
-  };
-  const showRecent = () => {
-    const recent = recentIcons();
-    show(recent, recent.length ? 'Recently used' : 'Type to search, for example “coffee” or “star”.');
-  };
-  input.addEventListener('input', () => {
-    const query = input.value.trim();
-    const mine = ++ticket;
-    window.clearTimeout(timer);
-    if (!query) { showRecent(); return; }
-    status.textContent = 'Searching…';
-    timer = window.setTimeout(() => {
-      searchIcons(query).then(
-        (icons) => { if (mine === ticket) show(icons, icons.length ? '' : `No free icons match “${query}”.`); },
-        () => { if (mine === ticket) show([], 'Couldn\'t reach Font Awesome. Check your connection and try again.'); },
-      );
-    }, 200);
+  openPicker({
+    at: () => view.coordsAtPos(at),
+    pick: (choice) => { if (onPick) onPick(choice); else if (canInsertIcon(view)) insertIcon(view, choice); },
+    back: () => view.focus(),
   });
-  picker.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') { event.preventDefault(); close(); view.focus(); return; }
-    if (event.key === 'Enter' && event.target === input) {
-      event.preventDefault();
-      grid.querySelector<HTMLButtonElement>('button')?.click();
-    }
-  });
-  document.body.append(picker);
-  document.addEventListener('pointerdown', outside, true);
-  showRecent();
-  input.focus();
 }
 
 // ":name:" typed in full, waiting for the kit to say whether there is such an
@@ -324,7 +257,7 @@ export const iconControlsPlugin = () => new Plugin({
         case 'rotate': change((attrs) => ({ rotate: (attrs.rotate + 90) % 360 })); break;
         case 'flipx': change((attrs) => ({ flip: flip(attrs, 'horizontal') })); break;
         case 'flipy': change((attrs) => ({ flip: flip(attrs, 'vertical') })); break;
-        case 'replace': openIconPicker(view, (choice) => { change(() => ({ name: choice.name, style: choice.style })); rememberIcon(choice); view.focus(); }); break;
+        case 'replace': openIconPicker(view, (choice) => change(() => ({ name: choice.name, style: choice.style }))); break;
         case 'remove': view.dispatch(view.state.tr.deleteSelection()); view.focus(); break;
         default: break;
       }

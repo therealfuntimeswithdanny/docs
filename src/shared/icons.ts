@@ -1,4 +1,4 @@
-// A Font Awesome icon in a line of text. It is stored as the text ":name:" with
+// A Font Awesome icon. In a line of text (AT Docs) it is stored as the text ":name:" with
 // a facet saying how to draw it, so anything that doesn't know the facet still
 // shows which icon was meant. Records can come from anyone (shared documents),
 // so every value is checked before it reaches a class or a style.
@@ -37,6 +37,13 @@ export function iconFrom(value: unknown): IconAttrs | undefined {
     flip: oneOf<IconAttrs['flip']>(ICON_FLIPS, raw.flip, ''),
   };
 }
+
+// An icon beside a form's titles or in a cell has a color at most.
+export type PlainIcon = { name: string; style: IconStyle; color?: string };
+export const plainIcon = (value: unknown): PlainIcon | undefined => {
+  const icon = iconFrom(value);
+  return icon && { name: icon.name, style: icon.style, ...(icon.color ? { color: icon.color } : {}) };
+};
 
 export const iconText = (icon: { name: string }) => `:${icon.name}:`;
 export const iconLabel = (icon: { name: string }) => `${icon.name.replace(/-/g, ' ')} icon`;

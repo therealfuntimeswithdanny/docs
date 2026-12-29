@@ -9,6 +9,10 @@ import { createSpellcheck } from '../editor/spellcheck.ts';
 import { createVersionHistory, VERSION_INTERVAL_MS } from '../editor/versions.ts';
 import { featureOn } from '../features.ts';
 import { createFieldSpelling } from '../fieldSpelling.ts';
+import { iconShape } from '../icons/kit.ts';
+import { iconOutline } from '../icons/outline.ts';
+import { openIconPicker } from '../icons/picker.ts';
+import type { IconChoice } from '../icons/search.ts';
 import { groupChrome, type GroupFile, hiddenActions, type Hold } from '../groups/chrome.ts';
 import type { Access } from '../groups/peopleList.ts';
 import { fileRef, movedTo } from '../groups/refs.ts';
@@ -579,6 +583,17 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     const w = Math.round(deck().size.w * 0.8);
     const each = Math.round(w / cols);
     settle({ id: newId(), type: 'table', ...middle(each * cols, rows * 66), cols: Array(cols).fill(each), rows: Array(rows).fill(66), cells: Array.from({ length: rows }, () => Array.from({ length: cols }, (): Cell => ({ text: { paras: [{ runs: [] }] } }))), header: true, look: 'plain', w: each * cols, h: rows * 66 }, false);
+  };
+  // An icon is a shape once it's here: its outline is kept, so it can take any
+  // of the theme's colors, and nobody else needs Font Awesome to see it.
+  const addIcon = async (choice: IconChoice) => {
+    const shape = await iconShape(choice.name, choice.style).catch(() => undefined);
+    if (!shape) { setStatus('Couldn’t reach Font Awesome. Check your connection and try again.'); return; }
+    const path = iconOutline(shape);
+    const h = 240;
+    const w = Math.max(1, Math.round((h * path.w) / path.h));
+    const name = `${choice.label} icon`;
+    insert([{ id: newId(), type: 'shape', geom: 'custom', ...middle(w, h), path, fill: { type: 'solid', color: 'a1' }, name, alt: name }]);
   };
   const addChart = (chart: Omit<ChartItem, 'id' | 'x' | 'y' | 'w' | 'h'>) => { settle({ ...chart, id: newId(), ...middle(1200, 720) } as ChartItem, true); showPanel('format'); };
   const addDiagram = (kind: DiagramKind) => { settle({ id: newId(), type: 'diagram', kind, nodes: diagramNodes(kind), ...middle(1400, 760) }, true); showPanel('format'); };
@@ -1510,6 +1525,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       case 'select': ready(); break;
       case 'textBox': startText(); break;
       case 'shape': pickShape(toolButton('shape'), deck().theme, (geom) => { shapePending = true; startShape(geom); }); break;
+      case 'icon': openIconPicker({ at: () => toolButton('icon').getBoundingClientRect(), pick: (choice) => void addIcon(choice), back: () => canvas.root.focus({ preventScroll: true }) }); break;
       case 'line': startLine({ kind: 'straight' }); break;
       case 'arrow': startLine({ kind: 'straight', end: 'arrow' }); break;
       case 'elbow': startLine({ kind: 'elbow', end: 'arrow' }); break;
@@ -1629,7 +1645,9 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
 
   // A chart from one of your spreadsheets would be one the others can't update.
   const left = group ? [...hiddenActions(group), 'sheetChart', 'updateCharts'] : [];
-  const kept: Menu[] = [...(templatesOn ? [] : ['saveAsTemplate']), ...left].reduce((menus, id) => withoutMenuItem(menus, id), DECK_MENUS);
+  const iconsOn = featureOn('icons');
+  toolButton('icon').hidden = !iconsOn;
+  const kept: Menu[] = [...(templatesOn ? [] : ['saveAsTemplate']), ...(iconsOn ? [] : ['icon']), ...left].reduce((menus, id) => withoutMenuItem(menus, id), DECK_MENUS);
   buildMenubar($('[data-doc-menubar]'), handlers, isTemplate ? templateMenus(kept) : kept);
   toolbar.addEventListener('mousedown', (event) => { if ((event.target as HTMLElement).closest('button')) event.preventDefault(); });
   toolbar.addEventListener('click', (event) => { const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-action]'); if (!button || !toolbar.contains(button)) return; if (button.getAttribute('aria-expanded') === 'true') closePopover(); else run(button.dataset.action || ''); });
@@ -1655,7 +1673,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       if (key === 'f' && !event.shiftKey) { does('find'); return; }
       if (key === 'p' && !event.shiftKey) { does('print'); return; }
     }
-    const field = event.target instanceof HTMLElement && Boolean(event.target.closest('input, textarea, select, dialog, .deck-popover, .doc-menu'));
+    const field = event.target instanceof HTMLElement && Boolean(event.target.closest('input, textarea, select, dialog, .deck-popover, .icon-picker, .doc-menu'));
     if (field || small.matches || page.classList.contains('is-viewing-version')) return;
     if (mod) {
       const chord = `${event.altKey ? 'Alt+' : ''}${event.shiftKey ? 'Shift+' : ''}`;

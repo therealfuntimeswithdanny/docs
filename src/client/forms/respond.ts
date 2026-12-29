@@ -13,6 +13,9 @@ import { logAvailable, logResponse, logToken, serverNow } from './formLogClient.
 import { GuestError, GuestForm, loadTurnstile } from './guest.ts';
 import { endingFor, hidesScores, isReleased } from './hidden.ts';
 import { DEFAULT_ENDING, type Ending, endingsOf, linkValuesIn } from './logic.ts';
+import { iconBeside } from './icons.ts';
+import { hydrateIcons } from '../icons/kit.ts';
+import { draftEscapeHtml as esc } from '../html.ts';
 import { applyLook, celebrate, showFooter, showHeader, showTabIcon } from './lookView.ts';
 import { isOpen, itemsFrom, settingsFrom, storedAnswers, storedItems, type Answer, type AnswerFile, type FormResponse } from './model.ts';
 import { FormNotFoundError, FormSpaces, RESPONSE_COLLECTION, ResponseExistsError, uploadBlob } from './spaces.ts';
@@ -247,7 +250,9 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
     showHeader(main.querySelector<HTMLElement>('.form-card--head')!, settings.look, imageUrl);
     showFooter(main.querySelector<HTMLElement>('[data-message-foot]')!, settings.look);
     linkReports(main);
-    main.querySelector('[data-message-title]')!.textContent = title;
+    const name = main.querySelector('[data-message-title]')!;
+    name.innerHTML = `${iconBeside(settings.icon)}${esc(title)}`;
+    void hydrateIcons(name);
     main.querySelector('[data-message-heading]')!.textContent = heading;
     const box = main.querySelector('[data-message-body]')!;
     if (typeof body === 'string') box.innerHTML = paragraphs(body); else box.append(...body);

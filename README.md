@@ -24,8 +24,8 @@ Each feature that isn't finished has a stage in [`app.config.json`](app.config.j
 | `beta` | The same, under "Beta features" |
 | `on` | Shipped to everyone; the toggle is gone |
 
-Today AT Sheets, AT Deck, templates and logic in forms are alpha, and AT Forms, sharing documents,
-merged cells and social embeds are beta; the document editor itself has no flag. A feature that's off is hidden from its
+Today AT Sheets, AT Deck, templates and logic in forms are alpha, and AT Forms and sharing documents
+are beta; the document editor itself has no flag. A feature that's off is hidden from its
 owner only: answering a form and opening a shared link always work, and
 nothing is deleted. A form that already has logic keeps its logic controls. Choices are saved in the `cc.coffeencode.docs.settings`
 record (below), so they follow the account. Settings, at `/app/settings`, also
@@ -39,7 +39,10 @@ in `src/shared/features.ts`.
   modified, title or date created.
 - A rich editor: headings, lists, quotes, code, tables, images, math,
   website embeds, link cards, buttons, Bluesky posts and @mentions.
-- Social embeds (beta): X, Facebook, YouTube and Mastodon, from the Embed menu,
+- Font Awesome icons, from the toolbar, the slash menu or by typing `:name:`,
+  with their own color, size and turn. The search box (`src/client/icons/`) is
+  the same in every app.
+- Social embeds: X, Facebook, YouTube and Mastodon, from the Embed menu,
   the slash menu, or by pasting a link on an empty line. X, Facebook and
   YouTube show a card and contact the service only when someone clicks. They
   are saved as `pub.leaflet.blocks.iframe` blocks; `src/shared/embeds.ts` reads
@@ -68,7 +71,11 @@ in `src/shared/features.ts`.
   as `#DIV/0!`, `#REF!`, `#NAME?`, `#CIRC!` and so on.
 - Formatting: bold, italic, underline, strikethrough, text and fill color,
   alignment, number formats (number, currency, percent, date, time, text) with
-  more or fewer decimals, column widths and frozen rows and columns.
+  more or fewer decimals, merged cells, column widths and frozen rows and
+  columns.
+- Font Awesome icons in cells, before the text (`icon` and `iconColor` in the
+  cell's formatting, so they're copied, sorted and undone with it). Excel and
+  CSV downloads leave them out.
 - Multiple sheets (tabs): add, rename, duplicate, reorder and delete. Inserting
   or deleting rows and columns, sorting, copy and paste, fill down and right
   all rewrite formulas the way you'd expect.
@@ -106,6 +113,10 @@ Not yet: comments on spreadsheets.
   versions, templates, groups and spelling.
 - Edit one with other people at the same time (Live editing, below), and follow
   along on your own screen while someone presents.
+- Font Awesome icons, from the Insert menu or the toolbar. Each becomes a shape
+  with its own outline (`src/client/icons/outline.ts`), so it takes the theme's
+  colors, animates and goes into PowerPoint files, and showing it never contacts
+  Font Awesome.
 - Slides with text, pictures, shapes, connectors, tables, drawings (pen,
   highlighter and eraser), video and sound. Ten themes, each light and dark,
   and an editor for the master and its layouts.
@@ -150,6 +161,8 @@ Phones can view and present, but not edit. Not yet: comments.
   The form's link can carry values (`?source=newsletter`) that are saved with
   each response; people are told by the Submit button.
   See [How logic works](#how-logic-works).
+- Font Awesome icons beside the form's title, a page's and a question's
+  (`icon` in the settings and in each item), with their own color.
 - Design (Theme, beside the File menu): twelve themes, or your own main color,
   background, pattern, fonts (any Google Font), text size, corners, cards,
   buttons and width; a banner (six drawings in the form's colors, or an

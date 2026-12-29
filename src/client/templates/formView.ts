@@ -1,4 +1,6 @@
 import { mountFill } from '../forms/fill.ts';
+import { iconBeside } from '../forms/icons.ts';
+import { hydrateIcons } from '../icons/kit.ts';
 import { applyLook, loadLookFonts, showHeader } from '../forms/lookView.ts';
 import { type FormItem, type FormSettings, hasOptions, isQuestion } from '../forms/model.ts';
 import { blobCid } from '../forms/spaces.ts';
@@ -19,7 +21,7 @@ const mark = (item: FormItem) => (item.type === 'checkboxes' ? 'fa-regular fa-sq
 
 // One item as a picture: no real fields, since the card is one link.
 function picture(item: FormItem): string {
-  const title = item.title ? `<span class="form-fill__question">${esc(item.title)}${item.required ? ' <span class="form-required">*</span>' : ''}</span>` : '';
+  const title = item.title || item.icon ? `<span class="form-fill__question">${iconBeside(item.icon)}${esc(item.title)}${item.required ? ' <span class="form-required">*</span>' : ''}</span>` : '';
   let body = '';
   if (item.type === 'choice' || item.type === 'checkboxes') {
     body = [...(item.options || []).slice(0, 8), ...(item.other ? ['Other'] : [])]
@@ -38,7 +40,7 @@ export const formView: TemplateView = {
     const thumb = emptyThumb('form');
     // Bodies always come through itemsFrom and settingsFrom (see templateFrom).
     const items = (body.items as FormItem[]).slice(0, THUMB_ITEMS);
-    const { look } = body.settings as FormSettings;
+    const { look, icon } = body.settings as FormSettings;
     const imageUrl = async (blob: unknown) => {
       const cid = blobCid(blob);
       return cid ? url(cid, 'image') : undefined;
@@ -46,7 +48,7 @@ export const formView: TemplateView = {
     applyLook(thumb, look, imageUrl);
     const page = document.createElement('span');
     page.className = 'template-thumb__form';
-    page.innerHTML = `<span class="form-card form-card--head"><span class="form-fill__title">${esc(title)}</span>${text(body.description)}</span>${items.map(picture).join('')}`;
+    page.innerHTML = `<span class="form-card form-card--head"><span class="form-fill__title">${iconBeside(icon)}${esc(title)}</span>${text(body.description)}</span>${items.map(picture).join('')}`;
     showHeader(page.querySelector<HTMLElement>('.form-card--head')!, look, imageUrl, false);
     const boxes = [...page.querySelectorAll('[data-thumb-image]')];
     items.filter((item) => item.type === 'image').forEach((item, index) => {
@@ -54,6 +56,7 @@ export const formView: TemplateView = {
       if (cid) void url(cid, 'image').then((src) => { if (src) boxes[index].innerHTML = `<img src="${esc(src)}" alt="">`; }, () => {});
     });
     thumb.append(page);
+    void hydrateIcons(thumb);
     return thumb;
   },
 

@@ -1,8 +1,10 @@
 import { confirmDialog } from '../dialog.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
+import { hydrateIcons } from '../icons/kit.ts';
 import { endingBody, endingHeading } from './endingView.ts';
 import { endingFor, hidesScores, keptUnsaved } from './hidden.ts';
 import { type Ending, LOGIC_MAX, type LinkValue, type Outcome } from './logic.ts';
+import { iconBeside } from './icons.ts';
 import { celebrate, showFooter, showHeader } from './lookView.ts';
 import {
   answerError, fileAccept, fileKindOf, fileKindsText, fittingAnswer, isQuestion, offeredOptions, DEFAULT_SETTINGS, type Answer, type AnswerFile, type FormItem, type FormSettings,
@@ -88,7 +90,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     <div class="form-fill">
       <div class="form-fill__banner" data-fill-banner></div>
       <header class="form-card form-card--head">
-        <h1 class="form-fill__title">${esc(options.title || 'Untitled form')}</h1>
+        <h1 class="form-fill__title">${iconBeside(settings?.icon)}${esc(options.title || 'Untitled form')}</h1>
         <div data-fill-about>${paragraphs(options.description)}
         ${requiredCount ? '<p class="form-fill__required-note"><span class="form-required" aria-hidden="true">*</span> Indicates a required question</p>' : ''}</div>
         <div data-fill-ending hidden></div>
@@ -309,12 +311,12 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     card.className = `form-card form-card--${item.type}`;
     card.dataset.item = item.id;
     if (item.type === 'text') {
-      card.innerHTML = `${item.title ? `<h2 class="form-fill__item-title">${esc(item.title)}</h2>` : ''}${paragraphs(item.description || '')}`;
+      card.innerHTML = `${item.title || item.icon ? `<h2 class="form-fill__item-title">${iconBeside(item.icon)}${esc(item.title)}</h2>` : ''}${paragraphs(item.description || '')}`;
       return card;
     }
     if (item.type === 'score') {
       const name = item.title || plan.scores.find(({ id }) => id === item.score)?.name || 'Score';
-      card.innerHTML = `<p class="form-score"><span class="form-score__name">${esc(name)}</span> <output class="form-score__value" data-fill-score></output></p>${paragraphs(item.description || '')}`;
+      card.innerHTML = `<p class="form-score"><span class="form-score__name">${iconBeside(item.icon)}${esc(name)}</span> <output class="form-score__value" data-fill-score></output></p>${paragraphs(item.description || '')}`;
       return card;
     }
     if (item.type === 'image') {
@@ -331,7 +333,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     }
     const titleTag = item.type === 'choice' || item.type === 'checkboxes' || item.type === 'file' ? 'span' : 'label';
     card.innerHTML = `
-      <${titleTag} class="form-fill__question" id="q-${esc(item.id)}-title"${titleTag === 'label' ? ` for="q-${esc(item.id)}"` : ''}><span data-fill-number></span>${esc(item.title || 'Untitled question')}<span class="form-required" data-fill-required aria-label="required" hidden> *</span></${titleTag}>
+      <${titleTag} class="form-fill__question" id="q-${esc(item.id)}-title"${titleTag === 'label' ? ` for="q-${esc(item.id)}"` : ''}>${iconBeside(item.icon)}<span data-fill-number></span>${esc(item.title || 'Untitled question')}<span class="form-required" data-fill-required aria-label="required" hidden> *</span></${titleTag}>
       ${item.description ? `<p class="form-fill__help">${esc(item.description)}</p>` : ''}
       <div data-fill-input></div>
       <p class="form-fill__error" data-fill-error role="alert"></p>`;
@@ -406,7 +408,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     if (current.section) {
       const head = document.createElement('header');
       head.className = 'form-card form-card--section';
-      head.innerHTML = `<h2>${esc(current.section.title || 'Untitled page')}</h2>${paragraphs(current.section.description || '')}`;
+      head.innerHTML = `<h2>${iconBeside(current.section.icon)}${esc(current.section.title || 'Untitled page')}</h2>${paragraphs(current.section.description || '')}`;
       form.append(head);
     }
     for (const item of current.items) { const card = itemCard(item); cards.set(item.id, card); form.append(card); }
@@ -442,6 +444,7 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
       <p class="form-fill__links" data-fill-links hidden></p>
       <button type="button" class="form-link-button form-fill__clear" data-fill-clear>Clear form</button>`;
     form.append(nav);
+    void hydrateIcons(root);
     showLinks();
     update();
     showProgress(onward);

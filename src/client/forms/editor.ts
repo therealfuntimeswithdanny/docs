@@ -32,6 +32,7 @@ import { hidesScores } from './hidden.ts';
 import { mountDrag } from './drag.ts';
 import { keepFocus, setText } from './fields.ts';
 import { mountFill } from './fill.ts';
+import { showIcon, wireIcon } from './icons.ts';
 import { onKitUpdate } from './kitForms.ts';
 import { applyKit, kitFrom } from './kits.ts';
 import { anonymousStatus } from './guest.ts';
@@ -143,7 +144,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         <div class="form-gate" data-form-gate hidden><p data-form-gate-message></p><a class="button" href="${FORMS_PATH}">Back to your forms</a></div>
         <section class="form-panel" data-form-panel="questions" role="tabpanel">
           <div class="form-card form-card--head form-card--editing" data-block="head" data-form-head>
-            <input class="form-edit__title" data-form-heading type="text" placeholder="Form title" aria-label="Form title">
+            <div class="form-edit__name"><button type="button" class="form-icon-button" data-form-icon></button><input class="form-edit__title" data-form-heading type="text" placeholder="Form title" aria-label="Form title"></div>
             <textarea class="form-edit__description" data-form-description rows="1" placeholder="Form description" aria-label="Form description"></textarea>
           </div>
           <ol class="form-items" data-form-items></ol>
@@ -237,6 +238,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const setStatus = (text: string) => { statusEl.textContent = text; statusEl.title = text; };
   const titleInput = $<HTMLInputElement>('[data-form-title]');
   const headingInput = $<HTMLInputElement>('[data-form-heading]');
+  const iconButton = $('[data-form-icon]');
   const descriptionInput = $<HTMLTextAreaElement>('[data-form-description]');
   const list = $('[data-form-items]');
   const imageFile = $<HTMLInputElement>('[data-form-image-file]');
@@ -624,6 +626,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   // What's typed in a card that stays.
   const fillCard = (li: HTMLElement, item: FormItem) => {
     setText(li.querySelector<HTMLInputElement>('[data-field="title"]')!, item.title);
+    const icon = li.querySelector<HTMLElement>('[data-item-icon]');
+    if (icon) showIcon(icon, item.icon);
     const description = li.querySelector<HTMLTextAreaElement>('[data-field="description"]');
     if (description && description.value !== (item.description ?? '')) { setText(description, item.description ?? ''); autosize(description); }
     const alt = li.querySelector<HTMLInputElement>('[data-alt]');
@@ -661,6 +665,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     holdStill(() => keepFocus(root, () => {
       setText(titleInput, state.title);
       setText(headingInput, state.title);
+      if (changed.has('icon')) showIcon(iconButton, state.settings.icon);
       if (descriptionInput.value !== state.description) { setText(descriptionInput, state.description); autosize(descriptionInput); }
       for (const item of state.items) { const card = cards.get(item.id); if (card?.drawn === shapeOf(item)) fillCard(card.li, item); }
       renderItems();
@@ -712,7 +717,10 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       <button type="button" class="form-item__drag" data-drag title="Drag to move" aria-hidden="true" tabindex="-1"><i class="fa-solid fa-grip" aria-hidden="true"></i></button>
       ${item.type === 'section' ? '<div class="form-item__section-label" data-page-number></div>' : ''}
       <div class="form-item__row">
-        <input class="form-item__title" data-field="title" type="text" placeholder="${placeholder}" aria-label="${placeholder}">
+        <div class="form-item__name">
+          ${item.type === 'image' || !(featureOn('icons') || item.icon) ? '' : '<button type="button" class="form-icon-button" data-item-icon></button>'}
+          <input class="form-item__title" data-field="title" type="text" placeholder="${placeholder}" aria-label="${placeholder}">
+        </div>
         ${question
           ? `<select class="form-item__type" data-field="type" aria-label="Question type">${typeOptions}</select>`
           : `<span class="form-item__kind"><i class="fa-solid ${item.type === 'image' ? 'fa-image' : item.type === 'section' ? 'fa-file' : item.type === 'score' ? 'fa-calculator' : 'fa-heading'}" aria-hidden="true"></i> ${esc(typeLabel(item.type))}</span>`}
@@ -733,6 +741,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     const title = li.querySelector<HTMLInputElement>('[data-field="title"]')!;
     title.value = item.title;
     title.addEventListener('input', () => { item.title = title.value; itemsChanged(); });
+    const icon = li.querySelector<HTMLElement>('[data-item-icon]');
+    if (icon) wireIcon(icon, () => item.icon, (next) => { if (next) item.icon = next; else delete item.icon; markDirty(); });
     li.querySelector('[data-item-logic]')?.addEventListener('click', () => void openLogic((panel) => panel.start(item.id)));
     const description = li.querySelector<HTMLTextAreaElement>('[data-field="description"]');
     if (description) {
@@ -978,8 +988,9 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   // Each item's card, and what it was drawn for. A card stays while that's the
   // same, so one that's being typed in isn't lost when another changes.
   const cards = new Map<string, { li: HTMLLIElement; item: FormItem; drawn: string }>();
-  // Everything about an item that a card is built around: not what's typed.
-  const shapeOf = ({ title: _title, description: _description, alt: _alt, options, ...item }: FormItem) =>
+  // Everything about an item that a card is built around: not what's typed, or
+  // its icon.
+  const shapeOf = ({ title: _title, description: _description, alt: _alt, icon: _icon, options, ...item }: FormItem) =>
     JSON.stringify([item, options?.length, localImages.get(item.id)]);
   const empty = document.createElement('li');
   empty.className = 'form-items__empty';
@@ -2135,6 +2146,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
 
   titleInput.value = state.title;
   headingInput.value = state.title;
+  iconButton.hidden = !(featureOn('icons') || state.settings.icon);
+  wireIcon(iconButton, () => state.settings.icon, (icon) => { if (icon) state.settings.icon = icon; else delete state.settings.icon; markDirty(); });
   descriptionInput.value = state.description;
   requestAnimationFrame(() => autosize(descriptionInput));
   showPageTitle();

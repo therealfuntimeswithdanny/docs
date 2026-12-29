@@ -1,4 +1,5 @@
 import { cleanFont } from '../../shared/fonts.ts';
+import { iconFrom, type IconAttrs } from '../../shared/icons.ts';
 import { unpackedWorkbook } from '../../shared/packedSheet.ts';
 
 export { cleanFont };
@@ -32,6 +33,8 @@ export type CellStyle = {
   dp?: number; // decimal places (0–10), for numbers
   font?: string; // font family name, when it isn't the tab's
   size?: number; // font size in whole points, when it isn't the tab's
+  icon?: string; // a Font Awesome icon before the text, like "solid/star"
+  iconColor?: string; // #rrggbb, when it isn't the text's
 };
 
 // What a cell looks like when neither it nor its tab says otherwise.
@@ -392,6 +395,15 @@ const COLOR = /^#[0-9a-fA-F]{6}$/;
 const int = (value: unknown, min: number, max: number) =>
   (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : undefined);
 
+// The icon in a cell. It goes with the cell's look, so it's copied, sorted and
+// undone with the cell, and changing its text leaves it there.
+export function cellIcon(style: CellStyle | undefined): IconAttrs | undefined {
+  if (typeof style?.icon !== 'string') return undefined;
+  const slash = style.icon.indexOf('/');
+  return iconFrom({ style: style.icon.slice(0, slash), name: style.icon.slice(slash + 1), color: style.iconColor });
+}
+export const withoutIcon = ({ icon: _icon, iconColor: _color, ...style }: CellStyle): CellStyle => style;
+
 export function cleanStyle(value: unknown): CellStyle | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const raw = value as Record<string, unknown>;
@@ -410,6 +422,9 @@ export function cleanStyle(value: unknown): CellStyle | undefined {
   if (font) style.font = font;
   const size = cleanFontSize(raw.size);
   if (size !== undefined) style.size = size;
+  const icon = cellIcon(raw as CellStyle);
+  if (icon) style.icon = `${icon.style}/${icon.name}`;
+  if (typeof raw.iconColor === 'string' && COLOR.test(raw.iconColor)) style.iconColor = raw.iconColor.toLowerCase();
   return Object.keys(style).length ? style : undefined;
 }
 

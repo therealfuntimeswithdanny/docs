@@ -89,7 +89,8 @@ class StyleTable {
   }
 
   // The style's font and size are the ones it's shown in, set or not.
-  id({ font: name = DEFAULT_FONT, size = DEFAULT_FONT_SIZE, ...rest }: CellStyle): number {
+  // An Excel cell has no place for an icon.
+  id({ font: name = DEFAULT_FONT, size = DEFAULT_FONT_SIZE, icon: _icon, iconColor: _color, ...rest }: CellStyle): number {
     const style: CellStyle = { ...rest, ...(name !== this.font ? { font: name } : {}), ...(size !== this.size ? { size } : {}) };
     if (!Object.keys(style).length) return 0;
     const key = JSON.stringify(style);

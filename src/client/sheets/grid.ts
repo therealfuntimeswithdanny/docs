@@ -1,8 +1,9 @@
 import { fontStack } from '../../shared/fonts.ts';
+import { iconHtml, iconsReady, loadKit } from '../icons/kit.ts';
 import type { Engine } from './engine.ts';
 import { displayOf } from './format.ts';
 import {
-  addr, chartsOf, colName, colWidth, emptyTab, heightForSize, MAX_COLS, MAX_ROWS, mergeRects, MIN_COL_WIDTH, MAX_COL_WIDTH, ROW_HEIGHT, rowLayout, styleIn, usedExtent,
+  addr, cellIcon, chartsOf, colName, colWidth, emptyTab, heightForSize, MAX_COLS, MAX_ROWS, mergeRects, MIN_COL_WIDTH, MAX_COL_WIDTH, ROW_HEIGHT, rowLayout, styleIn, usedExtent,
   type CellStyle, type Rect, type RowLayout, type Tab,
 } from './model.ts';
 import { normalize, type Range } from './ops.ts';
@@ -71,6 +72,8 @@ export class Grid {
   colCount = 26;
   private window = { start: 0, end: -1 };
   private frame = 0;
+  // Asked for the icons' outlines, which only a sheet with icons needs.
+  private askedForIcons = false;
   // Row heights of the tab, as of the last render.
   private rows: RowLayout = rowLayout(emptyTab());
   // The tab it was read from.
@@ -376,9 +379,12 @@ export class Grid {
       const mark = this.options.cellMark?.(r, c, span?.merge.r2 ?? r, span?.merge.c2 ?? c, r === this.anchor.row && c === this.anchor.col);
       if (mark?.className) classes.push(mark.className);
       let text = '';
+      let icon = '';
       let css = '';
       let title = mark?.title ?? '';
       if (stored) {
+        const shape = cellIcon(stored.s);
+        if (shape) { icon = iconHtml(shape); this.waitForIcons(); }
         if (showFormulas && stored.v.startsWith('=')) {
           text = stored.v;
           css = styleCss(styleIn(tab, stored.s), 'left', height);
@@ -392,7 +398,7 @@ export class Grid {
       const sticky = [col < fc ? `left:${lefts[col]}px` : '', top !== undefined ? `top:${top}px` : ''].filter(Boolean).join(';');
       const style = [css, sticky, mark?.css].filter(Boolean).join(';');
       const spanAttrs = `${span && span.rows > 1 ? ` rowspan="${span.rows}"` : ''}${span && span.cols > 1 ? ` colspan="${span.cols}"` : ''}`;
-      return `<td data-r="${r}" data-c="${c}"${spanAttrs}${classes.length ? ` class="${classes.join(' ')}"` : ''}${style ? ` style="${esc(style)}"` : ''}${title ? ` title="${esc(title)}"` : ''}>${esc(text)}</td>`;
+      return `<td data-r="${r}" data-c="${c}"${spanAttrs}${classes.length ? ` class="${classes.join(' ')}"` : ''}${style ? ` style="${esc(style)}"` : ''}${title ? ` title="${esc(title)}"` : ''}>${icon}${esc(text)}</td>`;
     };
     const rowHtml = (r: number, top?: number) => {
       const headClass = r >= sel.r1 && r <= sel.r2 ? ' class="is-sel"' : '';
@@ -417,6 +423,13 @@ export class Grid {
     this.table.style.width = `${totalWidth}px`;
     this.table.innerHTML = html;
     this.options.onRender?.();
+  }
+
+  // They can be drawn only once they've come.
+  private waitForIcons() {
+    if (this.askedForIcons || iconsReady()) return;
+    this.askedForIcons = true;
+    void loadKit().then(() => this.render(), () => { /* their names stay */ });
   }
 
   refresh() { this.render(); }

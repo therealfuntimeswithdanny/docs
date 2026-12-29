@@ -1,7 +1,8 @@
 import config from '../../../app.config.json' with { type: 'json' };
-import { iconFromElement, iconTransform, type IconAttrs, type IconStyle } from '../../shared/icons.ts';
+import { iconElementAttrs, iconFromElement, iconTransform, type IconAttrs, type IconStyle } from '../../shared/icons.ts';
+import { draftEscapeHtml as esc } from '../html.ts';
 
-// Document icons come from the Font Awesome kit in app.config.json. It is only
+// Icons people add come from the Font Awesome kit in app.config.json. It is only
 // loaded when something needs an icon. The rest of the app's icons are a
 // stylesheet of their own, so the kit is told to leave the page alone and is
 // used just for the icons' shapes.
@@ -16,6 +17,8 @@ const PREFIX: Record<IconStyle, string> = { solid: 'fas', regular: 'far', brands
 const LOAD_TIMEOUT_MS = 10_000;
 
 let loading: Promise<FontAwesome> | undefined;
+// Once it's there, icons can be drawn without waiting.
+let kit: FontAwesome | undefined;
 export function loadKit(): Promise<FontAwesome> {
   loading ??= new Promise<FontAwesome>((resolve, reject) => {
     window.FontAwesomeConfig = { autoReplaceSvg: false, observeMutations: false, autoAddCss: false };
@@ -31,7 +34,7 @@ export function loadKit(): Promise<FontAwesome> {
     };
     // The kit's own script finishes before the code it goes on to fetch.
     const poll = window.setInterval(() => {
-      if (window.FontAwesome?.findIconDefinition) { window.clearInterval(poll); resolve(window.FontAwesome); } else if (Date.now() - started > LOAD_TIMEOUT_MS) fail();
+      if (window.FontAwesome?.findIconDefinition) { window.clearInterval(poll); kit = window.FontAwesome; resolve(kit); } else if (Date.now() - started > LOAD_TIMEOUT_MS) fail();
     }, 50);
     script.addEventListener('error', fail);
     document.head.append(script);
@@ -39,19 +42,19 @@ export function loadKit(): Promise<FontAwesome> {
   return loading;
 }
 
-// An icon's size and outline, or undefined if the kit doesn't have it.
-export async function iconShape(name: string, style: IconStyle) {
-  const definition = (await loadKit()).findIconDefinition({ prefix: PREFIX[style], iconName: name });
+export type IconShape = { width: number; height: number; paths: string[] };
+function shapeIn(from: FontAwesome, name: string, style: IconStyle): IconShape | undefined {
+  const definition = from.findIconDefinition({ prefix: PREFIX[style], iconName: name });
   if (!definition) return undefined;
   const [width, height, , , path] = definition.icon;
   return { width, height, paths: ([] as string[]).concat(path) };
 }
+// An icon's size and outline, or undefined if the kit doesn't have it.
+export const iconShape = async (name: string, style: IconStyle) => shapeIn(await loadKit(), name, style);
 
 const SVG = 'http://www.w3.org/2000/svg';
 
-export async function iconSvg(icon: IconAttrs): Promise<SVGSVGElement | undefined> {
-  const shape = await iconShape(icon.name, icon.style);
-  if (!shape) return undefined;
+function draw(icon: IconAttrs, shape: IconShape): SVGSVGElement {
   const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('viewBox', `0 0 ${shape.width} ${shape.height}`);
   svg.setAttribute('aria-hidden', 'true');
@@ -67,6 +70,20 @@ export async function iconSvg(icon: IconAttrs): Promise<SVGSVGElement | undefine
   }
   return svg;
 }
+export async function iconSvg(icon: IconAttrs): Promise<SVGSVGElement | undefined> {
+  const shape = await iconShape(icon.name, icon.style);
+  return shape && draw(icon, shape);
+}
+
+// An icon in markup: drawn if the kit is there, and left for hydrateIcons if it
+// isn't. `quiet` is for one that only decorates the words beside it.
+export function iconHtml(icon: IconAttrs, quiet = false): string {
+  const { role, 'aria-label': label, title, ...rest } = iconElementAttrs(icon);
+  const attrs = { ...rest, ...(quiet ? { 'aria-hidden': 'true' } : { role, 'aria-label': label, title }) };
+  const shape = kit && shapeIn(kit, icon.name, icon.style);
+  return `<span ${Object.entries(attrs).map(([key, value]) => `${key}="${esc(value)}"`).join(' ')}>${shape ? draw(icon, shape).outerHTML : ''}</span>`;
+}
+export const iconsReady = () => Boolean(kit);
 
 // Draws the icons in rendered HTML. A page without any never loads the kit. An
 // icon that can't be drawn keeps its ":name:" placeholder (see app.css).

@@ -27,7 +27,7 @@ const ITEM = fields({
   required: flag, other: flag,
   options: list('id', MAX_OPTIONS, fields({ id, text: text(1000) })),
   validation: itemField('short', 'validation'), files: itemField('file', 'files'),
-  image: blob, score: id,
+  image: blob, score: id, icon: itemField('text', 'icon'),
 }, { needs: 'type' });
 
 const SETTINGS = fields({
@@ -60,6 +60,7 @@ const SETTINGS = fields({
     parts: list('question', LOGIC_MAX.parts, fields({ question: id, each: amount, times: id, points: dict(ANY_ID, amount) })),
   })),
   linkValues: atom(linkNamesFrom),
+  icon: atom((value) => settingsFrom({ icon: value }).icon),
 });
 
 const FORM = fields({

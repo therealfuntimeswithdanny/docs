@@ -12,7 +12,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(sorted(a)) === JSON.stri
 
 const LOGIC = ['logic', 'endings', 'scores', 'linkValues'] as const;
 // Told apart, or of no interest: when it closed is noted as it closes.
-const APART = new Set<string>([...LOGIC, 'look', 'accepting', 'closedAt', 'hadLog', 'hadAnonymous']);
+const APART = new Set<string>([...LOGIC, 'look', 'icon', 'accepting', 'closedAt', 'hadLog', 'hadAnonymous']);
 const pick = (settings: FormSettings, keep: (key: string) => boolean) => Object.fromEntries(Object.entries(settings).filter(([key]) => keep(key)));
 
 const read = (form: Form) => ({ title: text(form.title), description: text(form.description), items: itemsFrom(form.items), settings: settingsFrom(form.settings) });
@@ -37,7 +37,7 @@ export function whatChanges(live: Form, draft: Form): string[] {
   };
   const order = (items: FormItem[], other: Map<string, FormItem>) => items.filter(({ id }) => other.has(id)).map(({ id }) => id).join();
   const out: string[] = [];
-  if (was.title !== now.title || was.description !== now.description) out.push('The title or description');
+  if (was.title !== now.title || was.description !== now.description || !same(was.settings.icon, now.settings.icon)) out.push('The title or description');
   out.push(...count(added, 'added'), ...count(changed, 'changed'), ...count(deleted, 'deleted'));
   if (order(was.items, after) !== order(now.items, before)) out.push('The order');
   if (!same(was.settings.look, now.settings.look)) out.push('The design');

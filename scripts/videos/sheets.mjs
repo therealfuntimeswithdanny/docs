@@ -710,7 +710,7 @@ export const STORIES = {
   },
 
   async folders(scheme) {
-    await begin(scheme, ['sheets', 'cellMerging', 'forms', 'docSharing']);
+    await begin(scheme, ['sheets', 'forms', 'docSharing']);
     put('folder', 'cleanup', { name: 'Coast cleanup' });
     put('folder', 'home', { name: 'Home' });
     put('tag', 't-money', { name: 'Money', color: 'green' });

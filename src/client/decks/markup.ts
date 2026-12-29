@@ -68,6 +68,7 @@ export const DECK_MENUS: Menu[] = [
     { id: 'textBox', label: 'Text box', shortcut: 'T', icon: `${FA}fa-font` },
     { id: 'image', label: 'Picture…', icon: `${FA}fa-image` },
     { id: 'shape', label: 'Shape…', icon: `${FA}fa-shapes` },
+    { id: 'icon', label: 'Icon…', icon: 'fa-brands fa-font-awesome' },
     { id: 'line', label: 'Line', shortcut: 'L', icon: `${FA}fa-slash` },
     { id: 'arrow', label: 'Arrow', icon: `${FA}fa-arrow-right-long` },
     { id: 'elbow', label: 'Connector with corners', icon: `${FA}fa-turn-up` },
@@ -219,6 +220,7 @@ export const deckMarkup = (shareDialog: string) => `
       ${tool('textBox', 'fa-font', 'Text box', `${pressed} data-shortcut="T"`)}
       ${tool('image', 'fa-image', 'Picture')}
       ${tool('shape', 'fa-shapes', 'Shape', `${pressed} aria-haspopup="dialog"`)}
+      ${tool('icon', 'fa-brands fa-font-awesome', 'Icon', ' aria-haspopup="dialog"')}
       ${tool('lines', 'fa-slash', 'Lines and connectors', `${pressed} aria-haspopup="dialog"`)}
       ${tool('draw', 'fa-pen', 'Draw', `${pressed} aria-haspopup="dialog" data-shortcut="P"`)}
       ${tool('table', 'fa-table', 'Table', ' aria-haspopup="dialog"')}

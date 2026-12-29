@@ -101,10 +101,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   // are in your own space, not in the document's.
   const shared = group?.document;
   const personal = shared?.personal ?? store;
-  // Social embeds are a beta feature. The switch only gates adding them (the
-  // Embed menu, "/" items and pasted links); ones in a document always show.
+  // Whether social embeds and icons can be added (their stage in
+  // app.config.json); ones in a document always show.
   const embedsOn = featureOn('socialEmbeds');
-  // Icons are a beta feature too: the switch gates adding them.
   const iconsOn = featureOn('icons');
   page.querySelector<HTMLElement>('[data-action="icon"]')!.hidden = !iconsOn;
   const shareButton = page.querySelector<HTMLElement>('.doc-bar__share[data-action="share"]');

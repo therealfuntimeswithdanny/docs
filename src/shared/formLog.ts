@@ -9,4 +9,6 @@ export const logAudience = (origin: string) => `did:web:${new URL(origin).host}#
 export const logPath = (owner: string, form: string) => `/api/form-log/${encodeURIComponent(owner)}/${encodeURIComponent(form)}`;
 
 export type LogEntry = { id: number; respondent: string; response: string; cid: string; record: unknown; at: number };
+// Entries come this many at a time, or fewer if they're large.
 export const LOG_PAGE = 50;
+export const LOG_PAGE_BYTES = 5_000_000;

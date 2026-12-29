@@ -26,11 +26,13 @@ const answer = async (page, tick) => {
 };
 
 const owner = await open(ALICE);
-await step('opening the form switches it on', async () => {
+await step('its owner switches it on', async () => {
   await owner.goto(`${origin}/app/forms/${FORM}`);
   await owner.waitForSelector('.form-item');
   await owner.click('[data-form-tab="settings"]');
-  ok(await owner.locator('[data-setting="emailCopy"]').isChecked(), 'on by default');
+  await owner.waitForTimeout(1500);
+  ok(!await owner.locator('[data-setting="emailCopy"]').isChecked() && stored().updatedAt === now, 'opening the form changes nothing');
+  await owner.check('[data-setting="emailCopy"]');
   await owner.waitForTimeout(2500);
   ok(stored().settings.emailCopy === true && db.questions.get(FORM).settings.emailCopy === true, 'saved and published');
 });
@@ -53,11 +55,12 @@ await step('nothing is sent unless it is ticked', async () => {
   ok(db.mails.length === 0, 'no email');
 });
 
-await step('ticked, the copy is sent', async () => {
+await step('ticked, the copy is sent straight away', async () => {
   await answer(student, true);
   await student.waitForSelector('text=was emailed to bob@example.com');
   const [mail] = db.mails;
   ok(db.mails.length === 1 && mail.to === 'bob@example.com' && mail.title === 'Picnic' && mail.message === 'See you there.' && mail.answers[0].answer === 'Plums', 'with the answers', JSON.stringify(db.mails));
+  ok(mail.proof.authorization.includes(BOB), 'to the address his account has, whatever the page says', mail.proof);
   await shot(student, 'c2-sent');
 });
 

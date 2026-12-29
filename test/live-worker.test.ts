@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { type EndReason, type FromServer, LIVE_PROTOCOL, LIVE_VERSION, type LiveOverview, livePath, type LiveStatus, monthAfter, monthOf, type ToServer } from '../src/shared/live.ts';
+import { type EndReason, type FromServer, LIVE_PROTOCOL, LIVE_VERSION, type LiveOverview, livePath, type LiveStatus, monthAfter, monthOf, ownRoom, type ToServer } from '../src/shared/live.ts';
 // @ts-ignore: plain JavaScript, shared with the browser tests.
 import { startWorker } from './liveWorker.mjs';
 
@@ -21,10 +21,10 @@ class Tab {
   closed: { code: number; reason: string } | undefined;
   ws!: WebSocket;
   id = `tab-${Math.random().toString(36).slice(2, 12)}`;
-  static async open(who: string, group: string, file: string, { id, token, version = LIVE_VERSION, resume = '', owner = ANN }: { id?: string; token?: string; version?: number; resume?: string; owner?: string } = {}) {
+  static async open(who: string, group: string, file: string, { id, token, version = LIVE_VERSION, resume = '', owner = ANN, solo = false }: { id?: string; token?: string; version?: number; resume?: string; owner?: string; solo?: boolean } = {}) {
     const tab = new Tab();
     if (id) tab.id = id;
-    const url = new URL(`${livePath(owner, group, file)}?v=${version}&tab=${tab.id}${resume}`, worker.url);
+    const url = new URL(`${livePath(owner, group, file)}?v=${version}&tab=${tab.id}${resume}${solo ? '&solo=1' : ''}`, worker.url);
     url.protocol = 'ws:';
     tab.ws = new WebSocket(url, [LIVE_PROTOCOL, token ?? await worker.token(who)]);
     tab.ws.onmessage = (event) => { if (event.data !== 'pong') tab.got.push(JSON.parse(event.data as string) as FromServer); };
@@ -445,4 +445,73 @@ test('the site may connect to its own WebSocket by name', async () => {
   const page = await app.request('/', {}, { ASSETS: { fetch: () => new Response('<p>', { headers: { 'Content-Type': 'text/html' } }) } });
   assert.match(page.headers.get('Content-Security-Policy') ?? '', /connect-src [^;]*wss:\/\/docs\.coffeencode\.cc/);
   assert.equal((await app.request('/api/live', {}, {})).status, 503, 'and it\'s off where it isn\'t set up');
+});
+
+test('a file of your own: pages on their own hear of each other, and nobody else gets in', async () => {
+  const room = ownRoom('mine');
+  const alone = await Tab.open(ANN, room, 'mine', { solo: true });
+  assert.deepEqual(alone.hello.people, [{ id: alone.id, did: ANN, role: 'editor', solo: true }]);
+  assert.equal((await Tab.open(BOB, room, 'mine')).closed?.code, 4403);
+  assert.equal((await Tab.open(ANN, room, 'another')).closed?.code, 4403);
+  assert.equal((await call(ANN, 'PUT', livePath(ANN, room), { members: [{ did: BOB, role: 'editor' }] })).status, 403);
+  // It isn't one of the groups that are kept track of.
+  assert.equal(await worker.db.prepare('SELECT COUNT(*) AS n FROM live_members WHERE grp = ?').bind(room).first('n'), 0);
+  // Another device: the first is told, and doesn't become the one that saves.
+  const second = await Tab.open(ANN, room, 'mine');
+  assert.deepEqual((await alone.next('people')).people.map((p) => p.solo ?? false), [true, false]);
+  second.send({ t: 'init', epoch: EPOCH, keyId: 'key-number-1', snapshot: 'SNAP', fresh: false });
+  await second.next('session');
+  second.send({ t: 'steps', epoch: EPOCH, after: 0, data: 'A1' });
+  await second.next('steps');
+  // Nor does it get the changes, or make any.
+  alone.send({ t: 'steps', epoch: EPOCH, after: 1, data: 'B1' });
+  alone.send({ t: 'deleted' });
+  await wait(60);
+  assert.ok(!alone.got.some((m) => m.t === 'steps' || m.t === 'session') && !second.got.some((m) => m.t === 'steps') && !second.closed);
+  second.close();
+  assert.equal((await alone.next('people', (m) => m.people.length === 1)).lead, undefined);
+  alone.close();
+});
+
+test('what a session of your own never saved is still there, and nothing else is kept', async () => {
+  const room = ownRoom('left');
+  const page = await Tab.open(ANN, room, 'left');
+  page.send({ t: 'init', epoch: EPOCH, keyId: 'key-number-1', snapshot: 'SNAP', fresh: false });
+  await page.next('session');
+  page.send({ t: 'steps', epoch: EPOCH, after: 0, data: 'A1' });
+  await page.next('steps');
+  page.close();
+  await wait(60);
+  const back = await Tab.open(ANN, room, 'left', { solo: true });
+  assert.equal(back.hello.left, true);
+  const again = await Tab.open(ANN, room, 'left');
+  assert.deepEqual(again.hello.session?.entries.map((e) => e.data), ['A1']);
+  assert.equal(again.hello.lead, again.id);
+  // Something said to the others, that isn't a change.
+  const third = await Tab.open(ANN, room, 'left');
+  third.send({ t: 'note', data: 'in a folder' });
+  assert.equal((await again.next('note')).data, 'in a folder');
+  again.send({ t: 'saved', epoch: EPOCH, seq: 1, data: 'T' });
+  await third.next('saved');
+  assert.ok(!back.got.some((m) => m.t === 'note' || m.t === 'saved'));
+  for (const tab of [back, again, third]) tab.close();
+  await wait(60);
+  const later = await Tab.open(ANN, room, 'left', { solo: true });
+  assert.equal(later.hello.left, undefined);
+  assert.equal((await Tab.open(ANN, room, 'left')).hello.session, undefined);
+  later.close();
+});
+
+test('opening and closing a file of your own uses next to nothing, and can be done again and again', async () => {
+  const seconds = async () => (await status(EVE)).seconds;
+  const before = await seconds();
+  for (let i = 0; i < 12; i += 1) {
+    const page = await Tab.open(EVE, ownRoom(`f${i % 3}`), `f${i % 3}`, { solo: true, owner: EVE });
+    assert.equal(page.hello.people.length, 1);
+    page.close();
+    await wait(i % 2 ? 5 : 40);
+  }
+  await wait(150);
+  const used = await seconds() - before;
+  assert.ok(used <= 24, String(used));
 });

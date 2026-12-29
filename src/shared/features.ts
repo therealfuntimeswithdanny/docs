@@ -10,7 +10,7 @@
 // and opening a shared link work for everyone, whatever the owner has chosen.
 
 export type Stage = 'off' | 'alpha' | 'beta' | 'on';
-export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'decks' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'responseCopy' | 'icons' | 'groups' | 'liveEditing' | 'customDomains';
+export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'decks' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'responseCopy' | 'icons' | 'groups' | 'liveEditing' | 'ownDevices' | 'customDomains';
 export type Theme = 'system' | 'light' | 'dark';
 
 export type Feature = { id: FeatureId; name: string; icon: string; description: string };
@@ -75,7 +75,7 @@ export const FEATURES: Feature[] = [
     id: 'responseCopy',
     name: 'Email copies in AT Forms',
     icon: 'fa-solid fa-envelope',
-    description: 'Let people have a copy of their response emailed to them. Needs AT Forms turned on. Each form has its own switch, on once you open the form.',
+    description: 'Let people have a copy of their response emailed to them. Needs AT Forms turned on. Each form has its own switch, in its settings.',
   },
   {
     id: 'icons',
@@ -94,6 +94,12 @@ export const FEATURES: Feature[] = [
     name: 'Live editing',
     icon: 'fa-solid fa-user-group',
     description: 'Work on a document, spreadsheet, form or presentation at the same time as other people: share one with a friend by their handle, or use it in groups you make. The people you add don\'t need to turn anything on. What you already edit together stays that way if you turn this off.',
+  },
+  {
+    id: 'ownDevices',
+    name: 'Live editing across your devices',
+    icon: 'fa-solid fa-laptop',
+    description: 'Open one of your own files on two devices, or in two tabs, and what you type in one shows up in the other. Needs live editing, and uses your hours for it while both are open.',
   },
   {
     id: 'customDomains',

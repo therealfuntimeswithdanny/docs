@@ -18,3 +18,13 @@ export const lineHeightFrom = (value: unknown): LineHeight => {
   const percent = Math.round(isPercent ? number : number * 100);
   return (LINE_HEIGHTS as readonly number[]).includes(percent) ? percent as LineHeight : null;
 };
+
+export const positiveInt = (value: unknown) => (Number.isInteger(value) && (value as number) > 0 ? value as number : null);
+// A picture's or video's shape. Anyone can write a record by hand, so it's
+// only one if both sides are whole numbers.
+export const aspectRatioFrom = (value: unknown) => {
+  const record = value as { width?: unknown; height?: unknown } | null | undefined;
+  const width = positiveInt(record?.width);
+  const height = positiveInt(record?.height);
+  return width && height ? { width, height } : null;
+};

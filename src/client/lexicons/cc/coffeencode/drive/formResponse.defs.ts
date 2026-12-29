@@ -14,7 +14,7 @@ export { $nsid };
 type Main = { $type: "cc.coffeencode.drive.formResponse";"createdAt":l.DatetimeString;"updatedAt":l.DatetimeString;"answers":(Answer)[];
 
   /**
-   * For forms with logic, what happened when this was sent: { ending, path, seen, scores }. ending is the id of the ending reached (@default for the usual one), path the ids of the pages gone through (@start for the first) and seen the ids of the questions shown, so one that was never shown can be told from one left blank. scores lists { id, value, max } for each of the form's scores that counts a question they were shown, with the numbers as text; max is the most there was to get, when that can be said.
+   * For forms with logic, what happened when this was sent: { ending, path, seen, scores }. ending is the id of the ending reached (@default for the usual one), path the ids of the pages gone through (@start for the first) and seen the ids of the questions shown, so one that was never shown can be told from one left blank. scores lists { id, value, max } for each of the form's scores that counts a question they were shown, with the numbers as text; max is the most there was to get, when that can be said. today is the date where they were, kept for a form with rules about today.
    */
   "outcome"?:l.LexMap;
 
@@ -66,13 +66,18 @@ type Answer = { $type?: "cc.coffeencode.drive.formResponse#answer";
   "values"?:(string)[];
 
   /**
+   * The ids of the options in value or values, in the same order, when the form has them. An answer still counts by these once its option is reworded.
+   */
+  "optionIds"?:(string)[];
+
+  /**
    * Text typed in the 'Other' option.
    */
   "other"?:string;"files"?:(File)[] };
 
 export type { Answer };
 
-const answer = /*#__PURE__*/ l.typedObject<Answer>($nsid, "answer", /*#__PURE__*/ l.object({"question":/*#__PURE__*/ l.string({"maxLength":64}),"value":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":100000})),"values":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"maxLength":10000}), {"maxLength":500})),"other":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":10000})),"files":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<File>((() => file) as any), {"maxLength":10}))}));
+const answer = /*#__PURE__*/ l.typedObject<Answer>($nsid, "answer", /*#__PURE__*/ l.object({"question":/*#__PURE__*/ l.string({"maxLength":64}),"value":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":100000})),"values":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"maxLength":10000}), {"maxLength":500})),"optionIds":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"maxLength":64}), {"maxLength":500})),"other":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":10000})),"files":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<File>((() => file) as any), {"maxLength":10}))}));
 
 export { answer };
 

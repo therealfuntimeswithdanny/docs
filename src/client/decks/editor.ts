@@ -17,12 +17,14 @@ import { groupChrome, type GroupFile, hiddenActions, type Hold } from '../groups
 import type { Access } from '../groups/peopleList.ts';
 import { fileRef, movedTo } from '../groups/refs.ts';
 import { maySharePeople, shareDocument } from '../groups/shareDocument.ts';
+import { ChangedElsewhere, type Kept, setAside as setAsideFor, watchElsewhere } from '../elsewhere.ts';
 import { ChangedError } from '../groups/store.ts';
 import { blobsIn } from '../../shared/groups.ts';
 import { setText as fillField } from '../forms/fields.ts';
 import { mergeText } from '../live/tree.ts';
 import { cursorsButton, watchMouse } from '../live/cursors.ts';
 import { endedNotice } from '../live/notice.ts';
+import { joinWhenOpened, leaveWhenAlone, ownEnded, type OwnFile, showDevices } from '../live/own.ts';
 import { showPeople } from '../live/presence.ts';
 import type { DeckShape, Place, Showing } from './live.ts';
 import { createFollowing, showingOf } from './following.ts';
@@ -37,7 +39,7 @@ import { createFontPicker } from '../sheets/fontPicker.ts';
 import { loadFont } from '../sheets/webFonts.ts';
 import { adoptOldDictionary, createChecker, setSpellPreference, spellPreference } from '../spelling.ts';
 import { createTid, errorMessage, PermissionError, RECORD_BYTE_BUDGET, type DocsStore } from '../store.ts';
-import { deleteTemplate, leaveDeleted, saveAsTemplate, templateBackupKey } from '../templates/actions.ts';
+import { deleteTemplate, leaveDeleted, saveAsTemplate, saveTemplateCopy, templateBackupKey } from '../templates/actions.ts';
 import { editedTemplateRecord, type Template, templateFrom, templatePath } from '../../shared/templates.ts';
 import {
   aligned, type AlignTo, centered, changedCells, copied, copiedSlide, distributed, flipped, grouped, mergedCells, ordered, rangeOf, splitCells, ungrouped, withColumn, withoutColumns, withoutItems, withoutRows, withRow,
@@ -92,6 +94,8 @@ export type DeckEditorOptions = {
   // The record is a template (cc.coffeencode.drive.deckTemplate).
   template?: boolean;
   group?: GroupFile<DeckShape>;
+  // One of your own, which may be open on another of your devices (live/own.ts).
+  own?: OwnFile<DeckShape>;
 };
 type Clip = { from: string; items?: Item[]; slides?: Slide[]; layouts?: Layout[]; text: string };
 
@@ -99,7 +103,7 @@ const deckTitleOf = (record: Record<string, unknown> | undefined) => (typeof rec
 const timeNow = () => new Date().toLocaleTimeString(undefined, { timeStyle: 'short' });
 const ITEM_NAMES: Record<Item['type'], string> = { shape: 'Shape', image: 'Picture', line: 'Line', draw: 'Drawing', table: 'Table', chart: 'Chart', diagram: 'Diagram', media: 'Video' };
 
-export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile, template: isTemplate = false, group }: DeckEditorOptions) {
+export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile, template: isTemplate = false, group, own }: DeckEditorOptions) {
   const { did } = store;
   root.innerHTML = deckMarkup(shareDialogFor('deck'));
   const page = root.querySelector<HTMLElement>('[data-doc-editor]')!;
@@ -122,7 +126,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   const shared = group?.document;
   const personal = shared?.personal ?? store;
   // Set when others can edit this at the same time (live/session.ts).
-  const together = group?.live;
+  const together = group?.live ?? own?.live;
   const live = together?.session;
   const side = live?.makeDoc();
   const templatesOn = !isTemplate && !group && featureOn('templates');
@@ -139,7 +143,6 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     moving: false,
     folder: undefined as string | undefined, tags: [] as string[], template: undefined as Template | undefined,
     // When the stored presentation was last changed, as far as this page knows.
-    remoteAt: undefined as string | undefined,
   };
   let loaded = false;
   const markDirty = () => { state.version += 1; queueBackup(); };
@@ -1044,6 +1047,8 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       }).catch((error) => setStatus(`Could not save its folder and tags: ${errorMessage(error)}`));
       return;
     }
+    // The page that saves does it, and the others show it.
+    if (live && own) { elsewhere?.justSet('folder', 'tags'); void live.tell({ folder: state.folder, tags: state.tags }); void saveFiled(); return; }
     markDirty();
     void sync();
   };
@@ -1100,31 +1105,53 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     if (state.deleted || state.moving) return;
     // What the others have too isn't lost with this browser.
     if (live && !live.unsent) { clearBackup(); return; }
+    if (elsewhere?.stale) { elsewhere.setAside(deckRecord(new Date().toISOString())); return; }
     try {
       localStorage.setItem(backupKey, JSON.stringify({
-        savedAt: Date.now(), base: group ? group.base() : state.remoteAt, record: deckRecord(new Date().toISOString()),
+        savedAt: Date.now(), base: group ? group.base() : elsewhere!.base(), page: elsewhere?.page, record: deckRecord(new Date().toISOString()),
         ...(live ? { bases: live.stamps(), epoch: live.info?.epoch, seq: live.seq } : {}),
       }));
     } catch { /* full or unavailable */ }
   };
-  type Backup = { savedAt: number; base?: string; bases?: string[]; epoch?: string; seq?: number; record: Record<string, unknown> };
+  type Backup = Kept & { bases?: string[]; epoch?: string; seq?: number };
   const loadBackup = (): Backup | undefined => {
     try {
       const parsed = JSON.parse(localStorage.getItem(backupKey) || 'null') as Partial<Record<keyof Backup, unknown>> | null;
       if (!parsed || typeof parsed.savedAt !== 'number' || !parsed.record || typeof parsed.record !== 'object') return undefined;
       return {
-        savedAt: parsed.savedAt, base: typeof parsed.base === 'string' ? parsed.base : undefined, record: parsed.record as Record<string, unknown>,
+        savedAt: parsed.savedAt, base: typeof parsed.base === 'string' ? parsed.base : undefined, page: typeof parsed.page === 'string' ? parsed.page : undefined, record: parsed.record as Record<string, unknown>,
         ...(Array.isArray(parsed.bases) ? { bases: parsed.bases.map(String), epoch: String(parsed.epoch), seq: Number(parsed.seq) } : {}),
       };
     } catch { return undefined; }
   };
-  const clearBackup = () => { try { localStorage.removeItem(backupKey); } catch { /* ignore */ } };
+  const clearBackup = () => { try { localStorage.removeItem(backupKey); } catch { /* ignore */ } elsewhere?.forget(); };
+  // Yours alone, but maybe open twice (elsewhere.ts).
+  const elsewhere = group ? undefined : watchElsewhere({
+    noun: isTemplate ? 'template' : 'presentation', key: backupKey, home: DECKS_PATH, unsaved, setStatus,
+    read: () => (isTemplate ? store.getTemplate('deck', rkey) : store.getDeck(rkey)),
+    outside: isTemplate ? {} : {
+      folder: { mine: () => state.folder, take: (folder) => { state.folder = docFolder({ folder }); renderOrganize(); } },
+      tags: { mine: () => (state.tags.length ? state.tags : undefined), take: (tags) => { state.tags = docTags({ tags }); renderOrganize(); } },
+    },
+    record: () => deckRecord(new Date().toISOString()),
+    saveCopy: async (record) => {
+      if (isTemplate) return saveTemplateCopy(store, 'deck', record);
+      return saveAsOwnCopy(record);
+    },
+    leaving: () => { state.savedVersion = state.version; clearBackup(); },
+    live,
+  });
   let backupTimer: number | undefined;
-  function queueBackup() { if (backupTimer) window.clearTimeout(backupTimer); backupTimer = window.setTimeout(writeBackup, 1000); }
+  function queueBackup() { if (backupTimer) window.clearTimeout(backupTimer); backupTimer = window.setTimeout(() => { if (live || unsaved()) writeBackup(); }, 1000); }
   let inFlight: Promise<void> | undefined;
   const sync = (manual = false): Promise<void> => {
     if (state.deleted || state.moving || live?.ended) return Promise.resolve();
     if (live && !live.leading) return manual ? savedByOther() : Promise.resolve();
+    if (elsewhere?.stale) {
+      if (!manual) return Promise.resolve();
+      void elsewhere.resolve();
+      return Promise.reject(elsewhere.error()!);
+    }
     if (inFlight) { if (!manual) return inFlight.catch(() => {}); return inFlight.catch(() => {}).then(() => (unsaved() ? sync(true) : undefined)); }
     const saving = saveOnce(manual).finally(() => { inFlight = undefined; });
     inFlight = saving;
@@ -1142,11 +1169,18 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       throw error;
     }
   };
+  // Its folder and tags aren't among the changes that make it unsaved, so this
+  // saves whatever else is going on.
+  const saveFiled = async () => {
+    while (inFlight) await inFlight.catch(() => {});
+    if (live?.leading) await sync();
+  };
   // Something that writes to the presentation itself, with this page's saves
   // waiting: those that come up meanwhile skip their turn, or go after it.
   const hold: Hold = async (work) => {
     if (unsaved()) await sync(true).catch(() => { /* the others have it, or the backup does */ });
     while (inFlight) await inFlight.catch(() => {});
+    if (elsewhere?.stale) { void elsewhere.resolve(); throw elsewhere.error()!; }
     const run = work().finally(() => { inFlight = undefined; });
     inFlight = run;
     return run;
@@ -1166,7 +1200,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     window.location.replace(path);
     return true;
   };
-  if (!group && !isTemplate) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && loaded) void goneElsewhere(1000); });
+  if (elsewhere) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && loaded) void goneElsewhere(1000).then((gone) => { if (!gone) void elsewhere.look(); }); });
   // Someone else saved it: only its owner's page can bring the public copy up to date.
   const publishShared = async () => {
     if (!share.shared || state.deleted) return;
@@ -1184,12 +1218,17 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       if (state.deleted) return;
       const now = new Date().toISOString();
       state.createdAt = state.createdAt || now;
-      const contents = deck();
-      const record = deckRecord(now);
-      const size = new TextEncoder().encode(JSON.stringify(record)).length;
-      if (size > RECORD_BYTE_BUDGET) throw new Error(`This presentation is too large to save (${Math.round(size / 1024)} KB; your account takes about ${Math.round(RECORD_BYTE_BUDGET / 1024)} KB, not counting pictures). Split it into two, or remove some drawings. Your changes are kept in this browser for now.`);
-      await (isTemplate ? store.putTemplate('deck', rkey, record) : store.putDeck(rkey, record));
-      state.remoteAt = now;
+      let contents = deck();
+      let record: Record<string, unknown> = {};
+      const build = () => {
+        contents = deck();
+        record = deckRecord(now);
+        const size = new TextEncoder().encode(JSON.stringify(record)).length;
+        if (size > RECORD_BYTE_BUDGET) throw new Error(`This presentation is too large to save (${Math.round(size / 1024)} KB; your account takes about ${Math.round(RECORD_BYTE_BUDGET / 1024)} KB, not counting pictures). Split it into two, or remove some drawings. Your changes are kept in this browser for now.`);
+        return record;
+      };
+      const write = (next: Record<string, unknown>) => (isTemplate ? store.putTemplate('deck', rkey, next) : store.putDeck(rkey, next));
+      if (elsewhere) await elsewhere.save(build, write); else await write(build());
       state.exists = true;
       state.savedVersion = versionAtStart;
       if (!unsaved()) clearBackup(); else writeBackup();
@@ -1201,6 +1240,18 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
         try { await share.publish(contents as unknown as Record<string, unknown>, now); setStatus(`Saved at ${time} · shared copy updated`); } catch (error) { setStatus(`Saved at ${time}, but the shared copy couldn't be updated: ${errorMessage(error)}`); }
       } else setStatus(`Saved at ${time}`);
     } catch (error) {
+      if (error instanceof ChangedElsewhere) {
+        // It may have been shared with people, which moves it.
+        if (error.gone && await goneElsewhere(0)) return;
+        if (live) {
+          // Everyone opens it again as it is now, and what wasn't saved is offered.
+          if (live.unsaved && !error.gone) { clearBackup(); elsewhere!.keepAside(); }
+          live.outside(error.gone);
+          return;
+        }
+        elsewhere!.stop(error);
+        void elsewhere!.resolve();
+      }
       writeBackup();
       live?.saveFailed();
       setStatus(errorMessage(error) || 'The presentation could not be saved.');
@@ -1209,7 +1260,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       if (manual) throw error;
     } finally { state.syncing = false; }
   };
-  group?.saveWith(async () => {
+  (group ? group.saveWith : own?.live?.hold)?.(async () => {
     if (state.deleted || live?.ended) return;
     // Someone else saves, or takes over saving, so the others having it is enough.
     if (live && !(live.leading && live.unsaved)) { await live.settle(); return; }
@@ -1217,18 +1268,21 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   });
 
   // From a group, the copy is your own.
+  const saveAsOwnCopy = async (record: Record<string, unknown>) => {
+    const now = new Date().toISOString();
+    const copy = { ...record, createdAt: now, updatedAt: now, title: `Copy of ${deckTitleOf(record) || 'Untitled presentation'}` };
+    const key = group ? await group.saveMine(copy) : createTid();
+    if (!group) await store.putDeck(key, copy);
+    return deckPath(key);
+  };
   const openCopy = async (record: Record<string, unknown>) => {
     try {
-      const now = new Date().toISOString();
-      const copy = { ...record, createdAt: now, updatedAt: now, title: `Copy of ${deckTitleOf(record) || 'Untitled presentation'}` };
-      const key = group ? await group.saveMine(copy) : createTid();
-      if (!group) await store.putDeck(key, copy);
-      window.location.assign(deckPath(key));
+      window.location.assign(await saveAsOwnCopy(record));
     } catch (error) { setStatus(`Could not make a copy: ${errorMessage(error)}`); }
   };
   const makeCopy = async () => {
     try {
-      if (!state.exists || unsaved()) await sync(true);
+      if (!elsewhere?.stale && (!state.exists || unsaved())) await sync(true);
       setStatus('Making a copy…');
       await openCopy(deckRecord(new Date().toISOString()));
     } catch (error) { setStatus(`Could not make a copy: ${errorMessage(error)}`); }
@@ -1758,6 +1812,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     if (!shared) { state.folder = docFolder(value); state.tags = docTags(value); }
   };
   let restoredFromBackup = false;
+  let setAside: Record<string, unknown> | undefined;
   let savedStamp = '';
   try {
     setStatus('Opening your private space…');
@@ -1770,6 +1825,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     // Not a new presentation, perhaps, and a blank one would take its place.
     if (moved && !remote) throw moved;
     savedStamp = String(remote?.updatedAt ?? '');
+    elsewhere?.opened(remote);
     const backup = loadBackup();
     if (live) {
       // What's in this browser is looked at once the presentation is on screen.
@@ -1780,11 +1836,14 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       history.reset(now);
     } else if (remote) {
       state.exists = true;
-      state.remoteAt = typeof remote.updatedAt === 'string' ? remote.updatedAt : undefined;
-      const at = Date.parse(state.remoteAt ?? '') || 0;
-      // A group's file may have been changed by someone else since.
-      const fits = backup && (group ? backup.base === state.remoteAt || Boolean(backup.bases?.includes(String(state.remoteAt))) : backup.savedAt > at);
-      if (fits) { restoredFromBackup = true; hydrate(backup.record); } else hydrate(remote);
+      // It may have been changed since, on another device or by someone else.
+      const what = backup && (elsewhere ? elsewhere.decide(backup, remote) : backup.base === savedStamp || backup.bases?.includes(savedStamp) ? 'restore' : 'drop');
+      const fits = what === 'restore';
+      if (backup && elsewhere && !fits) {
+        if (what === 'aside') { setAside = backup.record; elsewhere.setAside(setAside); }
+        clearBackup();
+      }
+      if (backup && fits) { restoredFromBackup = true; hydrate(backup.record); } else hydrate(remote);
     } else if (backup) { restoredFromBackup = true; hydrate(backup.record); } else if (isTemplate) throw new Error('it may have been deleted, or it belongs to another account.'); else state.folder = takeNewDocumentFolder(rkey);
   } catch (error) {
     setStatus(errorMessage(error));
@@ -1818,6 +1877,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       while (inFlight || versions!.saving) await new Promise((resolve) => { window.setTimeout(resolve, 50); });
       if (backupTimer) window.clearTimeout(backupTimer);
       const path = await shareDocument(store, rkey, { did: who, role }, say, 'deck');
+      live?.deleted();
       clearBackup();
       window.location.assign(path);
       return await new Promise<never>(() => {});
@@ -1859,7 +1919,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     faces.dataset.livePeople = '';
     faces.setAttribute('role', 'group');
     faces.hidden = true;
-    $('.doc-bar__actions').prepend(faces, cursorsButton({ store: personal, mine: true, viewers: group!.viewers }));
+    $('.doc-bar__actions').prepend(faces, cursorsButton({ store: personal, mine: true, viewers: group?.viewers }));
     people = createPeople({ canvas, here: placeName, items: () => items().map(full), redraw: () => film.people() });
     const mouseAt = watchMouse((over) => canvas.root.contains(over), () => session.moved());
     // They write in one place and select in another, so both are told.
@@ -1905,7 +1965,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       save: () => { if (unsaved()) void sync(); },
       saved: (_at, byMe) => {
         state.exists = true;
-        if (!byMe) void publishShared();
+        if (!byMe && !own) void publishShared();
         if (session.unsaved) return;
         state.savedVersion = state.version;
         clearBackup();
@@ -1913,9 +1973,16 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
         if (!byMe) setStatus(`Saved at ${timeNow()}`);
       },
       people: () => {
-        void showPeople(faces, session.people, did, goToPerson);
+        if (own) showDevices(faces, session.people.length - 1); else void showPeople(faces, session.people, did, goToPerson);
         people!.keep(session.people);
         following.keep(session.people.map(({ id }) => id));
+      },
+      note: ({ folder, tags: chosen }) => {
+        state.folder = docFolder({ folder });
+        state.tags = docTags({ tags: chosen });
+        renderOrganize();
+        elsewhere?.justSet('folder', 'tags');
+        void saveFiled();
       },
       cursor: (cursor) => { if (session.people.some(({ id }) => id === cursor.id)) { people!.moved(cursor); following.moved(cursor); } },
       connection: (up) => {
@@ -1931,14 +1998,22 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
         // What was sent stays with the others, unless it stopped for everyone.
         const lost = unsent || (session.unsaved && (why === 'cap' || why === 'withdrawn' || why === 'broken'));
         writeBackup();
+        const last = deckRecord(new Date().toISOString());
+        if (own) {
+          void ownEnded({
+            why, lost, unsaved: session.unsaved, page, noun: 'presentation', back: DECKS_PATH, copy: async () => { window.location.assign(await saveAsOwnCopy(last)); },
+            stillThere: async () => Boolean(await store.getDeck(rkey) ?? await movedTo(store, rkey)),
+            aside: () => { clearBackup(); setAsideFor(backupKey, last); }, leaving: () => { state.savedVersion = state.version; },
+          });
+          return;
+        }
         // Opened again, changes kept in this browser go back in if they still fit.
         if (why === 'changed') { window.location.reload(); return; }
         stopEditing();
         faces.hidden = true;
         people!.keep([]);
         following.keep([]);
-        const record = deckRecord(new Date().toISOString());
-        endedNotice(page, why, { unsaved: lost, back: group!.back, copy: () => openCopy(record), shared: Boolean(shared), noun: 'presentation' });
+        endedNotice(page, why, { unsaved: lost, back: group!.back, copy: () => openCopy(last), shared: Boolean(shared), noun: 'presentation' });
         setStatus('Editing has stopped here');
       },
     });
@@ -2008,6 +2083,13 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   refresh();
   if (restoredFromBackup || !state.exists) { markDirty(); void sync(); } else state.savedVersion = state.version;
   setStatus(restoredFromBackup ? 'Restored unsaved changes from this browser — saving…' : state.exists ? 'All changes saved' : 'New presentation — it saves automatically');
+  void elsewhere?.offerAside(setAside);
+  const going = {
+    ready: () => !state.deleted && !state.moving && !elsewhere?.stale && !showing?.(),
+    leaving: () => { canvas.stopEditing(); if (unsaved()) writeBackup(); state.savedVersion = state.version; },
+  };
+  if (own?.watch) joinWhenOpened(own.watch, { ...going, save: async () => { canvas.stopEditing(); if (unsaved()) await sync(true); } });
+  if (own?.live) leaveWhenAlone(own.live.session, going);
   if (live) goLive();
   if (!state.exists && !state.title && !importFile && !small.matches) showPanel('design');
   canvas.root.focus({ preventScroll: true });

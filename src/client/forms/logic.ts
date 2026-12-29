@@ -275,6 +275,8 @@ export type Outcome = {
   seen: string[];
   // What they scored, and the most there was to get when that can be said.
   scores?: Array<{ id: string; value: string; max?: string }>;
+  // The date where they were, for a form with rules about today.
+  today?: string;
 };
 export function outcomeFrom(value: unknown): Outcome | undefined {
   if (!isObject(value)) return undefined;
@@ -284,5 +286,8 @@ export function outcomeFrom(value: unknown): Outcome | undefined {
     const got = isObject(raw) ? numberText(raw.value) : undefined;
     return score && got !== undefined ? tidy({ id: score, value: got, max: numberText((raw as { max?: unknown }).max) }) : undefined;
   }), (score) => score.id);
-  return ending ? { ending, path: ids(value.path, LOGIC_MAX.items), seen: ids(value.seen, LOGIC_MAX.items), ...(scores.length ? { scores } : {}) } : undefined;
+  return ending ? {
+    ending, path: ids(value.path, LOGIC_MAX.items), seen: ids(value.seen, LOGIC_MAX.items), ...(scores.length ? { scores } : {}),
+    ...(typeof value.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.today) ? { today: value.today } : {}),
+  } : undefined;
 }

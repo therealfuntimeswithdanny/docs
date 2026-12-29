@@ -7,17 +7,18 @@
   "features": {
     "docSharing": "on",
     "sheets": "alpha",
-    "forms": "beta",
+    "forms": "on",
     "decks": "alpha",
     "cellMerging": "on",
     "socialEmbeds": "on",
     "templates": "alpha",
-    "formLogic": "alpha",
-    "hiddenScores": "beta",
-    "responseCopy": "beta",
+    "formLogic": "on",
+    "hiddenScores": "on",
+    "responseCopy": "on",
     "icons": "on",
     "groups": "alpha",
     "liveEditing": "on",
+    "ownDevices": "on",
     "customDomains": "alpha"
   },
   "fontAwesome": {

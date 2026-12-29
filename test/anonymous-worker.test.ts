@@ -108,10 +108,13 @@ const newKey = () => `response-key-${String(sent += 1).padStart(12, '0')}`;
 const at = anonymousPath(OWNER, FORM);
 const get = (path: string) => fetch(new URL(path, worker.url));
 async function send(body: Record<string, unknown> = {}, { origin = config.origin, address = '203.0.113.7' } = {}) {
-  const response = await fetch(new URL(at, worker.url), {
+  const ask = {
     method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin, 'CF-Connecting-IP': address },
     body: JSON.stringify({ key: newKey(), token: 'turnstile', today: new Date().toISOString().slice(0, 10), answers: [{ question: 'name', value: 'Sam' }], linkValues: [], ...body }),
-  });
+  };
+  // The connection may have ended with the request before this one (one that was
+  // too large, say). Browsers connect again by themselves.
+  const response = await fetch(new URL(at, worker.url), ask).catch(() => fetch(new URL(at, worker.url), ask));
   return { status: response.status, ...await response.json() as { ok?: boolean; error?: string } };
 }
 

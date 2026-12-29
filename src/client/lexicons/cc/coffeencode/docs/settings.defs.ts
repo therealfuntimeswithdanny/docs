@@ -21,7 +21,7 @@ type Main = { $type: "cc.coffeencode.docs.settings";
   /**
    * Alpha and beta features this person has turned on. Features that have shipped to everyone, or are switched off, ignore it.
    */
-  "features"?:("docSharing" | "sheets" | "forms" | "decks" | "cellMerging" | "socialEmbeds" | "templates" | "formLogic" | "hiddenScores" | "responseCopy" | "icons" | "groups" | "liveEditing" | "customDomains" | l.UnknownString)[];
+  "features"?:("docSharing" | "sheets" | "forms" | "decks" | "cellMerging" | "socialEmbeds" | "templates" | "formLogic" | "hiddenScores" | "responseCopy" | "icons" | "groups" | "liveEditing" | "ownDevices" | "customDomains" | l.UnknownString)[];
 
   /**
    * Whether the Templates row above the document list is closed. Missing means it is open.
@@ -51,12 +51,17 @@ type Main = { $type: "cc.coffeencode.docs.settings";
   /**
    * Whether this person's own mouse pointer is hidden from everyone else.
    */
-  "hideMyCursor"?:boolean;"updatedAt":l.DatetimeString };
+  "hideMyCursor"?:boolean;
+
+  /**
+   * Keys that encrypt changes to this person's own files on their way between their devices, newest first. The server that passes the changes on can't read them.
+   */
+  "liveKeys"?:(LiveKey)[];"updatedAt":l.DatetimeString };
 
 export type { Main };
 
 /** A person's AT Drive settings, in their private AT Drive space: their theme, which Templates rows are closed, whose cursors show, and the alpha and beta features they have turned on. */
-const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"theme":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["system","light","dark"]}>()),"features":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string<{"maxLength":100,"knownValues":["docSharing","sheets","forms","decks","cellMerging","socialEmbeds","templates","formLogic","hiddenScores","responseCopy","icons","groups","liveEditing","customDomains"]}>({"maxLength":100}), {"maxLength":100})),"hideTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideSheetTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideFormTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideDeckTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideCursors":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideMyCursor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"})}));
+const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"theme":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["system","light","dark"]}>()),"features":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string<{"maxLength":100,"knownValues":["docSharing","sheets","forms","decks","cellMerging","socialEmbeds","templates","formLogic","hiddenScores","responseCopy","icons","groups","liveEditing","ownDevices","customDomains"]}>({"maxLength":100}), {"maxLength":100})),"hideTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideSheetTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideFormTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideDeckTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideCursors":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideMyCursor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"liveKeys":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<LiveKey>((() => liveKey) as any), {"maxLength":5})),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"})}));
 
 export { main };
 
@@ -77,3 +82,11 @@ export const $parse = /*#__PURE__*/ main.parse.bind(main);
 export const $safeParse = /*#__PURE__*/ main.safeParse.bind(main);
 export const $validate = /*#__PURE__*/ main.validate.bind(main);
 export const $safeValidate = /*#__PURE__*/ main.safeValidate.bind(main);
+
+type LiveKey = { $type?: "cc.coffeencode.docs.settings#liveKey";"id":string;"key":string };
+
+export type { LiveKey };
+
+const liveKey = /*#__PURE__*/ l.typedObject<LiveKey>($nsid, "liveKey", /*#__PURE__*/ l.object({"id":/*#__PURE__*/ l.string({"maxLength":32}),"key":/*#__PURE__*/ l.string({"maxLength":43})}));
+
+export { liveKey };

@@ -18,7 +18,7 @@
           "features": {
             "type": "array",
             "maxLength": 100,
-            "items": { "type": "string", "maxLength": 100, "knownValues": ["docSharing", "sheets", "forms", "decks", "cellMerging", "socialEmbeds", "templates", "formLogic", "hiddenScores", "responseCopy", "icons", "groups", "liveEditing", "customDomains"] },
+            "items": { "type": "string", "maxLength": 100, "knownValues": ["docSharing", "sheets", "forms", "decks", "cellMerging", "socialEmbeds", "templates", "formLogic", "hiddenScores", "responseCopy", "icons", "groups", "liveEditing", "ownDevices", "customDomains"] },
             "description": "Alpha and beta features this person has turned on. Features that have shipped to everyone, or are switched off, ignore it."
           },
           "hideTemplates": {
@@ -45,8 +45,22 @@
             "type": "boolean",
             "description": "Whether this person's own mouse pointer is hidden from everyone else."
           },
+          "liveKeys": {
+            "type": "array",
+            "maxLength": 5,
+            "items": { "type": "ref", "ref": "#liveKey" },
+            "description": "Keys that encrypt changes to this person's own files on their way between their devices, newest first. The server that passes the changes on can't read them."
+          },
           "updatedAt": { "type": "string", "format": "datetime" }
         }
+      }
+    },
+    "liveKey": {
+      "type": "object",
+      "required": ["id", "key"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 32 },
+        "key": { "type": "string", "maxLength": 43 }
       }
     }
   }

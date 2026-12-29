@@ -2,7 +2,7 @@ import { draftEscapeHtml as esc } from '../html.ts';
 import { ICON_FEATURE, iconElementAttrs, iconFrom, type IconAttrs } from '../../shared/icons.ts';
 import { hydrateIcons } from '../icons/kit.ts';
 import type { Facet } from './leaflet.ts';
-import { LEAFLET_FACET, lineHeightFrom } from './leafletFormat.ts';
+import { aspectRatioFrom, LEAFLET_FACET, lineHeightFrom } from './leafletFormat.ts';
 import { hydrateEmbeds, socialEmbedHtml } from './socialEmbed.ts';
 import { socialEmbedFromBlock } from '../../shared/embeds.ts';
 
@@ -119,15 +119,15 @@ export function blockToHtml(block: Block, alignment?: string, layout?: Paragraph
     case 'horizontalRule': return '<hr>';
     case 'image': {
       const cid = str((block.image as { ref?: { $link?: unknown } } | undefined)?.ref?.$link);
-      const ratio = block.aspectRatio as { width?: number; height?: number } | undefined;
-      const style = ratio?.width && ratio.height ? styleAttr(`aspect-ratio:${ratio.width}/${ratio.height}`) : '';
+      const ratio = aspectRatioFrom(block.aspectRatio);
+      const style = ratio ? styleAttr(`aspect-ratio:${ratio.width}/${ratio.height}`) : '';
       const alt = str(block.alt);
       return `<figure${alignAttr}><img data-blob-cid="${esc(cid)}" alt="${esc(alt)}"${style}>${alt ? `<figcaption>${esc(alt)}</figcaption>` : ''}</figure>`;
     }
     case 'cc.coffeencode.docs.video': {
       const cid = str((block.video as { ref?: { $link?: unknown } } | undefined)?.ref?.$link);
-      const ratio = block.aspectRatio as { width?: number; height?: number } | undefined;
-      const style = ratio?.width && ratio.height ? styleAttr(`aspect-ratio:${ratio.width}/${ratio.height}`) : '';
+      const ratio = aspectRatioFrom(block.aspectRatio);
+      const style = ratio ? styleAttr(`aspect-ratio:${ratio.width}/${ratio.height}`) : '';
       const alt = str(block.alt);
       return `<figure${alignAttr}><video data-blob-cid="${esc(cid)}" controls preload="metadata" playsinline${alt ? ` aria-label="${esc(alt)}"` : ''}${style}></video>${alt ? `<figcaption>${esc(alt)}</figcaption>` : ''}</figure>`;
     }

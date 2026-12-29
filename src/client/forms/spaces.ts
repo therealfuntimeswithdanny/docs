@@ -60,6 +60,10 @@ const wrap = (error: unknown, what = 'this form'): Error => {
   return error instanceof Error ? error : new Error(text);
 };
 
+// More than an account's host takes in one record.
+const tooLong = (error: unknown) => (/PayloadTooLarge|entity too large|Record too large|\b413\b/i.test(errorText(error))
+  ? new Error('Your answers are too long for your account’s host to save. Shorten the longest ones, then send again.') : undefined);
+
 // Uploads a file to the signed-in person's PDS, as any blob.
 export async function uploadBlob(session: OAuthSession, file: File): Promise<unknown> {
   const response = await session.fetchHandler('/xrpc/com.atproto.repo.uploadBlob', {
@@ -311,7 +315,7 @@ export class FormSpaces {
     const space = this.responses(authority, rkey);
     try {
       await space.putRecord({ ...record, $type: RESPONSE_COLLECTION } as Parameters<typeof space.putRecord>[0], responseRkey);
-    } catch (error) { throw wrap(error); }
+    } catch (error) { throw tooLong(error) ?? wrap(error); }
   }
 
   // Writes a response only if there's none under that key yet: the answer page
@@ -323,7 +327,7 @@ export class FormSpaces {
       await space.createRecord({ ...record, $type: RESPONSE_COLLECTION } as Parameters<typeof space.createRecord>[0], responseRkey);
     } catch (error) {
       if (/RecordAlreadyExists|already exists/i.test(errorText(error))) throw new ResponseExistsError('You\'ve already answered this form.');
-      throw wrap(error);
+      throw tooLong(error) ?? wrap(error);
     }
   }
 

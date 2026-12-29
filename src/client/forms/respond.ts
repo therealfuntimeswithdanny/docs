@@ -316,6 +316,9 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
       for (const [id, answer] of existing?.answers || []) if (answer.files) initial.set(id, { question: id, files: answer.files });
     }
     unsent = Boolean(draft || carry);
+    // The same each time it's sent, so trying again after a lost connection
+    // doesn't save it twice.
+    const newKey = createTid();
     mountFill(box, {
       title,
       description,
@@ -376,7 +379,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
         // What the owner allows may have changed too.
         const allowed = latest?.settings ?? settings;
         if (latest && (existing ? !allowed.allowEdit : allowed.limitOne && own.length > 0)) { use(latest); showAnswered(own[0]); return; }
-        const responseRkey = existing?.rkey ?? (allowed.limitOne ? 'self' : createTid());
+        const responseRkey = existing?.rkey ?? (allowed.limitOne ? 'self' : newKey);
         const now = new Date().toISOString();
         const answers = await withUploads(result, setStatus);
         setStatus(pageText('sending'));
@@ -406,7 +409,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
         let copied: string | undefined;
         if (result.sendCopy && allowed.emailCopy && offer && 'email' in offer) {
           try {
-            await sendCopy(session!, did, rkey, offer.email, copyContent({
+            await sendCopy(session!, did, rkey, copyContent({
               title, items, answers, seen: result.outcome?.seen, scores: result.outcome?.scores, ending: shownEnding(result.ending), settings,
             }));
             copied = pageText('copy-sent', { email: offer.email });
@@ -457,7 +460,7 @@ export async function mountRespond({ root, did, rkey, session, message = '' }: R
       }
       if (needsSignIn(error)) offerSignIn(pageText('guest-sign-in-now'), true);
       throw new Error(pageText(needsSignIn(error) ? 'guest-sign-in-now' : error.code === 'CheckFailed' ? 'guest-check-failed'
-        : error.code === 'TooMany' ? 'guest-too-many' : 'guest-not-sent'));
+        : error.code === 'TooMany' ? 'guest-too-many' : error.code === 'TooLarge' ? 'guest-too-long' : 'guest-not-sent'));
     } finally { holder.remove(); }
     dropDraft();
     const now = new Date().toISOString();

@@ -24,7 +24,7 @@ import { linkValuesFrom } from '../client/forms/logic.ts';
 import {
   type Answer, answerError, answersFrom, isOpen, isQuestion, itemsFrom, settingsFrom, storedAnswers, takesAnonymous,
 } from '../client/forms/model.ts';
-import { localDate, outcomeOf, planOf, walk } from '../client/forms/walk.ts';
+import { dateNear, localDate, outcomeOf, planOf, walk } from '../client/forms/walk.ts';
 import * as responseSpace from '../client/lexicons/cc/coffeencode/drive/formResponseSpace.ts';
 import * as formSpace from '../client/lexicons/cc/coffeencode/drive/formSpace.ts';
 import { plainRecord } from '../client/plainRecord.ts';
@@ -228,12 +228,6 @@ async function readForm({ questions }: Spaces, owner: string) {
 }
 
 // --- What someone sent ---
-// Their own date, if it can be one somewhere right now.
-const dateFrom = (value: unknown, now: number) => {
-  const days = [-DAY, 0, DAY].map((by) => localDate(new Date(now + by)));
-  return typeof value === 'string' && days.includes(value) ? value : days[1];
-};
-
 // The response to save, or nothing if the answers don't fit the form. What was
 // shown, where it led and the scores are followed again from the answers.
 export function responseTo(
@@ -244,7 +238,9 @@ export function responseTo(
   const linkValues = linkValuesFrom(sent.linkValues).filter(({ name }) => settings.linkValues?.includes(name));
   const given = answersFrom(sent.answers);
   for (const answer of given.values()) if (answer.values) answer.values = [...new Set(answer.values)];
-  const at = walk(plan, (item) => given.get(item.id), dateFrom(sent.today, now), new Map(linkValues.map(({ name, value }) => [name, value])));
+  // Their own date, if it can be one somewhere right now.
+  const today = dateNear(sent.today, now) ?? localDate(new Date(now));
+  const at = walk(plan, (item) => given.get(item.id), today, new Map(linkValues.map(({ name, value }) => [name, value])));
   // An ending that turns people away saves nothing.
   if (keptUnsaved(settings, at.ending)) return undefined;
   const shown = new Set(at.seen);
@@ -259,7 +255,7 @@ export function responseTo(
   const time = new Date(now).toISOString();
   return {
     $type: RESPONSE, createdAt: time, updatedAt: time, answers: storedAnswers(items, answers),
-    ...(reacts ? { outcome: outcomeOf(plan, at) } : {}), ...(linkValues.length ? { linkValues } : {}),
+    ...(reacts ? { outcome: outcomeOf(plan, at, today) } : {}), ...(linkValues.length ? { linkValues } : {}),
   };
 }
 

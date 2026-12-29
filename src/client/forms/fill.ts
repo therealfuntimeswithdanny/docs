@@ -7,9 +7,9 @@ import { type Ending, LOGIC_MAX, type LinkValue, type Outcome } from './logic.ts
 import { iconBeside } from './icons.ts';
 import { celebrate, showFooter, showHeader } from './lookView.ts';
 import {
-  answerError, fileAccept, fileKindOf, fileKindsText, fittingAnswer, isQuestion, offeredOptions, DEFAULT_SETTINGS, type Answer, type AnswerFile, type FormItem, type FormSettings,
+  answerError, fileAccept, fileKindOf, fileKindsText, fittingAnswer, isQuestion, offeredOptions, withOptionIds, DEFAULT_SETTINGS, type Answer, type AnswerFile, type FormItem, type FormSettings,
 } from './model.ts';
-import { itemName, nextFrom, outcomeOf, pageName, planOf, scoreName, scoreText, targetText, walk, whenText } from './walk.ts';
+import { itemName, localDate, nextFrom, outcomeOf, pageName, planOf, scoreName, scoreText, targetText, walk, whenText } from './walk.ts';
 
 // A form, ready to fill in: its header, one page at a time, and a Submit
 // button on the last page. Used by the page people answer on and by the
@@ -77,9 +77,11 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     // A file chosen and not sent comes back as the File itself.
     if (given.files) files.set(id, given.files.map((f) => (f.file instanceof File ? f.file : f)));
   }
+  // So what they chose is still found if its option is reworded meanwhile.
+  const withIds = (id: string, given: Answer) => { const item = items.find((entry) => entry.id === id); return item ? withOptionIds(item, given) : given; };
   const report = () => {
     if (!options.onChange) return;
-    const all = new Map(answers);
+    const all = new Map([...answers].map(([id, given]) => [id, withIds(id, given)]));
     for (const [id, list] of files) all.set(id, { question: id, files: list.map((f) => (f instanceof File ? { file: f, name: f.name } : f)) });
     options.onChange(all);
   };
@@ -539,8 +541,8 @@ export function mountFill(root: HTMLElement, options: FillOptions) {
     const seen = new Set(at.seen);
     const only = <T>(all: Map<string, T>) => new Map([...all].filter(([id]) => seen.has(id)));
     const result: FillResult = {
-      answers: only(answers), files: only(files), ending: at.ending,
-      ...(reacts ? { outcome: outcomeOf(plan, at) } : {}), ...(wantsCopy && options.copy?.email ? { sendCopy: true } : {}), linkValues: [...links].map(([name, value]) => ({ name, value })),
+      answers: new Map([...only(answers)].map(([id, given]) => [id, withIds(id, given)])), files: only(files), ending: at.ending,
+      ...(reacts ? { outcome: outcomeOf(plan, at, localDate()) } : {}), ...(wantsCopy && options.copy?.email ? { sendCopy: true } : {}), linkValues: [...links].map(([name, value]) => ({ name, value })),
     };
     const unsaved = keptUnsaved(settings, at.ending);
     if (options.tryOut || unsaved || !options.onSubmit) {

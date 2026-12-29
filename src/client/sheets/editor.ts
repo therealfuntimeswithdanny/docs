@@ -1,4 +1,4 @@
-import { alertDialog, choiceDialog, confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog, toast } from '../dialog.ts';
+import { alertDialog, confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog, toast } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
 import { APP_NAME } from '../config.ts';
 import { buildMenubar, isMac, keyLabel, showContextMenu, templateMenus, withoutMenuItem, type Menu, type MenuHandlers } from '../editor/chrome.ts';
@@ -8,8 +8,10 @@ import { openIconPicker } from '../icons/picker.ts';
 import { hiddenActions, groupChrome, type GroupFile, type Hold } from '../groups/chrome.ts';
 import { fileRef, movedTo } from '../groups/refs.ts';
 import { FORM_WARNING, maySharePeople, shareDocument } from '../groups/shareDocument.ts';
+import { ChangedElsewhere, type Kept, offerAside, setAside as putAside, watchElsewhere } from '../elsewhere.ts';
 import { ChangedError } from '../groups/store.ts';
 import { endedNotice } from '../live/notice.ts';
+import { joinWhenOpened, leaveWhenAlone, ownEnded, type OwnFile, showDevices } from '../live/own.ts';
 import { showPeople } from '../live/presence.ts';
 import type { Access } from '../groups/peopleList.ts';
 import { createVersionHistory, VERSION_INTERVAL_MS } from '../editor/versions.ts';
@@ -20,7 +22,7 @@ import {
 } from '../organize.ts';
 import { sheetPath, SHEETS_PATH, takeNewDocumentFolder } from '../routes.ts';
 import { createTid, errorMessage, PermissionError, type DocsStore } from '../store.ts';
-import { deleteTemplate, leaveDeleted, saveAsTemplate, templateBackupKey } from '../templates/actions.ts';
+import { deleteTemplate, leaveDeleted, saveAsTemplate, saveTemplateCopy, templateBackupKey } from '../templates/actions.ts';
 import { createFillBar, forgetFill, shouldFill } from '../templates/fill.ts';
 import { findBlanks, nextBlank } from '../../shared/blanks.ts';
 import { bytesIn, isPacked, MAX_SHEET_BYTES, PACKED_SHEET_BYTES, packedWorkbook, PLAIN_SHEET_BYTES, SheetTooLarge, sizeText, storedSheetRecord, storedWorkbook } from '../../shared/packedSheet.ts';
@@ -84,6 +86,8 @@ export type SheetEditorOptions = {
   template?: boolean;
   // A file that belongs to a group (groups/file.ts).
   group?: SheetGroup;
+  // One of your own, which may be open on another of your devices (live/own.ts).
+  own?: OwnFile<SheetShape>;
 };
 // `owner`: the account protected cells are for.
 export type SheetGroup = GroupFile<SheetShape> & { owner: string };
@@ -239,7 +243,7 @@ const SHORTCUTS: Array<[string, string]> = [
 
 const sheetTitleOf = (record: Record<string, unknown> | undefined) => (typeof record?.title === 'string' ? record.title.trim() : '');
 
-export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile, template: isTemplate = false, group }: SheetEditorOptions) {
+export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile, template: isTemplate = false, group, own }: SheetEditorOptions) {
   const did = store.did;
   root.innerHTML = sheetMarkup;
   const page = root.querySelector<HTMLElement>('[data-doc-editor]')!;
@@ -264,7 +268,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const mayProtect = group?.owner === did;
   const personal = shared?.personal ?? store;
   // Set when others can edit this at the same time (live/session.ts).
-  const together = group?.live;
+  const together = group?.live ?? own?.live;
   const live = together?.session;
   const side = live?.makeDoc();
   const workspace = $('[data-doc-workspace]');
@@ -301,10 +305,6 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     tags: [] as string[],
     // The form whose responses this spreadsheet collects (AT Forms), if any.
     form: undefined as string | undefined,
-    // When the stored spreadsheet was last changed, as far as this page knows.
-    remoteAt: undefined as string | undefined,
-    // It was changed elsewhere since, so saving from here would undo that.
-    stale: false,
     // The template as it was opened: every save keeps what isn't shown here.
     template: undefined as Template | undefined,
     showFormulas: false,
@@ -1430,6 +1430,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       }).catch((error) => setStatus(`Could not save its folder and tags: ${errorMessage(error)}`));
       return;
     }
+    // The page that saves does it, and the others show it.
+    if (live && own) { elsewhere?.justSet('folder', 'tags'); void live.tell({ folder: state.folder, tags: state.tags }); void saveFiled(); return; }
     markDirty();
     void sync();
   };
@@ -1498,41 +1500,62 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (state.deleted || state.moving) return;
     // What the others have too isn't lost with this browser.
     if (live && !live.unsent) { clearBackup(); return; }
+    if (elsewhere?.stale) { elsewhere.setAside(packedRecord(sheetRecord(new Date().toISOString()))); return; }
     try {
       localStorage.setItem(backupKey, JSON.stringify({
-        savedAt: Date.now(), base: group ? group.base() : state.remoteAt, record: packedRecord(sheetRecord(new Date().toISOString())),
+        savedAt: Date.now(), base: group ? group.base() : elsewhere!.base(), page: elsewhere?.page, record: packedRecord(sheetRecord(new Date().toISOString())),
         ...(live ? { bases: live.stamps(), epoch: live.info?.epoch, seq: live.seq } : {}),
       }));
     } catch { /* full or unavailable */ }
   };
-  type Backup = { savedAt: number; base?: string; bases?: string[]; epoch?: string; seq?: number; record: Record<string, unknown> };
+  type Backup = Kept & { bases?: string[]; epoch?: string; seq?: number };
   const loadBackup = (): Backup | undefined => {
     try {
       const parsed = JSON.parse(localStorage.getItem(backupKey) || 'null') as Partial<Record<keyof Backup, unknown>> | null;
       if (!parsed || typeof parsed.savedAt !== 'number' || !parsed.record || typeof parsed.record !== 'object') return undefined;
       return {
-        savedAt: parsed.savedAt, base: typeof parsed.base === 'string' ? parsed.base : undefined, record: parsed.record as Record<string, unknown>,
+        savedAt: parsed.savedAt, base: typeof parsed.base === 'string' ? parsed.base : undefined, page: typeof parsed.page === 'string' ? parsed.page : undefined, record: parsed.record as Record<string, unknown>,
         ...(Array.isArray(parsed.bases) ? { bases: parsed.bases.map(String), epoch: String(parsed.epoch), seq: Number(parsed.seq) } : {}),
       };
     } catch { return undefined; }
   };
-  const clearBackup = () => { try { localStorage.removeItem(backupKey); } catch { /* ignore */ } };
+  const clearBackup = () => { try { localStorage.removeItem(backupKey); } catch { /* ignore */ } elsewhere?.forget(); };
+  // Yours alone, but maybe open twice (elsewhere.ts).
+  const elsewhere = group ? undefined : watchElsewhere({
+    noun: isTemplate ? 'template' : 'spreadsheet', key: backupKey, home: SHEETS_PATH, unsaved, setStatus,
+    read: () => (isTemplate ? store.getTemplate('sheet', rkey) : store.getSheet(rkey)),
+    outside: isTemplate ? {} : {
+      folder: { mine: () => state.folder, take: (folder) => { state.folder = docFolder({ folder }); renderOrganize(); } },
+      tags: { mine: () => (state.tags.length ? state.tags : undefined), take: (tags) => { state.tags = docTags({ tags }); renderOrganize(); } },
+      // Unlinked, on the form's own page.
+      form: { mine: () => state.form, take: (form) => { state.form = typeof form === 'string' && form ? form : undefined; } },
+    },
+    record: () => packedRecord(sheetRecord(new Date().toISOString())),
+    saveCopy: async (record) => {
+      if (isTemplate) return saveTemplateCopy(store, 'sheet', record);
+      return saveAsOwnCopy(record);
+    },
+    // Saving over them would lose them.
+    why: () => (state.form ? 'It was changed somewhere else, most likely by new form responses. Saving from here would remove them.' : undefined),
+    leaving: () => { state.savedVersion = state.version; clearBackup(); },
+    live,
+  });
   // Whether it was too large to be stored as it is, as of the last save.
   let large = false;
   let backupTimer: number | undefined;
   function queueBackup() {
     if (backupTimer) window.clearTimeout(backupTimer);
-    backupTimer = window.setTimeout(writeBackup, large ? LARGE_BACKUP_MS : BACKUP_MS);
+    backupTimer = window.setTimeout(() => { if (live || unsaved()) writeBackup(); }, large ? LARGE_BACKUP_MS : BACKUP_MS);
   }
 
   let inFlight: Promise<void> | undefined;
   const sync = (manual = false): Promise<void> => {
     if (state.deleted || state.moving || live?.ended) return Promise.resolve();
     if (live && !live.leading) return manual ? savedByOther() : Promise.resolve();
-    if (state.stale) {
+    if (elsewhere?.stale) {
       if (!manual) return Promise.resolve();
-      void resolveStale();
-      return Promise.reject(new Error('This spreadsheet changed elsewhere, so it hasn\u2019t been saved.'));
+      void elsewhere.resolve();
+      return Promise.reject(elsewhere.error()!);
     }
     if (inFlight) {
       if (!manual) return inFlight.catch(() => {});
@@ -1555,17 +1578,24 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       throw error;
     }
   };
-  group?.saveWith(async () => {
+  (group ? group.saveWith : own?.live?.hold)?.(async () => {
     if (state.deleted || live?.ended) return;
     // Someone else saves, or takes over saving, so the others having it is enough.
     if (live && !(live.leading && live.unsaved)) { await live.settle(); return; }
     if (unsaved()) await sync(true);
   });
+  // Its folder and tags aren't among the changes that make it unsaved, so this
+  // saves whatever else is going on.
+  const saveFiled = async () => {
+    while (inFlight) await inFlight.catch(() => {});
+    if (live?.leading) await sync();
+  };
   // Something that writes to the spreadsheet itself, with this page's saves
   // waiting: those that come up meanwhile skip their turn, or go after it.
   const hold: Hold = async (work) => {
     if (unsaved()) await sync(true).catch(() => { /* the others have it, or the backup does */ });
     while (inFlight) await inFlight.catch(() => {});
+    if (elsewhere?.stale) { void elsewhere.resolve(); throw elsewhere.error()!; }
     const run = work().finally(() => { inFlight = undefined; });
     inFlight = run;
     return run;
@@ -1585,7 +1615,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     window.location.replace(path);
     return true;
   };
-  if (!group && !isTemplate) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && loaded) void goneElsewhere(1000); });
+  if (elsewhere) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && loaded) void goneElsewhere(1000).then((gone) => { if (!gone) void elsewhere.look(); }); });
   // Someone else saved it: only its owner's page can bring the public copy up to date.
   const publishShared = async () => {
     if (!share.shared || state.deleted) return;
@@ -1603,32 +1633,22 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       if (state.deleted) return;
       const now = new Date().toISOString();
       state.createdAt = state.createdAt || now;
-      let record = sheetRecord(now);
-      try {
-        // Once for both copies, if it's shared.
-        record = storedSheetRecord(record);
-        large = isPacked(record.workbook);
-      } catch (error) {
-        if (!(error instanceof SheetTooLarge)) throw error;
-        large = true;
-        room = 0;
-        throw new Error(`${error.message} Your changes are kept in this browser for now.`);
-      }
-      // New form responses are added from elsewhere, and saving over them
-      // would lose them. A group's store checks that by itself.
-      if (!isTemplate && !group && state.form && state.exists) {
-        const latest = await store.getSheet(rkey);
-        if (latest && latest.updatedAt !== state.remoteAt) {
-          state.stale = true;
-          writeBackup();
-          setStatus('Not saved: this spreadsheet changed elsewhere.');
-          void resolveStale();
-          if (manual) throw new Error('This spreadsheet changed elsewhere, so it hasn\u2019t been saved.');
-          return;
+      let record: Record<string, unknown> = {};
+      const build = () => {
+        try {
+          // Once for both copies, if it's shared.
+          record = storedSheetRecord(sheetRecord(now));
+          large = isPacked(record.workbook);
+        } catch (error) {
+          if (!(error instanceof SheetTooLarge)) throw error;
+          large = true;
+          room = 0;
+          throw new Error(`${error.message} Your changes are kept in this browser for now.`);
         }
-      }
-      await (isTemplate ? store.putTemplate('sheet', rkey, record) : store.putSheet(rkey, record));
-      state.remoteAt = now;
+        return record;
+      };
+      const write = (next: Record<string, unknown>) => (isTemplate ? store.putTemplate('sheet', rkey, next) : store.putSheet(rkey, next));
+      if (elsewhere) await elsewhere.save(build, write); else await write(build());
       state.exists = true;
       state.savedVersion = versionAtStart;
       // Changes made while saving now sit on top of what was just saved.
@@ -1646,6 +1666,18 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         }
       } else setStatus(`Saved at ${time}`);
     } catch (error) {
+      if (error instanceof ChangedElsewhere) {
+        // It may have been shared with people, which moves it.
+        if (error.gone && await goneElsewhere(0)) return;
+        if (live) {
+          // Everyone opens it again as it is now, and what wasn't saved is offered.
+          if (live.unsaved && !error.gone) { clearBackup(); elsewhere!.keepAside(); }
+          live.outside(error.gone);
+          return;
+        }
+        elsewhere!.stop(error);
+        void elsewhere!.resolve();
+      }
       writeBackup();
       live?.saveFailed();
       setStatus(errorMessage(error) || 'The spreadsheet could not be saved.');
@@ -1669,51 +1701,9 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   };
   const openCopy = (record: Record<string, unknown>) => saveAsOwnCopy(record)
     .then((path) => window.location.assign(path), (error) => setStatus(`Could not make a copy: ${errorMessage(error)}`));
-  let resolving = false;
-  const resolveStale = async () => {
-    if (resolving) return;
-    resolving = true;
-    const choice = await choiceDialog('It was changed somewhere else, most likely by new form responses. Saving from here would remove them.', [
-      { value: 'copy', label: 'Save mine as a copy' },
-      { value: 'reload', label: 'Discard mine and reload', danger: true },
-    ], { title: 'This spreadsheet has changed', cancelLabel: 'Not now' });
-    resolving = false;
-    if (choice === 'reload') { clearBackup(); window.location.reload(); }
-    if (choice !== 'copy') return;
-    try {
-      const path = await saveAsOwnCopy(sheetRecord(new Date().toISOString()));
-      clearBackup();
-      window.location.assign(path);
-    } catch (error) { setStatus(`Could not make a copy: ${errorMessage(error)}`); }
-  };
-
-  const conflictKey = `${backupKey}:conflict`;
-  const offerSetAside = async () => {
-    let record: Record<string, unknown>;
-    try {
-      const stored = localStorage.getItem(conflictKey);
-      if (!stored) return;
-      record = JSON.parse(stored) as Record<string, unknown>;
-    } catch { return; }
-    const forget = () => { try { localStorage.removeItem(conflictKey); } catch { /* ignore */ } };
-    const choice = await choiceDialog('It changed since you made edits here that weren\u2019t saved.', [
-      { value: 'copy', label: 'Save my edits as a copy' },
-      { value: 'discard', label: 'Discard my edits', danger: true },
-    ], { title: 'Unsaved edits', cancelLabel: 'Ask me later' });
-    if (choice === 'discard') forget();
-    if (choice !== 'copy') return;
-    try {
-      const path = await saveAsOwnCopy(record);
-      forget();
-      window.location.assign(path);
-    } catch (error) {
-      setStatus(`Could not make a copy: ${errorMessage(error)}`);
-    }
-  };
-
   const makeCopy = async () => {
     try {
-      if (!state.stale && (!state.exists || unsaved())) await sync(true);
+      if (!elsewhere?.stale && (!state.exists || unsaved())) await sync(true);
       setStatus('Making a copy…');
       if (group) { window.location.assign(await saveAsOwnCopy(sheetRecord(new Date().toISOString()))); return; }
       const copyKey = createTid();
@@ -2388,6 +2378,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     state.form = typeof value.form === 'string' && value.form ? value.form : undefined;
   };
   let restoredFromBackup = false;
+  let setAside: Record<string, unknown> | undefined;
   let savedStamp = '';
   try {
     setStatus('Opening your private space…');
@@ -2404,7 +2395,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     // A spreadsheet linked to a form gets its new responses first.
     // Changes still waiting to be saved go in first: responses wait.
     const waiting = !isTemplate && remote && loadBackup()?.base === remote.updatedAt;
-    if (remote && !isTemplate && !group && !waiting && typeof remote.form === 'string') {
+    // Open on two devices, one of them adds them (addResponses).
+    if (remote && !isTemplate && !group && !live && !waiting && typeof remote.form === 'string') {
       setStatus('Adding new form responses…');
       try {
         const { syncSheetForForm } = await import('../forms/linked.ts');
@@ -2413,6 +2405,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         toast(`New form responses weren't added: ${errorMessage(error)}`);
       }
     }
+    elsewhere?.opened(remote);
     const backup = loadBackup();
     if (live) {
       // What's in this browser is looked at once the spreadsheet is on screen.
@@ -2423,17 +2416,18 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     } else if (remote) {
       state.exists = true;
       state.createdAt = typeof remote.createdAt === 'string' ? remote.createdAt : undefined;
-      const remoteUpdatedAt = Date.parse(typeof remote.updatedAt === 'string' ? remote.updatedAt : '') || 0;
-      // Unsaved changes to a linked spreadsheet only go back onto the version
-      // they were made to, or they'd undo what was added since.
-      const fits = (!remote.form && !group) || backup?.base === remote.updatedAt || Boolean(backup?.bases?.includes(String(remote.updatedAt)));
-      if (backup && fits && (group || backup.savedAt > remoteUpdatedAt)) { restoredFromBackup = true; hydrate(backup.record); } else {
+      // Unsaved changes only go back onto the version they were made on, or
+      // they'd undo what was added since.
+      const what = backup && (elsewhere ? elsewhere.decide(backup, remote, Boolean(remote.form))
+        : backup.base === remote.updatedAt || backup.bases?.includes(String(remote.updatedAt)) ? 'restore' : 'aside');
+      if (backup && what === 'restore') { restoredFromBackup = true; hydrate(backup.record); } else {
         hydrate(remote);
-        if (backup && !fits) {
-          try { localStorage.setItem(conflictKey, JSON.stringify(backup.record)); clearBackup(); } catch { /* left where it is */ }
+        if (backup && what === 'aside') {
+          setAside = backup.record;
+          putAside(backupKey, setAside);
         }
+        if (backup) clearBackup();
       }
-      state.remoteAt = typeof remote.updatedAt === 'string' ? remote.updatedAt : undefined;
     } else if (backup) {
       restoredFromBackup = true;
       hydrate(backup.record);
@@ -2500,6 +2494,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       while (inFlight || versions.saving) await new Promise((resolve) => { window.setTimeout(resolve, 50); });
       if (backupTimer) window.clearTimeout(backupTimer);
       const path = await shareDocument(store, rkey, { did, role }, say, 'sheet');
+      live?.deleted();
       clearBackup();
       window.location.assign(path);
       return await new Promise<never>(() => {});
@@ -2567,7 +2562,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     faces.dataset.livePeople = '';
     faces.setAttribute('role', 'group');
     faces.hidden = true;
-    $('.doc-bar__actions').prepend(faces, cursorsButton({ store: personal, mine: true, viewers: group!.viewers }));
+    $('.doc-bar__actions').prepend(faces, cursorsButton({ store: personal, mine: true, viewers: group?.viewers }));
     const offerCopy = (message: string, record: Record<string, unknown>) => toast(message, { label: 'Save as a copy', run: () => { void openCopy(record); } });
 
     // Goes to where someone is.
@@ -2588,16 +2583,25 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       save: () => { if (unsaved()) void sync(); },
       saved: (_at, mine) => {
         state.exists = true;
-        if (!mine) void publishShared();
+        if (!mine && !own) void publishShared();
         if (session.unsaved) return;
         state.savedVersion = state.version;
         clearBackup();
         if (!mine) setStatus(`Saved at ${timeNow()}`);
       },
       people: () => {
-        void showPeople(faces, session.people, did, goTo);
+        if (own) showDevices(faces, session.people.length - 1); else void showPeople(faces, session.people, did, goTo);
         others!.keep(session.people);
         pointers!.keep(session.people.map(({ id }) => id));
+      },
+      note: ({ folder, tags: chosen, answers }) => {
+        // Opened on another device: it wants the form's new answers.
+        if (answers) { askedForms = 0; void addResponses(); return; }
+        state.folder = docFolder({ folder });
+        state.tags = docTags({ tags: chosen });
+        renderOrganize();
+        elsewhere?.justSet('folder', 'tags');
+        void saveFiled();
       },
       cursor: (cursor) => {
         const here = () => session.people.some((p) => p.id === cursor.id);
@@ -2621,6 +2625,15 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         // What was sent stays with the others, unless it stopped for everyone.
         const lost = unsent || (session.unsaved && (why === 'cap' || why === 'withdrawn' || why === 'broken'));
         writeBackup();
+        const last = packedRecord(sheetRecord(new Date().toISOString()));
+        if (own) {
+          void ownEnded({
+            why, lost, unsaved: session.unsaved, page, noun: 'spreadsheet', back: SHEETS_PATH, copy: async () => { window.location.assign(await saveAsOwnCopy(last)); },
+            stillThere: async () => Boolean(await store.getSheet(rkey) ?? await movedTo(store, rkey)),
+            aside: () => { clearBackup(); putAside(backupKey, last); }, leaving: () => { state.savedVersion = state.version; },
+          });
+          return;
+        }
         // Opened again, changes kept in this browser go back in if they still fit.
         if (why === 'changed') { window.location.reload(); return; }
         faces.hidden = true;
@@ -2659,7 +2672,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const RESPONSES_MS = 2 * 60_000;
   let askedForms = 0;
   let adding = false;
-  const mayAdd = () => Boolean(shared?.mine && state.form && !state.deleted && !state.moving && !shut()
+  const mayAdd = () => Boolean((shared?.mine || own?.live) && state.form && !state.deleted && !state.moving && !shut()
     && (!live || (live.connected && live.people.find((p) => p.did === did && p.role === 'editor')?.id === live.tab)));
   const addResponses = async () => {
     if (adding || !mayAdd()) return;
@@ -2685,7 +2698,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       if (result.added) setStatus(`Added ${result.added} new response${result.added === 1 ? '' : 's'}`);
     } catch (error) { setStatus(`New form responses weren't added: ${errorMessage(error)}`); } finally { adding = false; }
   };
-  if (shared?.mine) {
+  if (shared?.mine || own?.live) {
     // Also while it's hidden: of the tabs its owner has open, that can be the one.
     window.setInterval(() => void addResponses(), RESPONSES_MS);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - askedForms > 20_000) void addResponses(); });
@@ -2716,7 +2729,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   grid.render();
   grid.select({ row: 0, col: 0 });
   updateToolbar();
-  void offerSetAside();
+  void offerAside({ key: backupKey, saveCopy: isTemplate ? (record) => saveTemplateCopy(store, 'sheet', record) : saveAsOwnCopy, setStatus, leaving: () => { state.savedVersion = state.version; clearBackup(); } }, setAside);
   if (restoredFromBackup || !state.exists) {
     markDirty();
     void sync();
@@ -2727,9 +2740,16 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     ? 'Restored unsaved changes from this browser — saving…'
     : state.exists ? 'All changes saved' : 'New spreadsheet — it saves automatically');
   if (live) goLive();
+  const going = {
+    ready: () => !state.deleted && !state.moving && !elsewhere?.stale,
+    leaving: () => { if (editing) finishEdit(true); if (unsaved()) writeBackup(); state.savedVersion = state.version; },
+  };
+  if (own?.watch) joinWhenOpened(own.watch, { ...going, save: async () => { if (editing) finishEdit(true); if (unsaved()) await sync(true); } });
+  if (own?.live) leaveWhenAlone(own.live.session, going);
   if (!state.exists && !state.title && !importFile) { titleInput.focus(); } else grid.container.focus({ preventScroll: true });
   if (shouldFill(rkey)) goToBlank(false, { tab: 0, row: 0, col: -1 });
   if (importFile) await importInto(importFile).catch((error) => setStatus(`Could not import ${importFile.name}: ${errorMessage(error)}`));
   if (shared?.added) share.open();
+  if (own?.live && state.form && !mayAdd()) void own.live.session.tell({ answers: true });
   void addResponses();
 }

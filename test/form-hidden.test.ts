@@ -5,10 +5,13 @@ import { test } from 'node:test';
 import { Secp256k1Keypair, P256Keypair } from '@atproto/crypto';
 import { lexParse, lexStringify } from '@atproto/lex-json';
 import config from '../app.config.json' with { type: 'json' };
-import { endingFor, hidesScores, keptUnsaved, closedTime, reconcile, type Logged } from '../src/client/forms/hidden.ts';
-import { endingsOf } from '../src/client/forms/logic.ts';
+import { endingFor, hidesScores, keptUnsaved, closedTime, reconcile, rescore, type Logged } from '../src/client/forms/hidden.ts';
+import { responsesCsv } from '../src/client/forms/csvExport.ts';
+import { UNLISTED } from '../src/client/forms/outcomes.ts';
+import { syncResponses } from '../src/client/forms/sheetLink.ts';
+import { endingsOf, outcomeFrom } from '../src/client/forms/logic.ts';
 import { itemsFrom, responseFrom, settingsFrom } from '../src/client/forms/model.ts';
-import { planOf, walk } from '../src/client/forms/walk.ts';
+import { outcomeOf, planOf, walk } from '../src/client/forms/walk.ts';
 import { LOG_MANAGE, LOG_SEND, logAudience, logPath } from '../src/shared/formLog.ts';
 import { formLog } from '../src/worker/formLog.ts';
 
@@ -158,14 +161,63 @@ test('the owner sees what was sent when an answer is changed or deleted after cl
   assert.equal(never.check, 'unlogged');
 });
 
-test('a score written by the respondent is worked out again, unless the options changed', async () => {
-  const forged = { ...responseFrom(STUDENT, 'self', record('Venus')), record: record('Venus'), outcome: { ending: 'full', path: [], seen: ['q'], scores: [{ id: 'total', value: '99' }] } };
-  const [checked] = await reconcile(items, quiz(), [forged], []);
-  assert.equal(checked.outcome?.scores?.[0].value, '0');
-  const renamed = { ...forged, ...responseFrom(STUDENT, 'self', record('Venuss')), outcome: forged.outcome };
-  const [kept] = await reconcile(items, quiz(), [renamed], []);
-  assert.equal(kept.scoreUnchecked, true);
-  assert.equal(kept.outcome?.scores?.[0].value, '99');
+test('a score written by the respondent is worked out again, always', async () => {
+  const forge = (value: string, optionIds?: string[]) => {
+    const made = { ...record(value), answers: [{ question: 'q', value, ...(optionIds ? { optionIds } : {}) }] };
+    return { ...responseFrom(STUDENT, 'self', made), record: made, outcome: { ending: 'full', path: [], seen: ['q'], scores: [{ id: 'total', value: '99' }] } };
+  };
+  const check = async (response: ReturnType<typeof forge>, questions = items) => {
+    const [checked] = await reconcile(questions, quiz(), [response], []);
+    return [checked.outcome?.scores?.[0].value, checked.unlisted];
+  };
+  const full = (await check(forge('Mercury')))[0];
+  assert.notEqual(full, '0');
+  assert.deepEqual(await check(forge('Venus')), ['0', undefined]);
+  assert.deepEqual(await check(forge('not a choice')), ['0', true], 'one that was never a choice counts as nothing, and says so');
+  assert.deepEqual(await check(forge('not a choice', ['nor', 'this'])), ['0', true]);
+  // Its owner corrects a choice after people have picked it.
+  const reworded = itemsFrom([{ id: 'q', type: 'choice', title: 'Closest planet?', options: ['Venus', 'Mercury (corrected)'], optionIds: ['v', 'm'] }]);
+  assert.deepEqual(await check(forge('Mercury', ['m']), reworded), [full, undefined]);
+  assert.deepEqual(await check(forge('Mercury'), reworded), ['0', true], 'from before ids were kept');
+
+  const [bad] = await reconcile(items, quiz(), [forge('not a choice')], []);
+  assert.match(responsesCsv(items, quiz(), [bad], (did) => did), /Score check[\s\S]*isn’t one of the choices/);
+  const { workbook } = syncResponses({ tabs: [] }, { rkey: 's', tab: '', columns: [], rows: [] }, items, [bad], (did) => did, new Set(), new Date().toISOString(), quiz());
+  assert.ok(Object.values(workbook.tabs[0].cells).some(({ v }) => v === UNLISTED));
+});
+
+test('rules about today go by the respondent’s date, if it can be one', async () => {
+  const questions = itemsFrom([...items, { id: 'd', type: 'date', title: 'Day' }]);
+  const settings = quiz({ endings: [{ id: 'late', heading: 'Late' }], logic: { rules: [{ id: 'r', match: 'all', when: [{ question: 'd', op: 'lt', value: 'today' }], then: 'ending', ending: 'late' }], after: [] } });
+  const answers = [{ question: 'd', value: '2026-12-29' }];
+  const at = Date.parse('2026-12-29T23:00:00Z');
+  const plan = planOf({ items: questions, settings });
+  const given = responseFrom(STUDENT, 'self', { createdAt: new Date(at).toISOString(), updatedAt: new Date(at).toISOString(), answers });
+  // In Tokyo it's the 30th already.
+  const theirs = outcomeOf(plan, walk(plan, (item) => given.answers.get(item.id), '2026-12-30'), '2026-12-30');
+  assert.deepEqual([theirs.ending, theirs.today, outcomeFrom(theirs)?.today], ['late', '2026-12-30', '2026-12-30']);
+  assert.equal(rescore(questions, settings, { ...given, outcome: theirs }, at).outcome?.ending, 'late');
+  assert.notEqual(rescore(questions, settings, { ...given, outcome: { ...theirs, today: '2030-01-01' } }, at).outcome?.today, '2030-01-01');
+  assert.ok(!('today' in outcomeOf(planOf({ items, settings: quiz() }), walk(planOf({ items, settings: quiz() }), () => undefined), '2026-12-30')), 'kept only when a rule asks');
+});
+
+test('the log is read in parts that stay small, and one account can only fill so much', async () => {
+  const bindings = env();
+  const huge = 'x'.repeat(1_000_000);
+  for (let i = 0; i < 7; i += 1) assert.equal((await send(bindings, `${huge}${i}`)).status, 200);
+  const ids: number[] = [];
+  let reads = 0;
+  for (let after = 0, more = true; more; reads += 1) {
+    const page = await (await formLog.request(`${logPath(OWNER, FORM)}?after=${after}`, { headers: { Authorization: await token(OWNER, LOG_MANAGE) } }, bindings)).json() as { entries: Array<{ id: number; record: string }>; more: boolean };
+    assert.ok(page.entries.reduce((sum, { record }) => sum + record.length, 0) < 6_000_000);
+    ids.push(...page.entries.map(({ id }) => id));
+    after = ids.at(-1)!;
+    more = page.more;
+  }
+  assert.deepEqual([ids.length, new Set(ids).size, reads], [7, 7, 2]);
+  const statuses = [];
+  for (let i = 0; i < 15; i += 1) statuses.push((await send(bindings, `${huge}again${i}`)).status);
+  assert.ok(statuses.includes(200) && statuses.at(-1) === 429, String(statuses));
 });
 
 test('only the owner can erase a form’s log', async () => {

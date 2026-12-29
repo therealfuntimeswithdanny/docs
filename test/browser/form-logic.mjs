@@ -42,9 +42,9 @@ const saved = async () => {
 const seen = (page, selector) => page.locator(selector).isVisible();
 const inPreview = (selector) => p.locator(`.form-preview ${selector}`);
 
-await step('switched off', async () => {
+await step('a form without any', async () => {
   await edit(PLAIN);
-  ok(!(await seen(p, '[data-form-logic]')) && !(await seen(p, '[data-item-logic] >> nth=0')) && !(await seen(p, '[data-ending-add]')) && !(await p.locator('.form-page-end').count()), 'no logic controls');
+  ok((await seen(p, '[data-form-logic]')) && (await seen(p, '[data-ending-add]')), 'can be given logic, with nothing turned on');
   ok((await p.innerText('.form-item__section-label')) === 'Page 2', 'sections are pages, counted from 1');
   ok((await p.inputValue('[data-setting-text="confirmation"]')) === 'See you there.' && (await p.innerText('[data-ending-label]')) === 'Ending', 'the message at the end is with the questions');
   const before = JSON.stringify(stored(PLAIN).settings);
@@ -246,14 +246,6 @@ await step('a template of it', async () => {
   await p.check('.form-option:has-text("Listen") input');
   await p.click('[data-fill-next]');
   ok(await seen(p, '#q-food'), 'which work when trying it out');
-});
-
-await step('switched off again', async () => {
-  features('forms');
-  await edit();
-  ok(await seen(p, '[data-form-logic]'), 'a form with logic keeps its controls');
-  await edit(PLAIN);
-  ok(!(await seen(p, '[data-form-logic]')), 'and others lose them');
 });
 
 await step('on a phone', async () => {

@@ -10,8 +10,8 @@ import { Hono, type MiddlewareHandler } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
 import { logAudience } from '../shared/formLog.ts';
 import {
-  DEFAULT_CAP_HOURS, DEFAULT_USER_HOURS, INCLUDED_HOURS, LIVE_ADMIN_API, LIVE_METHOD, LIVE_PROTOCOL, LIVE_REQUEST_PATH, LIVE_STATUS_PATH, LIVE_VERSION,
-  type LiveOverview, type LiveRole, type LiveStatus, MAX_ASK_HOURS, MAX_MESSAGES, MAX_NOTE, monthOf,
+  DEFAULT_CAP_HOURS, DEFAULT_USER_HOURS, INCLUDED_HOURS, isOwnRoom, LIVE_ADMIN_API, LIVE_METHOD, LIVE_PROTOCOL, LIVE_REQUEST_PATH, LIVE_STATUS_PATH, LIVE_VERSION,
+  type LiveOverview, type LiveRole, type LiveStatus, MAX_ASK_HOURS, MAX_MESSAGES, MAX_NOTE, monthOf, ownRoom,
 } from '../shared/live.ts';
 import { caller } from './formLog.ts';
 import type { LiveGroup } from './liveGroup.ts';
@@ -59,16 +59,19 @@ live.get('/api/live/:owner/:group/:file', async (c) => {
   if (!ready(c.env)) return refuse(4503, 'off');
   const { owner, group, file } = c.req.param();
   const [protocol, token] = (c.req.header('Sec-WebSocket-Protocol') || '').split(',').map((part) => part.trim());
-  const { v, tab, epoch, from } = c.req.query();
+  const { v, tab, epoch, from, solo } = c.req.query();
   if (protocol !== LIVE_PROTOCOL || !DID.test(owner) || !KEY.test(group) || !KEY.test(file) || !TAB.test(tab || '')) return refuse(4400, 'bad request');
   if (Number(v) !== LIVE_VERSION) return refuse(4426, 'old page');
   const did = await signedBy(token && `Bearer ${token}`);
   if (!did) return refuse(4401, 'not signed in');
+  // Your own files have nobody else in them, so there's no list of who is.
+  const own = isOwnRoom(group);
+  if (own && (did !== owner || group !== ownRoom(file))) return refuse(4403, 'not allowed');
   const [member, usage] = await c.env.LIVE_DB.batch<Record<string, unknown>>([
     c.env.LIVE_DB.prepare('SELECT role FROM live_members WHERE owner = ? AND grp = ? AND did = ?').bind(owner, group, did),
     useQuery(c.env.LIVE_DB, owner),
   ]);
-  let role = member.results[0]?.role as LiveRole | undefined;
+  let role = own ? 'editor' : member.results[0]?.role as LiveRole | undefined;
   const { stop } = useOf(usage);
   // Their app may not have said who's in it yet. They always are.
   if (!role && did === owner && !stop && await hasRoom(c.env, owner)) {
@@ -79,7 +82,7 @@ live.get('/api/live/:owner/:group/:file', async (c) => {
   if (!role || stop) return refuse(4403, 'not allowed');
   // Only what was checked here goes on: the token stays behind.
   return groupObject(c.env, owner, group).fetch('https://live/', {
-    headers: { Upgrade: 'websocket', 'X-Live': JSON.stringify({ owner, group, file, did, role, tab, epoch, from: Number(from) || 0 }) },
+    headers: { Upgrade: 'websocket', 'X-Live': JSON.stringify({ owner, group, file, did, role, tab, epoch, from: Number(from) || 0, solo: own && solo === '1' }) },
   });
 });
 
@@ -136,7 +139,7 @@ live.put(LIVE_REQUEST_PATH, async (c) => {
 live.put('/api/live/:owner/:group', async (c) => {
   const env = c.get('env');
   const { owner, group } = c.req.param();
-  if (c.get('did') !== owner || !KEY.test(group)) return c.json({ error: 'NotAllowed' }, 403);
+  if (c.get('did') !== owner || !KEY.test(group) || isOwnRoom(group)) return c.json({ error: 'NotAllowed' }, 403);
   const body = await c.req.json().catch(() => undefined) as { members?: Array<{ did?: unknown; role?: unknown }> } | undefined;
   if (!Array.isArray(body?.members) || body.members.length > MAX_MEMBERS) return c.json({ error: 'InvalidRequest' }, 400);
   const members = new Map<string, LiveRole>([[owner, 'editor']]);

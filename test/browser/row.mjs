@@ -218,6 +218,8 @@ const rows = async () => {
     ([s, d]) => {
       localStorage.setItem('fake-scope', s);
       localStorage.setItem('fake-cancel', d);
+      // Not asked about presentations on top of that (client/deckAccess.ts).
+      localStorage.setItem(`docs:asked-decks:${localStorage.getItem('as')}`, '1');
     },
     [old, deny],
   );

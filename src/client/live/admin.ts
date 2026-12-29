@@ -1,6 +1,7 @@
 import { INCLUDED_HOURS, LIVE_ADMIN_API, type LiveOverview } from '../../shared/live.ts';
 import { loadProfile } from '../auth.ts';
 import { confirmDialog, promptDialog } from '../dialog.ts';
+import { mountDomainAdmin } from '../domains/admin.ts';
 import { wireHeader } from '../groups/header.ts';
 import { didOf } from '../groups/people.ts';
 import { button, el, type GroupPageOptions } from '../groups/ui.ts';
@@ -10,7 +11,7 @@ import { hoursOf, resetDay, share } from './hours.ts';
 
 // Everyone's live editing: what's been used this month, who asked for more, and
 // each person's limit. Only for the one account the server is set up with
-// (LIVE_ADMIN_DID); to anyone else the page says nothing. The server checks
+// (LIVE_ADMIN_DID), who also answers requests for custom domains here; to anyone else the page says nothing. The server checks
 // that for each call: this page only shows it.
 
 const AT_ONCE = 50;
@@ -126,5 +127,7 @@ export async function mountLiveAdmin(options: GroupPageOptions) {
 
   try { await show(); status.textContent = ''; } catch (error) {
     status.textContent = error instanceof LivePermissionError ? 'Sign out, then sign in again, to open this page.' : errorMessage(error);
+    return;
   }
+  await mountDomainAdmin(root.querySelector<HTMLElement>('[data-domain-admin]')!, store.oauthSession);
 }

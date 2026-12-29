@@ -7,6 +7,7 @@ import {
 import { clientMetadata as clientMetadataFor, signInOrigin } from '../shared/metadata.ts';
 import { cdnAvatar } from '../shared/cdn.ts';
 import { rememberSignIn } from './access.ts';
+export { askThroughServer } from './accountProof.ts';
 import { finishSignIn, type SignInResult } from './finishSignIn.ts';
 import { APP_NAME, APP_ORIGIN, APP_SCOPE, DRIVE_SPACE_SCOPE, OAUTH_SCOPE } from './config.ts';
 

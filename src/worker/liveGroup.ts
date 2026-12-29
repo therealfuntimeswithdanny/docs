@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  CLAIM_MS, type EndReason, ENDING_MS, type Entry, type FromServer, KEEP_ENTRIES, KEEP_SAVED_MS, KEEP_UNSAVED_MS, LIVE_PROTOCOL,
+  CLAIM_MS, type EndReason, ENDING_MS, type Entry, type FromServer, isOwnRoom, KEEP_ENTRIES, KEEP_SAVED_MS, KEEP_UNSAVED_MS, LIVE_PROTOCOL,
   LIVE_VERSION, type LiveRole, MAX_DATA, MAX_STORED, MAX_TIME_DATA, monthOf, type Person, PING, PONG, REPORT_USE_S, type SessionStart, type ToServer,
 } from '../shared/live.ts';
 import type { LiveEnv } from './live.ts';
@@ -20,12 +20,17 @@ type Row = {
   saved_at: number | null; saved: string | null; saving_at: number | null; saving: string | null;
   snap_seq: number; snap: string; lead: string | null; unsaved_since: number | null; expires: number | null;
 };
-type Seat = { id: string; did: string; role: LiveRole; file: string; joined: number };
-type Join = { owner: string; group: string; file: string; did: string; role: LiveRole; tab: string; epoch?: string; from: number };
+type Seat = { id: string; did: string; role: LiveRole; file: string; joined: number; solo?: true };
+// Whether it's one of those editing together.
+const writes = (seat: Seat) => seat.role === 'editor' && !seat.solo;
+type Join = { owner: string; group: string; file: string; did: string; role: LiveRole; tab: string; epoch?: string; from: number; solo?: boolean };
 
 // Awake this long after a message before it can sleep, at most. Used to
 // estimate what it costs, a little high.
 const AWAKE_S = 10;
+// For a page on its own, which only says hello and goodbye. It isn't charged
+// for once it could sleep, so this is still more than it costs.
+const BRIEF_S = 0.5;
 const KEEP_USE_S = 5;
 // Messages a second from one page, and how many at once.
 const RATE = 30, BURST = 150;
@@ -40,6 +45,8 @@ export class LiveGroup extends DurableObject<LiveEnv> {
   private kept = 0;
   private heard = new Map<string, number>();
   private rate = new Map<string, { left: number; at: number }>();
+  // Nothing is stored any more, not even the tables.
+  private bare = false;
 
   constructor(ctx: DurableObjectState, env: LiveEnv) {
     super(ctx, env);
@@ -79,7 +86,7 @@ export class LiveGroup extends DurableObject<LiveEnv> {
       .flatMap((ws) => { const seat = this.seat(ws); return seat ? [{ ws, seat }] : []; }).sort((a, b) => a.seat.joined - b.seat.joined);
   }
   private send(ws: WebSocket, message: FromServer) { try { ws.send(JSON.stringify(message)); } catch { /* it's closing */ } }
-  private tell(file: string, message: FromServer, to: (seat: Seat) => boolean = () => true, except?: WebSocket) {
+  private tell(file: string, message: FromServer, to: (seat: Seat) => boolean = (seat) => !seat.solo, except?: WebSocket) {
     const text = JSON.stringify(message);
     for (const { ws, seat } of this.seats(file, except)) if (to(seat)) { try { ws.send(text); } catch { /* it's closing */ } }
   }
@@ -90,7 +97,8 @@ export class LiveGroup extends DurableObject<LiveEnv> {
     const pair = new WebSocketPair();
     const [client, ws] = [pair[0], pair[1]];
     const answer = () => new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': LIVE_PROTOCOL } });
-    this.wake();
+    if (this.bare) { this.bare = false; this.tables(); }
+    this.wake(join.solo);
     this.setMeta('group', { owner: join.owner, group: join.group });
     const members = this.meta<Array<[string, LiveRole]>>('members');
     const role = members ? new Map(members).get(join.did) : join.role;
@@ -105,13 +113,21 @@ export class LiveGroup extends DurableObject<LiveEnv> {
     const joined = Math.min(Date.now(), ...old.map((other) => this.seat(other)!.joined));
     for (const other of old) { other.serializeAttachment(null); try { other.close(4000, 'replaced'); } catch { /* already closed */ } }
     this.ctx.acceptWebSocket(ws, [join.file]);
-    const seat: Seat = { id: join.tab, did: join.did, role, file: join.file, joined };
+    const seat: Seat = { id: join.tab, did: join.did, role, file: join.file, joined, ...(join.solo ? { solo: true as const } : {}) };
     ws.serializeAttachment(seat);
     this.heard.set(seat.id, Date.now());
 
-    let row = this.row(join.file);
+    let row: Row | undefined = this.row(join.file);
+    if (join.solo) {
+      // With nobody in it and everything saved, what's left of a session is done.
+      if (row && row.saved_seq === row.head && !this.seats(join.file).some((s) => writes(s.seat))) { this.drop(join.file); row = undefined; this.schedule(); }
+      this.send(ws, { t: 'hello', v: LIVE_VERSION, you: seat.id, people: this.people(join.file), resumed: false, ...(row && row.saved_seq < row.head ? { left: true as const } : {}) });
+      this.tell(join.file, { t: 'people', people: this.people(join.file), lead: row?.lead ?? undefined }, () => true, ws);
+      return answer();
+    }
     if (row && role === 'editor') {
-      const lead = this.seats(join.file).some((s) => s.seat.id === row.lead) ? row.lead : seat.id;
+      const { lead: before } = row;
+      const lead = this.seats(join.file).some((s) => s.seat.id === before) ? row.lead : seat.id;
       this.sql.exec('UPDATE files SET lead = ?, expires = NULL WHERE file = ?', lead, join.file);
       row = this.row(join.file);
       this.schedule();
@@ -121,11 +137,11 @@ export class LiveGroup extends DurableObject<LiveEnv> {
       t: 'hello', v: LIVE_VERSION, you: seat.id, people: this.people(join.file), lead: row?.lead ?? undefined, resumed,
       session: row && this.start(row, resumed ? join.from : undefined), quiet: this.meta<boolean>('quiet'),
     });
-    this.tell(join.file, { t: 'people', people: this.people(join.file), lead: row?.lead ?? undefined }, undefined, ws);
+    this.tell(join.file, { t: 'people', people: this.people(join.file), lead: row?.lead ?? undefined }, () => true, ws);
     return answer();
   }
 
-  private people(file: string, except?: WebSocket): Person[] { return this.seats(file, except).map(({ seat: { id, did, role } }) => ({ id, did, role })); }
+  private people(file: string, except?: WebSocket): Person[] { return this.seats(file, except).map(({ seat: { id, did, role, solo } }) => ({ id, did, role, ...(solo ? { solo } : {}) })); }
   private oldest(row: Row) {
     return this.sql.exec<{ seq: number | null }>('SELECT MIN(seq) AS seq FROM entries WHERE file = ?', row.file).one().seq ?? row.head + 1;
   }
@@ -144,7 +160,8 @@ export class LiveGroup extends DurableObject<LiveEnv> {
   // --- Messages ---
   override webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     const seat = this.seat(ws);
-    this.wake();
+    if (this.bare) return;
+    this.wake(seat?.solo);
     if (!seat) return;
     this.use.messages += 1;
     this.heard.set(seat.id, Date.now());
@@ -155,7 +172,7 @@ export class LiveGroup extends DurableObject<LiveEnv> {
       message = JSON.parse(raw) as ToServer;
     } catch { this.leave(ws); ws.close(1009, 'not understood'); return; }
     // Viewers only listen.
-    if (seat.role === 'editor') this.take(ws, seat, message);
+    if (writes(seat)) this.take(ws, seat, message);
     this.report();
   }
 
@@ -179,7 +196,7 @@ export class LiveGroup extends DurableObject<LiveEnv> {
         this.sql.exec('INSERT INTO files (file, epoch, key_id, head, saved_seq, snap_seq, snap, lead, unsaved_since) VALUES (?, ?, ?, 0, ?, 0, ?, ?, ?)',
           file, message.epoch, message.keyId, saved, message.snapshot, seat.id, saved < 0 ? now : null);
         this.tell(file, { t: 'session', session: this.start(this.row(file)!) });
-        this.tell(file, { t: 'people', people: this.people(file), lead: seat.id });
+        this.tell(file, { t: 'people', people: this.people(file), lead: seat.id }, () => true);
         return;
       }
       case 'steps': {
@@ -195,7 +212,7 @@ export class LiveGroup extends DurableObject<LiveEnv> {
       case 'cursor':
         if (row && text(message.data)) {
           const quiet = message.all !== true && (this.meta<boolean>('quiet') ?? message.quiet === true);
-          this.tell(file, { t: 'cursor', id: seat.id, by: seat.did, data: message.data }, (s) => !quiet || s.role === 'editor', ws);
+          this.tell(file, { t: 'cursor', id: seat.id, by: seat.did, data: message.data }, (s) => !s.solo && (!quiet || s.role === 'editor'), ws);
         }
         return;
       case 'quiet': {
@@ -215,7 +232,7 @@ export class LiveGroup extends DurableObject<LiveEnv> {
           return;
         }
         this.sql.exec('UPDATE files SET saving_at = ?, saving = ? WHERE file = ?', message.seq, message.data, file);
-        this.tell(file, { t: 'saving', epoch: row.epoch, seq: message.seq, data: message.data, id: seat.id }, (s) => s.role === 'editor');
+        this.tell(file, { t: 'saving', epoch: row.epoch, seq: message.seq, data: message.data, id: seat.id }, writes);
         return;
       case 'saved':
         if (!row || row.epoch !== message.epoch || !count(message.seq) || message.seq > row.head || message.seq < row.saved_seq || !text(message.data, MAX_TIME_DATA)) return;
@@ -235,15 +252,18 @@ export class LiveGroup extends DurableObject<LiveEnv> {
         const heard = lead ? Math.max(this.heard.get(lead.seat.id) ?? 0, this.ctx.getWebSocketAutoResponseTimestamp(lead.ws)?.getTime() ?? 0) : 0;
         if (now - heard < CLAIM_MS && now - row.unsaved_since < CLAIM_MS * 3) return;
         this.sql.exec('UPDATE files SET lead = ?, unsaved_since = ? WHERE file = ?', seat.id, now, file);
-        this.tell(file, { t: 'people', people: this.people(file), lead: seat.id });
+        this.tell(file, { t: 'people', people: this.people(file), lead: seat.id }, () => true);
         return;
       }
+      case 'note':
+        if (row && text(message.data, MAX_TIME_DATA * 100)) this.tell(file, { t: 'note', by: seat.did, data: message.data }, writes, ws);
+        return;
       case 'save-please':
         if (row) this.tell(file, { t: 'save-please' }, (s) => s.id === row.lead);
         return;
       case 'reset':
         // The saved copy isn't this session's any more. Not while others edit.
-        if (!row || row.epoch !== message.epoch || this.seats(file, ws).some((s) => s.seat.role === 'editor')) return;
+        if (!row || row.epoch !== message.epoch || this.seats(file, ws).some((s) => writes(s.seat))) return;
         this.drop(file);
         this.tell(file, { t: 'gone' });
         return;
@@ -270,8 +290,28 @@ export class LiveGroup extends DurableObject<LiveEnv> {
   }
 
   // --- Leaving ---
-  override webSocketClose(ws: WebSocket) { this.wake(); this.leave(ws); this.report(); }
-  override webSocketError(ws: WebSocket) { this.wake(); this.leave(ws); this.report(); }
+  override webSocketClose(ws: WebSocket) { this.gone(ws); }
+  override webSocketError(ws: WebSocket) { this.gone(ws); }
+  private gone(ws: WebSocket) {
+    if (this.bare) return;
+    this.wake(this.seat(ws)?.solo);
+    this.leave(ws);
+    const reported = this.report();
+    // There's one of these for every file someone has of their own, so nothing
+    // is kept of one that's closed.
+    if (this.done()) this.ctx.waitUntil((async () => { await reported; if (this.done() && !this.use.seconds) await this.clear(); })());
+  }
+  private done() {
+    return !this.bare && isOwnRoom(this.meta<{ group: string }>('group')?.group ?? '') && !this.ctx.getWebSockets().some((ws) => this.seat(ws))
+      && !this.sql.exec('SELECT 1 FROM files LIMIT 1').toArray().length;
+  }
+  private async clear() {
+    this.bare = true;
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    // Someone came back meanwhile.
+    if (!this.bare) this.tables();
+  }
 
   // Ends one connection. It's told why in a message, as a page doesn't always
   // hear that its connection was closed; from here on it is ignored.
@@ -288,17 +328,17 @@ export class LiveGroup extends DurableObject<LiveEnv> {
     this.heard.delete(seat.id);
     this.rate.delete(seat.id);
     const row = this.row(seat.file);
-    const editors = this.seats(seat.file, ws).filter((s) => s.seat.role === 'editor');
+    const editors = this.seats(seat.file, ws).filter((s) => writes(s.seat));
     let lead = row?.lead ?? undefined;
     if (row && lead === seat.id) {
       lead = editors[0]?.seat.id;
       this.sql.exec('UPDATE files SET lead = ? WHERE file = ?', lead ?? null, seat.file);
     }
-    if (row && !editors.length) {
+    if (row && !editors.length && !seat.solo) {
       this.sql.exec('UPDATE files SET expires = ? WHERE file = ?', Date.now() + (row.saved_seq === row.head ? KEEP_SAVED_MS : KEEP_UNSAVED_MS), seat.file);
       this.schedule();
     }
-    this.tell(seat.file, { t: 'people', people: this.people(seat.file, ws), lead }, undefined, ws);
+    this.tell(seat.file, { t: 'people', people: this.people(seat.file, ws), lead }, () => true, ws);
   }
 
   // --- From live.ts ---
@@ -343,6 +383,7 @@ export class LiveGroup extends DurableObject<LiveEnv> {
   }
 
   override async alarm() {
+    if (this.bare) return;
     this.wake();
     const now = Date.now();
     const ending = this.meta<{ why: EndReason; at: number }>('ending');
@@ -355,8 +396,9 @@ export class LiveGroup extends DurableObject<LiveEnv> {
       this.tell(file, { t: 'gone' });
     }
     await this.report(true);
-    if (!this.sql.exec('SELECT 1 FROM files LIMIT 1').toArray().length && !this.ctx.getWebSockets().some((ws) => this.seat(ws))) this.empty();
-    else this.schedule();
+    if (!this.sql.exec('SELECT 1 FROM files LIMIT 1').toArray().length && !this.ctx.getWebSockets().some((ws) => this.seat(ws))) {
+      if (this.done() && !this.use.seconds) await this.clear(); else this.empty();
+    } else this.schedule();
   }
 
   private empty() {
@@ -370,9 +412,10 @@ export class LiveGroup extends DurableObject<LiveEnv> {
   // --- What it costs ---
   // Counts the time since the last message, up to how long it can have stayed
   // awake, so this comes out a little above what Cloudflare charges for.
-  private wake() {
+  private wake(brief = false) {
     const now = Date.now();
-    this.use.seconds += this.last === undefined ? AWAKE_S : Math.min(AWAKE_S, (now - this.last) / 1000);
+    const most = brief ? BRIEF_S : AWAKE_S;
+    this.use.seconds += this.last === undefined ? most : Math.min(most, (now - this.last) / 1000);
     this.last = now;
     if (this.use.seconds - this.kept >= KEEP_USE_S) { this.kept = this.use.seconds; this.setMeta('use', this.use); }
   }

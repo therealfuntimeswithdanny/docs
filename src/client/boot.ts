@@ -13,6 +13,12 @@ import {
 } from './routes.ts';
 import { createTid, DocsStore, errorMessage, isRecordKey } from './store.ts';
 import { featureOn, loadSettings } from './features.ts';
+import type { OwnKind } from './live/own.ts';
+import type { DeckShape } from './decks/live.ts';
+import type { FormShape } from './forms/live.ts';
+import type { DocShape } from './live/doc.ts';
+import type { Shape } from './live/turns.ts';
+import type { SheetShape } from './sheets/live.ts';
 import type { FeatureId } from '../shared/features.ts';
 import { SHARED_DOCUMENT_ROUTE } from '../shared/groups.ts';
 import { type PageId, TEMPLATE_PAGES } from '../shared/pages.ts';
@@ -166,6 +172,8 @@ async function showApp(page: PageId, session: OAuthSession) {
   const onSignOut = () => { clearDrafts(session.did); void signOut(session).then(() => window.location.assign('/')); };
   const common = { root, store, avatarUrl: profile.avatar, accountLabel, onSignOut };
 
+  // Your own file may be open on another device too.
+  const openYours = async <T extends Shape>(kind: OwnKind, rkey: string) => (await import('./live/own.ts')).openOwn<T>(store, kind, rkey);
   if (page === 'new') {
     const { mountNewPage } = await import('./newPage.ts');
     mountNewPage(common);
@@ -205,8 +213,9 @@ async function showApp(page: PageId, session: OAuthSession) {
     const rkey = recordKey(DOCUMENT_ROUTE);
     if (!rkey) return;
     document.body.classList.add('is-editor');
-    const { mountEditor } = await import('./editor/index.ts');
-    await mountEditor({ ...common, rkey });
+    const [{ mountEditor }, own] = await Promise.all([import('./editor/index.ts'), openYours<DocShape>('document', rkey)]);
+    await mountEditor({ ...common, rkey, own });
+    void import('./live/own.ts').then(({ backInPlace }) => backInPlace());
     return;
   }
   const template = templateRoute(here());
@@ -235,24 +244,27 @@ async function showApp(page: PageId, session: OAuthSession) {
     const rkey = recordKey(SHEET_ROUTE);
     if (!rkey) return;
     document.body.classList.add('is-editor', 'is-sheet');
-    const { mountSheetEditor } = await import('./sheets/editor.ts');
-    await mountSheetEditor({ ...common, rkey });
+    const [{ mountSheetEditor }, own] = await Promise.all([import('./sheets/editor.ts'), openYours<SheetShape>('sheet', rkey)]);
+    await mountSheetEditor({ ...common, rkey, own });
+    void import('./live/own.ts').then(({ backInPlace }) => backInPlace());
     return;
   }
   if (page === 'deck') {
     const rkey = recordKey(DECK_ROUTE);
     if (!rkey) return;
     document.body.classList.add('is-editor', 'is-deck');
-    const { mountDeckEditor } = await import('./decks/editor.ts');
-    await mountDeckEditor({ ...common, rkey });
+    const [{ mountDeckEditor }, own] = await Promise.all([import('./decks/editor.ts'), openYours<DeckShape>('deck', rkey)]);
+    await mountDeckEditor({ ...common, rkey, own });
+    void import('./live/own.ts').then(({ backInPlace }) => backInPlace());
     return;
   }
   if (page === 'form') {
     const rkey = recordKey(FORM_ROUTE);
     if (!rkey) return;
     document.body.classList.add('is-form');
-    const { mountFormEditor } = await import('./forms/editor.ts');
-    await mountFormEditor({ ...common, rkey });
+    const [{ mountFormEditor }, own] = await Promise.all([import('./forms/editor.ts'), openYours<FormShape>('form', rkey)]);
+    await mountFormEditor({ ...common, rkey, own });
+    void import('./live/own.ts').then(({ backInPlace }) => backInPlace());
     return;
   }
   const { mountHome } = await import('./home.ts');
@@ -267,7 +279,7 @@ async function showApp(page: PageId, session: OAuthSession) {
       window.addEventListener('popstate', () => window.location.reload(), { once: true });
       document.body.classList.add('is-editor');
       showImporting();
-      void import('./editor/index.ts').then(({ mountEditor }) => mountEditor({ ...common, rkey, importFile: file }));
+      void Promise.all([import('./editor/index.ts'), openYours<DocShape>('document', rkey)]).then(([{ mountEditor }, own]) => mountEditor({ ...common, rkey, importFile: file, own }));
     },
     // The same for a CSV or Excel file, as a new spreadsheet.
     onImportSheet: (file, folder) => {
@@ -277,7 +289,7 @@ async function showApp(page: PageId, session: OAuthSession) {
       window.addEventListener('popstate', () => window.location.reload(), { once: true });
       document.body.classList.add('is-editor', 'is-sheet');
       showImporting();
-      void import('./sheets/editor.ts').then(({ mountSheetEditor }) => mountSheetEditor({ ...common, rkey, importFile: file }));
+      void Promise.all([import('./sheets/editor.ts'), openYours<SheetShape>('sheet', rkey)]).then(([{ mountSheetEditor }, own]) => mountSheetEditor({ ...common, rkey, importFile: file, own }));
     },
     // And for a PowerPoint file, as a new presentation.
     onImportDeck: (file, folder) => {
@@ -287,7 +299,7 @@ async function showApp(page: PageId, session: OAuthSession) {
       window.addEventListener('popstate', () => window.location.reload(), { once: true });
       document.body.classList.add('is-editor', 'is-deck');
       showImporting();
-      void import('./decks/editor.ts').then(({ mountDeckEditor }) => mountDeckEditor({ ...common, rkey, importFile: file }));
+      void Promise.all([import('./decks/editor.ts'), openYours<DeckShape>('deck', rkey)]).then(([{ mountDeckEditor }, own]) => mountDeckEditor({ ...common, rkey, importFile: file, own }));
     },
   });
 }

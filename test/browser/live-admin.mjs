@@ -105,6 +105,25 @@ await step('anyone else', async () => {
   await bob.locator('[data-live-count]').waitFor();
   ok(!await bob.locator('[data-live-manage]').isVisible(), 'only whoever runs it sees the link');
 });
+await step('requests for custom domains', async () => {
+  const sent = [];
+  let all = { total: 4, each: 3, requests: [{ did: CAROL, domains: 5, note: '<b>Clubs</b>', askedAt: Date.now(), used: 3, has: 3 }], people: [{ did: CAROL, used: 3 }] };
+  await alice.route('**/api/domains-admin**', (route) => route.fulfill({ json: all }));
+  await alice.route('**/api/domains-admin/**', (route) => {
+    sent.push([route.request().method(), route.request().postDataJSON()]);
+    all = { ...all, requests: [], people: [{ did: CAROL, used: 3, limit: 5 }] };
+    return route.fulfill({ json: { ok: true } });
+  });
+  await alice.goto(`${origin}/app/live-admin#custom-domains`);
+  await alice.reload();
+  const part = alice.locator('[data-domain-admin]');
+  await part.locator('[data-domain-requests] .group-row', { hasText: '@carol.test' }).getByText('<b>Clubs</b>').waitFor();
+  await shot(alice, 'domains-admin');
+  await part.getByRole('button', { name: 'Give 5 domains' }).click();
+  await part.getByText('3 of 5 domains, set by you').waitFor();
+  ok(sent.length === 1 && sent[0][0] === 'PUT' && sent[0][1].domains === 5, 'giving them is one press', sent);
+  await part.getByText('Nobody is waiting for more domains.').waitFor();
+});
 for (const page of [alice, bob]) ok(!page.errors.length, 'no errors on the page', page.errors);
 await live.worker.stop();
 await finish();

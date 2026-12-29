@@ -18,6 +18,10 @@ export const LIVE_METHOD = 'cc.coffeencode.drive.liveEditing';
 
 export const livePath = (owner: string, group: string, file?: string) =>
   `/api/live/${encodeURIComponent(owner)}/${encodeURIComponent(group)}${file ? `/${encodeURIComponent(file)}` : ''}`;
+// The room for a file of your own, that nobody else is in: only you, on more
+// than one device or in more than one tab (src/client/live/own.ts).
+export const ownRoom = (file: string) => `own.${file}`;
+export const isOwnRoom = (group: string) => group.startsWith('own.');
 export const LIVE_STATUS_PATH = '/api/live';
 export const LIVE_REQUEST_PATH = '/api/live/request';
 export const LIVE_ADMIN_API = '/api/live-admin';
@@ -41,6 +45,16 @@ export const CLAIM_MS = 45_000;
 // and longer when something wasn't saved.
 export const KEEP_SAVED_MS = 10 * 60_000;
 export const KEEP_UNSAVED_MS = 7 * 24 * 60 * 60_000;
+// A file of your own, open on more than one device (src/client/live/own.ts).
+// How long a page opening one waits for the server before going ahead alone, and
+// for the page that has it open already to save.
+export const OWN_ARRIVE_MS = 2500;
+export const OWN_CLEAR_MS = 8000;
+// Alone again for this long, and with nothing typed for this long, it goes back
+// to saving by itself: staying costs hours. The same if it can't reconnect.
+export const OWN_ALONE_MS = 60_000;
+export const OWN_IDLE_MS = 90_000;
+export const OWN_LOST_MS = 45_000;
 // Once live editing stops, how long there is to save.
 export const ENDING_MS = 30_000;
 // A new snapshot after this many changes; this many are kept for reconnecting.
@@ -82,7 +96,9 @@ export type LiveOverview = {
 };
 
 export type LiveRole = 'editor' | 'viewer';
-export type Person = { id: string; did: string; role: LiveRole };
+// `solo`: a page with the file to itself. It's only here to hear of others, and
+// is passed over by everything that's about editing together.
+export type Person = { id: string; did: string; role: LiveRole; solo?: true };
 export type Entry = { seq: number; by: string; data: string };
 // Why editing stops. For `cap` and `withdrawn` there's a moment to save first.
 export type EndReason = 'cap' | 'withdrawn' | 'removed' | 'role' | 'deleted' | 'group-deleted';
@@ -108,10 +124,14 @@ export type ToServer =
   | { t: 'saving' | 'saved'; epoch: string; seq: number; data: string }
   | { t: 'snapshot'; epoch: string; seq: number; data: string }
   | { t: 'claim' } | { t: 'save-please' }
+  // Something for the other editors that isn't a change to the file, encrypted.
+  | { t: 'note'; data: string }
   | { t: 'reset'; epoch: string } | { t: 'deleted' };
 
+// `left`: only for a page on its own. An earlier session has changes that were
+// never saved.
 export type FromServer =
-  | { t: 'hello'; v: number; you: string; people: Person[]; lead?: string; session?: SessionStart; resumed: boolean; quiet?: boolean }
+  | { t: 'hello'; v: number; you: string; people: Person[]; lead?: string; session?: SessionStart; resumed: boolean; quiet?: boolean; left?: true }
   | { t: 'session'; session: SessionStart }
   | { t: 'steps'; epoch: string; seq: number; by: string; data: string }
   | { t: 'refused'; head: number }
@@ -120,6 +140,7 @@ export type FromServer =
   | { t: 'people'; people: Person[]; lead?: string }
   | { t: 'saving' | 'saved'; epoch: string; seq: number; data: string; id: string }
   | { t: 'save-refused' } | { t: 'save-please' }
+  | { t: 'note'; by: string; data: string }
   | { t: 'gone' }
   | { t: 'ending'; why: EndReason };
 
@@ -189,4 +210,5 @@ export const bound = {
   snapshot: (seq: number) => ['snapshot', seq],
   save: (seq: number) => ['save', seq],
   cursor: (by: string) => ['cursor', by],
+  note: (by: string) => ['note', by],
 };

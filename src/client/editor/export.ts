@@ -4,7 +4,7 @@ import { draftEscapeHtml as esc } from '../html.ts';
 import { ICON_FEATURE, iconFrom, iconFromElement, iconLabel, type IconAttrs } from '../../shared/icons.ts';
 import type { IconImage } from '../icons/kit.ts';
 import type { Facet } from './leaflet.ts';
-import { LEAFLET_FACET, lineHeightFrom, type LineHeight } from './leafletFormat.ts';
+import { aspectRatioFrom, LEAFLET_FACET, lineHeightFrom, type LineHeight } from './leafletFormat.ts';
 import { blockToHtml } from './preview.ts';
 
 // Downloads: Markdown, a standalone web page and Word (.docx), all built from
@@ -455,10 +455,10 @@ export async function documentToDocx(document: LeafletDoc, blobUrl: (cid: string
         const cid = str((block.image as { ref?: { $link?: unknown } } | undefined)?.ref?.$link);
         const blob = cid ? await imageBytes(cid, blobUrl) : undefined;
         const kind = blob ? imageType(blob.type) : undefined;
-        const ratio = block.aspectRatio as { width?: number; height?: number } | undefined;
+        const ratio = aspectRatioFrom(block.aspectRatio);
         if (blob && kind) {
           const width = Math.min(600, ratio?.width || 600);
-          const height = ratio?.width && ratio.height ? Math.round(width * ratio.height / ratio.width) : Math.round(width * 0.6);
+          const height = ratio ? Math.round(width * ratio.height / ratio.width) : Math.round(width * 0.6);
           children.push(new Paragraph({
             alignment: align,
             children: [new ImageRun({ type: kind, data: new Uint8Array(await blob.arrayBuffer()), transformation: { width, height } })],

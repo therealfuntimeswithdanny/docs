@@ -1,4 +1,5 @@
 import { CellError, formatDatePattern, numberText, type Hint, type Result } from './engine.ts';
+import { fixed } from './textFormat.ts';
 import type { Align, CellStyle, NumberFormat } from './model.ts';
 
 // How a computed value is shown in a cell: the person's number format wins;
@@ -13,14 +14,17 @@ const group = (text: string) => {
 };
 
 export function formatNumber(n: number, fmt: NumberFormat, dp?: number): string {
+  // Rounded to nothing, it isn't below zero either.
+  const minus = n < 0 && /[1-9]/.test(fixed(fmt === 'percent' ? n * 100 : n, dp ?? 2)) ? '-' : '';
+  const size = Math.abs(n);
   switch (fmt) {
-    case 'number': return (n < 0 ? '-' : '') + group(Math.abs(n).toFixed(dp ?? 2));
-    case 'currency': return (n < 0 ? '-$' : '$') + group(Math.abs(n).toFixed(dp ?? 2));
-    case 'percent': return `${(n * 100).toFixed(dp ?? 2)}%`;
+    case 'number': return minus + group(fixed(size, dp ?? 2));
+    case 'currency': return `${minus}$${group(fixed(size, dp ?? 2))}`;
+    case 'percent': return `${minus}${fixed(size * 100, dp ?? 2)}%`;
     case 'date': return formatDatePattern(n, 'yyyy-mm-dd');
     case 'datetime': return formatDatePattern(n, 'yyyy-mm-dd hh:mm');
     default:
-      if (dp !== undefined) return n.toFixed(dp);
+      if (dp !== undefined) return minus + fixed(size, dp);
       return numberText(n);
   }
 }

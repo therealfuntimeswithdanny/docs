@@ -11,12 +11,16 @@ db.space.set(key(ALICE, `${N}document`, '3labc'), { $type: `${N}document`, creat
 db.repo.set(key(ALICE, `${N}share`, '3labc'), { $type: `${N}share`, createdAt: now, updatedAt: now, title: doc.title, document: doc });
 
 // The Worker's domains API, pretend.
-const list = { domains: [{ hostname: 'docs.alice.example', status: 'active', createdAt: 1 }], items: [] };
-const sent = [];
+const list = { domains: [{ hostname: 'docs.alice.example', status: 'active', createdAt: 1 }], items: [], limit: 3, mayAsk: true };
+const sent = [], asked = [];
 const api = async (route) => {
   const request = route.request();
   const path = new URL(request.url()).pathname.split('/').map(decodeURIComponent).slice(4);
   if (request.method() === 'GET') return route.fulfill({ json: list });
+  if (request.method() === 'PUT' && path[0] === 'request') {
+    asked.push(request.postDataJSON());
+    return route.fulfill({ json: { ok: true } });
+  }
   if (request.method() === 'PUT') {
     const [, kind, rkey] = path;
     const { hostname, slug } = request.postDataJSON();
@@ -60,7 +64,20 @@ await step('settings', async () => {
   const card = page.locator('.settings-domain[data-status="pending"]');
   ok((await card.innerText()).includes('_atdrive.alice.example') && (await card.innerText()).includes(`did=${ALICE}`), 'the TXT record to add is shown');
   ok(await card.locator('[data-domain-root]').isVisible(), 'a root domain is warned about');
+  await page.getByText('2 of 3 domains used.').waitFor();
+  await page.fill('[data-domains-add] input', 'third.example');
+  await page.click('[data-domains-add] button');
+  await page.getByText('3 of 3 domains used. To add another, remove one first or ask for more.').waitFor();
+  ok(!await page.locator('[data-domains-add]').isVisible(), 'at the limit there’s nothing to add one with');
+  await page.click('[data-domains-ask]');
   await shot(page, 'domains-settings');
+  await page.fill('[data-domains-request] input', '5');
+  await page.fill('[data-domains-request] textarea', 'For my clubs');
+  await page.click('[data-domains-request] button[type="submit"]');
+  await page.getByText('You asked for 5 on').waitFor();
+  ok(asked[0]?.domains === 5 && asked[0].note === 'For my clubs', 'asking for more is sent', asked);
+  ok(await page.locator('[data-domains-ask]').innerText() === 'Change your request', 'and can be changed');
+  ok(!await page.locator('[data-domains-manage]').isVisible() && !page.errors.length, 'nothing about answering them', page.errors);
 });
 
 await step('share dialog', async () => {

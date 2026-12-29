@@ -24,8 +24,8 @@ Each feature that isn't finished has a stage in [`app.config.json`](app.config.j
 | `beta` | The same, under "Beta features" |
 | `on` | Shipped to everyone; the toggle is gone |
 
-Today AT Sheets, AT Deck, templates and logic in forms are alpha, and AT Forms and sharing documents
-are beta; the document editor itself has no flag. A feature that's off is hidden from its
+Today AT Sheets, AT Deck, templates, groups and custom domains are alpha, and
+everything else, AT Forms included, has shipped; the document editor itself has no flag. A feature that's off is hidden from its
 owner only: answering a form and opening a shared link always work, and
 nothing is deleted. A form that already has logic keeps its logic controls. Choices are saved in the `cc.coffeencode.docs.settings`
 record (below), so they follow the account. Settings, at `/app/settings`, also
@@ -51,6 +51,11 @@ in `src/shared/features.ts`.
   and a spelling and grammar checker that runs in your browser
   ([Harper](https://writewithharper.com)).
 - Autosave every 15 seconds, with a local backup in case you go offline.
+- Open in two tabs or on two devices, what you type in one shows up in the other
+  (Live editing, below). When that can't be used, it never saves over a newer
+  version: it asks, and what you typed can be kept as a copy
+  (`src/client/elsewhere.ts`). A host can't be told to write a record only if it
+  hasn't changed, so each save reads it first.
 - Version history: a version every minute while you write, plus named
   versions you can view and restore.
 - Templates (alpha): save a document, spreadsheet or form as a private
@@ -152,7 +157,7 @@ Phones can view and present, but not edit. Not yet: comments.
   progress bar, numbered questions and the submit button's text. The heading,
   message and optional confetti people see after answering are at the end of
   the questions.
-- Logic (alpha): rules about any answer, including what people type. A rule can
+- Logic: rules about any answer, including what people type. A rule can
   go to a page or finish the form, show, hide or require questions, or choose
   between endings. Each ending has its own words, image, confetti and a button
   that links somewhere, and can turn people away without saving a response.
@@ -552,7 +557,8 @@ It runs on a Durable Object, which costs money, so there are two limits, both in
 hours a UTC month (`src/worker/liveLimits.ts`):
 
 - Each person has 6 (`DEFAULT_USER_HOURS`), used up by whatever happens in the
-  groups they made and the files they shared, whoever is writing. Settings
+  groups they made, the files they shared and their own files while they're open
+  on two devices, whoever is writing. Settings
   shows how many they've used, and they can ask for more there.
 - Everyone together has 800, which is what keeps the cost down. Accounts are
   free to make, so someone could use that up with several: it protects the
@@ -609,6 +615,14 @@ hours a UTC month (`src/worker/liveLimits.ts`):
 - At either limit, or when it's turned off for whoever made the group, people
   get 30 seconds to save, then edit one at a time. Time is estimated a little high from when messages
   arrive, and added up in D1 every minute.
+- A file of your own that's open on two of your devices, or in two tabs, is edited
+  together too (`src/client/live/own.ts`, the `ownDevices` feature). Every one
+  that's open has a connection to an object of its own that says nothing, so it
+  sleeps. When there's a second, the first page saves and loads again to join.
+  A page that's been alone for a minute goes back to saving by itself, once it's
+  hidden or left alone, so writing on one device uses no hours. The key is
+  `liveKeys` in the settings record. The object keeps nothing once the file is
+  closed and saved, and `live_members` has no row for it.
 - The creator's app tells the server who is in the group, as the server can't
   read it. Removing someone disconnects them before anything else.
 
@@ -774,8 +788,7 @@ template. The preview image is `/og/template/{did}/{rkey}.png` (or
 
 A form with scores can **hide them until it closes** (Form → Settings), so a
 quiz can't be answered again once someone learns what was wrong. Respondents see
-no score, and if a score picks the ending, everyone gets the usual one. The
-switch is in beta: turn on **Hidden scores in AT Forms** in Settings.
+no score, and if a score picks the ending, everyone gets the usual one.
 
 Because each response is in the respondent's own account, where they can edit or
 delete it, AT Forms also logs a copy of what was sent, with its CID and the time,
@@ -784,6 +797,13 @@ request with their account (atproto service auth), and only the form's owner can
 read it. Responses marks any that were changed, deleted or sent late, shows what
 was sent, and works the scores out again from the answers. Deleting the form
 erases its copies.
+
+Scores are worked out again from the answers, never taken from the response. A
+choice counts by its option's id (`optionIds` in the answer), so rewording an
+option changes nothing. One that isn't an option, as only another app would send
+or as you'd get by deleting the option, counts as nothing, and the summary, the
+response, the CSV file and the linked sheet say so. Rules about today go by the
+respondent's own date, which is kept with the response.
 
 It isn't exam-proof: the points are in the published form, so someone using
 browser developer tools can read them.
@@ -804,21 +824,30 @@ that hides scores.
 
 ## Email copies
 
-A form can offer **Send a copy of my responses to my email** beside Submit, in
-beta: turn on **Email copies in AT Forms** in Settings, then open the form once.
-Each form also has its own switch, and in a form shared with people that's the
-only way to turn it on. The copy comes from
+A form can offer **Send a copy of my responses to my email** beside
+Submit, once its owner turns on **Offer an email copy** in the form's settings. The copy comes from
 `forms-response-copy@docs.coffeencode.cc`, through a Cloudflare `send_email`
 binding (`src/worker/formCopy.ts`), with the answers, the ending as the
 respondent saw it and a link to the form. Uploaded files are listed by name.
 
 The address is the respondent's account email, which needs the `account:email`
-permission, so anyone signed in from before has to sign in again. The server
-can't check the address, because it comes from the browser: someone with a
-script and any account could have it sent to another address. Each account gets
-10 copies a day and each address 5. Accounts are free to make, so there's also a
-limit of 300 a day for everyone together (`src/shared/formCopy.ts`). A Durable
-Object keeps the counts. Past a limit the response is still sent, without a copy.
+permission, so anyone signed in from before has to sign in again. The server asks
+the account's host for it rather than taking the browser's word: the browser
+makes a DPoP proof for that one request (`src/client/accountProof.ts`), the
+server passes it on with the sign-in's token, and keeps neither. Without the key,
+which stays in the browser, the token can't be used for anything else.
+
+Nobody is asked to confirm the address, so two gaps are left: an account can
+have an address on it that was never confirmed, and someone who runs their own
+host can have it say anything. Accounts on hosts other than Bluesky's and
+`account.coffeencode.cc` therefore share 300 copies a day.
+
+Each account gets 10 copies a day and each address 5. Accounts are free to make,
+so there's also a limit of 2,000 a day for everyone together
+(`src/shared/formCopy.ts`). A Durable Object keeps the counts. Past a limit the
+response is still sent, without a copy. Workers Paid includes 3,000 emails a
+month, and each 1,000 after that costs $0.35, so with the limit reached every day
+it's about $20 a month.
 
 Without the `EMAIL` and `MAIL_LIMIT` bindings (preview deployments) the box
 doesn't appear. `npm run dev` doesn't send: Wrangler prints the message instead.
@@ -911,7 +940,14 @@ The owner adds two DNS records:
 Documents, spreadsheets and presentations are read on the domain. Forms can need signing in, which
 works only on the app's own address, so their links redirect there. The home
 page and unknown paths redirect there too. Cloudflare includes 100 domains and
-charges for each one after that; there's no limit per account.
+charges for each one after that.
+
+Each account can have 3 (`DEFAULT_DOMAINS` in `src/shared/domains.ts`), counting
+ones that aren't proved yet, and ask for more in Settings. The account in
+`LIVE_ADMIN_DID` gets a notification, and answers on `/app/live-admin`, which
+also shows how many are in use altogether. Someone's own limit stays until it's
+changed; lowering it leaves the domains they have working, but they can't add
+more. Without that secret there's nobody to ask, so Settings doesn't offer it.
 
 ### Turning it on
 
@@ -1059,8 +1095,9 @@ src/client/        browser app (every page starts in boot.ts)
                    pages.ts and file.ts (opening a file); shareDocument.ts,
                    people.ts, peopleList.ts and refs.ts (sharing one document
                    with people, and your list of them)
-  live/            editing together: open.ts, session.ts (the connection and
-                   who saves), doc.ts (merging changes), presence.ts,
+  live/            editing together: open.ts, own.ts (your own files, on two
+                   devices), session.ts (the connection and who saves),
+                   doc.ts (merging changes), presence.ts,
                    cursors.ts (mouse pointers), follow.ts (viewers), admin.ts
   auth.ts          atproto OAuth in the browser
 src/worker/        Cloudflare Worker (Hono); share.ts writes link previews,

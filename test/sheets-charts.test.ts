@@ -138,7 +138,7 @@ test('cells as they are typed', () => {
 test('drawing: every kind, at any size, says nothing that could be markup', () => {
   const evil = [['', '<img src=x>', 'b"\'&'], ['<script>', '5', '-3'], ['</svg>', '0', '7'], ['c', '', '1e9']];
   for (const kind of CHART_KINDS) for (const [w, h] of [[160, 120], [480, 300], [2000, 1500]]) for (const flags of [{}, { stacked: true, values: true, smooth: true }]) {
-    for (const rows of [evil, QUARTERS, [['', 'v'], ['a', '0']], [['', 'v'], ['a', '-5'], ['b', '-5']], [['1', '2']]]) {
+    for (const rows of [evil, QUARTERS, [['', 'v'], ['a', '0']], [['', 'v'], ['a', '-5'], ['b', '-5']], [['', 'v'], ['a', '1234567890123456'], ['b', '1234567890123457']], [['', 'v'], ['a', '1e308'], ['b', '-1e308'], ['c', '5']], [['1', '2']]]) {
       const svg = drawChart(read(rows, { kind, title: '<b>&"', ...flags }), w, h, LOOK);
       assert.ok(!/NaN|Infinity|undefined/.test(svg), `${kind} ${w} ${JSON.stringify(rows)}: ${/.{40}(NaN|Infinity|undefined).{20}/.exec(svg)?.[0]}`);
       assert.ok(!/<(?!\/?(path|rect|circle|text)\b)/.test(svg), kind);

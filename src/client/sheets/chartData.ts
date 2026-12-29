@@ -50,7 +50,7 @@ export function chartData(workbook: Workbook, engine: Engine, chart: Chart): Cha
   const catAt = (item: number) => place(byRow ? rect.r1 : rect.c1, item);
   const nameAt = (line: number) => place(line, byRow ? rect.c1 : rect.r1);
   const value = ({ row, col }: At) => engine.value(tab, row, col);
-  const number = (at: At) => { const v = value(at); return typeof v === 'number' && Number.isFinite(v) ? v : undefined; };
+  const number = (at: At) => { const v = value(at); return typeof v === 'number' && Math.abs(v) < 1e100 ? v : undefined; };
   const text = ({ row, col }: At) => displayOf(engine.result(tab, row, col), cells[addr(row, col)]?.s).text;
 
   const lines: number[] = [];

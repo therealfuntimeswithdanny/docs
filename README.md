@@ -822,7 +822,12 @@ asks for redirects to be errors when it reads a space.
    npx wrangler secret put TURNSTILE_SECRET_KEY
    ```
 
-5. `/api/anonymous-form` should now say `"available":true`. Turn off **Require
+5. In the dashboard, add a rate limiting rule for paths that start with
+   `/api/anonymous-form/`, such as 300 requests a minute from one IP address.
+   The limits above are for sending. Opening a form isn't limited by the app,
+   and each one asks the account's host for access, which could use up what
+   that host allows the account.
+6. `/api/anonymous-form` should now say `"available":true`. Turn off **Require
    sign in** on a form, and answer it in a private window. If the form asks you
    to sign in, `npx wrangler tail` says why.
 

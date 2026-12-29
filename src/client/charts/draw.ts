@@ -38,7 +38,9 @@ const ROUND = 4;
 // Round numbers for an axis that covers these values. It starts at zero, unless
 // they're all so far from it that they'd take up less than this part of it.
 export function ticksFor(low: number, high: number, count = 5, part = 0): number[] {
-  const far = low !== high && (low > 0 ? (high - low) / high : high < 0 ? (high - low) / -low : 1) < part;
+  const spread = low > 0 ? (high - low) / high : high < 0 ? (high - low) / -low : 1;
+  // Closer together than that, they'd all be written the same.
+  const far = spread < part && spread > 1e-9;
   const [from, to] = far ? [low, high] : [Math.min(0, low), Math.max(0, high)];
   if (from === to) return [0, 1];
   const rough = (to - from) / count;

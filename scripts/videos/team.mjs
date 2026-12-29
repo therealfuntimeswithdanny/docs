@@ -420,5 +420,5 @@ export async function live(scheme) {
     const end = maya.clock;
     await Promise.all(all.map((take) => take.page.close()));
     return { takes: [all], words: until(end), length: end, still: poster, least: 30, most: 47, folder };
-  }, ['socialEmbeds']).catch(async (error) => { await rm(folder, { recursive: true, force: true }); throw error; });
+  }, []).catch(async (error) => { await rm(folder, { recursive: true, force: true }); throw error; });
 }

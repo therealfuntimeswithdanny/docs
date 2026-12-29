@@ -1,7 +1,9 @@
+import { draftEscapeHtml as esc } from '../html.ts';
+import { hydrateIcons, iconHtml } from '../icons/kit.ts';
 import { Engine } from '../sheets/engine.ts';
 import { displayOf } from '../sheets/format.ts';
 import { styleCss } from '../sheets/grid.ts';
-import { addr, colName, colWidth, mergeRects, rowLayout, styleIn, type Workbook } from '../sheets/model.ts';
+import { addr, cellIcon, colName, colWidth, mergeRects, rowLayout, styleIn, type Workbook } from '../sheets/model.ts';
 import { mountReadOnlyWorkbook, showSelection } from '../sheets/viewer.ts';
 import { ensureFonts } from '../sheets/webFonts.ts';
 import { SHEET_STARTERS } from './sheetStarters.ts';
@@ -55,7 +57,8 @@ export const sheetView: TemplateView = {
         }
         const style = styleIn(tab, tab.cells[addr(row, col)]?.s);
         const { text, align } = displayOf(engine.result(0, row, col), style);
-        td.textContent = text;
+        const icon = cellIcon(style);
+        td.innerHTML = `${icon ? iconHtml(icon) : ''}${esc(text)}`;
         td.style.cssText = styleCss(style, align, layout.height(row));
         tr.append(td);
       }
@@ -63,6 +66,7 @@ export const sheetView: TemplateView = {
     }
     table.append(group, tbody);
     thumb.append(table);
+    void hydrateIcons(thumb);
     return thumb;
   },
 

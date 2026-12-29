@@ -4,6 +4,7 @@ import { APP_NAME } from '../config.ts';
 import { buildMenubar, isMac, keyLabel, showContextMenu, templateMenus, withoutMenuItem, type Menu, type MenuHandlers } from '../editor/chrome.ts';
 import { createShare } from '../editor/share.ts';
 import { loadProfile } from '../auth.ts';
+import { openIconPicker } from '../icons/picker.ts';
 import { hiddenActions, groupChrome, type GroupFile, type Hold } from '../groups/chrome.ts';
 import { fileRef, movedTo } from '../groups/refs.ts';
 import { FORM_WARNING, maySharePeople, shareDocument } from '../groups/shareDocument.ts';
@@ -39,7 +40,7 @@ import { FUNCTION_HELP } from './help.ts';
 import type { LiveSheet, SheetShape } from './live.ts';
 import { sheetMarkup } from './markup.ts';
 import {
-  addr, chartRect, cleanChart, clearHiddenCells, cleanFontSize, colName, DEFAULT_FONT, DEFAULT_FONT_SIZE, cleanLocks, emptyTab, heightForSize, isLocked, lockRects, locksWithout, MAX_CHARTS, MAX_COLS, MAX_FONT_SIZE, MAX_ROWS, MIN_FONT_SIZE, newChartId, nextTabName, parseAddr, rectAddr, rectsOverlap, styleIn, usedExtent, withoutLocks, workbookFrom,
+  addr, cellIcon, chartRect, cleanChart, clearHiddenCells, cleanFontSize, colName, DEFAULT_FONT, DEFAULT_FONT_SIZE, cleanLocks, emptyTab, heightForSize, isLocked, lockRects, locksWithout, MAX_CHARTS, MAX_COLS, MAX_FONT_SIZE, MAX_ROWS, MIN_FONT_SIZE, newChartId, nextTabName, parseAddr, rectAddr, rectsOverlap, styleIn, usedExtent, withoutIcon, withoutLocks, workbookFrom,
   type CellStyle, type Chart, type NumberFormat, type Workbook,
 } from './model.ts';
 import {
@@ -148,6 +149,7 @@ const MENUS: Menu[] = [
     { id: 'colRight', label: 'Column right' },
     'separator',
     { id: 'insertChart', label: 'Chart', icon: 'fa-solid fa-chart-column' },
+    { id: 'icon', label: 'Icon…', icon: 'fa-brands fa-font-awesome' },
     { id: 'addTab', label: 'Sheet', icon: 'fa-solid fa-plus' },
     'separator',
     { id: 'insertSum', label: 'SUM', icon: 'fa-solid fa-square-root-variable' },
@@ -1074,6 +1076,16 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     applyStyle((s) => ({ ...s, [key]: on }));
   };
   const setFormat = (fmt: NumberFormat) => applyStyle((s) => ({ ...s, fmt: fmt === 'auto' ? undefined : fmt, dp: undefined }));
+  // Goes in every cell selected, before what's written there.
+  const pickIcon = () => {
+    const now = cellIcon(styleAt(grid.active));
+    openIconPicker({
+      at: () => (grid.container.querySelector('td.is-active') ?? toolbar.querySelector('[data-action="icon"]')!).getBoundingClientRect(),
+      pick: (choice) => applyStyle((s) => ({ ...s, icon: `${choice.style}/${choice.name}` })),
+      back: () => grid.container.focus({ preventScroll: true }),
+      now: now && { color: now.color, setColor: (color) => applyStyle((s) => ({ ...s, iconColor: s.icon && color ? color : undefined })), remove: () => applyStyle(withoutIcon) },
+    });
+  };
   const shiftDecimals = (delta: number) => {
     const p = grid.active;
     const result = engine.result(active, p.row, p.col);
@@ -2196,7 +2208,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'clear': change(() => {
         for (const key of Object.keys(tab().cells)) {
           const p = parseAddr(key)!;
-          if (p.row >= r.r1 && p.row <= r.r2 && p.col >= r.c1 && p.col <= r.c2) setCell(tab(), p.row, p.col, { v: '', s: tab().cells[key].s });
+          if (p.row >= r.r1 && p.row <= r.r2 && p.col >= r.c1 && p.col <= r.c2) setCell(tab(), p.row, p.col, { v: '', s: withoutIcon(tab().cells[key].s ?? {}) });
         }
       }); break;
       case 'selectAll': grid.select({ row: 0, col: 0 }, { row: Math.max(grid.rowCount - 1, usedExtent(tab()).rows), col: grid.colCount - 1 }, false); break;
@@ -2224,7 +2236,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'textColor': pickColor(colorInput); break;
       case 'fillColor': pickColor(fillInput); break;
       case 'resetColors': applyStyle((s) => ({ ...s, color: undefined, fill: undefined })); break;
-      case 'clearFormat': applyStyle(() => ({})); break;
+      // An icon is part of what's in the cell, so Delete takes it away.
+      case 'clearFormat': applyStyle(({ icon, iconColor }) => ({ icon, iconColor })); break;
       case 'colWidth': {
         const current = tab().cols?.[colName(r.c1)] ?? 100;
         void (async () => {
@@ -2263,6 +2276,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         break;
       }
       case 'insertChart': insertChart(); break;
+      case 'icon': pickIcon(); break;
       case 'insertSum': insertFunction('SUM'); break;
       case 'insertAverage': insertFunction('AVERAGE'); break;
       case 'insertCount': insertFunction('COUNT'); break;
@@ -2322,18 +2336,20 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'shortcuts': $<HTMLDialogElement>('[data-shortcuts-dialog]').showModal(); break;
       default: break;
     }
-    if (!editing && !['find', 'functions', 'rename', 'shortcuts', 'share', 'moveToFolder', 'tags', 'textColor', 'fillColor', 'googleFonts', 'saveAsTemplate', 'templateDone', 'insertChart'].includes(id)) {
+    if (!editing && !['find', 'functions', 'rename', 'shortcuts', 'share', 'moveToFolder', 'tags', 'textColor', 'fillColor', 'googleFonts', 'saveAsTemplate', 'templateDone', 'insertChart', 'icon'].includes(id)) {
       grid.container.focus({ preventScroll: true });
     }
   }
 
-  // Merging cells is a beta feature: switched off, its menu items are gone.
+  // With merging off (app.config.json), its menu items are gone.
   // Merges a sheet already has still show, and can still be unmerged from the
   // toolbar and the right-click menu.
   const menus = mergingOn ? MENUS : MENUS.map((menu) => ({ ...menu, items: menu.items.filter((item) => item === 'separator' || (item.id !== 'mergeCells' && item.id !== 'unmergeCells')) }))
     .map((menu) => ({ ...menu, items: menu.items.filter((item, i, all) => !(item === 'separator' && all[i - 1] === 'separator')) }));
   const ownMenus = templatesOn ? menus : withoutMenuItem(menus, 'saveAsTemplate');
-  const left = [...(group ? hiddenActions(group) : []), ...(mayProtect ? [] : ['protectCells', 'protectTab'])].reduce((kept, id) => withoutMenuItem(kept, id), ownMenus);
+  const iconsOn = featureOn('icons');
+  toolbar.querySelector<HTMLElement>('[data-action="icon"]')!.hidden = !iconsOn;
+  const left = [...(iconsOn ? [] : ['icon']), ...(group ? hiddenActions(group) : []), ...(mayProtect ? [] : ['protectCells', 'protectTab'])].reduce((kept, id) => withoutMenuItem(kept, id), ownMenus);
   buildMenubar($('[data-doc-menubar]'), handlers, isTemplate ? templateMenus(left) : left);
   toolbar.addEventListener('mousedown', (event) => { if ((event.target as HTMLElement).closest('button')) event.preventDefault(); });
   toolbar.addEventListener('click', (event) => {

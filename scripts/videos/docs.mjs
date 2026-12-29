@@ -475,7 +475,7 @@ export const STORIES = {
 
   async folders(scheme) {
     await begin(browser, scheme);
-    db.space.get(key(ALICE, 'cc.coffeencode.docs.settings', 'self')).features = ['docSharing', 'icons', 'socialEmbeds'];
+    db.space.get(key(ALICE, 'cc.coffeencode.docs.settings', 'self')).features = ['docSharing'];
     put('folder', 'travel', { name: 'Travel' });
     put('folder', 'recipes', { name: 'Recipes' });
     put('tag', 't-ideas', { name: 'Ideas', color: 'blue' });

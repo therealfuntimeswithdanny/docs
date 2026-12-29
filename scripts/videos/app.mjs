@@ -65,7 +65,7 @@ export async function upload(browser, drawing, scale = 1.25) {
   return (await sent.json()).blob;
 }
 // Empties the pretend PDS and puts back what every video starts from.
-export async function begin(browser, scheme, features = ['docSharing', 'icons', 'socialEmbeds', 'templates']) {
+export async function begin(browser, scheme, features = ['docSharing', 'templates']) {
   db.blobs = new Map();
   for (const records of [db.space, db.repo, db.questions, db.group, db.members, db.uploadedBy]) records.clear();
   for (const did of [ALICE, BOB, CAROL]) db.space.set(key(did, COLLECTIONS.settings, 'self'), { $type: COLLECTIONS.settings, theme: scheme, features, updatedAt: minutesAgo(0) });

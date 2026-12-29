@@ -92,7 +92,7 @@ export const xlsxFile = (tabs, title) => Buffer.from(workbookToXlsx(workbookFrom
 // --- On the pretend PDS ---
 export const put = (kind, rkey, record, did = ALICE) => db.space.set(key(did, KINDS[kind], rkey), { $type: KINDS[kind], createdAt: minutesAgo(3000), updatedAt: minutesAgo(5), ...record });
 export const putSheet = (rkey, title, tabs, more = {}) => put('sheet', rkey, { title, workbook: { tabs: structuredClone(tabs) }, ...more });
-export const begin = (scheme, features = ['sheets', 'cellMerging', 'templates', 'forms', 'docSharing']) => start(browser, scheme, features);
+export const begin = (scheme, features = ['sheets', 'templates', 'forms', 'docSharing']) => start(browser, scheme, features);
 
 // --- Opening it ---
 export const visit = (did, path, scheme, options = {}) => open(did, path, scheme, { people: EVERYONE, caret: CARET, ...options });

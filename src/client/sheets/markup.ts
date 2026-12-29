@@ -76,6 +76,7 @@ export const sheetMarkup = `
       ${button('freezeRow', 'fa-solid fa-snowflake', 'Freeze rows up to the selected row (again to unfreeze)', ' aria-pressed="false"')}
       ${button('sortAsc', 'fa-solid fa-arrow-down-a-z', 'Sort by this column, A to Z')}
       ${button('sortDesc', 'fa-solid fa-arrow-down-z-a', 'Sort by this column, Z to A')}
+      ${button('icon', 'fa-brands fa-font-awesome', 'Put an icon in the cell')}
       ${button('insertChart', 'fa-solid fa-chart-column', 'Insert a chart')}
       ${button('functions', 'fa-solid fa-square-root-variable', 'Insert a function')}
       ${button('clearFormat', 'fa-solid fa-text-slash', 'Clear formatting', ' data-shortcut="Mod+\\\\"')}

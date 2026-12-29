@@ -7,7 +7,7 @@ import { card, copies, FORM, line, options, pointer, pointing, pointsAt, ready, 
 
 const old = '2026-12-20T10:00:00.000Z', F = '3lcleanupsign';
 // Bob has nothing turned on, like most people who are sent one.
-for (const [did, features] of [[ALICE, ['liveEditing', 'forms']], [BOB, []], [CAROL, []]]) db.space.set(key(did, SETTINGS, 'self'), { features, updatedAt: old });
+for (const [did, features] of [[ALICE, ['forms']], [BOB, []], [CAROL, []]]) db.space.set(key(did, SETTINGS, 'self'), { features, updatedAt: old });
 db.space.set(key(ALICE, FORM, F), {
   createdAt: old, updatedAt: old, title: 'Cleanup sign-up', description: 'Saturday at ten.', folder: '3lfolderfolde',
   items: [

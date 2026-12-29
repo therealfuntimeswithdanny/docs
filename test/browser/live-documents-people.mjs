@@ -2,11 +2,9 @@
 // having nobody left, and deleting it.
 import { alice, bob, carol, dialog, DOCS, has, limit, typeAtEnd, until, used } from './live-setup.mjs';
 import { ALICE, db, finish, key, live, ok, origin, priv, pub, shot, step } from './harness.mjs';
-import { add, all, at, DOC, editorOn, line, newest, old, pasteImage, REF, SETTINGS, slowUploads, setRole, share, SHARE, shareWithBob, spaces, reset, status, VERSION } from './live-documents-setup.mjs';
+import { add, all, at, DOC, editorOn, line, newest, old, pasteImage, REF, slowUploads, setRole, share, SHARE, shareWithBob, spaces, reset, status, VERSION } from './live-documents-setup.mjs';
 
 await step('an image still on its way up when it is shared', async () => {
-  const settings = db.space.get(key(ALICE, SETTINGS, 'self'));
-  db.space.set(key(ALICE, SETTINGS, 'self'), { ...settings, features: ['liveEditing'] });
   db.blobs = new Map();
   await alice.goto(at.own);
   await editorOn(alice);
@@ -27,7 +25,6 @@ await step('an image still on its way up when it is shared', async () => {
   await alice.locator('.doc-list__item [data-delete]').click();
   await dialog(alice).getByRole('button', { name: 'Delete' }).click();
   await until(() => !spaces(), 'deleted from the list');
-  db.space.set(key(ALICE, SETTINGS, 'self'), settings);
   reset();
 });
 
@@ -148,12 +145,10 @@ await step('reading it while someone edits it alone', async () => {
   await bob.getByText('Only editors can change it').waitFor();
 });
 
-await step('turned off in Settings, and for her account', async () => {
+await step('turned off for her account', async () => {
   // With nobody connected there's nothing to wind down first.
   await bob.goto(`${origin}/app`);
   await until(() => live.sockets.size === 0, 'nobody is connected');
-  const settings = db.space.get(key(ALICE, SETTINGS, 'self'));
-  db.space.set(key(ALICE, SETTINGS, 'self'), { ...settings, features: [] });
   await limit(ALICE, 0);
   await alice.goto(at.shared);
   await editorOn(alice);
@@ -161,11 +156,10 @@ await step('turned off in Settings, and for her account', async () => {
   await until(() => newest().includes('On her own.'), 'she can still edit it');
   await share(alice);
   await until(async () => await alice.locator('.share-people .share-person').count() === 1, 'and sees who it is shared with');
-  ok(!await alice.locator('[data-share-add]').isVisible(), 'but can\'t add anyone');
+  ok(await alice.locator('[data-share-add]').isVisible(), 'and can still add people, to edit one at a time');
   await setRole(alice, 'bob.test', 'editor');
-  await until(async () => /can edit it now/.test(await status(alice)), 'or can change what they do');
+  await until(async () => /can edit it now/.test(await status(alice)), 'and can change what they do');
   await alice.goto(`${origin}/app`);
-  db.space.set(key(ALICE, SETTINGS, 'self'), settings);
   await limit(ALICE, null);
 });
 

@@ -128,6 +128,7 @@ export async function mountSharedSheet({ root, did, rkey, session, og = false }:
 
   const copyButton = root.querySelector<HTMLButtonElement>('[data-shared-copy]');
   if (copyButton && session) {
+    copyButton.disabled = false;
     copyButton.addEventListener('click', () => {
       copyButton.disabled = true;
       setStatus(pageText('copying'));

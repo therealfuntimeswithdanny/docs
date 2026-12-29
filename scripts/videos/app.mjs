@@ -74,15 +74,14 @@ export async function begin(browser, scheme, features = ['docSharing', 'icons', 
   return blobs;
 }
 export const put = (kind, rkey, record, did = ALICE) => db.space.set(key(did, COLLECTIONS[kind], rkey), { $type: COLLECTIONS[kind], createdAt: minutesAgo(3000), updatedAt: minutesAgo(5), ...record });
-// Runs `work` with live editing on: the real server, Maya's account approved for
-// it (if that's still needed), and its switch on in her Settings. The people she
-// adds don't need it on. `more` is what everyone has besides.
+// Runs `work` with live editing on: the real server, and Maya's account approved
+// for it (if that's still needed). `more` is the features everyone has turned on.
 export async function withLive(work, more = []) {
   await startLive(ALICE);
   try {
     const { ok, status } = await live.worker.call(ALICE, 'PUT', `/api/live-admin/creators/${ALICE}`);
     if (!ok && status !== 404) throw new Error(`Live editing wasn't approved: ${status}`);
-    db.space.get(key(ALICE, COLLECTIONS.settings, 'self')).features = ['liveEditing', ...more];
+    db.space.get(key(ALICE, COLLECTIONS.settings, 'self')).features = more;
     for (const did of [BOB, CAROL]) db.space.get(key(did, COLLECTIONS.settings, 'self')).features = more;
     return await work();
   } finally {

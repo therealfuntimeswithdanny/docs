@@ -123,21 +123,24 @@ export async function mountSharedDeck({ root, did, rkey, session, og = false }: 
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMenu(); });
 
   const copyButton = root.querySelector<HTMLButtonElement>('[data-shared-copy]');
-  if (copyButton && session) copyButton.addEventListener('click', async () => {
-    copyButton.disabled = true;
-    try {
-      setStatus(pageText('copying-files'));
-      const store = new DocsStore(session);
-      const mine = deckFrom(JSON.parse(JSON.stringify(await copyBlobsFrom(deck as unknown as Record<string, unknown>, shared, store))));
-      setStatus(pageText('copying'));
-      // Whoever hasn't turned AT Deck on couldn't open their copy.
-      await loadSettings(store);
-      if (!featureOn('decks')) await turnOn(store, 'decks');
-      const key = createTid();
-      const now = new Date().toISOString();
-      await store.putDeck(key, { createdAt: now, updatedAt: now, title: pageText('copy-title', { title: shared.title }), deck: storedDeck(mine) });
-      window.location.assign(deckPath(key));
-    } catch (error) { copyButton.disabled = false; setStatus(pageText('copy-failed', { error: errorMessage(error) })); }
-  });
+  if (copyButton && session) {
+    copyButton.disabled = false;
+    copyButton.addEventListener('click', async () => {
+      copyButton.disabled = true;
+      try {
+        setStatus(pageText('copying-files'));
+        const store = new DocsStore(session);
+        const mine = deckFrom(JSON.parse(JSON.stringify(await copyBlobsFrom(deck as unknown as Record<string, unknown>, shared, store))));
+        setStatus(pageText('copying'));
+        // Whoever hasn't turned AT Deck on couldn't open their copy.
+        await loadSettings(store);
+        if (!featureOn('decks')) await turnOn(store, 'decks');
+        const key = createTid();
+        const now = new Date().toISOString();
+        await store.putDeck(key, { createdAt: now, updatedAt: now, title: pageText('copy-title', { title: shared.title }), deck: storedDeck(mine) });
+        window.location.assign(deckPath(key));
+      } catch (error) { copyButton.disabled = false; setStatus(pageText('copy-failed', { error: errorMessage(error) })); }
+    });
+  }
   root.setAttribute('data-shared-ready', '');
 }

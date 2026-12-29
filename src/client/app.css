@@ -1948,10 +1948,10 @@ button.live-face:hover { filter: brightness(1.08); }
 .live-admin__row input { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); flex: 1 1 160px; font: 15px var(--ui-font); max-width: 300px; min-width: 0; padding: 8px 10px; }
 .live-admin__row .live-admin__hours { flex: 0 1 100px; }
 .live-usage { border-top: 1px solid var(--line); display: grid; gap: 6px; justify-items: start; margin-top: 12px; padding-top: 12px; }
-.settings-feature .live-usage p { margin: 0; }
-.settings-feature .live-usage__count { color: var(--ink); }
+.live-usage p { margin: 0; }
+.live-usage .live-usage__count { color: var(--ink); }
 .live-usage__count strong { font-size: 20px; }
-.settings-feature .live-usage__said { color: var(--ink); font-weight: 600; }
+.live-usage .live-usage__said { color: var(--ink); font-weight: 600; }
 .live-usage p:empty { display: none; }
 .live-usage form { display: grid; gap: 10px; width: 100%; }
 .live-usage form[hidden] { display: none; }

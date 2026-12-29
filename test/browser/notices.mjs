@@ -4,7 +4,7 @@ import { alice, at as inGroup, bob, carol, dialog, limit, makeGroup, until } fro
 import { ALICE, BOB, CAROL, db, finish, key, live, ok, origin, priv, shot, step } from './harness.mjs';
 import { add, at, editorOn, REF, SETTINGS, setRole, share, shareWithBob, status } from './live-documents-setup.mjs';
 
-db.space.set(key(ALICE, SETTINGS, 'self'), { features: ['groups', 'liveEditing'], updatedAt: '2026-12-20T10:00:00.000Z' });
+db.space.set(key(ALICE, SETTINGS, 'self'), { features: ['groups'], updatedAt: '2026-12-20T10:00:00.000Z' });
 const count = (page) => page.locator('.bell__count').textContent();
 const home = async (page) => { await page.goto(`${origin}/app`); await page.locator('[data-bell]').waitFor(); };
 const openBell = async (page) => { await page.click('[data-bell]'); await page.locator('.bell__panel').waitFor(); };

@@ -17,8 +17,8 @@ import { GroupStore } from './store.ts';
 // space of its own. After that it's a group with one file. A form's link and
 // answers stay where they are (forms/shared.ts).
 
-// Whether you can add people to a file: it's turned on in Settings. Those you
-// add don't need that. Out of hours, one person edits it at a time.
+// Whether you can add people to a file. Out of hours, one person edits it at a
+// time.
 export const maySharePeople = () => featureOn('liveEditing');
 
 // Said before adding someone to a spreadsheet a form fills in.

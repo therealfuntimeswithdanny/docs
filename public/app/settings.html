@@ -67,6 +67,34 @@
           <p class="settings__hint">System follows your device's light or dark setting.</p>
         </section>
 
+        <section class="settings__section" id="live-hours" aria-labelledby="settings-live" data-settings-live hidden>
+          <h2 id="settings-live">Live editing hours</h2>
+          <p class="settings__hint">Time you and others spend editing your files together. You don't need any to edit files other people share with you.</p>
+          <div class="live-usage" data-live-usage
+            data-text-reset="Starts again on {reset}. Time counts while anyone is writing, moving their mouse over it or presenting, in a group you made or a file you shared. It doesn't count while a file is only open."
+            data-text-off="Live editing is turned off for your account."
+            data-text-used="You've used all your hours, so one person edits at a time until {reset}."
+            data-text-everyone="Everyone's hours together are used up for this month, so one person edits at a time until {reset}."
+            data-text-asked="You asked for {hours} hours a month on {day}. The answer will show here."
+            data-text-declined="You asked for {hours} hours a month. That wasn't approved this time."
+            data-text-ask="Ask for more hours" data-text-change="Change your request" data-text-again="Ask again"
+            data-text-permission="Sign out, then sign in again, to see your hours and edit with others."
+            data-text-failed="Your hours couldn't be loaded. Reload to try again.">
+            <p class="live-usage__count" data-live-count hidden><strong data-live-used></strong> of <span data-live-hours></span> hours used this month</p>
+            <progress data-live-bar max="1" value="0" aria-label="Hours used this month" hidden></progress>
+            <p data-live-reset></p>
+            <p class="live-usage__said" role="status" data-live-said></p>
+            <button type="button" class="button" data-live-ask aria-expanded="false" hidden></button>
+            <form data-live-form hidden>
+              <label>Hours a month <input type="number" step="1" inputmode="numeric" required></label>
+              <label>What for? (optional) <textarea rows="2" maxlength="300"></textarea></label>
+              <p>Whoever runs AT Drive sees your handle, your hours and what you write here.</p>
+              <span><button type="submit" class="button button--primary">Send request</button> <button type="button" class="button" data-live-cancel>Cancel</button></span>
+            </form>
+          </div>
+          <p class="settings__hint" data-live-manage hidden>You run live editing for everyone: <a href="/app/live-admin">see usage, requests and limits</a><span data-live-waiting></span>. Only you see this.</p>
+        </section>
+
         <section class="settings__section" aria-labelledby="settings-kits" data-settings-kits hidden>
           <h2 id="settings-kits">Brand kits</h2>
           <p class="settings__hint">Save your name, logo, colors, fonts and footer once, then use them on any form from its Design panel. Kits are private to you.</p>
@@ -114,7 +142,6 @@
           <h2 id="settings-alpha">Alpha (experimental)</h2>
           <p class="settings-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <span>Alpha features are still being built. They may change a lot, break, or lose work, so keep a copy of anything important.</span></p>
           <ul class="settings-features"></ul>
-          <p class="settings__hint" data-live-manage hidden>You run live editing for everyone: <a href="/app/live-admin">see usage, requests and limits</a><span data-live-waiting></span>. Only you see this.</p>
         </section>
       </main>
     </div>
@@ -267,28 +294,6 @@
           <h3 id="feature-liveEditing-name">Live editing <span data-stage="liveEditing"></span></h3>
           <p id="feature-liveEditing-desc">Work on a document, spreadsheet, form or presentation at the same time as other people: share one with a friend by their handle, or use it in groups you make. The people you add don't need to turn anything on. What you already edit together stays that way if you turn this off.</p>
           <a class="settings-feature__feedback" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Send feedback</a>
-          <div class="live-usage" data-live-usage
-            data-text-reset="Starts again on {reset}. Time counts while anyone is writing, moving their mouse over it or presenting, in a group you made or a file you shared. It doesn't count while a file is only open."
-            data-text-off="Live editing is turned off for your account."
-            data-text-used="You've used all your hours, so one person edits at a time until {reset}."
-            data-text-everyone="Everyone's hours together are used up for this month, so one person edits at a time until {reset}."
-            data-text-asked="You asked for {hours} hours a month on {day}. The answer will show here."
-            data-text-declined="You asked for {hours} hours a month. That wasn't approved this time."
-            data-text-ask="Ask for more hours" data-text-change="Change your request" data-text-again="Ask again"
-            data-text-permission="Sign out, then sign in again, to see your hours and edit with others."
-            data-text-failed="Your hours couldn't be loaded. Reload to try again.">
-            <p class="live-usage__count" data-live-count hidden><strong data-live-used></strong> of <span data-live-hours></span> hours used this month</p>
-            <progress data-live-bar max="1" value="0" aria-label="Hours used this month" hidden></progress>
-            <p data-live-reset></p>
-            <p class="live-usage__said" role="status" data-live-said></p>
-            <button type="button" class="button" data-live-ask aria-expanded="false" hidden></button>
-            <form data-live-form hidden>
-              <label>Hours a month <input type="number" step="1" inputmode="numeric" required></label>
-              <label>What for? (optional) <textarea rows="2" maxlength="300"></textarea></label>
-              <p>Whoever runs AT Drive sees your handle, your hours and what you write here.</p>
-              <span><button type="submit" class="button button--primary">Send request</button> <button type="button" class="button" data-live-cancel>Cancel</button></span>
-            </form>
-          </div>
         </div>
         <button type="button" class="switch" role="switch" aria-checked="false" data-feature="liveEditing" aria-labelledby="feature-liveEditing-name" aria-describedby="feature-liveEditing-desc"><span class="switch__thumb"></span></button>
       </li>

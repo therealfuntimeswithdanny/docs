@@ -7,7 +7,7 @@ import { at, beach, copies, DECK, drag, ready, slides, spot, words } from './liv
 
 const VERSION = 'cc.coffeencode.drive.deckVersion';
 const old = '2026-12-20T10:00:00.000Z', FILE = '3lbeachbeach2';
-for (const [did, features] of [[ALICE, ['liveEditing', 'decks']], [BOB, []], [CAROL, ['decks']]]) db.space.set(key(did, SETTINGS, 'self'), { features, updatedAt: old });
+for (const [did, features] of [[ALICE, ['decks']], [BOB, []], [CAROL, ['decks']]]) db.space.set(key(did, SETTINGS, 'self'), { features, updatedAt: old });
 db.space.set(key(ALICE, DECK, FILE), { createdAt: old, updatedAt: old, title: 'Beach cleanup', folder: '3lfolderfolde', deck: beach });
 for (const n of ['a', 'b']) db.space.set(key(ALICE, VERSION, `3lversionver${n}`), { deck: FILE, createdAt: old, kind: 'auto', title: 'Beach cleanup', content: beach });
 const own = `${origin}/app/decks/${FILE}`;

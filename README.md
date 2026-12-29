@@ -436,7 +436,7 @@ creator's `cc.coffeencode.drive.group/self` record holds its name and people.
   and is always dated after the copy it replaces.
 - A file moved into a group can't be moved back out yet.
 - Saving copies any image someone else added into your account first.
-- One person edits a file at a time, unless the group has live editing (below):
+- One person edits a file at a time when live editing (below) can't be used:
   the editor holds a
   `cc.coffeencode.drive.groupLock`, renewed while open, which lapses after 90
   seconds if it isn't let go. Others get a read-only view that refreshes.
@@ -452,8 +452,7 @@ different hosts should check adding, reading, editing and removing a member.
 
 ### One file, shared with people
 
-With live editing (below) turned on in Settings (alpha, `liveEditing`), someone
-can share a single document, spreadsheet, form or presentation from its Share dialog, by
+Anyone can share a single document, spreadsheet, form or presentation from its Share dialog, by
 handle, as editor or viewer, without making a group. The people they add don't need any
 feature turned on, and get that file only. (`src/client/groups/shareDocument.ts`.)
 
@@ -533,8 +532,8 @@ the editors, for everyone. Nothing is sent outside the app.
 ### Live editing
 
 Several people can edit a document, spreadsheet, form or presentation at the same time, in a
-group or in one shared as above, once whoever made it has turned it on (alpha,
-`liveEditing`). Other groups work as above and show nothing about it.
+group or in one shared as above. Everyone has it (`liveEditing` is `on`), within
+the hours below.
 
 It runs on a Durable Object, which costs money, so there are two limits, both in
 hours a UTC month (`src/worker/liveLimits.ts`):

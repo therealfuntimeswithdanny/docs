@@ -6,7 +6,7 @@ import { ALICE, BOB, CAROL, db, finish, key, live, ok, shot, step } from './harn
 import { at, beach, copies, DECK, drag, item, line, menu, pointing, ready, slides, spot, toggleCursors, words } from './live-decks-setup.mjs';
 
 const old = '2026-12-20T10:00:00.000Z', FILE = '3lbeachbeach2';
-for (const did of [ALICE, BOB, CAROL]) db.space.set(key(did, 'cc.coffeencode.docs.settings', 'self'), { features: did === ALICE ? ['groups', 'liveEditing', 'decks'] : ['groups', 'decks'], updatedAt: old });
+for (const did of [ALICE, BOB, CAROL]) db.space.set(key(did, 'cc.coffeencode.docs.settings', 'self'), { features: ['groups', 'decks'], updatedAt: old });
 const all = [alice, bob];
 let file = '';
 

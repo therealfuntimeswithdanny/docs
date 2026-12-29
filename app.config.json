@@ -17,7 +17,7 @@
     "responseCopy": "beta",
     "icons": "beta",
     "groups": "alpha",
-    "liveEditing": "alpha",
+    "liveEditing": "on",
     "customDomains": "alpha"
   },
   "fontAwesome": {

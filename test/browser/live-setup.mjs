@@ -1,4 +1,4 @@
-// What the live editing tests share: a group with Alice, who has it turned on,
+// What the live editing tests share: a group with Alice, who made it,
 // Bob (an editor) and Carol (a viewer), and the real server. Waits are cut short.
 process.env.LIVE_TIMES = JSON.stringify({ CLAIM_MS: 4000, PING_MS: 1000, AUTOSAVE_MS: 2000 });
 const { ALICE, BOB, CAROL, close, db, key, live, ok, open, origin, startLive } = await import('./harness.mjs');
@@ -7,7 +7,7 @@ db.blobs = new Map();
 
 export const at = { group: '', file: '' };
 export const DOCS = 'cc.coffeencode.docs.document';
-for (const did of [ALICE, BOB, CAROL]) db.space.set(key(did, 'cc.coffeencode.docs.settings', 'self'), { features: did === ALICE ? ['groups', 'liveEditing'] : ['groups'], updatedAt: '2026-12-20T10:00:00.000Z' });
+for (const did of [ALICE, BOB, CAROL]) db.space.set(key(did, 'cc.coffeencode.docs.settings', 'self'), { features: ['groups'], updatedAt: '2026-12-20T10:00:00.000Z' });
 export const people = { [ALICE]: await open(ALICE), [BOB]: await open(BOB), [CAROL]: await open(CAROL) };
 export const [alice, bob, carol] = [people[ALICE], people[BOB], people[CAROL]];
 for (const page of [alice, bob, carol]) {

@@ -6,7 +6,7 @@ import { cell, context, copies, menu, ready, shows, type } from './live-sheets-s
 
 for (const did of [ALICE, BOB, CAROL]) {
   const k = key(did, 'cc.coffeencode.docs.settings', 'self');
-  db.space.set(k, { ...db.space.get(k), features: ['groups', 'sheets', ...(did === ALICE ? ['liveEditing'] : [])] });
+  db.space.set(k, { ...db.space.get(k), features: ['groups', 'sheets'] });
 }
 const rkey = () => at.file.split('/').pop();
 const chart = (page) => page.locator('.sheet-chart');

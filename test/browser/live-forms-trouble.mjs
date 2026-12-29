@@ -6,7 +6,7 @@ import { add, SETTINGS } from './live-documents-setup.mjs';
 import { addPicture, card, copies, FORM, line, options, ready, seesPicture, title, titles } from './live-forms-setup.mjs';
 
 const old = '2026-12-20T10:00:00.000Z', F = '3lcleanupsign';
-for (const [did, features] of [[ALICE, ['liveEditing', 'forms']], [BOB, []]]) db.space.set(key(did, SETTINGS, 'self'), { features, updatedAt: old });
+for (const [did, features] of [[ALICE, ['forms']], [BOB, []]]) db.space.set(key(did, SETTINGS, 'self'), { features, updatedAt: old });
 db.space.set(key(ALICE, FORM, F), {
   createdAt: old, updatedAt: old, title: 'Cleanup sign-up', description: '',
   items: [{ id: 'name', type: 'short', title: 'Your name' }, { id: 'beach', type: 'choice', title: 'Which beach?', options: ['North', 'South'] }],

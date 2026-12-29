@@ -145,7 +145,7 @@ test('dates', () => {
   assert.equal(f('=YEAR(A1)&"-"&MONTH(A1)&"-"&DAY(A1)', { A1: '2026-12-18' }), '2026-12-18');
   assert.equal(f('=DAYS("2026-01-10", "2026-01-01")'), 9);
   assert.equal(f('=WEEKDAY(DATE(2026,12,18))'), 6);
-  assert.equal(f('=MONTH(EDATE(DATE(2026,1,31), 1))'), 3);
+  assert.equal(f('=TEXT(EDATE(DATE(2026,1,31), 1), "yyyy-mm-dd")'), '2026-02-28');
 });
 
 test('cross-sheet references and circular references', () => {

@@ -1,6 +1,7 @@
 import {
   addr, colIndex, colName, MAX_COLS, MAX_ROWS, parseAddr, usedExtent, type NumberFormat, type Tab, type Workbook,
 } from './model.ts';
+import { clean, DAY_MS, dateToSerial, EPOCH, formatDatePattern, formatPattern, formatTextPattern, sameNumber, serialToDate, settled } from './textFormat.ts';
 
 // The formula engine: a tokenizer that keeps source positions (so references
 // can be rewritten when rows move or formulas are copied), a precedence
@@ -35,11 +36,7 @@ const ERR = {
 };
 const ERROR_CODES = ['#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#N/A', '#NUM!', '#NULL!', '#CIRC!', '#ERROR!'];
 
-// --- Dates: serial day numbers, day 0 = 1899-12-30, like other spreadsheets ---
-const EPOCH = Date.UTC(1899, 11, 30);
-const DAY_MS = 86_400_000;
-export const dateToSerial = (year: number, month: number, day: number) => (Date.UTC(year, month - 1, day) - EPOCH) / DAY_MS;
-export const serialToDate = (serial: number) => new Date(EPOCH + Math.round(serial * DAY_MS));
+export { dateToSerial, formatDatePattern, serialToDate };
 const nowSerial = () => {
   const now = new Date();
   return (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), now.getMinutes(), now.getSeconds()) - EPOCH) / DAY_MS;
@@ -458,7 +455,7 @@ function compare(a: Scalar, b: Scalar): number {
   const rb = typeRank(b);
   if (ra !== rb) return ra - rb;
   if (typeof a === 'string') return a.toLowerCase().localeCompare((b as string).toLowerCase());
-  return Number(a) - Number(b);
+  return sameNumber(Number(a), Number(b)) ? 0 : Number(a) - Number(b);
 }
 
 // --- Criteria, for SUMIF and friends ---
@@ -480,7 +477,7 @@ function criterion(spec: Scalar): (v: Scalar) => boolean {
       let equal: boolean;
       if (target === '') equal = isBlank(v);
       else if (wildcard) equal = typeof v === 'string' && wildcard.test(v);
-      else if (typeof target === 'number') equal = typeof v === 'number' ? v === target : typeof v === 'string' && (parseNumberText(v)?.value === target);
+      else if (typeof target === 'number') equal = typeof v === 'number' ? sameNumber(v, target) : typeof v === 'string' && (parseNumberText(v)?.value === target);
       else equal = !isBlank(v) && typeRank(v) === typeRank(target) && compare(v, target) === 0;
       return op === '=' ? equal : !equal;
     }
@@ -490,50 +487,17 @@ function criterion(spec: Scalar): (v: Scalar) => boolean {
   };
 }
 
-// --- TEXT() and display formats ---
-const pad = (n: number, width = 2) => String(n).padStart(width, '0');
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-export function formatDatePattern(serial: number, pattern: string): string {
-  const d = serialToDate(serial);
-  const parts: Record<string, string> = {
-    yyyy: String(d.getUTCFullYear()), yy: pad(d.getUTCFullYear() % 100),
-    mmmm: MONTHS[d.getUTCMonth()], mmm: MONTHS[d.getUTCMonth()].slice(0, 3), mm: pad(d.getUTCMonth() + 1), m: String(d.getUTCMonth() + 1),
-    dddd: DAYS[d.getUTCDay()], ddd: DAYS[d.getUTCDay()].slice(0, 3), dd: pad(d.getUTCDate()), d: String(d.getUTCDate()),
-    hh: pad(d.getUTCHours()), h: String(d.getUTCHours()), ss: pad(d.getUTCSeconds()),
-  };
-  // "mm" after an hour means minutes.
-  return pattern.replace(/yyyy|yy|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|:mm/gi, (token, offset: number, whole: string) => {
-    const lower = token.toLowerCase();
-    if (lower === ':mm') return `:${pad(d.getUTCMinutes())}`;
-    if ((lower === 'mm' || lower === 'm') && /h/i.test(whole.slice(0, offset))) return lower === 'mm' ? pad(d.getUTCMinutes()) : String(d.getUTCMinutes());
-    return parts[lower] ?? token;
-  });
-}
-
-export function formatNumberPattern(n: number, pattern: string): string {
-  const percent = pattern.includes('%');
-  let value = percent ? n * 100 : n;
-  const prefix = /^[^#0.,]*/.exec(pattern)![0].replace(/%/g, '');
-  const body = /[#0.,]+/.exec(pattern)?.[0] || '0';
-  const dot = body.indexOf('.');
-  const dp = dot >= 0 ? body.length - dot - 1 : 0;
-  const grouping = body.includes(',');
-  const negative = value < 0;
-  value = Math.abs(value);
-  let text = value.toFixed(dp);
-  if (grouping) {
-    const [whole, frac] = text.split('.');
-    text = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (frac ? `.${frac}` : '');
-  }
-  return `${negative ? '-' : ''}${prefix.replace(/^-/, '')}${text}${percent ? '%' : ''}`;
-}
-
+// --- TEXT() ---
 function textFunction(value: Scalar, pattern: string): string {
-  if (/[ymdhs]/i.test(pattern.replace(/"[^"]*"/g, '')) && !/[#0]/.test(pattern)) return formatDatePattern(toNumber(value), pattern);
-  if (/[#0]/.test(pattern)) return formatNumberPattern(toNumber(value), pattern);
-  return toText(value);
+  if (value instanceof CellError) throw value;
+  if (typeof value === 'boolean') return toText(value);
+  // Text that's a number or a date is formatted as one. Any other stays as it is.
+  if (typeof value === 'string') {
+    const read = parseNumberText(value) ?? parseDateText(value);
+    if (typeof read?.value !== 'number') return formatTextPattern(value, pattern);
+    value = read.value;
+  }
+  return pattern ? formatPattern(value ?? 0, pattern, numberText) : '';
 }
 
 // --- Functions ---
@@ -576,6 +540,14 @@ const num = (node: Node | undefined, ev: (node: Node) => Value, fallback?: numbe
 };
 const str = (node: Node | undefined, ev: (node: Node) => Value, fallback = '') => (node ? toText(scalarOf(ev(node))) : fallback);
 const bool = (node: Node, ev: (node: Node) => Value) => toBool(scalarOf(ev(node)));
+// Adding up what should cancel out leaves nothing, not 5.55e-17.
+const total = (xs: number[]) => {
+  let sum = 0, largest = 0;
+  for (const x of xs) { sum += x; largest = Math.max(largest, Math.abs(x)); }
+  return settled(sum, largest);
+};
+// How often `s` goes into `n`: 0.7 / 0.1 is 7, though it works out a little less.
+const multiple = (n: number, s: number, round: (x: number) => number) => clean(round(clean(n / s)) * s);
 const roundTo = (n: number, digits: number, mode: 'round' | 'up' | 'down') => {
   const factor = 10 ** digits;
   const x = Number((Math.abs(n) * factor).toPrecision(15));
@@ -625,9 +597,14 @@ function lookupIndex(needle: Scalar, list: Scalar[], mode: number): number {
   return found;
 }
 
+// An error isn't any of these. Anything else thrown isn't about the value.
+const isA = (node: Node, ev: (node: Node) => Value, type: 'number' | 'string' | 'boolean') => {
+  try { return typeof scalarOf(ev(node)) === type; } catch (error) { if (error instanceof CellError) return false; throw error; }
+};
+
 const FUNCTIONS: Record<string, Fn> = {
   // Math
-  SUM: (a, ev) => numbers(a, ev).reduce((x, y) => x + y, 0),
+  SUM: (a, ev) => total(numbers(a, ev)),
   PRODUCT: (a, ev) => numbers(a, ev).reduce((x, y) => x * y, 1),
   AVERAGE: (a, ev) => mean(numbers(a, ev)),
   MIN: (a, ev) => { const xs = numbers(a, ev); return xs.length ? xs.reduce((a, b) => Math.min(a, b)) : 0; },
@@ -646,26 +623,26 @@ const FUNCTIONS: Record<string, Fn> = {
   ROUND: (a, ev) => { arity(a, 1, 2); return roundTo(num(a[0], ev), num(a[1], ev, 0), 'round'); },
   ROUNDUP: (a, ev) => { arity(a, 1, 2); return roundTo(num(a[0], ev), num(a[1], ev, 0), 'up'); },
   ROUNDDOWN: (a, ev) => { arity(a, 1, 2); return roundTo(num(a[0], ev), num(a[1], ev, 0), 'down'); },
-  INT: (a, ev) => { arity(a, 1); return Math.floor(num(a[0], ev)); },
+  INT: (a, ev) => { arity(a, 1); return Math.floor(clean(num(a[0], ev))); },
   TRUNC: (a, ev) => { arity(a, 1, 2); return roundTo(num(a[0], ev), num(a[1], ev, 0), 'down'); },
   ABS: (a, ev) => { arity(a, 1); return Math.abs(num(a[0], ev)); },
   SIGN: (a, ev) => { arity(a, 1); return Math.sign(num(a[0], ev)); },
   SQRT: (a, ev) => { arity(a, 1); const n = num(a[0], ev); if (n < 0) throw ERR.num(); return Math.sqrt(n); },
-  POWER: (a, ev) => { arity(a, 2); return num(a[0], ev) ** num(a[1], ev); },
+  POWER: (a, ev) => { arity(a, 2); const x = num(a[0], ev), y = num(a[1], ev); if (x === 0 && y < 0) throw ERR.div0(); return x ** y; },
   EXP: (a, ev) => { arity(a, 1); return Math.exp(num(a[0], ev)); },
   LN: (a, ev) => { arity(a, 1); const n = num(a[0], ev); if (n <= 0) throw ERR.num(); return Math.log(n); },
   LOG10: (a, ev) => { arity(a, 1); const n = num(a[0], ev); if (n <= 0) throw ERR.num(); return Math.log10(n); },
-  LOG: (a, ev) => { arity(a, 1, 2); const n = num(a[0], ev); const base = num(a[1], ev, 10); if (n <= 0 || base <= 0 || base === 1) throw ERR.num(); return Math.log(n) / Math.log(base); },
-  MOD: (a, ev) => { arity(a, 2); const n = num(a[0], ev); const d = num(a[1], ev); if (d === 0) throw ERR.div0(); return n - d * Math.floor(n / d); },
-  CEILING: (a, ev) => { arity(a, 1, 2); const n = num(a[0], ev); const s = num(a[1], ev, 1); return s === 0 ? 0 : Math.ceil(n / s) * s; },
-  FLOOR: (a, ev) => { arity(a, 1, 2); const n = num(a[0], ev); const s = num(a[1], ev, 1); return s === 0 ? 0 : Math.floor(n / s) * s; },
+  LOG: (a, ev) => { arity(a, 1, 2); const n = num(a[0], ev); const base = num(a[1], ev, 10); if (n <= 0 || base <= 0 || base === 1) throw ERR.num(); return base === 10 ? Math.log10(n) : clean(Math.log(n) / Math.log(base)); },
+  MOD: (a, ev) => { arity(a, 2); const n = num(a[0], ev); const d = num(a[1], ev); if (d === 0) throw ERR.div0(); const rest = clean(n - d * Math.floor(clean(n / d))); return Math.abs(rest) < Math.max(Math.abs(n), Math.abs(d)) * 1e-14 ? 0 : rest; },
+  CEILING: (a, ev) => { arity(a, 1, 2); const n = num(a[0], ev); const s = num(a[1], ev, 1); if (s === 0) return 0; if (n > 0 && s < 0) throw ERR.num('A number above zero needs a factor above zero'); return multiple(n, s, Math.ceil); },
+  FLOOR: (a, ev) => { arity(a, 1, 2); const n = num(a[0], ev); const s = num(a[1], ev, 1); if (n === 0) return 0; if (s === 0) throw ERR.div0(); if (n > 0 && s < 0) throw ERR.num('A number above zero needs a factor above zero'); return multiple(n, s, Math.floor); },
   PI: (a) => { arity(a, 0); return Math.PI; },
   RAND: (a) => { arity(a, 0); return Math.random(); },
   RANDBETWEEN: (a, ev) => { arity(a, 2); const lo = Math.ceil(num(a[0], ev)); const hi = Math.floor(num(a[1], ev)); if (hi < lo) throw ERR.num(); return lo + Math.floor(Math.random() * (hi - lo + 1)); },
   SUMPRODUCT: (a, ev) => {
     const ms = a.map((node) => matrixOf(ev(node)));
     if (!ms.length) throw ERR.value();
-    let total = 0;
+    const products: number[] = [];
     for (let r = 0; r < ms[0].height; r += 1) for (let c = 0; c < ms[0].width; c += 1) {
       let product = 1;
       for (const m of ms) {
@@ -674,9 +651,9 @@ const FUNCTIONS: Record<string, Fn> = {
         if (v instanceof CellError) throw v;
         product *= typeof v === 'number' ? v : 0;
       }
-      total += product;
+      products.push(product);
     }
-    return total;
+    return total(products);
   },
   // Logic
   IF: (a, ev) => { arity(a, 2, 3); return bool(a[0], ev) ? ev(a[1]) : a[2] ? ev(a[2]) : false; },
@@ -744,9 +721,9 @@ const FUNCTIONS: Record<string, Fn> = {
   VALUE: (a, ev) => { arity(a, 1); return toNumber(scalarOf(ev(a[0]))); },
   // Information
   ISBLANK: (a, ev) => { arity(a, 1); return scalarOf(ev(a[0])) === null; },
-  ISNUMBER: (a, ev) => { arity(a, 1); try { return typeof scalarOf(ev(a[0])) === 'number'; } catch { return false; } },
-  ISTEXT: (a, ev) => { arity(a, 1); try { return typeof scalarOf(ev(a[0])) === 'string'; } catch { return false; } },
-  ISLOGICAL: (a, ev) => { arity(a, 1); try { return typeof scalarOf(ev(a[0])) === 'boolean'; } catch { return false; } },
+  ISNUMBER: (a, ev) => { arity(a, 1); return isA(a[0], ev, 'number'); },
+  ISTEXT: (a, ev) => { arity(a, 1); return isA(a[0], ev, 'string'); },
+  ISLOGICAL: (a, ev) => { arity(a, 1); return isA(a[0], ev, 'boolean'); },
   ISERROR: (a, ev) => { arity(a, 1); try { return scalarOf(ev(a[0])) instanceof CellError; } catch (e) { if (e instanceof CellError) return true; throw e; } },
   ISNA: (a, ev) => { arity(a, 1); try { const v = scalarOf(ev(a[0])); return v instanceof CellError && v.code === '#N/A'; } catch (e) { if (e instanceof CellError) return e.code === '#N/A'; throw e; } },
   NA: (a) => { arity(a, 0); throw ERR.na(); },
@@ -758,13 +735,13 @@ const FUNCTIONS: Record<string, Fn> = {
   SUMIF: (a, ev) => {
     arity(a, 2, 3);
     const range = matrixOf(ev(a[0]));
-    return conditional([[range, scalarOf(ev(a[1]))]], a[2] ? matrixOf(ev(a[2])) : range).reduce<number>((s, v) => s + (typeof v === 'number' ? v : 0), 0);
+    return total(conditional([[range, scalarOf(ev(a[1]))]], a[2] ? matrixOf(ev(a[2])) : range).filter((v): v is number => typeof v === 'number'));
   },
   SUMIFS: (a, ev) => {
     if (a.length < 3 || a.length % 2 === 0) throw ERR.value();
     const pairs: Array<[Matrix, Scalar]> = [];
     for (let i = 1; i < a.length; i += 2) pairs.push([matrixOf(ev(a[i])), scalarOf(ev(a[i + 1]))]);
-    return conditional(pairs, matrixOf(ev(a[0]))).reduce<number>((s, v) => s + (typeof v === 'number' ? v : 0), 0);
+    return total(conditional(pairs, matrixOf(ev(a[0]))).filter((v): v is number => typeof v === 'number'));
   },
   COUNTIF: (a, ev) => { arity(a, 2); return conditional([[matrixOf(ev(a[0])), scalarOf(ev(a[1]))]]).length; },
   COUNTIFS: (a, ev) => {
@@ -858,8 +835,11 @@ const FUNCTIONS: Record<string, Fn> = {
   DAYS: (a, ev) => { arity(a, 2); return Math.floor(num(a[0], ev)) - Math.floor(num(a[1], ev)); },
   EDATE: (a, ev) => {
     arity(a, 2);
-    const d = serialToDate(num(a[0], ev));
-    return dateToSerial(d.getUTCFullYear(), d.getUTCMonth() + 1 + Math.trunc(num(a[1], ev)), d.getUTCDate());
+    const d = serialToDate(Math.floor(num(a[0], ev)));
+    const [year, month] = [d.getUTCFullYear(), d.getUTCMonth() + 1 + Math.trunc(num(a[1], ev))];
+    // The 31st of a month with fewer days is its last one.
+    const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return dateToSerial(year, month, Math.min(d.getUTCDate(), days));
   },
 };
 
@@ -868,6 +848,15 @@ const DATE_FUNCTIONS = new Set(['TODAY', 'DATE', 'DATEVALUE', 'EDATE']);
 
 // --- The engine ---
 export type Result = { value: Scalar; hint?: Hint };
+
+// Cells are worked out by asking for the ones they need. A chain of thousands
+// would run out of stack, so past this many the cell reached is worked out on
+// its own first, and the ones waiting for it start over.
+const DEEPEST = 100;
+class TooDeep {
+  readonly at: [number, number, number];
+  constructor(at: [number, number, number]) { this.at = at; }
+}
 
 export class Engine {
   private cache = new Map<string, Result>();
@@ -904,6 +893,28 @@ export class Engine {
   }
 
   result(tab: number, row: number, col: number): Result {
+    // Asked for by a formula that's being worked out.
+    if (this.computing.size) return this.compute(tab, row, col);
+    const key = (at: TooDeep['at']) => at.join(':');
+    const waiting: Array<TooDeep['at']> = [[tab, row, col]];
+    const listed = new Set([key(waiting[0])]);
+    for (;;) {
+      const at = waiting[waiting.length - 1];
+      try {
+        const result = this.compute(...at);
+        waiting.pop();
+        listed.delete(key(at));
+        if (!waiting.length) return result;
+      } catch (error) {
+        if (!(error instanceof TooDeep)) throw error;
+        // One that's waiting for this very answer.
+        if (listed.has(key(error.at))) this.cache.set(key(error.at), { value: ERR.circ() });
+        else { waiting.push(error.at); listed.add(key(error.at)); }
+      }
+    }
+  }
+
+  private compute(tab: number, row: number, col: number): Result {
     const key = `${tab}:${row}:${col}`;
     const cached = this.cache.get(key);
     if (cached) return cached;
@@ -914,6 +925,7 @@ export class Engine {
     if (!cell || !isFormula(cell.v) || cell.s?.fmt === 'text') {
       result = cell ? parseLiteral(cell.v, cell.s?.fmt) : { value: null };
     } else {
+      if (this.computing.size >= DEEPEST) throw new TooDeep([tab, row, col]);
       this.computing.add(key);
       try {
         const node = this.parse(cell.v.slice(1));
@@ -925,6 +937,8 @@ export class Engine {
         }
       } catch (error) {
         if (error instanceof CellError) result = { value: error };
+        // Long formulas can use it up sooner.
+        else if (error instanceof RangeError && this.computing.size > 1) throw new TooDeep([tab, row, col]);
         else if (error instanceof RangeError) result = { value: ERR.error('The formula is too deeply nested to work out') };
         else throw error;
       } finally {
@@ -948,7 +962,7 @@ export class Engine {
     if (node.t === 'ref' && node.ref.kind === 'cell') {
       const t = node.ref.sheet !== undefined ? this.tabIndex(node.ref.sheet) : tab;
       if (t < 0) return undefined;
-      try { return this.result(t, node.ref.a.row, node.ref.a.col).hint; } catch { return undefined; }
+      try { return this.result(t, node.ref.a.row, node.ref.a.col).hint; } catch (error) { if (error instanceof CellError) return undefined; throw error; }
     }
     return undefined;
   }
@@ -1011,11 +1025,11 @@ export class Engine {
         const l = scalar(node.l);
         const r = scalar(node.r);
         switch (node.op) {
-          case '+': return toNumber(l) + toNumber(r);
-          case '-': return toNumber(l) - toNumber(r);
+          case '+': { const [x, y] = [toNumber(l), toNumber(r)]; return settled(x + y, Math.max(Math.abs(x), Math.abs(y))); }
+          case '-': { const [x, y] = [toNumber(l), toNumber(r)]; return settled(x - y, Math.max(Math.abs(x), Math.abs(y))); }
           case '*': return toNumber(l) * toNumber(r);
           case '/': { const d = toNumber(r); if (d === 0) throw ERR.div0(); return toNumber(l) / d; }
-          case '^': { const v = toNumber(l) ** toNumber(r); if (!Number.isFinite(v)) throw ERR.num(); return v; }
+          case '^': { const [x, y] = [toNumber(l), toNumber(r)]; if (x === 0 && y < 0) throw ERR.div0(); const v = x ** y; if (!Number.isFinite(v)) throw ERR.num(); return v; }
           case '&': return toText(l) + toText(r);
           case '=': return compare(l, r) === 0;
           case '<>': return compare(l, r) !== 0;

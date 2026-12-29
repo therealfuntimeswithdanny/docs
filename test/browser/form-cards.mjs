@@ -28,7 +28,8 @@ const settled = async (p) => {
 };
 const middle = async (p, selector) => { const box = await p.locator(selector).boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
 
-const p = await open(ALICE);
+// Tall enough to drop a card without the page scrolling, until it's meant to.
+const p = await open(ALICE, { viewport: { width: 1280, height: 1400 } });
 await p.goto(`${origin}/app/forms/${F}`);
 await p.waitForSelector('.form-item');
 
@@ -59,6 +60,7 @@ await step('changing your mind', async () => {
 });
 
 await step('dragging further than the page shows', async () => {
+  await p.setViewportSize({ width: 1280, height: 860 });
   await settled(p);
   await p.mouse.move(...(await middle(p, '[data-item="b"] [data-drag]')));
   await p.mouse.down();

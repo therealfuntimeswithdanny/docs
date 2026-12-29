@@ -30,7 +30,7 @@ p.on('dialog', (d) => d.accept());
 const vis = (s) => p.locator(s).isVisible();
 await p.goto(origin + '/app/forms');
 await p.waitForSelector('.template-card');
-ok((await p.locator('.template-card').count()) === 5, 'five form starters, with the quiz and the quote');
+ok((await p.locator('.template-card').count()) === 6, 'six form starters, three of them with logic');
 await p.waitForTimeout(500);
 await shot(p, 'f1-row');
 await p.click('[data-templates-toggle]');

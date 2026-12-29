@@ -51,6 +51,11 @@ in `src/shared/features.ts`.
   and a spelling and grammar checker that runs in your browser
   ([Harper](https://writewithharper.com)).
 - Autosave every 15 seconds, with a local backup in case you go offline.
+- Open in two tabs or on two devices, it never saves over a newer version: it
+  asks, and what you typed can be kept as a copy (`src/client/elsewhere.ts`). A
+  host can't be told to write a record only if it hasn't changed, so each save
+  reads it first. Two devices saving in the same instant can still miss each
+  other; tabs of one browser take turns.
 - Version history: a version every minute while you write, plus named
   versions you can view and restore.
 - Templates (alpha): save a document, spreadsheet or form as a private

@@ -4,7 +4,7 @@ import {
 import { Mark, type Node as PMNode } from 'prosemirror-model';
 import { ICON_FEATURE, iconFeature, iconFrom, iconText, type IconAttrs } from '../../shared/icons.ts';
 import { APP_ORIGIN } from '../config.ts';
-import { LEAFLET_FACET, lineHeightFrom } from './leafletFormat.ts';
+import { aspectRatioFrom, LEAFLET_FACET, lineHeightFrom, positiveInt } from './leafletFormat.ts';
 import { schema, type Alignment } from './schema.ts';
 
 const APP_HOST = new URL(APP_ORIGIN).host;
@@ -184,14 +184,6 @@ export function inlineFromRichText(plaintext: unknown, rawFacets: unknown): PMNo
   return out;
 }
 
-const positiveInt = (value: unknown) => (Number.isInteger(value) && (value as number) > 0 ? value as number : null);
-const ratio = (value: unknown) => {
-  const record = value as { width?: unknown; height?: unknown } | undefined;
-  const width = positiveInt(record?.width);
-  const height = positiveInt(record?.height);
-  return width && height ? { width, height } : null;
-};
-
 // Video blocks round-trip as pub.leaflet.blocks.iframe; those pointing at a
 // /video/ path or a video file extension are uploaded videos, every other
 // iframe is a website embed.
@@ -254,7 +246,7 @@ export function nodeFromLeafletBlock(raw: unknown, alignmentValue?: unknown): PM
   const str = (value: unknown) => (typeof value === 'string' ? value : '');
   if ($type === VIDEO_BLOCK) {
     if (!block.video || typeof block.video !== 'object') return undefined;
-    const dims = ratio(block.aspectRatio);
+    const dims = aspectRatioFrom(block.aspectRatio);
     return schema.nodes.video.create({
       blob: block.video, alt: str(block.alt), width: dims?.width ?? null, height: dims?.height ?? null, playback: 'controls', align,
     });
@@ -283,7 +275,7 @@ export function nodeFromLeafletBlock(raw: unknown, alignmentValue?: unknown): PM
     case 'horizontalRule':
       return schema.nodes.horizontal_rule.create({ align });
     case 'image': {
-      const dims = ratio(block.aspectRatio);
+      const dims = aspectRatioFrom(block.aspectRatio);
       return schema.nodes.image.create({
         blob: block.image && typeof block.image === 'object' ? block.image : null,
         alt: str(block.alt),
@@ -294,7 +286,7 @@ export function nodeFromLeafletBlock(raw: unknown, alignmentValue?: unknown): PM
     }
     case 'iframe': {
       const url = str(block.url);
-      const dims = ratio(block.aspectRatio);
+      const dims = aspectRatioFrom(block.aspectRatio);
       if (isVideoEmbedUrl(url)) {
         return schema.nodes.video.create({
           url,

@@ -33,7 +33,8 @@ const send = () => bob.click('[data-fill-next]');
 
 await step('someone who has never opened Settings', async () => {
   await alice.goto(`${origin}/app/forms`);
-  await alice.waitForSelector('[data-home-new]');
+  // The button is in the page before the script that listens to it.
+  await alice.waitForLoadState('networkidle');
   await alice.click('[data-home-new]');
   await alice.waitForURL((u) => /\/app\/forms\/[^/]+$/.test(u.pathname));
   await alice.waitForSelector('[data-form-logic]');

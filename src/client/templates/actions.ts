@@ -5,7 +5,7 @@ import { copyBlobsFrom } from '../blobs.ts';
 import { createTid, errorMessage, PermissionError, type DocsStore } from '../store.ts';
 import {
   DESCRIPTION_MAX, fileFromTemplate, newTemplateRecord, publicTemplateRecord, renamedTemplateRecord, sharedTemplatePath,
-  TEMPLATE_KINDS, type TemplateKind, templatePath, templateShareUri, TITLE_MAX, type SharedTemplate, type Template,
+  TEMPLATE_KINDS, type TemplateKind, templateEditPath, templatePath, templateShareUri, TITLE_MAX, type SharedTemplate, type Template,
 } from '../../shared/templates.ts';
 import { rememberFill } from './fill.ts';
 import { addPendingDelete, dropPendingDelete, type PendingDelete, stampOf } from './pendingDelete.ts';
@@ -144,6 +144,15 @@ export async function saveSharedTemplate(store: DocsStore, kind: TemplateKind, s
     source: templateShareUri(kind, shared.did, shared.rkey),
   }, store.did, new Date().toISOString()));
   return rkey;
+}
+
+// A version of one of your templates as another template. Returns where to edit it.
+export async function saveTemplateCopy(store: DocsStore, kind: TemplateKind, record: Rec): Promise<string> {
+  const rkey = createTid();
+  const now = new Date().toISOString();
+  const details = { title: `Copy of ${String(record.title || 'Untitled template')}`, description: String(record.description ?? '') };
+  await store.putTemplate(kind, rkey, { ...renamedTemplateRecord(kind, record, details, now), createdAt: now });
+  return templateEditPath(kind, rkey);
 }
 
 const latest = async (store: DocsStore, kind: TemplateKind, rkey: string): Promise<Rec> => {

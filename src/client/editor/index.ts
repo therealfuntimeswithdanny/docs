@@ -13,8 +13,9 @@ import {
 import { EditorView } from 'prosemirror-view';
 import { APP_NAME } from '../config.ts';
 import { copyOfRecord } from '../copy.ts';
+import { ChangedElsewhere, type Kept, watchElsewhere } from '../elsewhere.ts';
 import { APP_PATH, DOCS_PATH, documentPath, takeNewDocumentFolder } from '../routes.ts';
-import { deleteTemplate, leaveDeleted, saveAsTemplate, templateBackupKey } from '../templates/actions.ts';
+import { deleteTemplate, leaveDeleted, saveAsTemplate, saveTemplateCopy, templateBackupKey } from '../templates/actions.ts';
 import { createFillBar, forgetFill, shouldFill } from '../templates/fill.ts';
 import { cleanDescription, parseTemplateUri, templatePath } from '../../shared/templates.ts';
 import { createFolder, createTag, docFolder, docTags, folderAncestors, folderFrom, nextTagColor, showFolderPicker, showTagPicker, tagChip, tagFrom, type Folder, type Tag } from '../organize.ts';
@@ -975,29 +976,48 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     if (state.deleted || state.moving) return;
     // What the others have too isn't lost with this browser.
     if (live && !live.unsent) { clearBackup(); return; }
+    if (elsewhere?.stale) { elsewhere.setAside(documentRecord(new Date().toISOString())); return; }
     try {
       localStorage.setItem(backupKey, JSON.stringify({
-        savedAt: Date.now(), base: group?.base(), record: documentRecord(new Date().toISOString()),
+        savedAt: Date.now(), base: group ? group.base() : elsewhere!.base(), page: elsewhere?.page, record: documentRecord(new Date().toISOString()),
         ...(live ? { bases: live.stamps(), epoch: live.info?.epoch, seq: live.seq } : {}),
       }));
     } catch { /* A document that can't serialize yet isn't worth backing up. */ }
   };
-  type Backup = { savedAt: number; base?: string; bases?: string[]; epoch?: string; seq?: number; record: Record<string, unknown> };
+  type Backup = Kept & { bases?: string[]; epoch?: string; seq?: number };
   const loadBackup = (): Backup | undefined => {
     try {
       const parsed = JSON.parse(localStorage.getItem(backupKey) || 'null') as Partial<Record<keyof Backup, unknown>> | null;
       if (!parsed || typeof parsed.savedAt !== 'number' || !parsed.record || typeof parsed.record !== 'object') return undefined;
       return {
-        savedAt: parsed.savedAt, base: typeof parsed.base === 'string' ? parsed.base : undefined, record: parsed.record as Record<string, unknown>,
+        savedAt: parsed.savedAt, base: typeof parsed.base === 'string' ? parsed.base : undefined, page: typeof parsed.page === 'string' ? parsed.page : undefined, record: parsed.record as Record<string, unknown>,
         ...(Array.isArray(parsed.bases) ? { bases: parsed.bases.map(String), epoch: String(parsed.epoch), seq: Number(parsed.seq) } : {}),
       };
     } catch { return undefined; }
   };
-  const clearBackup = () => { try { localStorage.removeItem(backupKey); } catch { /* ignore */ } };
+  const clearBackup = () => { try { localStorage.removeItem(backupKey); } catch { /* ignore */ } elsewhere?.forget(); };
+  // Yours alone, but maybe open twice (elsewhere.ts).
+  const elsewhere = group ? undefined : watchElsewhere({
+    noun: isTemplate ? 'template' : 'document', key: backupKey, home: DOCS_PATH, unsaved, setStatus,
+    read: () => (isTemplate ? store.getTemplate('document', rkey) : store.getDocument(rkey)),
+    outside: isTemplate ? {} : {
+      folder: { mine: () => state.folder, take: (folder) => { state.folder = docFolder({ folder }); renderOrganize(); } },
+      tags: { mine: () => (state.tags.length ? state.tags : undefined), take: (tags) => { state.tags = docTags({ tags }); renderOrganize(); } },
+    },
+    record: () => documentRecord(new Date().toISOString()),
+    saveCopy: async (record) => {
+      if (isTemplate) return saveTemplateCopy(store, 'document', record);
+      const copy = createTid();
+      await store.putDocument(copy, copyOfRecord(record, new Date().toISOString()));
+      return documentPath(copy);
+    },
+    leaving: () => { state.savedVersion = state.version; clearBackup(); },
+  });
   let backupTimer: number | undefined;
   const queueBackup = () => {
     if (backupTimer) window.clearTimeout(backupTimer);
-    backupTimer = window.setTimeout(writeBackup, 1000);
+    // It may have been saved by then.
+    backupTimer = window.setTimeout(() => { if (live || unsaved()) writeBackup(); }, 1000);
   };
 
   const renderPreview = () => {
@@ -1047,6 +1067,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     if (leaving) await uploaded();
     if (unsaved()) await sync(true).catch(() => { /* the others have it, or the backup does */ });
     while (inFlight) await inFlight.catch(() => {});
+    if (elsewhere?.stale) { void elsewhere.resolve(); throw elsewhere.error()!; }
     const run = work().finally(() => { inFlight = undefined; });
     inFlight = run;
     return run;
@@ -1054,6 +1075,11 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const sync = (manual = false): Promise<void> => {
     if (state.deleted || state.moving || live?.ended) return Promise.resolve();
     if (live && !live.leading) return manual ? savedByOther() : Promise.resolve();
+    if (elsewhere?.stale) {
+      if (!manual) return Promise.resolve();
+      void elsewhere.resolve();
+      return Promise.reject(elsewhere.error()!);
+    }
     if (inFlight) {
       if (!manual) return inFlight.catch(() => {});
       return inFlight.catch(() => {}).then(() => (unsaved() ? sync(true) : undefined));
@@ -1092,7 +1118,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     window.location.replace(path);
     return true;
   };
-  if (!group && !isTemplate) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && view) void goneElsewhere(1000); });
+  if (elsewhere) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && view) void goneElsewhere(1000).then((gone) => { if (!gone) void elsewhere.look(); }); });
 
   const timeNow = () => new Date().toLocaleTimeString(undefined, { timeStyle: 'short' });
   // Someone else saved it: only its owner's page can bring the public copy up to date.
@@ -1114,11 +1140,12 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       if (state.deleted) return;
       const now = new Date().toISOString();
       state.createdAt = state.createdAt || now;
-      const record = documentRecord(now);
-      await writeRecord(record);
+      const record = elsewhere ? await elsewhere.save(() => documentRecord(now), writeRecord) : documentRecord(now);
+      if (!elsewhere) await writeRecord(record);
       state.exists = true;
       state.savedVersion = versionAtStart;
-      if (!unsaved()) clearBackup();
+      // Changes made while saving now sit on top of what was just saved.
+      if (!unsaved()) clearBackup(); else if (elsewhere) writeBackup();
       const time = timeNow();
       // A template's public copy only changes when its owner updates it.
       if (isTemplate) { setStatus(`Saved at ${time}`); return; }
@@ -1138,6 +1165,12 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
         setStatus(`Saved at ${time}`);
       }
     } catch (error) {
+      if (error instanceof ChangedElsewhere) {
+        // It may have been shared with people, which moves it.
+        if (error.gone && await goneElsewhere(0)) return;
+        elsewhere!.stop(error);
+        void elsewhere!.resolve();
+      }
       writeBackup();
       live?.saveFailed();
       setStatus(error instanceof Error ? error.message : 'The document could not be saved.');
@@ -1153,7 +1186,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   // copy here; Back returns to this one.
   const makeCopy = async () => {
     try {
-      if (!state.exists || unsaved()) await sync(true);
+      if (!elsewhere?.stale && (!state.exists || unsaved())) await sync(true);
       setStatus('Making a copy…');
       if (shared) { await saveMine(copyOfRecord(documentRecord(new Date().toISOString()), new Date().toISOString())); return; }
       const rkey = createTid();
@@ -1298,6 +1331,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   let initialDoc: PMNode = docFromLeaflet({});
   let initialHistory: unknown;
   let restoredFromBackup = false;
+  let setAside: Record<string, unknown> | undefined;
   let savedStamp = '';
   const hydrate = (value: Record<string, unknown>) => {
     if (typeof value.createdAt === 'string' && !state.createdAt) state.createdAt = value.createdAt;
@@ -1326,6 +1360,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     // Not a new document, perhaps, and a blank one would take its place.
     if (moved && !remote) throw moved;
     savedStamp = String(remote?.updatedAt ?? '');
+    elsewhere?.opened(remote);
     const backup = loadBackup();
     if (live) {
       // What's in this browser is looked at once the document is on screen.
@@ -1335,14 +1370,17 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     } else if (remote) {
       state.exists = true;
       state.createdAt = typeof remote.createdAt === 'string' ? remote.createdAt : undefined;
-      const remoteUpdatedAt = Date.parse(typeof remote.updatedAt === 'string' ? remote.updatedAt : '') || 0;
-      // In a group, only onto the copy they were made on: others save it too.
-      const fits = !group || backup?.base === remote.updatedAt || Boolean(backup?.bases?.includes(String(remote.updatedAt)));
-      if (backup && !fits) {
+      // Only onto the copy they were made on: another tab or device, or in a
+      // group someone else, may have saved it since.
+      const fits = backup && (elsewhere ? elsewhere.decide(backup, remote) === 'restore' : backup.base === remote.updatedAt || Boolean(backup.bases?.includes(String(remote.updatedAt))));
+      if (backup && !fits && elsewhere) {
+        if (elsewhere.decide(backup, remote) === 'aside') { setAside = backup.record; elsewhere.setAside(setAside); }
+        clearBackup();
+      } else if (backup && !fits) {
         try { localStorage.setItem(`${backupKey}:conflict`, JSON.stringify(backup.record)); clearBackup(); } catch { /* left where it is */ }
         offerCopy('Unsaved changes from before someone else saved this weren\'t added.', backup.record);
       }
-      if (backup && fits && (group || backup.savedAt > remoteUpdatedAt)) {
+      if (backup && fits) {
         restoredFromBackup = true;
         hydrate(backup.record);
       } else {
@@ -1752,6 +1790,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(focusPos))).setMeta('addToHistory', false));
   view.focus();
   if (live) goLive();
+  void elsewhere?.offerAside(setAside);
   if (shared?.added) share.open();
   if (shouldFill(rkey)) {
     nextBlank();

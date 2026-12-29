@@ -331,10 +331,11 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const listOr = (value: unknown) => (Array.isArray(value) ? value as string[] : []);
   const outsideValue = (key: (typeof OUTSIDE)[number], source: Record<string, unknown>) =>
     (key === 'tags' || key === 'hiddenResponses' ? listOr(source[key]) : source[key]);
+  const readStored = () => (isTemplate ? store.getTemplate('form', rkey) : store.getForm(rkey));
   const checkElsewhere = async () => {
-    if (isTemplate || !base) return;
+    if (!base) return;
     let remote: Record<string, unknown> | undefined;
-    try { remote = await store.getForm(rkey); } catch (error) {
+    try { remote = await readStored(); } catch (error) {
       // Shared with people meanwhile, from another tab or device.
       if (error instanceof FormMoved) goTo(error.path);
       throw error;
@@ -344,6 +345,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       showConflict(!remote);
       throw new Error(remote ? CHANGED_ELSEWHERE : 'This form was deleted somewhere else.');
     }
+    if (isTemplate) return;
     for (const key of OUTSIDE) {
       const theirs = outsideValue(key, remote);
       const known = outsideValue(key, base);
@@ -561,7 +563,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   };
   $('[data-conflict-keep]').addEventListener('click', () => {
     if (group) { dropBackup(); void openCopy(record(new Date().toISOString())); return; }
-    void store.getForm(rkey).then((remote) => {
+    void readStored().then((remote) => {
       if (!remote) { showConflict(true); return; }
       base = remote;
       basedOn = String(remote.updatedAt);
@@ -2112,7 +2114,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       const remoteAt = Date.parse(typeof remote.updatedAt === 'string' ? remote.updatedAt : '') || 0;
       // A newer local backup (from a save that didn't make it) wins, except
       // for what other pages change: the response list and the sheet link.
-      if (!isTemplate) { base = remote; basedOn = String(remote.updatedAt); }
+      base = remote;
+      basedOn = String(remote.updatedAt);
       // A backup is only dropped once a save has finished, so one left behind
       // means the record or the questions people see may not have been written.
       // It is only written by itself over a version it knows about.

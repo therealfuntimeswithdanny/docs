@@ -317,7 +317,8 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
 
   notesBox?.addEventListener('change', async () => {
     const before = withNotes;
-    withNotes = notesBox.checked;
+    const wanted = notesBox.checked;
+    withNotes = wanted;
     busy = true;
     render();
     setStatus(withNotes ? 'Adding the speaker notes to the public copy…' : 'Taking the speaker notes out of the public copy…');
@@ -328,11 +329,13 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
       const turn = asked;
       await inTurn(async () => {
         if (!await store.getShare(rkey, kind)) { setShared(false); throw new Error(`This ${noun} is no longer shared.`); }
+        // A save that was on its way has just read the choice from before.
+        withNotes = wanted;
         await store.putShare(rkey, record(now), kind);
         written = turn;
         publishedAt = now;
       });
-      setStatus(withNotes ? 'People with the link can now read your speaker notes.' : 'The speaker notes are private again.');
+      setStatus(wanted ? 'People with the link can now read your speaker notes.' : 'The speaker notes are private again.');
     } catch (error) {
       withNotes = before;
       setStatus(`Could not change that: ${errorMessage(error)}`, true);

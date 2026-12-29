@@ -128,6 +128,19 @@ await step('a public link', async () => {
   ok(await until(() => JSON.stringify(copy()).includes('Say hello first')), 'unless they are chosen');
   await p.uncheck('[data-share-notes]');
   ok(await until(() => !JSON.stringify(copy()).includes('Say hello first')), 'and they can be taken out again');
+  // Chosen while a save is bringing the public copy up to date.
+  for (const wanted of [true, false]) {
+    db.slow = { [`com.atproto.repo.getRecord ${SHARE}`]: 700 };
+    await p.evaluate(() => { document.querySelector('dialog[open]')?.close(); });
+    await p.locator('.doc-bar__title').fill(`Named ${wanted}`);
+    await p.keyboard.press('Enter');
+    await p.keyboard.press('Control+s');
+    await p.evaluate(() => document.querySelector('.doc-bar [data-action="share"]').click());
+    await p.locator('[data-share-notes]').setChecked(wanted);
+    await p.getByText(wanted ? 'can now read your speaker notes' : 'The speaker notes are private again').waitFor();
+    ok(JSON.stringify(copy()).includes('Say hello first') === wanted, `${wanted ? 'added' : 'taken out'} during a save, as it says`);
+    db.slow = undefined;
+  }
   link = `/app/decks/${ALICE}/${pub(ALICE, SHARE)[0].rkey}`;
 });
 

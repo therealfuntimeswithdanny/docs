@@ -7,21 +7,27 @@
 // documents, spreadsheets and presentations are shown there; a form, which needs signing in,
 // sends people on to the app. Everything else goes to the app too.
 //
+// Each account may have a few, and can ask for more. Whoever runs the site (the
+// same account as for live editing) answers that on the admin page.
+//
 // Off (503) without the database, the zone and an API token.
 
-import { Hono } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
 import {
-  customPath, DNS_TARGET, type Domain, type DomainItem, type DomainList, DOMAINS_MANAGE, DOMAINS_SERVICE, domainsAudience,
-  type DomainStatus, isItemKind, type ItemKind, type ServedKind, normalizeHostname, normalizeSlug, OWN_ZONE, txtName, txtValue,
+  customPath, DEFAULT_DOMAINS, DNS_TARGET, type Domain, type DomainItem, type DomainList, type DomainOverview, DOMAINS_ADMIN_API, DOMAINS_MANAGE, DOMAINS_SERVICE, domainsAudience,
+  type DomainStatus, isItemKind, type ItemKind, MAX_ASK_DOMAINS, MAX_DOMAIN_NOTE, type ServedKind, normalizeHostname, normalizeSlug, OWN_ZONE, txtName, txtValue,
 } from '../shared/domains.ts';
-import { caller } from './formLog.ts';
+import { caller, DID } from './formLog.ts';
+import { noticeRow } from './noticeRows.ts';
 
 export type DomainsEnv = {
   DOMAINS?: D1Database;
   CF_ZONE_ID?: string;
   CF_API_TOKEN?: string;
   APP_ORIGIN?: string;
+  // Who answers requests for more domains (see live.ts).
+  LIVE_ADMIN_DID?: string;
 };
 
 const UNVERIFIED_FOR = 7 * 86_400_000;
@@ -190,18 +196,35 @@ domains.use('/api/domains/*', async (c, next) => {
   return next();
 });
 
+// How many domains the account in ?1 may have.
+const LIMIT = `COALESCE((SELECT domains FROM domain_limits WHERE did = ?1), ${DEFAULT_DOMAINS})`;
+const usage = async (env: DomainsEnv, did: string) => (await env.DOMAINS!.prepare(
+  `SELECT ${LIMIT} AS most, (SELECT COUNT(*) FROM domains WHERE did = ?1 AND status <> 'pending') AS proved`,
+).bind(did).first<{ most: number; proved: number }>())!;
+const dropStale = (env: DomainsEnv, did: string) =>
+  env.DOMAINS!.prepare("DELETE FROM domains WHERE did = ? AND status = 'pending' AND created_at < ?").bind(did, Date.now() - UNVERIFIED_FOR).run();
+const isCount = (value: unknown, from: number, to: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= from && value <= to;
+
 const ownRow = (env: DomainsEnv, hostname: string, did: string) =>
   env.DOMAINS!.prepare('SELECT * FROM domains WHERE hostname = ? AND did = ?').bind(hostname, did).first<DomainRow>();
 
 domains.get('/api/domains/:did', async (c) => {
   const db = c.env.DOMAINS!;
   const did = c.get('did');
-  await db.prepare("DELETE FROM domains WHERE did = ? AND status = 'pending' AND created_at < ?").bind(did, Date.now() - UNVERIFIED_FOR).run();
-  const [own, items] = await Promise.all([
+  const admin = c.env.LIVE_ADMIN_DID;
+  await dropStale(c.env, did);
+  const [own, items, { most }, asked, waiting] = await Promise.all([
     db.prepare('SELECT * FROM domains WHERE did = ? ORDER BY hostname').bind(did).all<DomainRow>(),
     db.prepare('SELECT * FROM domain_items WHERE did = ?').bind(did).all<ItemRow>(),
+    usage(c.env, did),
+    db.prepare('SELECT domains, asked_at, declined_at FROM domain_requests WHERE did = ?').bind(did).first<{ domains: number; asked_at: number; declined_at: number | null }>(),
+    did === admin ? db.prepare('SELECT COUNT(*) AS n FROM domain_requests WHERE declined_at IS NULL').first<{ n: number }>() : null,
   ]);
-  return c.json({ domains: own.results.map(view), items: items.results.map(itemView) } satisfies DomainList);
+  return c.json({
+    domains: own.results.map(view), items: items.results.map(itemView), limit: most, mayAsk: Boolean(admin),
+    ...(asked && { request: { domains: asked.domains, askedAt: asked.asked_at, declined: asked.declined_at !== null } }),
+    ...(waiting && { admin: { waiting: waiting.n } }),
+  } satisfies DomainList);
 });
 
 domains.post('/api/domains/:did', async (c) => {
@@ -209,8 +232,27 @@ domains.post('/api/domains/:did', async (c) => {
   const hostname = typeof body?.hostname === 'string' ? normalizeHostname(body.hostname) : undefined;
   if (!hostname) return c.json({ error: 'InvalidHostname' }, 400);
   const did = c.get('did');
-  await c.env.DOMAINS!.prepare('INSERT OR IGNORE INTO domains (hostname, did, created_at) VALUES (?, ?, ?)').bind(hostname, did, Date.now()).run();
-  return c.json(view((await ownRow(c.env, hostname, did))!));
+  await dropStale(c.env, did);
+  // Counted as it's added, so several at once can't get past the limit.
+  await c.env.DOMAINS!.prepare(`INSERT OR IGNORE INTO domains (did, hostname, created_at)
+    SELECT ?1, ?2, ?3 WHERE (SELECT COUNT(*) FROM domains WHERE did = ?1) < ${LIMIT}`).bind(did, hostname, Date.now()).run();
+  const row = await ownRow(c.env, hostname, did);
+  return row ? c.json(view(row)) : c.json({ error: 'TooManyDomains' }, 409);
+});
+
+// Asking for more. One request each: a new one takes the old one's place.
+domains.put('/api/domains/:did/request', async (c) => {
+  const db = c.env.DOMAINS!;
+  const admin = c.env.LIVE_ADMIN_DID;
+  const did = c.get('did');
+  if (!admin) return c.json({ error: 'NotConfigured' }, 503);
+  const { domains: count, note = '' } = await c.req.json().catch(() => null) as { domains?: unknown; note?: unknown } | null ?? {};
+  if (!isCount(count, (await usage(c.env, did)).most + 1, MAX_ASK_DOMAINS) || typeof note !== 'string' || note.trim().length > MAX_DOMAIN_NOTE) return c.json({ error: 'InvalidRequest' }, 400);
+  await db.batch([
+    db.prepare('INSERT OR REPLACE INTO domain_requests (did, domains, note, asked_at, declined_at) VALUES (?, ?, ?, ?, NULL)').bind(did, count, note.trim(), Date.now()),
+    ...(did === admin ? [] : [noticeRow(db, { did: admin, kind: 'domains-asked', sender: did, hours: count })]),
+  ]);
+  return c.json({ ok: true });
 });
 
 domains.post('/api/domains/:did/:hostname/check', async (c) => {
@@ -221,6 +263,9 @@ domains.post('/api/domains/:did/:hostname/check', async (c) => {
   try {
     if (row.status === 'pending') {
       if (!await hasTxt(row.hostname, txtValue(did))) return c.json(view(row));
+      // Their limit may have been lowered since they added it.
+      const { most, proved } = await usage(c.env, did);
+      if (proved >= most) return c.json({ error: 'TooManyDomains' }, 409);
       // The TXT record says it's this account's now, whoever had it before.
       const before = await db.prepare("SELECT * FROM domains WHERE hostname = ? AND status <> 'pending'").bind(row.hostname).first<DomainRow>();
       if (before) {
@@ -280,6 +325,66 @@ domains.put('/api/domains/:did/items/:kind/:rkey', async (c) => {
 domains.delete('/api/domains/:did/items/:kind/:rkey', async (c) => {
   const { kind, rkey } = c.req.param();
   await c.env.DOMAINS!.prepare('DELETE FROM domain_items WHERE did = ? AND kind = ? AND rkey = ?').bind(c.get('did'), kind, rkey).run();
+  return c.json({ ok: true });
+});
+
+// --- The admin page ---
+const onlyAdmin: MiddlewareHandler<{ Bindings: DomainsEnv; Variables: { did: string } }> = async (c, next) => {
+  c.header('Cache-Control', 'no-store');
+  if (!configured(c.env) || !c.env.LIVE_ADMIN_DID) return c.json({ error: 'NotConfigured' }, 503);
+  const did = await caller(c.req.header('Authorization'), DOMAINS_MANAGE, domainsAudience(config.origin));
+  if (!did) return c.json({ error: 'Unauthorized' }, 401);
+  return did === c.env.LIVE_ADMIN_DID ? next() : c.json({ error: 'NotFound' }, 404);
+};
+domains.use(DOMAINS_ADMIN_API, onlyAdmin);
+domains.use(`${DOMAINS_ADMIN_API}/*`, onlyAdmin);
+
+domains.get(DOMAINS_ADMIN_API, async (c) => {
+  const db = c.env.DOMAINS!;
+  const used = '(SELECT COUNT(*) FROM domains d WHERE d.did = p.did) AS used';
+  const [total, requests, people] = await Promise.all([
+    db.prepare("SELECT COUNT(*) AS n FROM domains WHERE status <> 'pending'").first<{ n: number }>(),
+    db.prepare(`SELECT p.did, p.domains, p.note, p.asked_at AS askedAt, ${used}, COALESCE(l.domains, ${DEFAULT_DOMAINS}) AS has
+      FROM domain_requests p LEFT JOIN domain_limits l ON l.did = p.did WHERE p.declined_at IS NULL ORDER BY p.asked_at LIMIT 1000`).all<DomainOverview['requests'][number]>(),
+    db.prepare(`SELECT p.did, l.domains AS most, ${used} FROM (SELECT did FROM domains UNION SELECT did FROM domain_limits) p
+      LEFT JOIN domain_limits l ON l.did = p.did ORDER BY used DESC, p.did LIMIT 1000`).all<{ did: string; most: number | null; used: number }>(),
+  ]);
+  return c.json({
+    total: total!.n, each: DEFAULT_DOMAINS, requests: requests.results,
+    people: people.results.map(({ most, ...person }) => (most === null ? person : { ...person, limit: most })),
+  } satisfies DomainOverview);
+});
+
+// Tells someone the answer, if they're waiting for one. Goes before what ends
+// the request.
+const answer = (env: DomainsEnv, did: string, kind: 'domains-given' | 'domains-declined', count: number) => [
+  noticeRow(env.DOMAINS!, { did, kind, hours: count }, 'EXISTS (SELECT 1 FROM domain_requests WHERE did = ?1 AND declined_at IS NULL)'),
+  env.DOMAINS!.prepare("DELETE FROM notices WHERE did = ? AND kind = 'domains-asked' AND sender = ?").bind(env.LIVE_ADMIN_DID!, did),
+];
+
+// A limit of someone's own, until it's changed. Null is the usual one again. It
+// also answers what they asked for. Domains they have already keep working.
+domains.put(`${DOMAINS_ADMIN_API}/people/:did`, async (c) => {
+  const db = c.env.DOMAINS!;
+  const did = c.req.param('did');
+  const { domains: count } = await c.req.json().catch(() => null) as { domains?: unknown } | null ?? {};
+  if (!DID.test(did) || (count !== null && !isCount(count, 0, 1000))) return c.json({ error: 'InvalidRequest' }, 400);
+  await db.batch([
+    ...answer(c.env, did, 'domains-given', count ?? DEFAULT_DOMAINS),
+    count === null
+      ? db.prepare('DELETE FROM domain_limits WHERE did = ?').bind(did)
+      : db.prepare('INSERT OR REPLACE INTO domain_limits (did, domains) VALUES (?, ?)').bind(did, count),
+    db.prepare('DELETE FROM domain_requests WHERE did = ?').bind(did),
+  ]);
+  return c.json({ ok: true });
+});
+
+// Not now. They see that in Settings, and can ask again. What they wrote goes.
+domains.delete(`${DOMAINS_ADMIN_API}/requests/:did`, async (c) => {
+  const db = c.env.DOMAINS!;
+  const did = c.req.param('did');
+  const asked = await db.prepare('SELECT domains FROM domain_requests WHERE did = ? AND declined_at IS NULL').bind(did).first<{ domains: number }>();
+  if (asked) await db.batch([...answer(c.env, did, 'domains-declined', asked.domains), db.prepare("UPDATE domain_requests SET declined_at = ?, note = '' WHERE did = ?").bind(Date.now(), did)]);
   return c.json({ ok: true });
 });
 

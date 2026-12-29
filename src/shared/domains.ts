@@ -25,7 +25,31 @@ export type ItemKind = (typeof ITEM_KINDS)[number];
 // only works on the app's own address.
 export type ServedKind = Exclude<ItemKind, 'form'>;
 export type DomainItem = { kind: ItemKind; rkey: string; hostname: string; slug?: string };
-export type DomainList = { domains: Domain[]; items: DomainItem[] };
+// `limit`: how many they may have. `mayAsk`: whether there's someone to ask for
+// more. `admin`: that's them, and this many people are waiting for an answer.
+export type DomainList = {
+  domains: Domain[]; items: DomainItem[]; limit: number; mayAsk: boolean;
+  request?: { domains: number; askedAt: number; declined: boolean };
+  admin?: { waiting: number };
+};
+
+// How many each account may have, unless the admin page says otherwise. Those
+// not proved yet count too, until they're removed.
+export const DEFAULT_DOMAINS = 3;
+// Asking for more, in Settings.
+export const MAX_ASK_DOMAINS = 50;
+export const MAX_DOMAIN_NOTE = 300;
+// What Cloudflare for SaaS includes. Each one after that costs money.
+export const INCLUDED_DOMAINS = 100;
+
+// For whoever runs the site, on the admin page. `total`: everyone's proved ones.
+// `limit` is only there for people with one of their own.
+export const DOMAINS_ADMIN_API = '/api/domains-admin';
+export type DomainOverview = {
+  total: number; each: number;
+  requests: Array<{ did: string; domains: number; note: string; askedAt: number; used: number; has: number }>;
+  people: Array<{ did: string; used: number; limit?: number }>;
+};
 
 export const isItemKind = (value: unknown): value is ItemKind => ITEM_KINDS.includes(value as ItemKind);
 

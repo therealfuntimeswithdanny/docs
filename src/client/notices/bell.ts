@@ -1,7 +1,7 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { groupPath, roleOf, sharedDocumentPath } from '../../shared/groups.ts';
 import { LIVE_ADMIN_PATH } from '../../shared/live.ts';
-import { blockPath, type Notice, NOTICES_API, type Notices } from '../../shared/notices.ts';
+import { blockPath, type LimitKind, type Notice, NOTICES_API, type Notices } from '../../shared/notices.ts';
 import { loadProfile } from '../auth.ts';
 import { confirmDialog } from '../dialog.ts';
 import { GroupError, GroupSpace } from '../groups/spaces.ts';
@@ -65,7 +65,11 @@ export function mountBell(account: HTMLElement, session: OAuthSession) {
   // Something done to one of them, and what went wrong if it did.
   const act = async (work: () => Promise<unknown>) => { say(''); try { await work(); } catch (error) { say(errorMessage(error)); } };
 
-  const hoursText = ({ kind, hours = 0 }: Notice, who: string) => {
+  const limitText = (kind: LimitKind, hours: number, who: string) => {
+    const domains = `${hours.toLocaleString()} custom ${hours === 1 ? 'domain' : 'domains'}`;
+    if (kind === 'domains-asked') return `${who} asked for ${domains}.`;
+    if (kind === 'domains-declined') return `Your request for ${domains} wasn't approved this time.`;
+    if (kind === 'domains-given') return hours ? `You can have ${domains} now.` : 'Custom domains were turned off for your account.';
     const amount = `${hours.toLocaleString()} ${hours === 1 ? 'hour' : 'hours'}`;
     if (kind === 'hours-asked') return `${who} asked for ${amount} of live editing a month.`;
     if (kind === 'hours-declined') return `Your request for ${amount} of live editing a month wasn't approved this time.`;
@@ -78,7 +82,11 @@ export function mountBell(account: HTMLElement, session: OAuthSession) {
     const { kind, from, key } = notice;
     const { handle, avatar } = from ? await profileOf(from) : {};
     const who = handle ? `@${handle}` : 'Someone';
-    if (kind !== 'document' && kind !== 'group') return { text: hoursText(notice, who), href: kind === 'hours-asked' ? LIVE_ADMIN_PATH : `${SETTINGS_PATH}#live-hours`, avatar };
+    if (kind !== 'document' && kind !== 'group') {
+      const domains = kind.startsWith('domains-');
+      const href = kind.endsWith('-asked') ? `${LIVE_ADMIN_PATH}${domains ? '#custom-domains' : ''}` : `${SETTINGS_PATH}#${domains ? 'custom-domains' : 'live-hours'}`;
+      return { text: limitText(kind, notice.hours ?? 0, who), href, avatar };
+    }
     // Until their account's host can be reached. Opening it says more.
     let text = kind === 'document' ? `${who} shared a file with you.` : `${who} added you to a group.`;
     try {

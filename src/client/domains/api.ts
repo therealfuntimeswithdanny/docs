@@ -2,13 +2,15 @@
 // signed by the signed-in account.
 
 import type { OAuthSession } from '@atproto/oauth-client-browser';
-import { type Domain, type DomainItem, type DomainList, DOMAINS_MANAGE, domainsAudience, domainsPath, type ItemKind } from '../../shared/domains.ts';
+import { type Domain, type DomainItem, type DomainList, type DomainOverview, DOMAINS_ADMIN_API, DOMAINS_MANAGE, domainsAudience, domainsPath, type ItemKind } from '../../shared/domains.ts';
 import { APP_ORIGIN } from '../config.ts';
 
 const MESSAGES: Record<string, string> = {
   InvalidHostname: 'That isn\'t a domain you can add. Type something like docs.yourdomain.com.',
   InvalidSlug: 'An address can use letters, numbers, “-”, “_”, “.” and “/”, and can\'t start with a word like document, sheet or form.',
   SlugTaken: 'That address is already used on this domain.',
+  TooManyDomains: 'You have as many domains as your account can. Remove one, or ask for more in Settings.',
+  NotFound: 'That isn\'t available.',
   NotVerified: 'That domain isn\'t verified yet.',
   CheckFailed: 'The domain couldn\'t be checked just now. Try again in a minute.',
   RemoveFailed: 'The domain couldn\'t be removed just now. Try again in a minute.',
@@ -50,9 +52,16 @@ async function required<T>(result: Promise<T | undefined>): Promise<T> {
 
 export const listDomains = (session: OAuthSession) => call<DomainList>(session, 'GET', domainsPath(session.did));
 export const addDomain = (session: OAuthSession, hostname: string) => required(call<Domain>(session, 'POST', domainsPath(session.did), { hostname }));
+export const askForDomains = (session: OAuthSession, domains: number, note: string) => required(call(session, 'PUT', domainsPath(session.did, 'request'), { domains, note }));
 export const checkDomain = (session: OAuthSession, hostname: string) => required(call<Domain>(session, 'POST', domainsPath(session.did, hostname, 'check')));
 export const removeDomain = (session: OAuthSession, hostname: string) => required(call(session, 'DELETE', domainsPath(session.did, hostname)));
 export const putDomainItem = (session: OAuthSession, kind: ItemKind, rkey: string, hostname: string, slug: string, replace = false) =>
   required(call<DomainItem>(session, 'PUT', domainsPath(session.did, 'items', kind, rkey), { hostname, slug, replace }));
 export const deleteDomainItem = (session: OAuthSession, kind: ItemKind, rkey: string) =>
   required(call(session, 'DELETE', domainsPath(session.did, 'items', kind, rkey)));
+
+// For whoever runs the site (admin.ts). Undefined where domains are switched off.
+export const domainOverview = (session: OAuthSession) => call<DomainOverview>(session, 'GET', DOMAINS_ADMIN_API);
+export const limitDomains = (session: OAuthSession, did: string, domains: number | null) =>
+  required(call(session, 'PUT', `${DOMAINS_ADMIN_API}/people/${encodeURIComponent(did)}`, { domains }));
+export const declineDomains = (session: OAuthSession, did: string) => required(call(session, 'DELETE', `${DOMAINS_ADMIN_API}/requests/${encodeURIComponent(did)}`));

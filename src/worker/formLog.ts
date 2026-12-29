@@ -21,7 +21,7 @@ const RESPONSE_TYPE = 'cc.coffeencode.drive.formResponse';
 const MAX_BODY = 500_000;
 const MAX_PER_RESPONSE_FORM = 100;
 const MAX_PER_DAY = 1000;
-const DID = /^did:(plc:[a-z2-7]{24}|web:[a-zA-Z0-9.-]{1,253})$/;
+export const DID = /^did:(plc:[a-z2-7]{24}|web:[a-zA-Z0-9.-]{1,253})$/;
 const KEY = /^[a-zA-Z0-9._~-]{1,512}$/;
 
 const decode = (part: string) => Uint8Array.from(atob(part.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));

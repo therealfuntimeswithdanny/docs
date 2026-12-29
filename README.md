@@ -911,7 +911,14 @@ The owner adds two DNS records:
 Documents, spreadsheets and presentations are read on the domain. Forms can need signing in, which
 works only on the app's own address, so their links redirect there. The home
 page and unknown paths redirect there too. Cloudflare includes 100 domains and
-charges for each one after that; there's no limit per account.
+charges for each one after that.
+
+Each account can have 3 (`DEFAULT_DOMAINS` in `src/shared/domains.ts`), counting
+ones that aren't proved yet, and ask for more in Settings. The account in
+`LIVE_ADMIN_DID` gets a notification, and answers on `/app/live-admin`, which
+also shows how many are in use altogether. Someone's own limit stays until it's
+changed; lowering it leaves the domains they have working, but they can't add
+more. Without that secret there's nobody to ask, so Settings doesn't offer it.
 
 ### Turning it on
 

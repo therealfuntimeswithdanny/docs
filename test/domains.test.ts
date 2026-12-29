@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { Secp256k1Keypair } from '@atproto/crypto';
 import config from '../app.config.json' with { type: 'json' };
-import { customPath, DOMAINS_MANAGE, domainsAudience, domainsPath, normalizeHostname, normalizeSlug } from '../src/shared/domains.ts';
+import { customPath, DOMAINS_ADMIN_API, DOMAINS_MANAGE, domainsAudience, domainsPath, normalizeHostname, normalizeSlug } from '../src/shared/domains.ts';
 import app from '../src/worker/index.ts';
 import { cleanUpDomains, customTarget, hostRole } from '../src/worker/domains.ts';
 
@@ -40,8 +40,9 @@ test('only other people\'s hosts are custom domains', () => {
 
 function database() {
   const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL('../migrations/0002_custom_domains.sql', import.meta.url), 'utf8'));
+  for (const file of ['0002_custom_domains', '0005_notices', '0006_domain_limits']) db.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), 'utf8'));
   return {
+    batch: async (statements: Array<{ run: () => Promise<unknown> }>) => { for (const statement of statements) await statement.run(); return []; },
     prepare(sql: string) {
       let args: Array<string | number | null> = [];
       const statement = {
@@ -93,7 +94,7 @@ async function token(did: string) {
   return `${unsigned}.${Buffer.from(await keys.get(did)!.sign(new TextEncoder().encode(unsigned))).toString('base64url')}`;
 }
 
-const env = { DOMAINS: database() as unknown as D1Database, CF_ZONE_ID: 'z', CF_API_TOKEN: 't', ASSETS: { fetch: async () => new Response('asset') } as unknown as Fetcher };
+const env: { LIVE_ADMIN_DID?: string } & Parameters<typeof customTarget>[0] & { ASSETS: Fetcher } = { DOMAINS: database() as unknown as D1Database, CF_ZONE_ID: 'z', CF_API_TOKEN: 't', ASSETS: { fetch: async () => new Response('asset') } as unknown as Fetcher };
 const as = async (did: string, method: string, path: string, body?: unknown, owner = did) => {
   const response = await app.request(`${config.origin}${path.replace('@', domainsPath(owner))}`, {
     method, headers: { Authorization: `Bearer ${await token(did)}` }, ...(body ? { body: JSON.stringify(body) } : {}),
@@ -160,7 +161,7 @@ test('a new TXT record moves a domain, and takes its files off', async () => {
   txt.set('_atdrive.my.example', `did=${BOB}`);
   assert.equal((await as(BOB, 'POST', '@/my.example/check')).body.status, 'active');
   assert.equal(cf.size, 1, 'the same registration');
-  assert.deepEqual((await as(ALICE, 'GET', '@')).body, { domains: [], items: [] });
+  assert.deepEqual((await as(ALICE, 'GET', '@')).body, { domains: [], items: [], limit: 3, mayAsk: false });
   assert.deepEqual(await at('https://my.example/survey'), { redirect: config.origin });
   assert.equal((await as(BOB, 'DELETE', '@/my.example')).status, 200);
   assert.equal(cf.size, 0);
@@ -176,6 +177,56 @@ test('domains that never worked are removed after a week', async () => {
   await cleanUpDomains(env, Date.now() + 8 * 86_400_000);
   assert.deepEqual((await as(ALICE, 'GET', '@')).body.domains.map((d: any) => [d.hostname, d.status]), [['works.example', 'active']]);
   assert.deepEqual([...cf.values()].map((entry) => entry.hostname), ['works.example']);
+});
+
+test('three domains each, and more when asked for', async () => {
+  const domainsOf = async (did: string) => (await as(did, 'GET', '@')).body;
+  for (const { hostname } of (await domainsOf(ALICE)).domains) await as(ALICE, 'DELETE', `@/${hostname}`);
+  const add = async (hostname: string) => (await as(ALICE, 'POST', '@', { hostname })).status;
+  // Sent at once, they still can't get past it.
+  const added = await Promise.all(['a.example', 'b.example', 'c.example', 'd.example', 'e.example'].map(add));
+  assert.deepEqual(added.sort(), [200, 200, 200, 409, 409]);
+  const [first] = (await domainsOf(ALICE)).domains;
+  assert.equal(await add(first.hostname), 200, 'one that is there already is fine');
+  await as(ALICE, 'DELETE', `@/${first.hostname}`);
+  assert.equal(await add('f.example'), 200, 'and removing one makes room');
+
+  const ask = async (body: unknown) => (await as(ALICE, 'PUT', '@/request', body)).status;
+  assert.equal(await ask({ domains: 5 }), 503, 'nobody to ask');
+  assert.equal((await as(BOB, 'GET', DOMAINS_ADMIN_API)).status, 503);
+  env.LIVE_ADMIN_DID = BOB;
+  for (const bad of [{ domains: 3 }, { domains: 4.5 }, { domains: 51 }, { domains: '5' }, { domains: 5, note: 'x'.repeat(301) }, null]) assert.equal(await ask(bad), 400, JSON.stringify(bad));
+  assert.equal(await ask({ domains: 5, note: ' For my clubs ' }), 200);
+  assert.equal(await add('g.example'), 409, 'asking isn\'t having');
+  assert.deepEqual([(await domainsOf(ALICE)).request.domains, (await domainsOf(ALICE)).admin, (await domainsOf(BOB)).admin], [5, undefined, { waiting: 1 }]);
+
+  assert.equal((await as(ALICE, 'GET', DOMAINS_ADMIN_API)).status, 404, 'only for whoever runs the site');
+  assert.equal((await as(ALICE, 'PUT', `${DOMAINS_ADMIN_API}/people/${ALICE}`, { domains: 50 })).status, 404);
+  const { requests, people } = (await as(BOB, 'GET', DOMAINS_ADMIN_API)).body;
+  assert.deepEqual(requests.map(({ did, domains, note, used, has }: any) => [did, domains, note, used, has]), [[ALICE, 5, 'For my clubs', 3, 3]]);
+  assert.deepEqual(people, [{ did: ALICE, used: 3 }]);
+
+  const told = async (did: string) => (await env.DOMAINS!.prepare('SELECT kind, hours FROM notices WHERE did = ? ORDER BY id').bind(did).all<{ kind: string; hours: number }>()).results.map(({ kind, hours }) => [kind, hours]);
+  assert.deepEqual(await told(BOB), [['domains-asked', 5]]);
+  assert.equal((await as(BOB, 'DELETE', `${DOMAINS_ADMIN_API}/requests/${ALICE}`)).status, 200);
+  assert.deepEqual([await told(BOB), await told(ALICE)], [[], [['domains-declined', 5]]]);
+  assert.equal((await domainsOf(ALICE)).request.declined, true);
+
+  assert.equal(await ask({ domains: 4 }), 200, 'they can ask again');
+  assert.equal((await as(BOB, 'PUT', `${DOMAINS_ADMIN_API}/people/${ALICE}`, { domains: 4 })).status, 200);
+  assert.deepEqual(await told(ALICE), [['domains-declined', 5], ['domains-given', 4]]);
+  assert.deepEqual([(await domainsOf(ALICE)).limit, (await domainsOf(ALICE)).request], [4, undefined]);
+  assert.deepEqual([await add('g.example'), await add('h.example')], [200, 409]);
+
+  // Lowered: nothing new goes to Cloudflare, and the usual limit can come back.
+  await as(BOB, 'PUT', `${DOMAINS_ADMIN_API}/people/${ALICE}`, { domains: 0 });
+  txt.set('_atdrive.g.example', `did=${ALICE}`);
+  const registered = cf.size;
+  assert.equal((await as(ALICE, 'POST', '@/g.example/check')).status, 409);
+  assert.equal(cf.size, registered);
+  await as(BOB, 'PUT', `${DOMAINS_ADMIN_API}/people/${ALICE}`, { domains: null });
+  assert.equal((await domainsOf(ALICE)).limit, 3);
+  assert.equal((await as(ALICE, 'POST', '@/g.example/check')).status, 200);
 });
 
 test('the API is off without Cloudflare set up', async () => {

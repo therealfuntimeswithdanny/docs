@@ -115,12 +115,27 @@
             data-text-adding="Adding…" data-text-added="{name} is added. Add its two DNS records, then press Check." data-text-checking="Checking {name}…"
             data-text-pending="The TXT record for {name} wasn't found yet. DNS changes can take a while." data-text-verified="{name} is yours. Waiting for the CNAME record and certificate; check again in a few minutes."
             data-text-active="{name} is working." data-text-removing="Removing {name}…" data-text-removed="{name} is removed." data-text-failed="{error}"
-            data-text-confirm="Remove {name}? Links using it will stop working."></p>
+            data-text-confirm="Remove {name}? Links using it will stop working."
+            data-text-sent="Your request is sent. You'll get a notification with the answer."></p>
           <ul class="settings-domains" data-domains-list></ul>
           <form class="settings-domains__add" data-domains-add>
             <input type="text" class="form-field" placeholder="docs.yourdomain.com" aria-label="Domain to add" autocomplete="off" autocapitalize="off" spellcheck="false">
             <button type="submit" class="button"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add domain</button>
           </form>
+          <div class="live-usage" data-domains-limit hidden
+            data-text-count="{used} of {limit} domains used." data-text-full="To add another, remove one first or ask for more." data-text-none="Custom domains are turned off for your account."
+            data-text-asked="You asked for {count} on {day}. You'll get a notification with the answer." data-text-declined="You asked for {count}. That wasn't approved this time."
+            data-text-ask="Ask for more domains" data-text-change="Change your request" data-text-again="Ask again">
+            <p data-domains-count></p>
+            <button type="button" class="button" data-domains-ask aria-expanded="false" hidden></button>
+            <form data-domains-request hidden>
+              <label>Domains in all <input type="number" step="1" inputmode="numeric" required></label>
+              <label>What for? (optional) <textarea rows="2" maxlength="300"></textarea></label>
+              <p>Whoever runs AT Drive sees your handle, how many domains you have and what you write here.</p>
+              <span><button type="submit" class="button button--primary">Send request</button> <button type="button" class="button" data-domains-cancel>Cancel</button></span>
+            </form>
+          </div>
+          <p class="settings__hint" data-domains-manage hidden>You answer requests for more domains: <a href="/app/live-admin#custom-domains">see requests and limits</a><span data-domains-waiting></span>. Only you see this.</p>
         </section>
 
         <section class="settings__section" data-settings-links hidden>

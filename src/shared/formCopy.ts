@@ -12,13 +12,9 @@ export const COPY_PATH = '/api/form-copy';
 export const COPIES_PER_SENDER = 10;
 export const COPIES_PER_ADDRESS = 5;
 export const COPIES_PER_DAY = 2000;
-// An address gets a code before its first copy, and copies only once whoever
-// asked types it: the browser says what the address is, so it could be anyone's.
-// Codes are counted on their own, so asking for lots can't use up the copies.
-export const CODES_PER_DAY = 1000;
-export const CODE_DIGITS = 8;
-export const CODE_TRIES = 5;
-export const CODE_MINUTES = 15;
+// Out of those, for accounts that aren't on a host we know. Anyone can run a
+// host, and theirs can say an account has any address.
+export const COPIES_FROM_ELSEWHERE = 300;
 export const copyPath = (owner: string, form: string) => `${COPY_PATH}/${encodeURIComponent(owner)}/${encodeURIComponent(form)}`;
 
 export type CopyContent = {
@@ -29,5 +25,7 @@ export type CopyContent = {
   answers: Array<{ question: string; answer: string }>;
 };
 export type CopyRequest = CopyContent & { to: string };
-// `CodeSent` isn't a failure: type it, and ask again with it as `code`.
-export type CopyError = 'CodeSent' | 'WrongCode' | 'CodeExpired' | 'TooMany' | 'NotSent';
+// What the browser sends: the content, and a proof with which the server asks
+// the account's host for its address (src/client/accountProof.ts).
+export type CopyBody = CopyContent & { proof: { authorization: string; dpop: string } };
+export type CopyError = 'NoEmail' | 'HostFailed' | 'TooMany' | 'NotSent';

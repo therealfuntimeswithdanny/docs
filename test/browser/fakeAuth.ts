@@ -65,3 +65,6 @@ export const signInAgain = async (did: string) => {
   localStorage.setItem('fake-return', location.pathname + location.search);
   location.assign('/app' + (localStorage.getItem('fake-cancel') || ''));
 };
+
+// The account it's for, in place of a proof.
+export const askThroughServer = (session: { did: string }, _path: string, relay: (proof: { authorization: string; dpop: string }) => Promise<Response>) => relay({ authorization: `DPoP ${session.did}`, dpop: 'x' });

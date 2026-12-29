@@ -431,16 +431,8 @@ const server = createServer(async (req, res) => {
   // The Worker's emailed copies, in db.mails. Off unless db.mail is set.
   if (url.pathname.startsWith('/api/form-copy')) {
     const post = req.method === 'POST';
-    const sentCode = post && JSON.parse(raw.toString()).code;
-    // The first copy to an address waits for the code in db.copyCode, if set.
-    if (db.copyCode && post && sentCode !== db.copyCode) {
-      res.writeHead(403, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ error: sentCode ? 'WrongCode' : 'CodeSent' }));
-      return;
-    }
-    if (post) db.copyCode = undefined;
     res.writeHead(post && db.fail.has('mail') ? 502 : 200, { 'content-type': 'application/json' });
-    if (post && !db.fail.has('mail')) db.mails.push({ path: url.pathname, ...JSON.parse(raw.toString()) });
+    if (post && !db.fail.has('mail')) db.mails.push({ path: url.pathname, ...JSON.parse(raw.toString()), to: db.email });
     res.end(JSON.stringify(post ? {} : { available: db.mail }));
     return;
   }

@@ -55,23 +55,13 @@ await step('nothing is sent unless it is ticked', async () => {
   ok(db.mails.length === 0, 'no email');
 });
 
-await step('ticked, the copy is sent once a code shows the address is theirs', async () => {
-  db.copyCode = '12345678';
+await step('ticked, the copy is sent straight away', async () => {
   await answer(student, true);
-  await student.getByText('type the code we emailed to bob@example.com').waitFor();
-  await shot(student, 'c2-code');
-  ok(db.mails.length === 0, 'nothing before that');
-  await student.fill('#copy-code', '11111111');
-  await student.click('text=Email my copy');
-  await student.getByText('That isn’t the code we sent.').waitFor();
-  await student.click('text=Send a new code');
-  await student.getByText('We sent a new code.').waitFor();
-  await student.fill('#copy-code', '12345678');
-  await student.press('#copy-code', 'Enter');
   await student.waitForSelector('text=was emailed to bob@example.com');
   const [mail] = db.mails;
   ok(db.mails.length === 1 && mail.to === 'bob@example.com' && mail.title === 'Picnic' && mail.message === 'See you there.' && mail.answers[0].answer === 'Plums', 'with the answers', JSON.stringify(db.mails));
-  await shot(student, 'c3-sent');
+  ok(mail.proof.authorization.includes(BOB), 'to the address his account has, whatever the page says', mail.proof);
+  await shot(student, 'c2-sent');
 });
 
 await step('a copy that fails leaves the response sent', async () => {

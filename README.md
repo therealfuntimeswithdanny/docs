@@ -819,22 +819,26 @@ binding (`src/worker/formCopy.ts`), with the answers, the ending as the
 respondent saw it and a link to the form. Uploaded files are listed by name.
 
 The address is the respondent's account email, which needs the `account:email`
-permission, so anyone signed in from before has to sign in again. It comes from
-the browser, so it could be anyone's. The first time an account uses an address,
-the server emails that address an 8-digit code, in words of its own, and sends
-the copy once the code is typed on the form's page. A code lasts 15 minutes and
-five tries. After that the pair of account and address is remembered for a year,
-as a hash (`migrations/0007_copy_addresses.sql`).
+permission, so anyone signed in from before has to sign in again. The server asks
+the account's host for it rather than taking the browser's word: the browser
+makes a DPoP proof for that one request (`src/client/accountProof.ts`), the
+server passes it on with the sign-in's token, and keeps neither. Without the key,
+which stays in the browser, the token can't be used for anything else.
+
+Nobody is asked to confirm the address, so two gaps are left: an account can
+have an address on it that was never confirmed, and someone who runs their own
+host can have it say anything. Accounts on hosts other than Bluesky's and
+`account.coffeencode.cc` therefore share 300 copies a day.
 
 Each account gets 10 copies a day and each address 5. Accounts are free to make,
-so there's also a limit of 2,000 a day for everyone together, and one of 1,000
-for codes (`src/shared/formCopy.ts`). A Durable Object keeps the counts. Past a
-limit the response is still sent, without a copy. Workers Paid includes 3,000
-emails a month, and each 1,000 after that costs $0.35, so with both limits
-reached every day it's about $30 a month.
+so there's also a limit of 2,000 a day for everyone together
+(`src/shared/formCopy.ts`). A Durable Object keeps the counts. Past a limit the
+response is still sent, without a copy. Workers Paid includes 3,000 emails a
+month, and each 1,000 after that costs $0.35, so with the limit reached every day
+it's about $20 a month.
 
-Without the `EMAIL`, `MAIL_LIMIT` and `FORM_LOG` bindings (preview deployments),
-or before that migration is applied, the box doesn't appear. `npm run dev` doesn't send: Wrangler prints the message instead.
+Without the `EMAIL` and `MAIL_LIMIT` bindings (preview deployments) the box
+doesn't appear. `npm run dev` doesn't send: Wrangler prints the message instead.
 
 `docs.coffeencode.cc` is set up for Cloudflare Email Sending (`npx wrangler email
 sending settings docs.coffeencode.cc`), which put its records under `cf-bounce`

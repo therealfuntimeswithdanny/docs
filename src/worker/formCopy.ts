@@ -1,25 +1,27 @@
 // Emails someone a copy of the response they just sent to a form, from
-// forms-response-copy@. No answers are stored: they pass through to
+// forms-response-copy@. Nothing is stored: the answers pass through to
 // Cloudflare's email service.
 //
-// The server can't read the response (it's in the sender's private space) or
-// that the address is theirs: both come from the browser, and so could be
-// anything. So an address gets nothing but a code, in words of our own, until
-// whoever asked has typed it: nobody can write to someone else from here. The
-// sender is known by a token their account's host signs, and the email is plain
-// text in a fixed layout with a link this server builds.
-// Off where there's no email binding or database (preview deployments), and
-// until the tables for codes are there (migrations/0007_copy_addresses.sql).
+// The address is the account's own. The server asks the account's host for it,
+// with a proof the browser made for that one question, so a page can't have it
+// sent anywhere else. A host we don't know could still say anything, so
+// accounts on those share a smaller limit.
+//
+// The server can't read the response (it's in the sender's private space): what
+// it says comes from the browser. So the email is plain text in a fixed layout
+// with a link this server builds, and there are daily limits.
+// Off where there's no email binding (preview deployments).
 
 import { Hono, type Context } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
 import {
-  CODE_DIGITS, CODE_MINUTES, CODE_TRIES, CODES_PER_DAY, COPIES_PER_ADDRESS, COPIES_PER_DAY, COPIES_PER_SENDER, COPY_FROM, COPY_PATH, COPY_SEND, type CopyError, type CopyRequest,
+  COPIES_FROM_ELSEWHERE, COPIES_PER_ADDRESS, COPIES_PER_DAY, COPIES_PER_SENDER, COPY_FROM, COPY_PATH, COPY_SEND, type CopyBody, type CopyError, type CopyRequest,
 } from '../shared/formCopy.ts';
 import { logAudience } from '../shared/formLog.ts';
+import { resolvePds } from '../shared/share.ts';
 import { caller } from './formLog.ts';
 
-export type FormCopyEnv = { EMAIL?: SendEmail; MAIL_LIMIT?: DurableObjectNamespace; FORM_LOG?: D1Database };
+export type FormCopyEnv = { EMAIL?: SendEmail; MAIL_LIMIT?: DurableObjectNamespace };
 
 const MAX_BODY = 500_000;
 // The longest answer a form takes (MAX_ANSWER_LENGTH in the client).
@@ -46,9 +48,9 @@ const list = (value: unknown, max: number) => (Array.isArray(value) ? value.slic
 // Indented, so an answer can't pass itself off as part of the email.
 const indent = (value: string) => value.split('\n').map((part) => `    ${part}`).join('\n');
 
-export function copyRequest(body: unknown): CopyRequest | undefined {
+export function copyRequest(body: unknown, address: unknown): CopyRequest | undefined {
   const raw = body && typeof body === 'object' ? body as Record<string, unknown> : {};
-  const to = typeof raw.to === 'string' && raw.to.length <= 254 && ADDRESS.test(raw.to) ? raw.to : '';
+  const to = typeof address === 'string' && address.length <= 254 && ADDRESS.test(address) ? address : '';
   if (!to) return undefined;
   return {
     to,
@@ -77,20 +79,6 @@ export function copyEmail(copy: CopyRequest, link: string, sender: string) {
   };
 }
 
-// The only thing an address that hasn't been confirmed is sent. Nothing in it
-// comes from the sender but their account's ID.
-export const codeEmail = (to: string, code: string, sender: string) => ({
-  to,
-  from: { email: COPY_FROM, name: 'AT Forms' },
-  subject: 'Your AT Forms code',
-  text: [
-    `Your code is ${code}`,
-    `Type it on the form's page to get a copy of your response at this address. It works for ${CODE_MINUTES} minutes.`,
-    `Sent by AT Forms because someone signed in as ${sender} gave this address. If that wasn't you, ignore this email: without the code, nothing more is sent.`,
-  ].join('\n\n'),
-});
-const newCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 10 ** CODE_DIGITS).padStart(CODE_DIGITS, '0');
-
 const hash = async (value: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))]
   .map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
@@ -101,23 +89,22 @@ export class MailLimit {
   constructor(state: DurableObjectState) { this.state = state; }
 
   async fetch(request: Request) {
-    const { sender, address, code } = await request.json() as { sender: string; address: string; code?: boolean };
+    const { sender, address, elsewhere } = await request.json() as { sender: string; address: string; elsewhere?: boolean };
     const { storage } = this.state;
     const today = new Date().toISOString().slice(0, 10);
     if (await storage.get('day') !== today) {
       await storage.deleteAll();
       await storage.put('day', today);
     }
-    // Codes are counted apart from copies.
-    const kind = code ? 'code:' : '';
-    const [s, a, everyone] = [`${kind}s:${sender}`, `${kind}a:${address}`, `${kind}all`];
-    const bySender = (await storage.get<number>(s)) ?? 0;
-    const byAddress = (await storage.get<number>(a)) ?? 0;
-    const all = (await storage.get<number>(everyone)) ?? 0;
-    if (bySender >= COPIES_PER_SENDER || byAddress >= COPIES_PER_ADDRESS || all >= (code ? CODES_PER_DAY : COPIES_PER_DAY)) return new Response(null, { status: 429 });
+    const bySender = (await storage.get<number>(`s:${sender}`)) ?? 0;
+    const byAddress = (await storage.get<number>(`a:${address}`)) ?? 0;
+    const all = (await storage.get<number>('all')) ?? 0;
+    const others = (await storage.get<number>('elsewhere')) ?? 0;
+    if (elsewhere && others >= COPIES_FROM_ELSEWHERE) return new Response(null, { status: 429 });
+    if (bySender >= COPIES_PER_SENDER || byAddress >= COPIES_PER_ADDRESS || all >= COPIES_PER_DAY) return new Response(null, { status: 429 });
     // Gone when the day is over, whether or not anyone asks again.
     await storage.setAlarm(Date.parse(`${today}T00:00:00Z`) + 86_400_000);
-    await storage.put({ [s]: bySender + 1, [a]: byAddress + 1, [everyone]: all + 1 });
+    await storage.put({ [`s:${sender}`]: bySender + 1, [`a:${address}`]: byAddress + 1, all: all + 1, ...(elsewhere ? { elsewhere: others + 1 } : {}) });
     return new Response(null, { status: 204 });
   }
 
@@ -126,26 +113,35 @@ export class MailLimit {
   }
 }
 
+// Bluesky's hosts and ours.
+export const knownHost = (pds: string) => /\.host\.bsky\.network$/.test(new URL(pds).hostname) || new URL(pds).origin === new URL(config.pds).origin;
+
+type Asked = { email: unknown } | { again: Response } | undefined;
+// The account's address, from its host. `again`: the host wants another proof,
+// and the browser is told so in the host's own words.
+async function emailOf(sender: string, pds: string, proof: CopyBody['proof'] | undefined): Promise<Asked> {
+  const [authorization, dpop] = [proof?.authorization, proof?.dpop];
+  if (typeof authorization !== 'string' || !/^DPoP [\x21-\x7e]{1,10000}$/.test(authorization) || typeof dpop !== 'string' || !/^[\w.-]{1,5000}$/.test(dpop)) return undefined;
+  const response = await fetch(`${pds}/xrpc/com.atproto.server.getSession`, { headers: { Authorization: authorization, DPoP: dpop }, redirect: 'error', signal: AbortSignal.timeout(10_000) });
+  if (response.status === 401) {
+    const headers = new Headers({ 'Cache-Control': 'no-store' });
+    for (const name of ['WWW-Authenticate', 'DPoP-Nonce']) { const value = response.headers.get(name); if (value) headers.set(name, value); }
+    return { again: new Response(null, { status: 401, headers }) };
+  }
+  const session = await response.json().catch(() => null) as { did?: unknown; email?: unknown } | null;
+  return response.ok && session?.did === sender ? { email: session.email } : undefined;
+}
+
 export const formCopy = new Hono<{ Bindings: FormCopyEnv }>();
 
-const ready = (c: Context<{ Bindings: FormCopyEnv }>) => Boolean(c.env.EMAIL && c.env.MAIL_LIMIT && c.env.FORM_LOG);
-
-const refuse = (c: Context<{ Bindings: FormCopyEnv }>, error: CopyError, status: 403 | 429 | 502) => c.json({ error }, status);
+const ready = (c: Context<{ Bindings: FormCopyEnv }>) => Boolean(c.env.EMAIL && c.env.MAIL_LIMIT);
 
 formCopy.use(`${COPY_PATH}/*`, async (c, next) => {
   c.header('Cache-Control', 'no-store');
   return next();
 });
 
-// Not offered before the tables are there, as after a deploy that came first.
-formCopy.get(COPY_PATH, async (c) => {
-  const available = ready(c) && await c.env.FORM_LOG!.prepare('SELECT 1 FROM copy_codes, copy_addresses LIMIT 1').first().then(() => true, () => false);
-  return c.json({ available }, 200, { 'Cache-Control': 'no-store' });
-});
-
-const MINUTE = 60_000;
-// After this long, an address is asked about again.
-const CONFIRMED_FOR = 365 * 24 * 60 * MINUTE;
+formCopy.get(COPY_PATH, (c) => c.json({ available: ready(c) }, 200, { 'Cache-Control': 'no-store' }));
 
 formCopy.post(`${COPY_PATH}/:owner/:form`, async (c) => {
   if (!ready(c)) return c.json({ error: 'NotConfigured' }, 503);
@@ -156,50 +152,24 @@ formCopy.post(`${COPY_PATH}/:owner/:form`, async (c) => {
   if (Number(c.req.header('Content-Length') || 0) > MAX_BODY) return c.json({ error: 'TooLarge' }, 413);
   const text = await c.req.text();
   if (text.length > MAX_BODY) return c.json({ error: 'TooLarge' }, 413);
-  let copy: CopyRequest | undefined;
-  let typed = '';
-  try {
-    const body = JSON.parse(text) as { code?: unknown } | null;
-    copy = copyRequest(body);
-    // However it was typed: "1234 5678" too.
-    if (typeof body?.code === 'string') typed = body.code.replace(/\D/g, '');
-    if (body?.code && !typed) return refuse(c, 'WrongCode', 403);
-  } catch { /* not JSON */ }
-  if (!copy) return c.json({ error: 'InvalidRequest' }, 400);
-  const { to } = copy;
-  const inboxHash = await hash(inbox(to));
+  let body: Partial<CopyBody> | null = null;
+  try { body = JSON.parse(text) as Partial<CopyBody> | null; } catch { /* not JSON */ }
+  if (!body || typeof body !== 'object') return c.json({ error: 'InvalidRequest' }, 400);
+  const pds = await resolvePds(sender).catch(() => undefined);
+  const asked = pds ? await emailOf(sender, pds, body.proof).catch(() => undefined) : undefined;
+  if (!pds || !asked) return c.json({ error: 'HostFailed' satisfies CopyError }, 502);
+  if ('again' in asked) return asked.again;
+  const copy = copyRequest(body, asked.email);
+  if (!copy) return c.json({ error: 'NoEmail' satisfies CopyError }, 422);
   const limit = c.env.MAIL_LIMIT!.get(c.env.MAIL_LIMIT!.idFromName('copies'));
-  const allowed = async (code: boolean) => (await limit.fetch('https://limit/', { method: 'POST', body: JSON.stringify({ sender, address: inboxHash, code }) })).ok;
-  const send = (email: ReturnType<typeof copyEmail>) => c.env.EMAIL!.send(email).then(() => true, (error: { code?: string }) => {
-    // The error's code only: its message can name the address.
-    console.error('form copy not sent', error.code);
-    return false;
-  });
-
-  const db = c.env.FORM_LOG!;
-  const now = Date.now();
-  // This account at this address, which says neither.
-  const who = await hash(`${sender} ${to.toLowerCase()}`);
-  if (!await db.prepare('SELECT 1 FROM copy_addresses WHERE who = ? AND confirmed_at > ?').bind(who, now - CONFIRMED_FOR).first()) {
-    if (!typed) {
-      if (!await allowed(true)) return refuse(c, 'TooMany', 429);
-      const code = newCode();
-      await db.batch([
-        db.prepare('DELETE FROM copy_codes WHERE expires_at <= ?').bind(now),
-        db.prepare('DELETE FROM copy_addresses WHERE confirmed_at <= ?').bind(now - CONFIRMED_FOR),
-        db.prepare('INSERT OR REPLACE INTO copy_codes (who, code, tries, expires_at) VALUES (?, ?, 0, ?)').bind(who, code, now + CODE_MINUTES * MINUTE),
-      ]);
-      return await send(codeEmail(to, code, sender)) ? refuse(c, 'CodeSent', 403) : refuse(c, 'NotSent', 502);
-    }
-    // Counted as it's read, so guesses sent at once count too.
-    const kept = await db.prepare('UPDATE copy_codes SET tries = tries + 1 WHERE who = ? AND expires_at > ? AND tries < ? RETURNING code').bind(who, now, CODE_TRIES).first<{ code: string }>();
-    if (!kept) return refuse(c, 'CodeExpired', 403);
-    if (kept.code !== typed) return refuse(c, 'WrongCode', 403);
-    await db.batch([
-      db.prepare('INSERT OR REPLACE INTO copy_addresses (who, confirmed_at) VALUES (?, ?)').bind(who, now),
-      db.prepare('DELETE FROM copy_codes WHERE who = ?').bind(who),
-    ]);
+  const allowed = await limit.fetch('https://limit/', { method: 'POST', body: JSON.stringify({ sender, address: await hash(inbox(copy.to)), elsewhere: !knownHost(pds) }) });
+  if (!allowed.ok) return c.json({ error: 'TooMany' satisfies CopyError }, 429);
+  try {
+    await c.env.EMAIL!.send(copyEmail(copy, `${config.origin}/app/forms/${owner}/${form}`, sender));
+  } catch (error) {
+    // The code only: the message can name the address.
+    console.error('form copy not sent', (error as { code?: string }).code);
+    return c.json({ error: 'NotSent' satisfies CopyError }, 502);
   }
-  if (!await allowed(false)) return refuse(c, 'TooMany', 429);
-  return await send(copyEmail(copy, `${config.origin}/app/forms/${owner}/${form}`, sender)) ? c.json({ ok: true }) : refuse(c, 'NotSent', 502);
+  return c.json({ ok: true });
 });

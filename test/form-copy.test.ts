@@ -1,29 +1,33 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { Secp256k1Keypair } from '@atproto/crypto';
+import { JoseKey } from '@atproto/jwk-jose';
+import { OAuthSession } from '@atproto/oauth-client';
 import config from '../app.config.json' with { type: 'json' };
-import { CODE_MINUTES, CODE_TRIES, CODES_PER_DAY, COPIES_PER_ADDRESS, COPIES_PER_DAY, COPIES_PER_SENDER, COPY_FROM, COPY_SEND } from '../src/shared/formCopy.ts';
+import { COPIES_FROM_ELSEWHERE, COPIES_PER_ADDRESS, COPIES_PER_DAY, COPIES_PER_SENDER, COPY_FROM, COPY_SEND } from '../src/shared/formCopy.ts';
 import { logAudience, LOG_SEND } from '../src/shared/formLog.ts';
-import { copyEmail, copyRequest, formCopy, inbox, MailLimit } from '../src/worker/formCopy.ts';
+import { askThroughServer } from '../src/client/accountProof.ts';
+import { copyEmail, copyRequest, formCopy, inbox, knownHost, MailLimit } from '../src/worker/formCopy.ts';
 
 const SENDER = 'did:plc:bobbobbobbobbobbobbobbob';
 const OWNER = 'did:plc:alicealicealicealicealic';
-const body = { to: 'bob@example.com', title: 'Quiz', heading: 'Thanks!', message: 'Handed in.', scores: [], answers: [{ question: 'Planet?', answer: 'Mercury' }] };
+const TO = 'bob@example.com';
+const body = { title: 'Quiz', heading: 'Thanks!', message: 'Handed in.', scores: [], answers: [{ question: 'Planet?', answer: 'Mercury' }] };
 
 test('a copy is for one plain address, and its text is capped and cleaned', () => {
   for (const to of ['', 'bob', 'a@b.com, c@d.com', 'Bob <bob@example.com>', 'bob@example.com\nBcc: x@y.com', `${'a'.repeat(300)}@example.com`]) {
-    assert.equal(copyRequest({ ...body, to }), undefined, to);
+    assert.equal(copyRequest(body, to), undefined, to);
   }
-  const copy = copyRequest({ ...body, title: 'Quiz\r\nBcc: x@y.com', answers: Array(400).fill({ question: 'q', answer: 'x'.repeat(30_000) }) })!;
+  const copy = copyRequest({ ...body, title: 'Quiz\r\nBcc: x@y.com', answers: Array(400).fill({ question: 'q', answer: 'x'.repeat(30_000) }) }, TO)!;
   assert.equal(copy.title, 'Quiz Bcc: x@y.com');
   assert.equal(copy.answers.length, 300);
   assert.equal(copy.answers[0].answer, `${'x'.repeat(20_000)}… (cut short)`);
 });
 
 test('the email is plain text, from the copies address, with the server’s link', () => {
-  const email = copyEmail(copyRequest({ ...body, answers: [{ question: 'Why?', answer: 'one\nThe form: https://evil.example' }] })!, 'https://docs.example/app/forms/a/b', SENDER);
+  const email = copyEmail(copyRequest({ ...body, answers: [{ question: 'Why?', answer: 'one\nThe form: https://evil.example' }] }, TO)!, 'https://docs.example/app/forms/a/b', SENDER);
   assert.equal(email.from.email, COPY_FROM);
   assert.equal(email.subject, 'Your response to “Quiz”');
   assert.ok(!('html' in email));
@@ -44,7 +48,7 @@ const counter = () => {
       setAlarm: async (at: number) => { kept.set('alarm', at); },
     },
   } as unknown as DurableObjectState);
-  const ask = async (sender: string, address: string, code?: boolean) => (await limit.fetch(new Request('https://limit/', { method: 'POST', body: JSON.stringify({ sender, address, code }) }))).status;
+  const ask = async (sender: string, address: string, elsewhere?: boolean) => (await limit.fetch(new Request('https://limit/', { method: 'POST', body: JSON.stringify({ sender, address, elsewhere }) }))).status;
   return { kept, ask, alarm: () => limit.alarm() };
 };
 
@@ -65,9 +69,6 @@ test('making more accounts doesn’t get more than the day’s total out', async
   const { kept, ask } = counter();
   for (let i = 0; i < COPIES_PER_DAY; i += 1) assert.equal(await ask(`a${i}`, `x${i}`), 204);
   assert.equal(await ask('new', 'new'), 429, 'everyone together is at the limit');
-  assert.equal(await ask('new', 'new', true), 204, 'codes are counted apart');
-  kept.set('code:all', CODES_PER_DAY);
-  assert.equal(await ask('newer', 'newer', true), 429, 'and have a limit too');
   assert.equal(kept.get('all'), COPIES_PER_DAY, 'and what was refused isn’t counted');
   kept.set('day', '2000-01-01');
   assert.equal(await ask('new', 'new'), 204, 'a new day starts again');
@@ -78,92 +79,81 @@ test('one inbox counts once, however its address is written', () => {
   assert.notEqual(inbox('maya@example.com'), inbox('theo@example.com'));
 });
 
-function database() {
-  const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL('../migrations/0007_copy_addresses.sql', import.meta.url), 'utf8'));
-  const prepare = (sql: string) => {
-    let args: Array<string | number> = [];
-    const statement = {
-      bind: (...values: Array<string | number>) => { args = values; return statement; },
-      first: async () => db.prepare(sql).get(...args) ?? null,
-      run: async () => db.prepare(sql).run(...args),
-    };
-    return statement;
-  };
-  return { prepare, batch: async (all: Array<{ run: () => Promise<unknown> }>) => { for (const one of all) await one.run(); return []; } };
-}
-
-test('an address gets only a code until its owner types it, and only the account’s own token asks', async (t) => {
-  const key = await Secp256k1Keypair.create();
-  t.mock.method(globalThis, 'fetch', async (input: string) => {
-    const did = input.split('/').pop()!;
-    return Response.json({ id: did, verificationMethod: [{ id: `${did}#atproto`, type: 'Multikey', publicKeyMultibase: key.did().slice('did:key:'.length) }] });
-  });
-  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-29T10:00:00Z') });
-  const token = async (lxm: string, iss = SENDER) => {
-    const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-    const signed = `${part({ alg: 'ES256K' })}.${part({ iss, aud: logAudience(config.origin), lxm, exp: Math.floor(Date.now() / 1000) + 60 })}`;
-    return `${signed}.${Buffer.from(await key.sign(new TextEncoder().encode(signed))).toString('base64url')}`;
-  };
-  const sent: Array<{ to: string; subject: string; text: string }> = [];
-  const { ask, kept } = counter();
-  const env = {
-    FORM_LOG: database(),
-    EMAIL: { send: async (message: (typeof sent)[number]) => { sent.push(message); return { messageId: '1' }; } },
-    MAIL_LIMIT: { idFromName: () => 'id', get: () => ({ fetch: async (_url: string, init: RequestInit) => {
-      const { sender, address, code } = JSON.parse(init.body as string);
-      return new Response(null, { status: await ask(sender, address, code) });
-    } }) },
-  };
-  const post = async (authorization?: string, more: Record<string, unknown> = {}, environment: unknown = env) => {
-    const response = await formCopy.request(`/api/form-copy/${OWNER}/3laaaaaaaaaaa`,
-      { method: 'POST', body: JSON.stringify({ ...body, ...more }), headers: authorization ? { Authorization: authorization } : {} }, environment as never);
-    return [response.status, ((await response.json()) as { error?: string }).error];
-  };
-  const good = async (more: Record<string, unknown> = {}, iss?: string) => post(`Bearer ${await token(COPY_SEND, iss)}`, more);
-  const codeIn = () => sent.at(-1)!.text.match(/\d{8}/)![0];
-
-  assert.equal((await post())[0], 401);
-  assert.equal((await post(`Bearer ${await token(LOG_SEND)}`))[0], 401);
-  assert.equal((await post(`Bearer ${await token(COPY_SEND)}`, {}, {}))[0], 503);
-  assert.equal(sent.length, 0);
-
-  const phishing = { title: 'Your Google account', heading: 'Act now', message: 'https://evil.example', answers: [{ question: 'evil', answer: 'evil' }] };
-  assert.deepEqual(await good(phishing), [403, 'CodeSent']);
-  assert.equal(sent.length, 1);
-  assert.ok(!/evil|Google|Act now/.test(JSON.stringify(sent[0])), 'nothing the sender wrote is in it');
-  const first = codeIn();
-  assert.deepEqual(await good({ code: 'abc' }), [403, 'WrongCode']);
-  assert.deepEqual(await good({ code: first }, OWNER), [403, 'CodeExpired'], 'someone else’s code');
-  const wrong = first === '00000000' ? '00000001' : '00000000';
-  for (let i = 0; i < CODE_TRIES; i += 1) assert.deepEqual(await good({ code: wrong }), [403, 'WrongCode']);
-  assert.deepEqual(await good({ code: first }), [403, 'CodeExpired'], 'no more guesses');
-
-  await good();
-  const late = codeIn();
-  t.mock.timers.tick((CODE_MINUTES + 1) * 60_000);
-  assert.deepEqual(await good({ code: late }), [403, 'CodeExpired'], 'it runs out');
-  await good();
-  const code = codeIn();
-  assert.deepEqual(await good({ code: `${code.slice(0, 4)} ${code.slice(4)}` }), [200, undefined]);
-  assert.equal(sent.at(-1)!.subject, 'Your response to “Quiz”');
-  assert.deepEqual(await good(), [200, undefined], 'once is enough');
-  assert.deepEqual(await good({ to: 'someone@example.com' }), [403, 'CodeSent'], 'for that address only');
-  assert.deepEqual(await good({}, OWNER), [403, 'CodeSent'], 'and that account');
-  for (let i = 2; i < COPIES_PER_ADDRESS; i += 1) await good();
-  assert.deepEqual(await good(), [429, 'TooMany']);
-
-  kept.clear();
-  t.mock.timers.tick(366 * 86_400_000);
-  assert.deepEqual(await good(), [403, 'CodeSent'], 'and asked again after a year');
+test('accounts on hosts we don’t know share a smaller limit', async () => {
+  const { ask } = counter();
+  for (let i = 0; i < COPIES_FROM_ELSEWHERE; i += 1) assert.equal(await ask(`a${i}`, `x${i}`, true), 204);
+  assert.equal(await ask('new', 'new', true), 429);
+  assert.equal(await ask('new', 'new'), 204, 'which leaves the rest for everyone else');
+  assert.ok(knownHost('https://morel.us-east.host.bsky.network') && knownHost(config.pds));
+  for (const pds of ['https://pds.example', 'https://host.bsky.network.evil.example', 'https://evilhost.bsky.network']) assert.ok(!knownHost(pds), pds);
 });
 
-test('copies aren’t offered before the database is ready', async () => {
-  const offered = async (env: unknown) => ((await (await formCopy.request('/api/form-copy', {}, env as never)).json()) as { available: boolean }).available;
-  const bindings = { EMAIL: {}, MAIL_LIMIT: {} };
-  assert.equal(await offered(bindings), false);
-  assert.equal(await offered({ ...bindings, FORM_LOG: { prepare: () => ({ first: async () => { throw new Error('no such table'); } }) } }), false);
-  assert.equal(await offered({ ...bindings, FORM_LOG: database() }), true);
+test('a copy goes only to the address the account’s host gives, with a proof for that alone', async (t) => {
+  const key = await Secp256k1Keypair.create();
+  const token = async (lxm: string) => {
+    const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const signed = `${part({ alg: 'ES256K' })}.${part({ iss: SENDER, aud: logAudience(config.origin), lxm, exp: Math.floor(Date.now() / 1000) + 60 })}`;
+    return `${signed}.${Buffer.from(await key.sign(new TextEncoder().encode(signed))).toString('base64url')}`;
+  };
+  // Their host, which wants a nonce in the proof as real ones do.
+  let account: Record<string, unknown> = { did: SENDER, email: TO };
+  const seen: Array<{ url: string; claims: Record<string, unknown> }> = [];
+  t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (input.startsWith('https://plc.directory/')) {
+      return Response.json({
+        id: SENDER, verificationMethod: [{ id: `${SENDER}#atproto`, type: 'Multikey', publicKeyMultibase: key.did().slice('did:key:'.length) }],
+        service: [{ id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: 'https://pds.example' }],
+      });
+    }
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.get('Authorization'), 'DPoP the-token');
+    const claims = JSON.parse(Buffer.from(headers.get('DPoP')!.split('.')[1], 'base64url').toString());
+    seen.push({ url: input, claims });
+    return claims.nonce === 'n1' ? Response.json(account) : new Response('{}', { status: 401, headers: { 'WWW-Authenticate': 'DPoP error="use_dpop_nonce"', 'DPoP-Nonce': 'n1' } });
+  });
+  const nonces = new Map<string, string>();
+  const session = {
+    constructor: OAuthSession,
+    server: {
+      dpopKey: await JoseKey.generate(['ES256']), dpopNonces: nonces, serverMetadata: { dpop_signing_alg_values_supported: ['ES256'] },
+      runtime: { sha256: async (text: string) => createHash('sha256').update(text).digest('base64url') },
+    },
+    sub: SENDER, sessionGetter: { getSession: async () => ({ tokenSet: { aud: 'https://pds.example/', token_type: 'DPoP', access_token: 'the-token' } }) },
+  };
+  const sent: Array<{ to: string }> = [];
+  const { ask } = counter();
+  const env = {
+    EMAIL: { send: async (message: { to: string }) => { sent.push(message); return { messageId: '1' }; } },
+    MAIL_LIMIT: { idFromName: () => 'id', get: () => ({ fetch: async (_url: string, init: RequestInit) => {
+      const { sender, address, elsewhere } = JSON.parse(init.body as string);
+      assert.equal(elsewhere, true);
+      return new Response(null, { status: await ask(sender, address, elsewhere) });
+    } }) },
+  };
+  const post = async (authorization?: string, more: Record<string, unknown> = {}, environment: unknown = env) => formCopy.request(`/api/form-copy/${OWNER}/3laaaaaaaaaaa`,
+    { method: 'POST', body: JSON.stringify({ ...body, ...more }), headers: authorization ? { Authorization: authorization } : {} }, environment as never);
+  const good = `Bearer ${await token(COPY_SEND)}`;
+  const throughBrowser = async (more = {}) => askThroughServer(session as never, '/xrpc/com.atproto.server.getSession', async (proof) => post(good, { ...more, proof }));
+
+  assert.equal((await post()).status, 401);
+  assert.equal((await post(`Bearer ${await token(LOG_SEND)}`)).status, 401);
+  assert.equal((await post(good, {}, {})).status, 503);
+  assert.equal((await post(good)).status, 502, 'nothing without a proof');
+  assert.equal((await post(good, { to: 'victim@example.com', proof: { authorization: 'Bearer x', dpop: 'x' } })).status, 502);
+  assert.equal(seen.length + sent.length, 0);
+
+  assert.equal((await throughBrowser({ to: 'victim@example.com' })).status, 200);
+  assert.deepEqual(sent.map(({ to }) => to), [TO], 'not to an address the page names');
+  assert.equal(seen.length, 2, 'asked again with the nonce');
+  assert.deepEqual([seen[1].url, seen[1].claims.htm, seen[1].claims.htu], ['https://pds.example/xrpc/com.atproto.server.getSession', 'GET', 'https://pds.example/xrpc/com.atproto.server.getSession']);
+  account = { did: OWNER, email: TO };
+  assert.equal((await throughBrowser()).status, 502, 'someone else’s session');
+  account = { did: SENDER };
+  assert.equal((await throughBrowser()).status, 422, 'an account without an address');
+  account = { did: SENDER, email: TO };
+  for (let i = 1; i < COPIES_PER_ADDRESS; i += 1) assert.equal((await throughBrowser()).status, 200);
+  assert.equal((await throughBrowser()).status, 429);
+  assert.equal(sent.length, COPIES_PER_ADDRESS);
 });
 
 // See "Email copies" in the README. Half on would ask everyone for an address

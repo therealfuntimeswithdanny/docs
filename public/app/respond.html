@@ -80,17 +80,6 @@
   <template id="respond-guest-foot">
     <p class="form-page__foot">Cloudflare Turnstile checks that answers come from people. <a href="/legal/privacy" target="_blank" rel="noopener">Privacy policy</a></p>
   </template>
-  <template id="respond-copy-code">
-    <form class="form-notice form-code">
-      <label for="copy-code">Your response is sent. To get the copy, type the code we emailed to <strong data-code-email></strong>. You only do this once for each address.</label>
-      <span class="form-code__row">
-        <input id="copy-code" class="form-field form-field--short" inputmode="numeric" autocomplete="one-time-code" maxlength="20" placeholder="8-digit code" required>
-        <button type="submit" class="button button--primary">Email my copy</button>
-        <button type="button" class="form-link-button" data-code-again>Send a new code</button>
-      </span>
-      <span role="status" data-code-status></span>
-    </form>
-  </template>
   <template id="respond-error">
     <div class="form-card form-card--head form-message">
       <i class="fa-solid fa-circle-question form-message__icon" data-error-icon aria-hidden="true"></i>
@@ -147,7 +136,6 @@
     <span data-text="hidden-notice">Scores are shown after this form closes.</span>
     <span data-text="log-pending">Your response was sent, but a copy couldn't be saved for the form's owner yet. Open this page again while the form is open.</span>
     <span data-text="copy-sent">A copy of your response was emailed to {email}.</span>
-    <span data-text="code-again">We sent a new code. The one before doesn't work any more.</span>
     <span data-text="copy-failed">Your response was sent, but no copy was emailed. {reason}</span>
     <span data-text="closed-unsent">It closed before your answers were sent.</span>
     <span data-text="changed-note">The form changed while you were answering. Check your answers, then send again.</span>

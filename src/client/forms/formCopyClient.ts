@@ -3,8 +3,9 @@
 // allowed it.
 
 import type { OAuthSession } from '@atproto/oauth-client-browser';
-import { COPY_PATH, COPY_SEND, type CopyError, copyPath, type CopyContent } from '../../shared/formCopy.ts';
+import { COPY_PATH, COPY_SEND, type CopyBody, type CopyError, copyPath, type CopyContent } from '../../shared/formCopy.ts';
 import { logAudience } from '../../shared/formLog.ts';
+import { askThroughServer } from '../auth.ts';
 import { APP_ORIGIN } from '../config.ts';
 import { type Ending, numberFrom, type Outcome } from './logic.ts';
 import { endingHeading, endingMessage } from './endingView.ts';
@@ -31,7 +32,6 @@ export async function copyOffer(session: OAuthSession): Promise<CopyOffer> {
       const { scope } = await session.getTokenInfo(false);
       return /(^| )(account:email|transition:email)/.test(String(scope || '')) ? undefined : { signIn: true };
     }
-    // Whether it's theirs is checked with a code, before the first copy.
     return { email };
   } catch {
     return undefined;
@@ -57,23 +57,22 @@ export function copyContent({ title, items, answers, seen, scores = [], ending, 
 }
 
 const REASONS: Partial<Record<CopyError, string>> = {
-  WrongCode: 'That isn’t the code we sent. Check the email and try again.',
-  CodeExpired: 'That code has run out. Get a new one.',
+  NoEmail: 'Your account has no email address.',
+  HostFailed: 'Your account’s host didn’t say what your address is.',
   TooMany: 'Today’s limit for email copies has been reached.',
 };
-// Sent, or waiting for the code that was emailed to them instead. Throws with
-// something to tell them.
-export async function sendCopy(session: OAuthSession, owner: string, form: string, to: string, content: CopyContent, code?: string): Promise<'sent' | 'code'> {
+// Sends it to the account's own address, which the server asks its host for.
+// Throws with something to tell them.
+export async function sendCopy(session: OAuthSession, owner: string, form: string, content: CopyContent): Promise<void> {
   const query = new URLSearchParams({ aud: logAudience(APP_ORIGIN), lxm: COPY_SEND });
   const auth = await session.fetchHandler(`/xrpc/com.atproto.server.getServiceAuth?${query}`, { signal: soon() });
   const { token } = await auth.json().catch(() => ({})) as { token?: string };
   if (!auth.ok || !token) throw new Error('Your account’s host didn’t sign the request.');
-  const response = await fetch(copyPath(owner, form), {
-    method: 'POST', cache: 'no-store', signal: soon(), body: JSON.stringify({ to, ...(code ? { code } : {}), ...content }),
+  const response = await askThroughServer(session, '/xrpc/com.atproto.server.getSession', (proof) => fetch(copyPath(owner, form), {
+    method: 'POST', cache: 'no-store', signal: soon(), body: JSON.stringify({ ...content, proof } satisfies CopyBody),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-  }).catch(() => { throw new Error('The email couldn’t be sent.'); });
-  if (response.ok) return 'sent';
+  })).catch(() => { throw new Error('The email couldn’t be sent.'); });
+  if (response.ok) return;
   const { error } = await response.json().catch(() => ({})) as { error?: CopyError };
-  if (error === 'CodeSent') return 'code';
   throw new Error((error && REASONS[error]) ?? 'The email couldn’t be sent.');
 }

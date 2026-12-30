@@ -22,3 +22,4 @@ export * as groupRef from "./drive/groupRef.ts";
 export * as groupSpace from "./drive/groupSpace.ts";
 export * as groupTombstone from "./drive/groupTombstone.ts";
 export * as groupUpload from "./drive/groupUpload.ts";
+export * as image from "./drive/image.ts";

@@ -10,7 +10,7 @@
 // and opening a shared link work for everyone, whatever the owner has chosen.
 
 export type Stage = 'off' | 'alpha' | 'beta' | 'on';
-export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'decks' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'responseCopy' | 'icons' | 'groups' | 'liveEditing' | 'ownDevices' | 'customDomains';
+export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'decks' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'responseCopy' | 'icons' | 'groups' | 'liveEditing' | 'ownDevices' | 'customDomains' | 'images';
 export type Theme = 'system' | 'light' | 'dark';
 
 export type Feature = { id: FeatureId; name: string; icon: string; description: string };
@@ -106,6 +106,12 @@ export const FEATURES: Feature[] = [
     name: 'Custom domains',
     icon: 'fa-solid fa-globe',
     description: 'Serve shared documents, spreadsheets and forms from your own domain. Domains you\'ve added keep working if you turn this off.',
+  },
+  {
+    id: 'images',
+    name: 'Images',
+    icon: 'fa-solid fa-images',
+    description: 'Upload photos and other images, or whole folders of them, and look at them here. Each is encrypted in your browser first. Only your account can open them, though its host could too.',
   },
 ];
 

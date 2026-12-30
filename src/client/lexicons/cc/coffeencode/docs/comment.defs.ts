@@ -10,23 +10,28 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** A comment on a shared AT Drive document or spreadsheet, in the commenter's own repo. Its subject is the cc.coffeencode.docs.share or cc.coffeencode.docs.sheetShare record; AT Drive: Docs finds comments by their backlinks to it. AT Drive: Docs only shows comments while the owner allows them (allowComments on the share record), and hides any the owner removed (hiddenComments). */
+/** A comment on a shared AT Drive document, spreadsheet or presentation, in the commenter's own repo. Its subject is the cc.coffeencode.docs.share, cc.coffeencode.docs.sheetShare or cc.coffeencode.drive.deckShare record; AT Drive: Docs finds comments by their backlinks to it. AT Drive: Docs only shows comments while the owner allows them (allowComments on the share record), and hides any the owner removed (hiddenComments). */
 type Main = { $type: "cc.coffeencode.docs.comment";
 
   /**
-   * The cc.coffeencode.docs.share or cc.coffeencode.docs.sheetShare record commented on.
+   * The cc.coffeencode.docs.share, cc.coffeencode.docs.sheetShare or cc.coffeencode.drive.deckShare record commented on.
    */
   "subject":Subject;"text":string;"anchor"?:Anchor;
 
   /**
    * On a spreadsheet, the cell commented on.
    */
-  "cell"?:CellAnchor;"createdAt":l.DatetimeString };
+  "cell"?:CellAnchor;
+
+  /**
+   * On a presentation, the slide or the object commented on.
+   */
+  "slide"?:SlideAnchor;"createdAt":l.DatetimeString };
 
 export type { Main };
 
-/** A comment on a shared AT Drive document or spreadsheet, in the commenter's own repo. Its subject is the cc.coffeencode.docs.share or cc.coffeencode.docs.sheetShare record; AT Drive: Docs finds comments by their backlinks to it. AT Drive: Docs only shows comments while the owner allows them (allowComments on the share record), and hides any the owner removed (hiddenComments). */
-const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"subject":/*#__PURE__*/ l.ref<Subject>((() => subject) as any),"text":/*#__PURE__*/ l.string({"maxLength":30000,"maxGraphemes":3000}),"anchor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Anchor>((() => anchor) as any)),"cell":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<CellAnchor>((() => cellAnchor) as any)),"createdAt":/*#__PURE__*/ l.string({"format":"datetime"})}));
+/** A comment on a shared AT Drive document, spreadsheet or presentation, in the commenter's own repo. Its subject is the cc.coffeencode.docs.share, cc.coffeencode.docs.sheetShare or cc.coffeencode.drive.deckShare record; AT Drive: Docs finds comments by their backlinks to it. AT Drive: Docs only shows comments while the owner allows them (allowComments on the share record), and hides any the owner removed (hiddenComments). */
+const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"subject":/*#__PURE__*/ l.ref<Subject>((() => subject) as any),"text":/*#__PURE__*/ l.string({"maxLength":30000,"maxGraphemes":3000}),"anchor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Anchor>((() => anchor) as any)),"cell":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<CellAnchor>((() => cellAnchor) as any)),"slide":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<SlideAnchor>((() => slideAnchor) as any)),"createdAt":/*#__PURE__*/ l.string({"format":"datetime"})}));
 
 export { main };
 
@@ -132,6 +137,26 @@ export type { CellAnchor };
 const cellAnchor = /*#__PURE__*/ l.typedObject<CellAnchor>($nsid, "cellAnchor", /*#__PURE__*/ l.object({"tab":/*#__PURE__*/ l.string({"maxLength":320,"maxGraphemes":32}),"cell":/*#__PURE__*/ l.string({"maxLength":9}),"shown":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":2000,"maxGraphemes":200})),"value":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":2000,"maxGraphemes":200})),"head":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":2000,"maxGraphemes":200})),"row":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"maxLength":2000,"maxGraphemes":200}), {"maxLength":6})),"twin":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"left":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":2000,"maxGraphemes":200})),"right":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":2000,"maxGraphemes":200})),"above":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":2000,"maxGraphemes":200})),"below":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":2000,"maxGraphemes":200}))}));
 
 export { cellAnchor };
+
+/** The slide a comment is on, or one object on it. Ids stay the same when slides are reordered and objects move. Nothing on the slide is copied here, as the slide can be taken out of the public copy later. */
+type SlideAnchor = { $type?: "cc.coffeencode.docs.comment#slideAnchor";
+
+  /**
+   * The id of the slide.
+   */
+  "id":string;
+
+  /**
+   * The id of the object on it. Missing means the whole slide.
+   */
+  "item"?:string };
+
+export type { SlideAnchor };
+
+/** The slide a comment is on, or one object on it. Ids stay the same when slides are reordered and objects move. Nothing on the slide is copied here, as the slide can be taken out of the public copy later. */
+const slideAnchor = /*#__PURE__*/ l.typedObject<SlideAnchor>($nsid, "slideAnchor", /*#__PURE__*/ l.object({"id":/*#__PURE__*/ l.string({"maxLength":40}),"item":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":40}))}));
+
+export { slideAnchor };
 
 /** A strong reference to the share record (the same shape as com.atproto.repo.strongRef). */
 type Subject = { $type?: "cc.coffeencode.docs.comment#subject";"uri":l.AtUriString;"cid":l.CidString };

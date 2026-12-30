@@ -45,6 +45,7 @@ import {
   aligned, type AlignTo, broughtSlides, centered, changedCells, copied, copiedSlide, distributed, flipped, grouped, mergedCells, ordered, rangeOf, splitCells, ungrouped, withColumn, withoutColumns, withoutItems, withoutRows, withRow,
 } from './arrange.ts';
 import { createCanvas, type Tool } from './canvas.ts';
+import { createDeckComments } from './comments.ts';
 import { closePopover, h, openColors } from './controls.ts';
 import { diagramNodes, diagramToItems } from './diagrams.ts';
 import { chartFromSheet, type DownloadPick, editChartData, editLink, editPageSize, pickChart, pickDiagram, pickDownload, pickInk, pickLayout, pickLine, pickShape, type LinePick } from './dialogs.ts';
@@ -57,7 +58,7 @@ import { createFillBar, forgetFill, shouldFill } from '../templates/fill.ts';
 import { createHistory } from './history.ts';
 import { DECK_MENUS, DECK_SHORTCUTS, deckMarkup } from './markup.ts';
 import {
-  type Anim, type Blob as FileBlob, type Box, type Cell, type ChartItem, cleanBlob, cleanLink, type Color, colorIn, type Deck, deckFonts, deckFrom, type DiagramKind, type Fill, type ImageItem, type Item, itemFrom, itemText,
+  type Anim, type Blob as FileBlob, type Box, type Cell, type ChartItem, cleanBlob, cleanLink, type Color, colorIn, type Deck, deckFonts, deckFrom, type DiagramKind, type Fill, type ImageItem, type Item, itemFrom, itemName, itemText,
   type Layout, layoutOf, type LineItem, MAX_SLIDES, type MediaItem, newId, newSlide, para, type PlaceholderType, reconnected, resizedDeck, resolved, type ShapeItem, type Slide, slideFrom, slideTitle, storedDeck, type TableItem,
   publicDeck, type TextBody, withLayout, youtubeId,
 } from './model.ts';
@@ -102,7 +103,6 @@ type Clip = { from: string; items?: Item[]; slides?: Slide[]; layouts?: Layout[]
 
 const deckTitleOf = (record: Record<string, unknown> | undefined) => (typeof record?.title === 'string' ? record.title.trim() : '');
 const timeNow = () => new Date().toLocaleTimeString(undefined, { timeStyle: 'short' });
-const ITEM_NAMES: Record<Item['type'], string> = { shape: 'Shape', image: 'Picture', line: 'Line', draw: 'Drawing', table: 'Table', chart: 'Chart', diagram: 'Diagram', media: 'Video' };
 
 export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile, template: isTemplate = false, group, own }: DeckEditorOptions) {
   const { did } = store;
@@ -284,16 +284,18 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       drop: (event, at) => { void dropped(event, at); },
       room, textFull: () => setStatus(`A text box can have ${MAX_TEXT.toLocaleString()} characters and ${MAX_PARAS} lines at most.`),
       editable: () => loaded && !state.deleted && !shut() && !small.matches,
-      drawn: () => people?.draw(),
+      drawn: () => { people?.draw(); comments?.paint(); },
       textPlugins: () => [spell.plugin],
     },
   });
   // Everyone else, once it's edited together.
   let people: People | undefined;
+  // Set up below (see Comments).
+  let comments: ReturnType<typeof createDeckComments> | undefined;
   // The slide someone is on, or the layout they're changing.
   const placeName = () => (master ? `layout:${master.layout ?? ''}` : slideId);
   const film = createFilm($('[data-deck-film]'), {
-    here: (id) => people?.on(id) ?? [],
+    here: (id) => people?.on(id) ?? [], comments: (id) => comments?.count(id) ?? 0,
     deck, url, layout: () => (master ? master.layout ?? 'master' : undefined), current: () => (master ? master.layout ?? 'master' : slideId), picked: () => (master ? new Set() : picked),
     go: (id, how) => {
       $('[data-deck-film]').focus({ preventScroll: true });
@@ -332,6 +334,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     selection = ids;
     if (look && ids.length) useLook();
     canvas.drawOverlay();
+    comments?.selected(master ? undefined : slideId, ids);
     live?.moved();
     later();
   }
@@ -394,7 +397,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   function later() {
     if (!waiting) waiting = window.requestAnimationFrame(() => { waiting = 0; updateToolbar(); updatePaths(); panel.update(); updateNotes(); });
     // Small pictures of the slides can wait until a drag is over.
-    if (!filmWaiting) filmWaiting = window.setTimeout(() => { filmWaiting = 0; if (canvas.busy()) { later(); return; } film.update(); void fonts(); if (loaded && filling) showFill(); }, 60);
+    if (!filmWaiting) filmWaiting = window.setTimeout(() => { filmWaiting = 0; if (canvas.busy()) { later(); return; } comments?.changed(); film.update(); void fonts(); if (loaded && filling) showFill(); }, 60);
   }
   function refresh() { canvas.draw(); film.update(); later(); }
   let known = '';
@@ -514,6 +517,13 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
 
   // --- Side panel ---
   const versionsPanel = $('[data-doc-versions]');
+  const commentsSide = $('[data-doc-comments]');
+  // One panel at a time goes beside the slide.
+  const showSide = () => {
+    page.classList.toggle('has-side', Boolean(panel.name) || !versionsPanel.hidden || !commentsSide.hidden);
+    $('[data-action="versionHistory"]').setAttribute('aria-pressed', String(!versionsPanel.hidden));
+    $('[data-action="comments"]').setAttribute('aria-pressed', String(!commentsSide.hidden));
+  };
   const setGround = (fill: Fill | undefined, all = false) => {
     if (master) {
       const now = deck();
@@ -524,15 +534,8 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     changeSlides((s) => { const { bg: _old, ...rest } = s; return fill ? { ...rest, bg: fill } : rest; }, 'ground', all);
     if (all) setStatus('Every slide has this background now.');
   };
-  const nameOf = (item: Item): string => {
-    if (item.name) return item.name;
-    const words = itemText(item).replace(/\s+/g, ' ').trim();
-    if (item.type === 'shape') return words.slice(0, 40) || ({ title: 'Title', subtitle: 'Subtitle', body: 'Text', picture: 'Picture', num: 'Slide number', date: 'Date', footer: 'Footer' }[item.ph?.type ?? 'title'] && item.ph ? { title: 'Title', subtitle: 'Subtitle', body: 'Text', picture: 'Picture', num: 'Slide number', date: 'Date', footer: 'Footer' }[item.ph.type] : 'Shape');
-    if (item.type === 'media') return { video: 'Video', audio: 'Sound', youtube: 'YouTube video' }[item.kind];
-    return item.alt?.slice(0, 40) || ITEM_NAMES[item.type];
-  };
   const api: EditorApi = {
-    deck, slide, layout, master: () => Boolean(master), items, url, nameOf, setText, textState, pickImage, setGround,
+    deck, slide, layout, master: () => Boolean(master), items, url, nameOf: itemName, setText, textState, pickImage, setGround,
     chosen: () => chosenRaw().map(full), select: (ids) => { select(ids); later(); }, run: (id) => run(id),
     change: changeItems, changeItems: setItems, changeSlides, changeDeck: (update, key) => history.set(update(deck()), key),
     ground: () => (master ? (master.layout ? layout()?.bg : deck().master.bg) : slide()?.bg),
@@ -562,8 +565,9 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   const panel = createPanel($('[data-deck-panel]'), api, () => showPanel(undefined));
   function showPanel(name: PanelName | undefined) {
     if (name && !versionsPanel.hidden) versions?.closePanel();
+    if (name) commentsSide.hidden = true;
     panel.show(name);
-    page.classList.toggle('has-side', Boolean(name) || !versionsPanel.hidden);
+    showSide();
     if (name !== 'animate') animPicked = [];
     later();
   }
@@ -1511,6 +1515,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       { id: 'front', label: 'Bring to front' }, { id: 'forward', label: 'Bring forward' }, { id: 'backward', label: 'Send backward' }, { id: 'back', label: 'Send to back' }, 'separator',
       ...(many && !chosenRaw().every((one) => one.group && one.group === item.group) ? [{ id: 'group', label: 'Group' }] : []), ...(chosenRaw().some((one) => one.group) ? [{ id: 'ungroup', label: 'Ungroup' }] : []),
       { id: 'lock', label: 'Lock' }, { id: 'link', label: 'Link…' }, 'separator', { id: 'panel:animate', label: 'Animate' }, { id: 'panel:format', label: 'Format options' },
+      ...(!master && comments?.has(slideId, item.id) ? [{ id: 'showComments', label: 'Show comments' }] : []),
     ] : [{ id: 'paste', label: 'Paste' }, { id: 'selectAll', label: 'Select all' }, 'separator', { id: 'newSlide', label: 'New slide' }, { id: 'layout', label: 'Change layout…' }, { id: 'resetSlide', label: 'Reset to the layout' }, { id: 'skipSlide', label: 'Skip slide' }, 'separator', { id: 'panel:design', label: 'Theme and background' }, { id: 'panel:animate', label: 'Transition' }, { id: 'guides', label: 'Guides' }, { id: 'rulers', label: 'Rulers' }, { id: 'grid', label: 'Grid' }], handlers);
   };
   const ON_ITEMS = new Set(['front', 'forward', 'backward', 'back', 'left', 'center', 'right', 'top', 'middle', 'bottom', 'centerX', 'centerY', 'turnRight', 'turnLeft', 'flipX', 'flipY', 'ungroup', 'lock', 'link', 'copyLook', 'pasteLook', 'crop', 'replaceImage', 'resetImage', 'explode']);
@@ -1752,7 +1757,16 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
           if (versionsPanel.hidden) run('versionHistory');
         } catch (error) { setStatus(`Could not save the version: ${errorMessage(error)}`); }
       })(); break;
-      case 'versionHistory': canvas.stopEditing(); if (versionsPanel.hidden) showPanel(undefined); versions?.togglePanel(); page.classList.toggle('has-side', !versionsPanel.hidden); $('[data-action="versionHistory"]').setAttribute('aria-pressed', String(!versionsPanel.hidden)); break;
+      case 'versionHistory': canvas.stopEditing(); if (versionsPanel.hidden) showPanel(undefined); commentsSide.hidden = true; versions?.togglePanel(); showSide(); break;
+      case 'comments': case 'showComments': {
+        const show = id === 'showComments' || commentsSide.hidden;
+        if (show) { showPanel(undefined); if (!versionsPanel.hidden) versions?.closePanel(); }
+        if (show && commentsSide.hidden) void comments?.load();
+        commentsSide.hidden = !show;
+        showSide();
+        if (show && selection.length) comments?.selected(master ? undefined : slideId, selection);
+        break;
+      }
       case 'newDeck': window.location.assign(deckPath(createTid())); break;
       case 'makeCopy': void makeCopy(); break;
       case 'saveAsTemplate': void saveDeckAsTemplate(); break;
@@ -1936,7 +1950,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     versions: { put: (key, record) => store.putDeckVersion(key, record), list: (cursor) => store.listDeckVersions(cursor), owner: 'deck', title: () => state.title || 'Untitled presentation', render: (body, content) => { body.replaceChildren(); deckView(body, deckFrom(content), url); } },
     empty: 'No versions yet. One is saved every minute while you work.',
   });
-  versionsPanel.querySelector('[data-version-close]')?.addEventListener('click', () => { $('[data-action="versionHistory"]').setAttribute('aria-pressed', 'false'); page.classList.remove('has-side'); });
+  versionsPanel.querySelector('[data-version-close]')?.addEventListener('click', showSide);
 
   const visibility = $('[data-doc-visibility]');
   const shareIcon = $('[data-doc-share-icon]');
@@ -1960,14 +1974,48 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       throw error;
     }
   };
+  // --- Comments ---
+  // Those on the public copy, for whoever shared it. They're written on the
+  // shared page (sharedComments.ts).
+  const commentsButton = $('[data-doc-comments-button]');
+  const publicStore = shared?.mine ? personal : store;
+  comments = createDeckComments({
+    box: commentsSide, did: publicStore.did, rkey, session: publicStore.oauthSession, isOwner: true, open: false,
+    hidden: () => share.hiddenComments,
+    hide: (uri) => share.hideComment(uri),
+    deck, slide: () => (master ? undefined : slideId), layer: canvas.people, scale: () => canvas.scale(),
+    goTo: ({ slide: to, item }) => {
+      if (small.matches) { commentsSide.hidden = true; showSide(); smallSlides?.slideOf(to.id)?.scrollIntoView({ block: 'center' }); return; }
+      if (master) setMaster(false);
+      if (to.id !== slideId || picked.size > 1) goTo(to.id);
+      select(item ? [item.id] : []);
+    },
+    onMark: () => run('showComments'),
+    onCount: (count) => {
+      const badge = $('[data-doc-comments-count]');
+      badge.textContent = String(count);
+      badge.hidden = count === 0;
+      later();
+    },
+  });
+  commentsSide.querySelector('[data-comments-close]')!.addEventListener('click', () => { commentsSide.hidden = true; showSide(); });
+  commentsSide.querySelector('[data-comments-reload]')!.addEventListener('click', () => void comments!.load());
+
   const share = createShare({
     people: isTemplate || (group && !shared?.mine) ? undefined : {
       list: shared ? shared.people(hold) : { members: async () => [], add: shareWith, setRole: async () => {}, remove: async () => {} },
       mayAdd: maySharePeople(),
     },
     beforePublish: shared?.keepFiles,
-    kind: 'deck', publicDeck: (contents, notes) => storedDeck(publicDeck(contents as unknown as Deck, { notes })), store: shared?.mine ? personal : store, rkey, page, avatarUrl, accountLabel, title: () => state.title || 'Untitled presentation', currentDocument: () => deck() as unknown as Record<string, unknown>,
+    kind: 'deck', publicDeck: (contents, notes) => storedDeck(publicDeck(contents as unknown as Deck, { notes })), store: publicStore, rkey, page, avatarUrl, accountLabel, title: () => state.title || 'Untitled presentation', currentDocument: () => deck() as unknown as Record<string, unknown>,
     flush: async () => { canvas.stopEditing(); if (!state.exists) markDirty(); if (unsaved()) await sync(true); },
+    onCommentsChange: (allowed) => {
+      commentsButton.hidden = !allowed;
+      if (allowed) { void comments!.load(); return; }
+      comments!.clear();
+      commentsSide.hidden = true;
+      showSide();
+    },
     onSharedChange: (isPublic) => {
       shareIcon.setAttribute('class', `fa-solid ${isPublic ? 'fa-earth-americas' : isPublic === undefined ? 'fa-circle-question' : shared ? 'fa-user-group' : 'fa-lock'}`);
       visibility.innerHTML = isPublic ? '<i class="fa-solid fa-earth-americas" aria-hidden="true"></i> Shared via link' : isPublic === undefined ? '<i class="fa-solid fa-circle-question" aria-hidden="true"></i> Sharing unknown' : shared ? '<i class="fa-solid fa-user-group" aria-hidden="true"></i> Shared with people' : '<i class="fa-solid fa-lock" aria-hidden="true"></i> Private';
@@ -2119,6 +2167,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   // --- Phones show and present, but don't edit ---
   const smallView = $('[data-deck-small]');
   let smallShown: Deck | undefined;
+  let smallSlides: ReturnType<typeof deckView> | undefined;
   const fitScreen = () => {
     page.classList.toggle('is-small', small.matches);
     smallView.hidden = !small.matches;
@@ -2128,7 +2177,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     smallShown = deck();
     const slides = h('div', {});
     smallView.replaceChildren(h('p', { class: 'deck-hint' }, 'You can look through and present on a small screen. To edit, open this presentation on a computer or tablet.'), slides);
-    deckView(slides, deck(), url, { open: (i) => present(i) });
+    smallSlides = deckView(slides, deck(), url, { open: (i) => present(i) });
   };
   small.addEventListener('change', fitScreen);
 

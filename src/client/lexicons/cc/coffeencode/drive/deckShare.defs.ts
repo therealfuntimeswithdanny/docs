@@ -26,12 +26,22 @@ type Main = { $type: "cc.coffeencode.drive.deckShare";
   /**
    * The presentation's contents, in the same shape as cc.coffeencode.drive.deck#deck.
    */
-  "deck":l.LexMap };
+  "deck":l.LexMap;
+
+  /**
+   * Whether people with the link may comment (the Commenter role). Comments are cc.coffeencode.docs.comment records in each commenter's repo.
+   */
+  "allowComments"?:boolean;
+
+  /**
+   * Comments the owner removed. Owners can't delete records in other people's repos, so AT Drive hides these.
+   */
+  "hiddenComments"?:(l.AtUriString)[] };
 
 export type { Main };
 
 /** A public, read-only copy of an AT Deck presentation, made when its owner turns on link sharing. It is an ordinary public repo record (not in the private space), so anyone can read it. Its rkey is the rkey of the private cc.coffeencode.drive.deck it copies; AT Drive keeps it in step with every save and deletes it when sharing is turned off. Hidden slides are never in it. */
-const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500})),"notes":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"deck":/*#__PURE__*/ l.lexMap()}));
+const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500})),"notes":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"deck":/*#__PURE__*/ l.lexMap(),"allowComments":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hiddenComments":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"at-uri"}), {"maxLength":1000}))}));
 
 export { main };
 

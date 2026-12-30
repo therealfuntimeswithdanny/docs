@@ -634,7 +634,7 @@ export const newSlide = (deck: Deck, layoutId: string): Slide => {
   return { id: newId(), layout: layout?.id ?? 'blank', items: placeholdersFor(layout) };
 };
 
-const isUnused = (item: Item) => item.type === 'shape' && Boolean(item.ph) && isEmptyText(item.text) && !item.fill && !item.line;
+export const isUnused = (item: Item) => item.type === 'shape' && Boolean(item.ph) && isEmptyText(item.text) && !item.fill && !item.line;
 
 // A slide on another layout: text in a placeholder goes to the one like it.
 // What has no place there keeps where it was; what's empty is left out.
@@ -770,6 +770,15 @@ export function itemText(item: Item): string {
     case 'diagram': return item.nodes.map((n) => n.t).join('\n');
     default: return '';
   }
+}
+const ITEM_NAMES: Record<ItemType, string> = { shape: 'Shape', image: 'Picture', line: 'Line', draw: 'Drawing', table: 'Table', chart: 'Chart', diagram: 'Diagram', media: 'Video' };
+const PLACEHOLDER_NAMES: Record<PlaceholderType, string> = { title: 'Title', subtitle: 'Subtitle', body: 'Text', picture: 'Picture', num: 'Slide number', date: 'Date', footer: 'Footer' };
+// What one thing on a slide is called: its name, or its first words, or what it is.
+export function itemName(item: Item): string {
+  if (item.name) return item.name;
+  if (item.type === 'shape') return itemText(item).replace(/\s+/g, ' ').trim().slice(0, 40) || (item.ph ? PLACEHOLDER_NAMES[item.ph.type] : ITEM_NAMES.shape);
+  if (item.type === 'media') return { video: 'Video', audio: 'Sound', youtube: 'YouTube video' }[item.kind];
+  return item.alt?.slice(0, 40) || ITEM_NAMES[item.type];
 }
 export const slideText = (slide: Slide) => slide.items.map(itemText).filter((t) => t.trim()).join('\n');
 // What a slide is called in lists: its title, or its first words.

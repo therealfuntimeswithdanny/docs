@@ -1,6 +1,6 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { forEveryone } from '../forms/place.ts';
-import { BRAND_KIT_COLLECTION, DECK_COLLECTION, DECK_VERSION_COLLECTION, DOCUMENT_COLLECTION, DocsStore, DICTIONARY_COLLECTION, FORM_COLLECTION, SHEET_COLLECTION, SHEET_VERSION_COLLECTION, VERSION_COLLECTION, type ListPage, SETTINGS_COLLECTION, type ShareKind, type StoredRecord } from '../store.ts';
+import { BRAND_KIT_COLLECTION, DECK_COLLECTION, DECK_VERSION_COLLECTION, DOCUMENT_COLLECTION, DocsStore, DICTIONARY_COLLECTION, FORM_COLLECTION, FORM_VERSION_COLLECTION, SHEET_COLLECTION, SHEET_VERSION_COLLECTION, VERSION_COLLECTION, type ListPage, SETTINGS_COLLECTION, type ShareKind, type StoredRecord } from '../store.ts';
 import { blobsIn, TOMBSTONE_COLLECTION, writtenAt } from '../../shared/groups.ts';
 import { TEMPLATE_KINDS } from '../../shared/templates.ts';
 import type { GroupSpace } from './spaces.ts';
@@ -15,7 +15,7 @@ const PERSONAL = new Set([SETTINGS_COLLECTION, DICTIONARY_COLLECTION]);
 const FILES = new Set([DOCUMENT_COLLECTION, SHEET_COLLECTION, FORM_COLLECTION, DECK_COLLECTION]);
 // What a group holds one newest copy of, so when it was written matters.
 const SHELVED = new Set([BRAND_KIT_COLLECTION, ...Object.values(TEMPLATE_KINDS).map((kind) => kind.collection)]);
-const CONTENT = [...FILES, ...SHELVED, VERSION_COLLECTION, SHEET_VERSION_COLLECTION, DECK_VERSION_COLLECTION];
+const CONTENT = [...FILES, ...SHELVED, VERSION_COLLECTION, SHEET_VERSION_COLLECTION, DECK_VERSION_COLLECTION, FORM_VERSION_COLLECTION];
 // Someone else's copy would be lost by saving.
 export class ChangedError extends Error {}
 const CHANGED = 'Someone else changed this while you were away, so your latest changes weren\'t saved. Copy them, then reload.';

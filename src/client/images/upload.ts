@@ -1,0 +1,212 @@
+import { createFolder, flattenFolders, folderChildren, type Folder } from '../organize.ts';
+import { eachOf, errorMessage, PermissionError, type DocsStore, type StoredRecord } from '../store.ts';
+import { formatBytes, insideOne, type Picked, pickedFrom, pickedFromDrop, sortPicked } from './files.ts';
+import { sendImage } from './transfer.ts';
+
+// The Upload images dialog: pick images or a folder of them, say where they go,
+// and watch them being sent.
+
+export type UploadOptions = {
+  store: DocsStore;
+  folders: Map<string, Folder>;
+  // The folder that's open, if one is.
+  current: string | undefined;
+  // Dropped on the page.
+  picked?: Picked[];
+  // Whether a folder already has this file, as after an upload that was stopped.
+  has: (folder: string | undefined, name: string, size: number) => boolean;
+  onFolder: (folder: Folder) => void;
+  onSent: (record: StoredRecord) => void;
+  // Closed after sending something: the folder it went in.
+  onDone: (folder: string | undefined) => void;
+};
+
+const NEW = 'new', TOP = 'top';
+const count = (n: number) => `${n} image${n === 1 ? '' : 's'}`;
+// Nothing after one of these would go any better.
+const isLimit = (error: unknown) => /RateLimit|Too Many|\b429\b/i.test(errorMessage(error));
+
+export function openUpload({ store, folders, current, picked: dropped, has, onFolder, onSent, onDone }: UploadOptions) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'doc-dialog image-upload';
+  dialog.setAttribute('aria-labelledby', 'image-upload-title');
+  dialog.innerHTML = `
+    <form class="doc-dialog__card" data-form>
+      <h1 id="image-upload-title">Upload images</h1>
+      <div data-setup>
+        <div class="image-upload__pick" data-drop>
+          <p data-chosen>Drop images or a folder here, or choose them.</p>
+          <span><button type="button" class="button" data-files><i class="fa-solid fa-images" aria-hidden="true"></i> Choose images</button>
+          <button type="button" class="button" data-directory><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Choose a folder</button></span>
+        </div>
+        <input type="file" accept="image/*,.heic,.heif" multiple hidden data-files-input>
+        <input type="file" webkitdirectory multiple hidden data-directory-input>
+        <label class="image-upload__field">Save in <select data-where></select></label>
+        <label class="image-upload__field" data-name-field>Folder name <input type="text" maxlength="100" autocomplete="off" placeholder="Science fair" data-name></label>
+        <p class="image-upload__privacy"><i class="fa-solid fa-lock" aria-hidden="true"></i> <span>Private to you. Each image is encrypted in your browser before it's uploaded, and nothing is shared or listed publicly. Your account's host keeps the key with your other private files, so whoever runs it could technically open them.</span></p>
+      </div>
+      <div data-progress hidden>
+        <progress data-bar aria-labelledby="image-upload-title"></progress>
+        <p data-status role="status"></p>
+        <ul class="image-upload__failed" data-failed></ul>
+      </div>
+      <div class="doc-dialog__actions">
+        <button type="button" class="button" data-cancel>Cancel</button>
+        <button type="submit" class="button button--primary" data-go disabled>Upload</button>
+      </div>
+    </form>`;
+  const $ = <T extends HTMLElement = HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
+  const where = $<HTMLSelectElement>('[data-where]'), name = $<HTMLInputElement>('[data-name]');
+  const go = $<HTMLButtonElement>('[data-go]'), cancel = $<HTMLButtonElement>('[data-cancel]');
+  const status = $('[data-status]'), bar = $<HTMLProgressElement>('[data-bar]'), failedList = $('[data-failed]');
+  const parent = current ? folders.get(current) : undefined;
+
+  const option = (value: string, label: string) => { const one = document.createElement('option'); one.value = value; one.textContent = label; return one; };
+  where.append(option(NEW, parent ? `New folder in ${parent.name}` : 'New folder'), option(TOP, 'No folder'));
+  // Names may be the same, or start with spaces a browser would drop.
+  for (const { folder, depth } of flattenFolders(folders)) where.append(option(`folder:${folder.rkey}`, `${'\u2003'.repeat(depth)}${folder.name}`));
+  where.value = current ? `folder:${current}` : NEW;
+
+  let images: Picked[] = [];
+  const refresh = () => {
+    const fresh = where.value === NEW;
+    $('[data-name-field]').hidden = !fresh;
+    go.disabled = !images.length || (fresh && !name.value.trim());
+  };
+  const choose = (picked: Picked[]) => {
+    const { images: found, others } = sortPicked(picked);
+    const one = insideOne(found);
+    images = one?.picked ?? found;
+    // A folder stays one, under its own name.
+    if (one) { where.value = NEW; name.value = one.name.slice(0, 100); }
+    const size = images.reduce((sum, { file }) => sum + file.size, 0);
+    const left = others ? ` ${others} other file${others === 1 ? ' isn\'t an image and is' : 's aren\'t images and are'} left out.` : '';
+    $('[data-chosen]').textContent = images.length ? `${count(images.length)}, ${formatBytes(size)}.${left}` : `There are no images there.${left}`;
+    refresh();
+    if (images.length && where.value === NEW && !name.value) name.focus();
+  };
+
+  for (const kind of ['files', 'directory']) {
+    const input = $<HTMLInputElement>(`[data-${kind}-input]`);
+    $(`[data-${kind}]`).addEventListener('click', () => input.click());
+    input.addEventListener('change', () => { const files = pickedFrom(input.files ?? []); input.value = ''; if (files.length) choose(files); });
+  }
+  where.addEventListener('change', () => { refresh(); if (where.value === NEW) name.focus(); });
+  name.addEventListener('input', refresh);
+
+  // --- Sending ---
+  let sending = false, stopped = false, sent = 0;
+  let target: string | undefined;
+
+  // The folder of this name, made if there isn't one yet.
+  const folderNamed = async (label: string, inside: string | undefined) => {
+    const existing = folderChildren(folders, inside).find((folder) => folder.name === label);
+    if (existing) return existing.rkey;
+    const folder = await createFolder(store, label, inside);
+    onFolder(folder);
+    return folder.rkey;
+  };
+
+  const send = async (batch: Picked[]) => {
+    sending = true;
+    stopped = false;
+    $('[data-setup]').hidden = true;
+    $('[data-progress]').hidden = false;
+    failedList.replaceChildren();
+    go.hidden = true;
+    cancel.textContent = 'Stop';
+    cancel.disabled = false;
+    bar.max = batch.length;
+    bar.value = 0;
+    status.textContent = 'Getting ready…';
+    const failed: Array<{ one: Picked; why: string }> = [];
+    let done = 0, already = 0, halt = '';
+    const before = sent;
+    try {
+      const chosen = where.value;
+      target = chosen === TOP ? undefined : chosen === NEW ? await folderNamed(name.value.trim(), parent?.rkey) : chosen.slice('folder:'.length);
+      // From now on it's a folder that exists, so trying again uses it too.
+      if (chosen === NEW) { where.append(option(`folder:${target}`, name.value.trim())); where.value = `folder:${target}`; }
+      // One at a time, so two files never make the same folder twice.
+      const places = new Map<string, string | undefined>([['[]', target]]);
+      for (const { path } of batch) {
+        let inside = target;
+        for (let depth = 1; depth <= path.length; depth += 1) {
+          const at = JSON.stringify(path.slice(0, depth));
+          if (!places.has(at)) places.set(at, await folderNamed(path[depth - 1].slice(0, 100), inside));
+          inside = places.get(at);
+        }
+      }
+      const limit = await store.uploadLimit();
+      const tell = () => { bar.value = done; status.textContent = `${done} of ${batch.length} done. Keep this page open.`; };
+      tell();
+      await eachOf(batch, async (one) => {
+        if (stopped || halt) return;
+        const folder = places.get(JSON.stringify(one.path));
+        try {
+          if (has(folder, one.file.name, one.file.size)) already += 1;
+          else { onSent(await sendImage(store, one.file, folder, limit)); sent += 1; }
+          done += 1;
+          tell();
+        } catch (error) {
+          if (error instanceof PermissionError) halt = errorMessage(error);
+          else if (isLimit(error)) halt = 'Your account\'s host only takes so many files at a time, and that\'s all for now. Try the rest later, in a few hours or tomorrow: images already here are skipped.';
+          failed.push({ one, why: errorMessage(error) });
+        }
+      }, 3);
+    } catch (error) {
+      halt = errorMessage(error);
+    }
+    sending = false;
+    const now = sent - before;
+    const place = target && folders.get(target)?.name;
+    const parts = [now || !already ? `${count(now)} uploaded${place && now ? ` to ${place}` : ''}.` : '', already ? `${count(already)} ${already === 1 ? 'was' : 'were'} already there.` : '',
+      halt || (stopped && done < batch.length ? 'You stopped the rest.' : failed.length ? `${count(failed.length)} couldn't be uploaded:` : '')];
+    status.textContent = parts.filter(Boolean).join(' ');
+    bar.value = done;
+    if (!halt) {
+      failedList.replaceChildren(...failed.map(({ one, why }) => Object.assign(document.createElement('li'), { textContent: `${one.file.name}: ${why}` })));
+    }
+    cancel.textContent = 'Close';
+    cancel.disabled = false;
+    if (done < batch.length) {
+      // Whatever went is skipped, so the whole batch can go again.
+      images = batch;
+      go.textContent = 'Try the rest again';
+      go.hidden = false;
+      go.disabled = false;
+    }
+    cancel.focus();
+  };
+
+  $('[data-form]').addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!sending && !go.disabled) void send(images);
+  });
+  cancel.addEventListener('click', () => {
+    if (!sending) { dialog.close(); return; }
+    // What's on its way is let through.
+    stopped = true;
+    cancel.disabled = true;
+    status.textContent = 'Stopping…';
+  });
+  dialog.addEventListener('cancel', (event) => { if (sending) event.preventDefault(); });
+  dialog.addEventListener('dragover', (event) => { event.preventDefault(); event.stopPropagation(); });
+  dialog.addEventListener('drop', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (sending || $('[data-setup]').hidden || !event.dataTransfer) return;
+    pickedFromDrop(event.dataTransfer).then(choose, (error) => { $('[data-chosen]').textContent = `That couldn't be read: ${errorMessage(error)}`; });
+  });
+  const leaving = (event: BeforeUnloadEvent) => { if (sending) event.preventDefault(); };
+  window.addEventListener('beforeunload', leaving);
+  dialog.addEventListener('close', () => {
+    window.removeEventListener('beforeunload', leaving);
+    dialog.remove();
+    if (sent) onDone(target);
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+  refresh();
+  if (dropped) choose(dropped);
+}

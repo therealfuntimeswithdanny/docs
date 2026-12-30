@@ -69,7 +69,7 @@ const FORM = fields({
   settings: SETTINGS,
   brandKit: when((value) => typeof value === 'string' && value.length <= 600),
   // Only whoever made the form changes these.
-  own: fields({ published: flag }, { only: 'maker' }),
+  own: fields({ published: flag, held: flag }, { only: 'maker' }),
 });
 
 
@@ -82,13 +82,13 @@ export const treeFrom = (value: unknown, mine = true): Tree => kind.from(value, 
 export const sumOf = (form: Tree): string => hash(JSON.stringify(sorted(form)));
 
 // --- As the editor has it ---
-export type LiveContents = { title: string; description: string; items: FormItem[]; settings: FormSettings; brandKit?: string; published?: boolean };
+export type LiveContents = { title: string; description: string; items: FormItem[]; settings: FormSettings; brandKit?: string; published?: boolean; held?: boolean };
 
 // Options have ids here, so two people can change them at once: they're given
 // out for good the first time.
-export function treeOf({ title, description, items, settings, brandKit, published }: LiveContents): Tree {
+export function treeOf({ title, description, items, settings, brandKit, published, held }: LiveContents): Tree {
   return treeFrom({
-    title, description, settings, brandKit, own: { published: published || undefined },
+    title, description, settings, brandKit, own: { published: published || undefined, held: held || undefined },
     items: items.map((item) => {
       if (!item.options?.length) return { ...item, options: undefined };
       if (item.optionIds?.length !== item.options.length) delete item.optionIds;
@@ -110,6 +110,7 @@ export function contentsOf(tree: Tree): LiveContents {
     settings: settingsOf(settings as Tree | undefined),
     ...(brandKit ? { brandKit: brandKit as string } : {}),
     ...((own as Tree | undefined)?.published === true ? { published: true } : {}),
+    ...((own as Tree | undefined)?.held === true ? { held: true } : {}),
   };
 }
 // Text as it's being typed, not as it's stored: a space at the end stays.

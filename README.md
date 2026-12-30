@@ -24,7 +24,7 @@ Each feature that isn't finished has a stage in [`app.config.json`](app.config.j
 | `beta` | The same, under "Beta features" |
 | `on` | Shipped to everyone; the toggle is gone |
 
-Today AT Sheets, AT Deck, templates, groups and custom domains are alpha, and
+Today AT Sheets, AT Deck, templates, groups, custom domains and images are alpha, and
 everything else, AT Forms included, has shipped; the document editor itself has no flag. A feature that's off is hidden from its
 owner only: answering a form and opening a shared link always work, and
 nothing is deleted. A form that already has logic keeps its logic controls. Choices are saved in the `cc.coffeencode.docs.settings`
@@ -216,6 +216,10 @@ Phones can view, present and comment, but not edit.
   you delete stay deleted.
   A form with logic also shows the ending and pages each person reached, and
   tells a question that was skipped from one that was never shown.
+- Version history: a version every minute while you work, plus named versions,
+  to look at and restore. Restoring only changes the draft: a live form stays as
+  it is until you press **Update the live form**. See
+  [Version history of a form](#version-history-of-a-form).
 - Not losing work: answers typed and not sent are kept in the respondent's
   browser for 30 days, and come back after a reload or signing in again (chosen
   files have to be added again). Sending checks the form again, so one that
@@ -241,11 +245,13 @@ on your PDS. Its records:
 | `cc.coffeencode.docs.sheetTemplate` | TID | A spreadsheet template: title, description, `workbook`, and `source` |
 | `cc.coffeencode.drive.formTemplate` | TID | A form template: title, description, `form` (the form's own description, items and settings), and `source` |
 | `cc.coffeencode.drive.brandKit` | TID | A brand kit for forms: its name, `look` (in the shape of a form's `settings.look`) and `include`, what it sets besides the brand, logo, main color and fonts |
+| `cc.coffeencode.drive.image` | TID | An image: its name, type, size, `folder`, `tags`, the `key` it's encrypted with, and its encrypted files (`parts`, and `thumb` for the small picture) |
 | `cc.coffeencode.drive.deck` | TID | A presentation: title, `folder`, `tags` and the `deck` (its size, theme, master, layouts and slides), which is packed once it's over 90 KB, beside the `files` it uses |
 | `cc.coffeencode.drive.deckVersion` | TID | A saved version of one presentation |
 | `cc.coffeencode.drive.deckTemplate` | TID | A presentation template: title, description, `deck`, and `source` |
+| `cc.coffeencode.drive.formVersion` | TID | A saved version of one form: its questions, settings and design, and never anything about its answers |
 | `cc.coffeencode.docs.settings` | `self` | Settings: `theme`, the alpha and beta `features` turned on, and which Templates rows are closed (`hideTemplates` for documents, `hideSheetTemplates`, `hideFormTemplates`) |
-| `cc.coffeencode.drive.form` | TID | A form's draft: title, description, items (questions, text, images, sections), settings, `folder`, `tags`, whether it's published, hidden responses, the linked sheet and the `brandKit` used last |
+| `cc.coffeencode.drive.form` | TID | A form's draft: title, description, items (questions, text, images, sections), settings, `folder`, `tags`, whether it's published, hidden responses, the linked sheet, the `brandKit` used last, and `held` while a restored version waits to go live |
 
 Records can't hold floating-point numbers, so each cell keeps what was typed
 as a string (`{ "v": "12.5" }` or `{ "v": "=SUM(A1:A9)" }`), with an optional
@@ -349,6 +355,30 @@ What to know before changing it:
   with the link can read. They shape the form; they don't keep a secret or
   enforce anything.
 
+### Version history of a form
+
+It works as it does for documents (`src/client/editor/versions.ts` has the list
+and the panel), with what's different about forms in
+`src/client/forms/versions.ts`:
+
+- A version is made from named fields: title, description, items, settings and
+  brand kit. Answers, removed responses, reviewers, the linked spreadsheet, the
+  folder and the tags are never in one.
+- Whether the form is open, and when it closes, aren't in one either. Restoring
+  never opens, closes, sends or unsends a form.
+- A form of your own normally goes out with every save. Restoring a version of a
+  live one sets `held` on its record: from then on saves change the draft only,
+  and **Update the live form** shows what's waiting. Pressing it clears `held`,
+  and saves go out again. Closing the form is immediate, held or not.
+- While it's held, Responses and the linked spreadsheet go by the questions
+  people were asked, so answers to a question the draft lost still show.
+- There's no undo in the form editor, so what a restore takes the place of is
+  saved as a version first. If that fails, nothing is restored.
+- A form shared with people, or moved into a group, takes its versions along.
+  Everyone who can open it can read them, any editor can restore one, and only
+  its maker can put it live, as with every other change.
+- Deleting a form deletes its versions. Templates and copies don't have any.
+
 ### Where forms keep questions and answers
 
 AT Forms' lexicons are in the `cc.coffeencode.drive` namespace
@@ -446,6 +476,39 @@ this, so you only need it to send people through the sign-in page first. Someone
 signed in with `forms` who then opens AT Drive is asked to sign in again with
 the full set.
 
+## Images
+
+With **Images** turned on (alpha), **Upload images** in All files and Folders
+takes images or a whole folder of them, up to 100 MB each, as does dropping them
+on the page. A folder keeps its name and the folders inside it. Images are in
+folders, tags and search like other files, and open in a viewer (`src/client/images/`).
+All files leaves out the ones in a folder unless you search or filter.
+
+- **Who can see one.** Blobs are uploaded outside the private space. The
+  reference PDS (checked in 0.7.3) gives a blob to the public only if a public
+  record names it, but other and older hosts may give it to anyone who knows its
+  CID. So each image is encrypted in the browser first, with AES-256-GCM and a
+  key of its own, kept in its `cc.coffeencode.drive.image` record. The host stores
+  that record too, so whoever runs it could open the images.
+- Nothing goes through atCDN or the Worker: images are read with
+  `com.atproto.space.getBlob` and decrypted in the browser. Names, sizes and
+  folders are in the record, so the host can read those. What a camera wrote in a
+  photo, such as where it was taken, stays in it, encrypted with the rest.
+- An image larger than the host's upload limit (`blobUploadLimit` in
+  `describeServer`, or 5 MB when it doesn't say) is sent in parts. One over 200 KB
+  also gets a small encrypted JPEG for the lists.
+- The reference PDS takes 1,000 uploads a day from an account, so about 500 large
+  photos. At a limit the upload stops, and doing it again skips what's there (the
+  same name and size in the same folder).
+- Deleting an image deletes its record, and with it the key. The host then drops
+  the files, as no record names them. An upload cut short leaves files no record
+  ever named, which hosts clear away.
+- They can't be shared, or put in a document from here, yet.
+- Deploying: run `npm run publish-lexicons` first (`space` changed and `image` is
+  new), then people sign out and in again.
+
+**Not yet tried against a real account.**
+
 ## Groups
 
 A group is a `cc.coffeencode.drive.groupSpace` memberspace on its creator's
@@ -517,8 +580,8 @@ account (`src/client/forms/shared.ts`):
   responses, the linked spreadsheet and the reviewers. None of that is ever in
   the copy others can read.
 - Changes reach people answering when the maker presses **Update the live
-  form**. A form edited alone still goes out with every save. Closing it is
-  immediate.
+  form**. A form edited alone still goes out with every save, except after an
+  earlier version was restored (above). Closing it is immediate.
 - An **editor** changes the form and can't read its answers. A **reviewer** is an
   editor who is also a member of the form's response space, so their own host
   lets them in, and the maker's host turns everyone else away. They can read
@@ -1082,6 +1145,11 @@ AT Drive: Docs deploys as its own Cloudflare Worker with static assets.
    `deckShare` and `deckTemplateShare` to the spaces and the scopes: publish the
    lexicons, then deploy. People who are already signed in are asked once to
    sign in again, and can say not now (`src/client/deckAccess.ts`).
+   Version history in forms adds `cc.coffeencode.drive.formVersion` to both
+   spaces and an optional `held` to `cc.coffeencode.drive.form`, with no new
+   scope: publish the lexicons, then deploy. People who are already signed in
+   have to sign out and in again before versions of their forms are saved, and
+   the form editor says so. Everything else keeps working until they do.
    Comments on presentations add optional fields to `cc.coffeencode.docs.comment`
    (`slide`) and `cc.coffeencode.drive.deckShare` (`allowComments`,
    `hiddenComments`). Publish the lexicons before deploying them. They need no
@@ -1121,7 +1189,7 @@ src/client/        browser app (every page starts in boot.ts)
                    (the question and response spaces), editor.ts, fill.ts
                    (renders a form to answer), respond.ts (the respondent
                    page), logic.ts and walk.ts (rules and endings), results.ts, linked.ts and sheetLink.ts (the linked
-                   sheet)
+                   sheet), versions.ts (what a saved version holds)
   groups/          groups: spaces.ts (a group's records), store.ts, lock.ts,
                    pages.ts and file.ts (opening a file); shareDocument.ts,
                    people.ts, peopleList.ts and refs.ts (sharing one document

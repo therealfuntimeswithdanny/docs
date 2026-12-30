@@ -1,0 +1,38 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.drive.image",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "An image in a person's private AT Drive space. Its files are encrypted before they are uploaded, and only this record holds the key, so a file means nothing to whoever finds it without the record. The account's host stores both.",
+      "record": {
+        "type": "object",
+        "required": ["createdAt", "updatedAt", "name", "mimeType", "size", "key", "parts"],
+        "properties": {
+          "createdAt": { "type": "string", "format": "datetime" },
+          "updatedAt": { "type": "string", "format": "datetime" },
+          "name": { "type": "string", "maxLength": 2000, "maxGraphemes": 255, "description": "The file's name, with its extension." },
+          "folder": { "type": "string", "format": "record-key", "description": "Record key of the cc.coffeencode.docs.folder it is in. Absent, or a missing folder, means the top level." },
+          "tags": {
+            "type": "array",
+            "maxLength": 100,
+            "items": { "type": "string", "format": "record-key" },
+            "description": "Record keys of its cc.coffeencode.docs.tag records."
+          },
+          "mimeType": { "type": "string", "maxLength": 100, "description": "The image's own type. The type of the blobs is only what a host makes of encrypted bytes." },
+          "size": { "type": "integer", "minimum": 0, "description": "Bytes in the image before it was encrypted." },
+          "key": { "type": "string", "maxLength": 43, "minLength": 43, "description": "The AES-256-GCM key for this image alone, in unpadded base64url." },
+          "parts": {
+            "type": "array",
+            "minLength": 1,
+            "maxLength": 100,
+            "items": { "type": "blob" },
+            "description": "The image, cut to fit the host's upload limit. Each part is a 12-byte nonce and then its ciphertext, with the text 'image {index} {count}' as additional data."
+          },
+          "thumb": { "type": "blob", "description": "A small JPEG of the image, encrypted the same way with the additional data 'thumb 0 1'. Left out when the image is small, or can't be drawn by the browser that added it." }
+        }
+      }
+    }
+  }
+}

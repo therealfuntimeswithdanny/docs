@@ -39,6 +39,11 @@ type Main = { $type: "cc.coffeencode.drive.form";"createdAt":l.DatetimeString;"u
   "published"?:boolean;
 
   /**
+   * True on a published form whose owner restored an earlier version and hasn't put it live: saves change this draft only, and the questions people answer stay as they are until the owner updates them. Never on a form shared with people, which always waits to be updated.
+   */
+  "held"?:boolean;
+
+  /**
    * Responses the owner removed, as '{did} {rkey}', or '{did} *' for everything from one account. They live in their authors' repos, which the owner can't write to, so AT Forms hides them instead.
    */
   "hiddenResponses"?:(string)[];
@@ -81,7 +86,7 @@ type Main = { $type: "cc.coffeencode.drive.form";"createdAt":l.DatetimeString;"u
 export type { Main };
 
 /** A form in a person's private AT Drive space (AT Forms): the owner's working copy of its questions and settings. Publishing it creates two spaces keyed by the same rkey: a cc.coffeencode.drive.formSpace that anyone with the link can read (the questions) and a cc.coffeencode.drive.formResponseSpace that anyone can write to but only the owner, and any reviewers they add, can read (the answers). A form shared with people is kept in a cc.coffeencode.drive.groupSpace instead, without hiddenResponses, sheet, folder and tags, and its owner's private space holds what's left: see group. */
-const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500})),"description":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":20000,"maxGraphemes":5000})),"items":/*#__PURE__*/ l.lexMap(),"settings":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"published":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hiddenResponses":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"maxLength":600}), {"maxLength":10000})),"sheet":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"owner":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"did"})),"group":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Place>((() => place) as any)),"reviewers":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"did"}), {"maxLength":100})),"brandKit":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"folder":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"record-key"}), {"maxLength":100}))}));
+const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500})),"description":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":20000,"maxGraphemes":5000})),"items":/*#__PURE__*/ l.lexMap(),"settings":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"published":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"held":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hiddenResponses":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"maxLength":600}), {"maxLength":10000})),"sheet":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.lexMap()),"owner":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"did"})),"group":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Place>((() => place) as any)),"reviewers":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"did"}), {"maxLength":100})),"brandKit":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"folder":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"record-key"}), {"maxLength":100}))}));
 
 export { main };
 

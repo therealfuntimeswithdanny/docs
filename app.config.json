@@ -19,7 +19,8 @@
     "groups": "alpha",
     "liveEditing": "on",
     "ownDevices": "on",
-    "customDomains": "alpha"
+    "customDomains": "alpha",
+    "images": "alpha"
   },
   "fontAwesome": {
     "kit": "https://kit.fontawesome.com/8f1701cd51.js",

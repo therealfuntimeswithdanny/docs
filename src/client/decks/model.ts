@@ -135,9 +135,11 @@ export type Deck = {
 // --- Limits ---
 export const MAX_SLIDES = 500;
 export const MAX_ITEMS = 400;
+export const MAX_LAYOUTS = 60;
 export const MIN_SIDE = 200;
 export const MAX_SIDE = 8000;
-const MAX_TEXT = 20_000;
+export const MAX_TEXT = 20_000;
+export const MAX_PARAS = 500;
 export const MAX_TABLE = 40;
 export const MAX_POINTS = 200;
 
@@ -222,9 +224,9 @@ const paraStyleFrom = (raw: Raw): ParaStyle => tidy<ParaStyle>({
 export function textFrom(value: unknown): TextBody {
   const raw = obj(value);
   let room = MAX_TEXT;
-  const paras = arr(raw.paras, 500).filter(isObj).map((para): Para => ({
+  const paras = arr(raw.paras, MAX_PARAS).filter(isObj).map((para): Para => ({
     ...paraStyleFrom(para),
-    runs: arr(para.runs, 500).filter(isObj).flatMap((run) => {
+    runs: arr(para.runs, MAX_PARAS).filter(isObj).flatMap((run) => {
       const t = str(run.t, room).replace(/[\u0000-\u0008\u000b-\u001f]/g, '');
       room -= t.length;
       // `b: false` matters: it undoes a bold that comes from the layout.
@@ -240,6 +242,12 @@ export function textFrom(value: unknown): TextBody {
     valign: oneOf(['top', 'middle', 'bottom'] as const, raw.valign), inset: maybeInt(raw.inset, 0, 400), fit: oneOf(['shrink', 'grow'] as const, raw.fit),
   });
 }
+
+// How much of some text wouldn't be there once it's saved and read again.
+export const overText = (paras: Para[]): number => {
+  const over = (count: number, max: number) => Math.max(0, count - max);
+  return over(paras.length, MAX_PARAS) + over(paras.reduce((sum, p) => sum + p.runs.reduce((n, run) => n + run.t.length, 0), 0), MAX_TEXT) + paras.reduce((sum, p) => sum + over(p.runs.length, MAX_PARAS), 0);
+};
 
 const isGeom = (value: unknown): value is string => typeof value === 'string' && /^[a-z][a-zA-Z0-9]{1,30}$/.test(value);
 
@@ -444,6 +452,7 @@ export function themeFrom(value: unknown): Theme {
 // Packed contents are never larger than this once unpacked: a small record from
 // someone else could otherwise fill the memory of whoever opens it.
 const MAX_UNPACKED = 24 * 1024 * 1024;
+const TOO_LARGE = 'This presentation is too large to open.';
 export function unpack(text: string): unknown {
   let bytes: Uint8Array;
   try { bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0)); } catch { return undefined; }
@@ -451,7 +460,7 @@ export function unpack(text: string): unknown {
   let size = 0;
   const inflate = new Inflate((part) => {
     size += part.length;
-    if (size > MAX_UNPACKED) throw new Error('This presentation is too large to open.');
+    if (size > MAX_UNPACKED) throw new Error(TOO_LARGE);
     parts.push(part);
   });
   for (let at = 0; at < bytes.length; at += 16_384) inflate.push(bytes.subarray(at, at + 16_384), at + 16_384 >= bytes.length);
@@ -461,14 +470,23 @@ export function unpack(text: string): unknown {
   return JSON.parse(new TextDecoder().decode(all));
 }
 
+// What's in a record, unpacked. Throws when there's something that can't be read:
+// it isn't an empty deck, and mustn't be saved over as one.
+export function openedDeck(value: unknown): Record<string, unknown> {
+  const raw = obj(value);
+  if (typeof raw.packed !== 'string') return raw;
+  let found: unknown;
+  try { found = unpack(raw.packed); } catch (error) { if (error instanceof Error && error.message === TOO_LARGE) throw error; }
+  if (!isObj(found)) throw new Error('What’s stored is damaged, or was made by a newer version of AT Deck.');
+  return found;
+}
+
 // A deck's contents, however they're stored. Never throws for a strange record.
 export function deckFrom(value: unknown): Deck {
-  let raw = obj(value);
-  if (typeof raw.packed === 'string') {
-    try { raw = obj(unpack(raw.packed)); } catch { raw = {}; }
-  }
+  let raw: Raw;
+  try { raw = openedDeck(value); } catch { raw = {}; }
   const size = obj(raw.size);
-  const layouts = arr(raw.layouts, 60).filter(isObj).map((l) => tidy<Layout>({ id: idOf(l.id) ?? newId(), name: str(l.name, 100) || 'Layout', items: itemsFrom(l.items), bg: fillFrom(l.bg), hideMaster: l.hideMaster === true }));
+  const layouts = arr(raw.layouts, MAX_LAYOUTS).filter(isObj).map((l) => tidy<Layout>({ id: idOf(l.id) ?? newId(), name: str(l.name, 100) || 'Layout', items: itemsFrom(l.items), bg: fillFrom(l.bg), hideMaster: l.hideMaster === true }));
   const master = obj(raw.master);
   const footer = obj(raw.footer);
   const foot = tidy<Footer>({ num: footer.num === true, date: footer.date === true, text: str(footer.text, 300) || undefined, skipTitle: footer.skipTitle === true });
@@ -521,6 +539,10 @@ export function storedDeck(deck: Deck, limit = PLAIN_LIMIT): StoredDeck {
   return { packed: pack(bytes), ...(files.length ? { files } : {}) };
 }
 
+// Whether it could be read again once it's stored: a deck that repeats itself
+// packs into a small record, however large it is.
+export const reopens = (deck: Deck, limit = MAX_UNPACKED) => bytesOf(JSON.stringify(deck)).length <= limit;
+
 // What a public copy has in it: no notes unless they're wanted, and nothing
 // about the spreadsheets its charts came from.
 export function publicDeck(deck: Deck, { notes = false } = {}): Deck {
@@ -532,6 +554,8 @@ export function publicDeck(deck: Deck, { notes = false } = {}): Deck {
   });
   return {
     ...rest,
+    master: { ...deck.master, items: clean(deck.master.items) },
+    layouts: deck.layouts.map((layout) => ({ ...layout, items: clean(layout.items) })),
     slides: deck.slides.filter((slide) => !slide.hidden).map((slide) => {
       const { notes: text, ...open } = slide;
       return { ...open, items: clean(slide.items), ...(notes && text ? { notes: text } : {}) };

@@ -51,6 +51,10 @@ export type Host = {
   contextMenu: (event: MouseEvent, item: Item | undefined) => void;
   drop: (event: DragEvent, at: Point) => void;
   editable: () => boolean;
+  // Whether so many more things can go on it. Says so when they can't.
+  room: (more: number) => boolean;
+  // A text box holds no more.
+  textFull: () => void;
   // For text while it's typed in: spelling.
   textPlugins?: () => Plugin[];
   // A key pressed while typing in it, before anything else gets it.
@@ -444,7 +448,7 @@ export function createCanvas({ root, host }: { root: HTMLElement; host: Host }) 
     const lines = targets(ids);
     drag(event, {
       move: (e, dx, dy) => {
-        if (e.altKey && !copied) {
+        if (e.altKey && !copied && host.room(start.length)) {
           // The copy is what's carried off.
           copied = true;
           const map = new Map(start.map((item) => [item.id, newId()]));
@@ -801,6 +805,7 @@ export function createCanvas({ root, host }: { root: HTMLElement; host: Host }) 
     const editor = createTextEditor({
       mount: flow, body, theme, plugins: host.textPlugins?.(),
       onState: () => host.onState(),
+      onFull: () => host.textFull(),
       onChange: (paras) => {
         const now = at(id);
         if (!now) return;
@@ -983,7 +988,7 @@ export function createCanvas({ root, host }: { root: HTMLElement; host: Host }) 
       event.preventDefault();
       stopEditing();
       const { ink: pen } = tool;
-      startInk(event, { layer: ink, toUnits, scale, ink: pen, color: colorIn(deck().theme, pen.color), onDone: (points) => { host.begin(); host.live([...host.items(), inkItem(points, pen)]); host.end(); draw(); } });
+      startInk(event, { layer: ink, toUnits, scale, ink: pen, color: colorIn(deck().theme, pen.color), onDone: (points) => { if (!host.room(1)) return; host.begin(); host.live([...host.items(), inkItem(points, pen)]); host.end(); draw(); } });
       return;
     }
     if (tool.kind === 'eraser') { event.preventDefault(); rubOut(event); return; }

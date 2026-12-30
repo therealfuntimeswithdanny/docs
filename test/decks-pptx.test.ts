@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { clicksOf } from '../src/client/decks/animate.ts';
 import { deckFromPptx } from '../src/client/decks/pptxIn.ts';
 import { deckToPptx } from '../src/client/decks/pptxOut.ts';
 import { deckFrom, resolved, layoutOf, textOf, type Blob, type Deck, type Item } from '../src/client/decks/model.ts';
@@ -102,6 +103,44 @@ test('transitions and animations come back', () => {
   const [a, b] = [deck.slides[moving].anims!, back.slides[moving].anims!];
   assert.deepEqual(b.map((x) => [x.cls, x.effect, x.start]), a.map((x) => [x.cls, x.cls === 'path' ? 'custom' : PLAINER[x.effect] ?? x.effect, x.start]));
   assert.ok(back.slides.some((s) => s.anims?.some((x) => x.byPara)));
+});
+
+test('things that start together keep their times, however often it goes there and back', async () => {
+  const box = (id: string) => ({ id, type: 'shape', geom: 'rect', x: 0, y: 0, w: 100, h: 100 });
+  const anim = (item: string, start: string, delay: number) => ({ id: `on-${item}`, item, cls: 'in', effect: 'fade', start, ms: 500, delay });
+  let now = deckFrom({ ...deck, slides: [{ id: 's', layout: 'blank', items: ['a', 'b', 'c', 'd'].map(box), anims: [anim('a', 'click', 200), anim('b', 'with', 0), anim('c', 'with', 100), anim('d', 'after', 50)] }] });
+  const times = () => clicksOf(now.slides[0]).clicks.map((plays) => plays.map((play) => play.at));
+  const before = times();
+  assert.deepEqual(before[0].slice(0, 3), [200, 200, 300]);
+  for (let i = 0; i < 3; i += 1) {
+    now = (await deckFromPptx(await deckToPptx(now, { title: 'x', file }), upload)).deck;
+    assert.deepEqual(times(), before);
+  }
+});
+
+test('with more layouts than fit, a slide still has its own, and what is cut is said', async () => {
+  const many = Object.fromEntries(Object.entries(parts).map(([name, value]) => [name, value]));
+  const master = 'ppt/slideMasters/slideMaster1.xml';
+  const rels = 'ppt/slideMasters/_rels/slideMaster1.xml.rels';
+  const [first] = text('ppt/slides/_rels/slide1.xml.rels').match(/slideLayout\d+\.xml/)!;
+  const extra = Array.from({ length: 70 }, (_, i) => i);
+  for (const i of extra) for (const at of [`ppt/slideLayouts/${first}`, `ppt/slideLayouts/_rels/${first}.rels`]) many[at.replace(first, `more${i}.xml`)] = i === 69 && !at.includes('_rels') ? strToU8(text(at).replace(/<p:cSld name="[^"]*"/, '<p:cSld name="Mine"')) : parts[at];
+  many[master] = strToU8(text(master).replace('</p:sldLayoutIdLst>', `${extra.map((i) => `<p:sldLayoutId id="${2147490000 + i}" r:id="rIdMore${i}"/>`).join('')}</p:sldLayoutIdLst>`));
+  many[rels] = strToU8(text(rels).replace('</Relationships>', `${extra.map((i) => `<Relationship Id="rIdMore${i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/more${i}.xml"/>`).join('')}</Relationships>`));
+  many['ppt/slides/_rels/slide1.xml.rels'] = strToU8(text('ppt/slides/_rels/slide1.xml.rels').replace(first, 'more69.xml'));
+  const { deck: read } = await deckFromPptx(zipSync(many), upload);
+  assert.equal(layoutOf(read, read.slides[0])?.name, 'Mine');
+  assert.ok(read.slides.every((slide) => layoutOf(read, slide)));
+});
+
+test('a table or chart that is cut short is said', async () => {
+  const large = (name: string, change: (xml: string) => string) => zipSync({ ...parts, [name]: strToU8(change(text(name))) });
+  const withTable = Object.keys(parts).find((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n) && text(n).includes('<a:tbl>'))!;
+  const { notes } = await deckFromPptx(large(withTable, (xml) => xml.replace(/<a:tr [\s\S]*?<\/a:tr>/, (row) => row.repeat(50))), upload);
+  assert.ok(notes.some((note) => /first 40 rows/.test(note)), notes.join());
+  const chart = Object.keys(parts).find((n) => /^ppt\/charts\/chart\d+\.xml$/.test(n))!;
+  const more = await deckFromPptx(large(chart, (xml) => xml.replace(/<c:ptCount val="\d+"\/>/g, '<c:ptCount val="300"/>')), upload);
+  assert.ok(more.notes.some((note) => /first 200 points/.test(note)), more.notes.join());
 });
 
 test('what isn\'t a PowerPoint file is refused, and a broken one doesn\'t lose the rest', async () => {

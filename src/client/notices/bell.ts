@@ -56,9 +56,11 @@ export function mountBell(account: HTMLElement, session: OAuthSession) {
     setCount(got.unseen);
     return got;
   };
-  const askAgain = () => { if (panel.hidden && document.visibilityState === 'visible' && Date.now() - asked > ASK_MS) void ask().catch(() => { /* next time */ }); };
+  const askAgain = () => { if (box.isConnected && panel.hidden && document.visibilityState === 'visible' && Date.now() - asked > ASK_MS) void ask().catch(() => { /* next time */ }); };
   document.addEventListener('visibilitychange', askAgain);
   window.addEventListener('focus', askAgain);
+  // Put back on the page (shell.ts).
+  document.addEventListener('docs:page', askAgain);
 
   const none = () => { if (!list.children.length) say('Nothing new. You\'ll see it here when someone shares a file with you.'); };
   const gone = (item: HTMLElement) => { item.remove(); none(); };

@@ -228,6 +228,8 @@ export async function openOwn<T extends Shape>(store: DocsStore, kind: OwnKind, 
   const file = `${kind}.${rkey}`;
   const watch = await Watch.arrive(store.oauthSession, file);
   if (!watch || (!watch.others.length && !watch.left)) return { watch };
+  // What was read already may be from before the others saved.
+  store.forgetAhead();
   await watch.clear();
   const live = await readingOf(store, kind, rkey).then((reading) => join(store, file, reading)).catch(() => undefined);
   watch.close();

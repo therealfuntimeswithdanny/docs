@@ -5,7 +5,14 @@ import { createTid } from '../tid.ts';
 // Your list of groups and shared files. The entry for a document or spreadsheet
 // you share is kept under its own record key, so its old address finds it.
 
-export const listRefs = async (store: DocsStore): Promise<GroupRef[]> => (await store.listGroupRefs()).map(groupRefFrom).filter((ref) => ref.owner && ref.key);
+export async function listRefs(store: DocsStore): Promise<GroupRef[]> {
+  const refs = (await store.listGroupRefs()).map(groupRefFrom).filter((ref) => ref.owner && ref.key);
+  known = refs;
+  return refs;
+}
+// The list as this page last read it, to show while it's read again.
+let known: GroupRef[] | undefined;
+export const knownRefs = () => known;
 
 type Place = Pick<GroupRef, 'owner' | 'key' | 'name' | 'document' | 'kind'>;
 

@@ -301,13 +301,19 @@ The tabs that list files (All files, Folders, Documents, Sheets, Forms and
 Decks) switch without a page load: `home.ts` already has every file, so it shows
 the tab at once, then reads the lists again behind it to catch up with changes
 made elsewhere. A tab's icon and Templates row come from its own HTML file,
-fetched ahead.
+fetched ahead (`pageHtml.ts`).
 
-When one is opened from nothing, it starts with the settings, name and picture
+Groups, a group and Settings open without a page load too, and so does going back
+(`shell.ts`). Each still has its own HTML file, whose `#app` takes the place of the
+one before. Editors are always loaded, as they can't be taken down again. So are
+the lists if other features were turned on in Settings.
+
+When a page is opened from nothing, it starts with the settings, name and picture
 kept in this browser and checks them meanwhile. If other features turn out to be
-on, it starts over. The build (`scripts/build.mjs`) names the code each page
-needs in its HTML, so it's fetched all at once, and the Worker lets browsers keep
-the files in `/assets/chunks/` for good, as their names change with what's in them.
+on, a list starts over. An editor asks for its file while the rest of it starts.
+The build (`scripts/build.mjs`) names the code each page needs in its HTML, so it's
+fetched all at once, and the Worker lets browsers keep the files in
+`/assets/chunks/` for good, as their names change with what's in them.
 
 ### How a form's look works
 
@@ -1194,6 +1200,7 @@ A preview uses the same accounts and data as production.
 
 ```
 src/client/        browser app (every page starts in boot.ts)
+  shell.ts         goes between lists, Groups and Settings without a load
   spelling.ts      the spell checker and its suggestion card, with
                    fieldSpelling.ts (text boxes) and dictionary.ts (the
                    shared dictionary record)

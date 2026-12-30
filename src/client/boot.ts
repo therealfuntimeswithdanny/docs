@@ -11,8 +11,11 @@ import {
   APP_PATH, type AuthType, DECK_ROUTE, deckPath, DOCUMENT_ROUTE, documentPath, FORM_ROUTE, LOGIN_PATH, loginPath, loginTarget,
   rememberNewDocumentFolder, RESPOND_ROUTE, safeNext, SHEET_ROUTE, sheetPath, withoutOAuthParams,
 } from './routes.ts';
-import { createTid, DocsStore, errorMessage, isRecordKey } from './store.ts';
-import { featureOn, loadSettings, openSettings } from './features.ts';
+import { createTid, DECK_COLLECTION, DOCUMENT_COLLECTION, DocsStore, errorMessage, FORM_COLLECTION, isRecordKey, SHEET_COLLECTION } from './store.ts';
+import { GROUP_REF_COLLECTION } from '../shared/groups.ts';
+import { checkSettings, currentSettings, featureOn, loadSettings, openSettings, sameFeatures } from './features.ts';
+import { pageHtml } from './pageHtml.ts';
+import { inShell, leaveShell, startShell } from './shell.ts';
 import type { OwnKind } from './live/own.ts';
 import type { DeckShape } from './decks/live.ts';
 import type { FormShape } from './forms/live.ts';
@@ -26,7 +29,7 @@ import type { DomainPage } from '../shared/domains.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
 import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
 import { SHARED_DECK_ROUTE } from '../shared/deckShare.ts';
-import { TEMPLATE_KIND_IDS, templateRoute } from '../shared/templates.ts';
+import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, templateRoute } from '../shared/templates.ts';
 
 // Start-up for every page of the app. Each page is its own HTML file with its
 // own entry script (written by scripts/build.mjs), which calls boot() with the
@@ -43,7 +46,7 @@ import { TEMPLATE_KIND_IDS, templateRoute } from '../shared/templates.ts';
 // ?authType=full|forms (all of AT Drive, or only answering forms); see
 // loginTarget in routes.ts.
 
-const root = document.getElementById('app')!;
+let root = document.getElementById('app')!;
 const here = () => window.location.pathname;
 // The "Importing…" screen is a <template> in the file-list pages' HTML.
 const showImporting = () => root.replaceChildren(document.querySelector<HTMLTemplateElement>('#importing')!.content.cloneNode(true));
@@ -158,19 +161,30 @@ function checkedKey(rkey: string): string | undefined {
 }
 
 // The name and picture in the corner come from another service, which no page
-// but Settings has to wait for: last time's do until the next page.
-async function profileFor(page: PageId, did: string): Promise<Profile> {
+// has to wait for: last time's do until the next page.
+async function profileFor(did: string): Promise<Profile> {
   const key = `docs:profile:${did}`;
   const asked = loadProfile(did).then((profile) => {
     if (profile.handle) { try { localStorage.setItem(key, JSON.stringify(profile)); } catch { /* best effort */ } }
     return profile;
   });
-  if (page === 'settings') return asked;
   try {
     const kept = JSON.parse(localStorage.getItem(key) || 'null') as Profile | null;
     if (kept && typeof kept.handle === 'string') return kept;
   } catch { /* unreadable */ }
   return asked;
+}
+
+// Where each editor's file is, to ask for it while the rest of the page starts.
+const COLLECTIONS: Partial<Record<PageId, string>> = { document: DOCUMENT_COLLECTION, sheet: SHEET_COLLECTION, form: FORM_COLLECTION, deck: DECK_COLLECTION };
+function readAhead(store: DocsStore, page: PageId) {
+  const template = templateRoute(here());
+  const collection = template ? template.view !== 'shared' && TEMPLATE_KINDS[template.kind].collection : COLLECTIONS[page];
+  const rkey = template ? template.rkey : decodeURIComponent(here().split('/')[3] ?? '');
+  if (!collection || !isRecordKey(rkey)) return;
+  store.readAhead(collection, rkey);
+  // Whether it has been shared with someone, which moves it.
+  if (!template && page !== 'form') store.readAhead(GROUP_REF_COLLECTION, rkey);
 }
 
 async function showApp(page: PageId, session: OAuthSession) {
@@ -182,14 +196,22 @@ async function showApp(page: PageId, session: OAuthSession) {
 
   const store = new DocsStore(session);
   // Settings decide the theme and which alpha and beta features show.
+  readAhead(store, page);
+  let changed = false, off = false;
   const [profile] = await Promise.all([
-    profileFor(page, session.did),
-    isFileList(page) ? openSettings(store, () => window.location.reload()) : loadSettings(store),
+    profileFor(session.did),
+    // Settings shows them, so there they have to be right.
+    page === 'settings' ? loadSettings(store) : openSettings(store, (now, before) => {
+      changed = !sameFeatures(now, before);
+      // An editor may have something in it by now, so it's left as it is.
+      if (changed && (off || inShell(page))) window.location.reload();
+    }),
   ]);
   if (await askForDeckAccess(store)) return;
   const accountLabel = profile.handle ? `@${profile.handle}` : session.did;
   const onSignOut = () => { clearDrafts(session.did); void signOut(session).then(() => window.location.assign('/')); };
-  const common = { root, store, avatarUrl: profile.avatar, accountLabel, onSignOut };
+  const profileParts = { store, avatarUrl: profile.avatar, accountLabel, onSignOut };
+  const common = { ...profileParts, root };
 
   // Your own file may be open on another device too.
   const openYours = async <T extends Shape>(kind: OwnKind, rkey: string) => (await import('./live/own.ts')).openOwn<T>(store, kind, rkey);
@@ -198,17 +220,12 @@ async function showApp(page: PageId, session: OAuthSession) {
     mountNewPage(common);
     return;
   }
-  if (page === 'settings') {
-    const { mountSettings } = await import('./settings.ts');
-    // Only Coffee & Code accounts can have Google or GitHub linked to them.
-    const server = await session.getTokenInfo(false).then((info) => info.aud.replace(/\/$/, ''), () => '');
-    mountSettings({ ...common, handle: profile.handle, displayName: profile.displayName, linkDid: server === PDS_URL ? session.did : undefined });
-    return;
-  }
   // A feature that's switched off is hidden: its pages say where to turn it on.
   // A document shared with you opens whether or not you use groups.
   const feature = SHARED_DOCUMENT_ROUTE.test(here()) ? undefined : PAGE_FEATURES[page]?.find((id) => !featureOn(id));
   if (feature) {
+    if (changed) { window.location.reload(); return; }
+    off = true;
     const { mountFeatureOff } = await import('./settings.ts');
     mountFeatureOff(root, feature);
     return;
@@ -216,11 +233,6 @@ async function showApp(page: PageId, session: OAuthSession) {
   if (page === 'live-admin') {
     const { mountLiveAdmin } = await import('./live/admin.ts');
     await mountLiveAdmin(common);
-    return;
-  }
-  if (page === 'groups' || page === 'group') {
-    const { mountGroups, mountGroup } = await import('./groups/pages.ts');
-    await (page === 'groups' ? mountGroups(common) : mountGroup(common));
     return;
   }
   if (page === 'group-document' || page === 'group-sheet' || page === 'group-form' || page === 'group-deck') {
@@ -286,41 +298,84 @@ async function showApp(page: PageId, session: OAuthSession) {
     void import('./live/own.ts').then(({ backInPlace }) => backInPlace());
     return;
   }
-  const { mountHome } = await import('./home.ts');
-  await mountHome({
-    ...common,
-    // Import opens a new document here, without a page load, so the file
-    // can be handed to the editor.
-    onImport: (file, folder) => {
-      const rkey = createTid();
-      if (folder) rememberNewDocumentFolder(rkey, folder);
-      window.history.pushState(null, '', documentPath(rkey));
-      window.addEventListener('popstate', () => window.location.reload(), { once: true });
-      document.body.classList.add('is-editor');
-      showImporting();
-      void Promise.all([import('./editor/index.ts'), openYours<DocShape>('document', rkey)]).then(([{ mountEditor }, own]) => mountEditor({ ...common, rkey, importFile: file, own }));
+  // The pages that are gone between without a page load.
+  let listsAgain = () => {};
+  let listsWith = currentSettings();
+  const mount = async (id: PageId, into: HTMLElement) => {
+    root = into;
+    const common = { ...profileParts, root };
+    if (id === 'settings') {
+      const { mountSettings } = await import('./settings.ts');
+      // Only Coffee & Code accounts can have Google or GitHub linked to them.
+      const server = await session.getTokenInfo(false).then((info) => info.aud.replace(/\/$/, ''), () => '');
+      mountSettings({ ...common, handle: profile.handle, displayName: profile.displayName, linkDid: server === PDS_URL ? session.did : undefined });
+      return;
+    }
+    if (id === 'groups' || id === 'group') {
+      const { mountGroups, mountGroup } = await import('./groups/pages.ts');
+      await (id === 'groups' ? mountGroups(common) : mountGroup(common));
+      return;
+    }
+    listsWith = currentSettings();
+    await mountLists(common);
+  };
+  const mountLists = async (common: typeof profileParts & { root: HTMLElement }) => {
+    const { mountHome } = await import('./home.ts');
+    await mountHome({
+      ...common,
+      onMount: (again) => { listsAgain = again; },
+      // Import opens a new document here, without a page load, so the file
+      // can be handed to the editor.
+      onImport: (file, folder) => {
+        const rkey = createTid();
+        if (folder) rememberNewDocumentFolder(rkey, folder);
+        leaveShell();
+        window.history.pushState(null, '', documentPath(rkey));
+        window.addEventListener('popstate', () => window.location.reload(), { once: true });
+        document.body.classList.add('is-editor');
+        showImporting();
+        void Promise.all([import('./editor/index.ts'), openYours<DocShape>('document', rkey)]).then(([{ mountEditor }, own]) => mountEditor({ ...common, rkey, importFile: file, own }));
+      },
+      // The same for a CSV or Excel file, as a new spreadsheet.
+      onImportSheet: (file, folder) => {
+        const rkey = createTid();
+        if (folder) rememberNewDocumentFolder(rkey, folder);
+        leaveShell();
+        window.history.pushState(null, '', sheetPath(rkey));
+        window.addEventListener('popstate', () => window.location.reload(), { once: true });
+        document.body.classList.add('is-editor', 'is-sheet');
+        showImporting();
+        void Promise.all([import('./sheets/editor.ts'), openYours<SheetShape>('sheet', rkey)]).then(([{ mountSheetEditor }, own]) => mountSheetEditor({ ...common, rkey, importFile: file, own }));
+      },
+      // And for a PowerPoint file, as a new presentation.
+      onImportDeck: (file, folder) => {
+        const rkey = createTid();
+        if (folder) rememberNewDocumentFolder(rkey, folder);
+        leaveShell();
+        window.history.pushState(null, '', deckPath(rkey));
+        window.addEventListener('popstate', () => window.location.reload(), { once: true });
+        document.body.classList.add('is-editor', 'is-deck');
+        showImporting();
+        void Promise.all([import('./decks/editor.ts'), openYours<DeckShape>('deck', rkey)]).then(([{ mountDeckEditor }, own]) => mountDeckEditor({ ...common, rkey, importFile: file, own }));
+      },
+    });
+  };
+  startShell(page, {
+    mount: async (id, into) => {
+      if (id === 'settings') checkSettings(store, () => window.location.reload());
+      await mount(id, into);
     },
-    // The same for a CSV or Excel file, as a new spreadsheet.
-    onImportSheet: (file, folder) => {
-      const rkey = createTid();
-      if (folder) rememberNewDocumentFolder(rkey, folder);
-      window.history.pushState(null, '', sheetPath(rkey));
-      window.addEventListener('popstate', () => window.location.reload(), { once: true });
-      document.body.classList.add('is-editor', 'is-sheet');
-      showImporting();
-      void Promise.all([import('./sheets/editor.ts'), openYours<SheetShape>('sheet', rkey)]).then(([{ mountSheetEditor }, own]) => mountSheetEditor({ ...common, rkey, importFile: file, own }));
-    },
-    // And for a PowerPoint file, as a new presentation.
-    onImportDeck: (file, folder) => {
-      const rkey = createTid();
-      if (folder) rememberNewDocumentFolder(rkey, folder);
-      window.history.pushState(null, '', deckPath(rkey));
-      window.addEventListener('popstate', () => window.location.reload(), { once: true });
-      document.body.classList.add('is-editor', 'is-deck');
-      showImporting();
-      void Promise.all([import('./decks/editor.ts'), openYours<DeckShape>('deck', rkey)]).then(([{ mountDeckEditor }, own]) => mountDeckEditor({ ...common, rkey, importFile: file, own }));
-    },
+    // The lists were made with the features that were on.
+    may: (id) => !PAGE_FEATURES[id]?.some((need) => !featureOn(need)) && (!isFileList(id) || sameFeatures(listsWith, currentSettings())),
+    back: () => { root = document.getElementById('app')!; listsAgain(); },
   });
+  await mount(page, root);
+  // The others, so they open at once.
+  window.setTimeout(() => {
+    const others: PageId[] = ['all', 'settings', ...(featureOn('groups') ? ['groups', 'group'] as const : [])];
+    for (const id of others) if (id !== page) void pageHtml(id).catch(() => { /* asked for again when it's opened */ });
+    void Promise.all([import('./home.ts'), import('./settings.ts'), featureOn('groups') && import('./groups/pages.ts')]).catch(() => { /* the same */ });
+  }, 300);
 }
 
 // A file served on its owner's own domain. There's no signing in there (that

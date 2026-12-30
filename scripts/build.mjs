@@ -1,7 +1,7 @@
 import { copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { isFileList, pageFile, pageScript, PAGES } from '../src/shared/pages.ts';
+import { isFileList, pageFile, pageScript, PAGES, TEMPLATE_PAGES } from '../src/shared/pages.ts';
 import { themeCssPlugin } from './theme-css.mjs';
 
 // Builds the browser app into dist/: the static HTML file of each page of the
@@ -60,16 +60,29 @@ const { metafile } = await build({
 // What each page goes on to load (see boot.ts) is named in its HTML, so the
 // browser fetches it all at once rather than finding out file by file.
 const LIVE = 'src/client/live/own.ts';
+const EDITORS = { document: 'src/client/editor/index.ts', sheet: 'src/client/sheets/editor.ts', form: 'src/client/forms/editor.ts', deck: 'src/client/decks/editor.ts' };
 const LOADS = {
   ...Object.fromEntries(PAGES.filter(({ id }) => isFileList(id)).map(({ id }) => [id, ['src/client/home.ts']])),
-  document: ['src/client/editor/index.ts', LIVE],
-  sheet: ['src/client/sheets/editor.ts', LIVE],
-  form: ['src/client/forms/editor.ts', LIVE],
-  deck: ['src/client/decks/editor.ts', LIVE],
   groups: ['src/client/groups/pages.ts'],
   group: ['src/client/groups/pages.ts'],
   settings: ['src/client/settings.ts'],
+  new: ['src/client/newPage.ts'],
+  signup: ['src/client/signup.ts'],
+  respond: ['src/client/forms/respond.ts'],
+  'live-admin': ['src/client/live/admin.ts'],
+  'shared-document': ['src/client/shared.ts'],
+  'shared-sheet': ['src/client/sheets/shared.ts'],
+  'shared-deck': ['src/client/decks/shared.ts'],
 };
+for (const [kind, editor] of Object.entries(EDITORS)) {
+  LOADS[kind] = [editor, LIVE];
+  // The page is the same for a file shared with people, whatever kind it is.
+  LOADS[`group-${kind}`] = ['src/client/groups/file.ts', ...(kind === 'document' ? [] : [editor])];
+  const view = `src/client/templates/${kind}View.ts`;
+  LOADS[TEMPLATE_PAGES[kind].own] = ['src/client/templates/page.ts', view];
+  LOADS[TEMPLATE_PAGES[kind].edit] = [editor];
+  LOADS[TEMPLATE_PAGES[kind].shared] = ['src/client/templates/shared.ts', view];
+}
 const outputs = Object.entries(metafile.outputs);
 const outputOf = (source) => {
   const found = outputs.find(([file, { entryPoint }]) => entryPoint === source && file.endsWith('.js'));

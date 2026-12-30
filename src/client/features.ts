@@ -53,39 +53,52 @@ export async function loadSettings(store: DocsStore): Promise<Settings> {
   return current;
 }
 
-// The same for the file lists, which open with the copy kept in this browser
-// rather than wait, and check it meanwhile. `changed` is called if other
-// features turn out to be on, as when one was turned on from another device.
-export async function openSettings(store: DocsStore, changed: () => void): Promise<void> {
+export const sameFeatures = (a: Settings, b: Settings) => [...a.features].sort().join() === [...b.features].sort().join();
+
+// The same, without waiting when a copy is kept in this browser: it's checked
+// meanwhile, and `changed` is called if it was out of date, as when something
+// was turned on from another device.
+export async function openSettings(store: DocsStore, changed: (now: Settings, before: Settings) => void): Promise<void> {
   const kept = readCache(store.did);
   if (!kept) { await loadSettings(store); return; }
   current = kept;
   applyTheme(kept.theme);
+  checkSettings(store, (now) => {
+    // Only once it's kept, or the page would start over again and again.
+    const stored = readCache(store.did);
+    if (stored && sameFeatures(stored, now)) changed(now, kept);
+  });
+}
+
+export function checkSettings(store: DocsStore, changed: (now: Settings) => void) {
+  const before = current;
   void store.getSettings().then((record) => {
-    // Saved here since then: that's newer.
-    if (current !== kept) return;
+    // Changed here since then: that's newer.
+    if (current !== before) return;
     const now = settingsFrom(record);
+    if (JSON.stringify(now) === JSON.stringify(before)) return;
     current = now;
     writeCache(store.did, now);
     applyTheme(now.theme);
-    const on = ({ features }: Settings) => [...features].sort().join();
-    // Only once it's kept, or the page would start over again and again.
-    const stored = readCache(store.did);
-    if (on(now) !== on(kept) && stored && on(stored) === on(now)) changed();
+    changed(now);
   }).catch(() => { /* the copy will do */ });
 }
 
-// Saves run one after another, so quick changes land in order.
+// Changes are saved one after another, so quick ones land in order.
 let saving: Promise<void> = Promise.resolve();
 
-// Apply new settings now and save them. If saving fails, the previous settings
-// come back and the error is thrown.
-export function saveSettings(store: DocsStore, next: Settings): Promise<void> {
+// Changes the settings now and saves that. They're read again first, and this
+// stops if they can't be: saving over settings that never loaded would undo
+// what was changed on another device. If it fails, the previous settings come
+// back and the error is thrown.
+export function changeSettings(store: DocsStore, change: (settings: Settings) => Settings): Promise<void> {
   const previous = current;
-  current = next;
-  applyTheme(next.theme);
+  const shown = change(previous);
+  current = shown;
+  applyTheme(shown.theme);
   const run = saving.then(async () => {
     try {
+      const next = change(settingsFrom(await store.getSettings()));
       await store.putSettings({
         theme: next.theme,
         features: next.features,
@@ -94,8 +107,9 @@ export function saveSettings(store: DocsStore, next: Settings): Promise<void> {
         updatedAt: new Date().toISOString(),
       });
       writeCache(store.did, next);
+      if (current === shown) { current = next; applyTheme(next.theme); }
     } catch (error) {
-      if (current === next) { current = previous; applyTheme(previous.theme); }
+      if (current === shown) { current = previous; applyTheme(previous.theme); }
       throw error;
     }
   });
@@ -103,12 +117,5 @@ export function saveSettings(store: DocsStore, next: Settings): Promise<void> {
   return run;
 }
 
-// Turns a feature on from outside Settings. The settings are read again first,
-// and this stops if they can't be: saving over settings that never loaded
-// would reset the theme and everything else that was turned on.
-export async function turnOn(store: DocsStore, id: FeatureId): Promise<void> {
-  await changeSettings(store, (settings) => withFeature(settings, id, true));
-}
-export async function changeSettings(store: DocsStore, change: (settings: Settings) => Settings): Promise<void> {
-  await saveSettings(store, change(settingsFrom(await store.getSettings())));
-}
+// Turns a feature on from outside Settings.
+export const turnOn = (store: DocsStore, id: FeatureId): Promise<void> => changeSettings(store, (settings) => withFeature(settings, id, true));

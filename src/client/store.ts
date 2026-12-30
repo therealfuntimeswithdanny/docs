@@ -103,6 +103,8 @@ export class DocsStore {
   private readonly client: Client;
   private readonly repoCall: RepoCall;
   private readonly dictionary: RepoDictionary;
+  // Records asked for before whoever wants them was ready to (readAhead).
+  private ahead = new Map<string, Promise<Record<string, unknown> | undefined>>();
   // Goes up as each change to the space starts, and again when it ends: a list
   // read while this changed may be from before it.
   changes = 0;
@@ -191,7 +193,22 @@ export class DocsStore {
     return all;
   }
 
-  protected async get(collection: string, rkey: string): Promise<Record<string, unknown> | undefined> {
+  // Asks for a record now, for the first to read it.
+  readAhead(collection: string, rkey: string) {
+    const asked = this.read(collection, rkey);
+    asked.catch(() => { /* whoever reads it hears */ });
+    this.ahead.set(`${collection} ${rkey}`, asked);
+  }
+  forgetAhead() { this.ahead.clear(); }
+
+  protected get(collection: string, rkey: string): Promise<Record<string, unknown> | undefined> {
+    const key = `${collection} ${rkey}`;
+    const asked = this.ahead.get(key);
+    this.ahead.delete(key);
+    return asked ?? this.read(collection, rkey);
+  }
+
+  private async read(collection: string, rkey: string): Promise<Record<string, unknown> | undefined> {
     const space = await this.space();
     try {
       const response = await space.getRecord(collection as `${string}.${string}.${string}`, rkey);
@@ -204,6 +221,7 @@ export class DocsStore {
   }
 
   protected async put(record: AnyRecord, rkey: string) {
+    this.ahead.delete(`${record.$type} ${rkey}`);
     const space = await this.space();
     this.changes += 1;
     try {

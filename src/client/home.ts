@@ -30,7 +30,9 @@ import { type Place, placeOf, placePath } from './forms/place.ts';
 import type { ListedPlace } from './groups/listed.ts';
 import { fileRef, listRefs } from './groups/refs.ts';
 import { mountTemplateRow } from './templates/row.ts';
-import { isFileList, pageAsset, pageFor, type PageId } from '../shared/pages.ts';
+import { isFileList, pageFor, type PageId } from '../shared/pages.ts';
+import { pageHtml } from './pageHtml.ts';
+import { goTo } from './shell.ts';
 import { documentText, highlightHtml, parseQuery, searchDocument, type SearchQuery } from './search.ts';
 import { createTid, eachOf, errorMessage, PermissionError, type DocsStore, type StoredRecord } from './store.ts';
 
@@ -197,6 +199,8 @@ export type HomeOptions = {
   onImportSheet: (file: File, folder?: string) => void;
   // And for a PowerPoint file, as a new presentation.
   onImportDeck: (file: File, folder?: string) => void;
+  // Is given what to call when the lists are back on the page (shell.ts).
+  onMount: (again: () => void) => void;
 };
 
 type View = { tab: 'all' } | { tab: 'documents' } | { tab: 'sheets' } | { tab: 'forms' } | { tab: 'decks' } | { tab: 'folders'; folder?: string };
@@ -219,7 +223,7 @@ const viewFromLocation = (): View => {
   return { tab: 'folders', folder: match[1] ? decodeURIComponent(match[1]) : undefined };
 };
 
-export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOut, onImport, onImportSheet, onImportDeck }: HomeOptions) {
+export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOut, onImport, onImportSheet, onImportDeck, onMount }: HomeOptions) {
   document.title = APP_NAME;
   // AT Sheets and AT Deck are alpha features, and AT Forms has a flag too: switched off, everything of
   // theirs is hidden here (their files are left alone).
@@ -320,13 +324,13 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     // Groups, and a tab whose feature is off, are pages of their own.
     const next = pageFor(path);
     const kind = TAB_KINDS[next === 'docs' ? 'documents' : next as keyof typeof TAB_KINDS];
-    if (!isFileList(next) || (kind && !kindOn[kind])) { window.location.assign(path); return; }
+    if (!isFileList(next) || (kind && !kindOn[kind])) { goTo(path); return; }
     if (path !== window.location.pathname) window.history.pushState(null, '', path);
     search.value = '';
     show();
     window.scrollTo(0, 0);
   };
-  window.addEventListener('popstate', () => { if (isFileList(pageFor(window.location.pathname))) show(); });
+  window.addEventListener('popstate', () => { if (root.isConnected && isFileList(pageFor(window.location.pathname))) show(); });
   root.addEventListener('click', (event) => {
     const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-nav]');
     if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
@@ -346,9 +350,8 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const partsOf = (id: PageId) => {
     let found = parts.get(id);
     if (!found) {
-      found = fetch(pageAsset(id).replace(/\/all$/, '')).then(async (response) => {
-        if (!response.ok) throw new Error(`${response.status}`);
-        const got = partsIn(new DOMParser().parseFromString(await response.text(), 'text/html'));
+      found = pageHtml(id).then((html) => {
+        const got = partsIn(html);
         if (got.templates) {
           got.templates = document.importNode(got.templates, true);
           got.templates.hidden = !featureOn('templates');
@@ -450,7 +453,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   };
   root.querySelector('[data-home-upload]')?.addEventListener('click', () => void uploadImages());
   // Images and folders can be dropped anywhere on the pages that list them.
-  const takesDrop = (event: DragEvent) => imagesOn && loaded && !document.querySelector('dialog[open]')
+  const takesDrop = (event: DragEvent) => imagesOn && loaded && root.isConnected && !document.querySelector('dialog[open]')
     && (view.tab === 'all' || view.tab === 'folders') && event.dataTransfer?.types.includes('Files');
   document.addEventListener('dragover', (event) => { if (takesDrop(event)) event.preventDefault(); });
   document.addEventListener('drop', (event) => {
@@ -1137,6 +1140,13 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       showError(error);
     }
   };
+  onMount(() => {
+    const was = page;
+    search.value = '';
+    show();
+    // From another list, show() has done this.
+    if (was === page && loaded) { void showParts(); void load(); }
+  });
   render();
   // The Templates row is in the HTML of the Documents, Sheets, Forms and Decks pages,
   // which says what kind it shows. It loads by itself, so the files never wait

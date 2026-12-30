@@ -78,7 +78,7 @@
           <div class="landing__showcase-text">
             <p class="landing__kicker"><i class="fa-solid fa-palette" aria-hidden="true"></i> Themes</p>
             <h3>Start from a theme</h3>
-            <p>Pick one of ten themes, each in light and dark, or start from a template such as a pitch or a lesson. To change every slide at once, edit the master and its layouts.</p>
+            <p>Pick one of ten themes, each in light and dark. To change every slide at once, edit the master and its layouts.</p>
           </div>
           <picture class="landing__showcase-shot">
             <source srcset="/screenshots/decks-themes-dark.png" media="(prefers-color-scheme: dark)">
@@ -86,7 +86,19 @@
           </picture>
         </article>
 
-        <article class="landing__showcase landing__showcase--flip reveal" id="charts">
+        <article class="landing__showcase landing__showcase--flip reveal" id="templates">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-shapes" aria-hidden="true"></i> Templates <span class="beta-tag beta-tag--alpha">Alpha</span></p>
+            <h3>Start with the slides already there</h3>
+            <p>There's a pitch, a lesson, a project update and a portfolio, and each one shows you what to write where. You can save any presentation as a private template, with all its slides or only its theme and layouts. If you publish a template and share its link, others can make their own presentations from it. Turn templates on in <a href="/app/settings">Settings</a>.</p>
+          </div>
+          <picture class="landing__showcase-shot">
+            <source srcset="/screenshots/decks-templates-dark.png" media="(prefers-color-scheme: dark)">
+            <img src="/screenshots/decks-templates-light.png" width="1100" height="720" loading="lazy" alt="The list of presentations, with a row of templates above it: Pitch, Lesson, Project update and Portfolio.">
+          </picture>
+        </article>
+
+        <article class="landing__showcase reveal" id="charts">
           <div class="landing__showcase-text">
             <p class="landing__kicker"><i class="fa-solid fa-chart-column" aria-hidden="true"></i> Charts and diagrams</p>
             <h3>Show numbers and steps</h3>
@@ -106,7 +118,7 @@
           </div>
         </article>
 
-        <article class="landing__showcase reveal" id="drawing">
+        <article class="landing__showcase landing__showcase--flip reveal" id="drawing">
           <div class="landing__showcase-text">
             <p class="landing__kicker"><i class="fa-solid fa-pencil" aria-hidden="true"></i> Drawing</p>
             <h3>Draw on your slides</h3>
@@ -160,13 +172,57 @@
           </picture>
         </article>
 
-        <article class="landing__showcase landing__showcase--wide reveal" id="sharing">
+        <article class="landing__showcase landing__showcase--flip reveal" id="sharing">
           <div class="landing__showcase-text">
             <p class="landing__kicker"><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> Sharing</p>
             <h3>Send a link people can view</h3>
-            <p>Your presentation is private until you share it. Anyone with the link can watch it, on a phone too, but not change it. Speaker notes are left out unless you add them.</p>
-            <p>With live editing, you add people by their handles and build it at the same time, even in the same text box. You see everyone's mouse pointer and what they've selected, and can hide both theirs and yours. While someone presents, the others can follow along on their own screens.</p>
+            <p>Your presentation is private until you share it. Anyone with the link can watch it, on a phone too, but not change it. Slides you've skipped are left out, and so are your speaker notes unless you add them.</p>
           </div>
+          <picture class="landing__showcase-shot">
+            <source srcset="/screenshots/decks-sharing-dark.png" media="(prefers-color-scheme: dark)">
+            <img src="/screenshots/decks-sharing-light.png" width="1100" height="720" loading="lazy" alt="The Share window for a presentation. It has a box to add people by their handles, a menu for who can open the link, and buttons to copy the link or get a QR code.">
+          </picture>
+        </article>
+
+        <article class="landing__showcase landing__showcase--wide reveal" id="comments">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-comment" aria-hidden="true"></i> Comments</p>
+            <h3>Hear what people think</h3>
+            <p>You decide whether people with the link can comment. A comment can be about a whole slide or one thing on it, and it stays with that thing when you move it or put your slides in a different order.</p>
+          </div>
+        </article>
+
+        <article class="landing__showcase reveal" id="history">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Version history</p>
+            <h3>Go back to an earlier version</h3>
+            <p>AT Deck saves a version about every minute while you work. You can name the ones that matter, look through the slides in any of them, and restore one with a click.</p>
+          </div>
+          <picture class="landing__showcase-shot">
+            <source srcset="/screenshots/decks-history-dark.png" media="(prefers-color-scheme: dark)">
+            <img src="/screenshots/decks-history-light.png" width="1100" height="720" loading="lazy" alt="Version history beside the slides of an earlier version. Two of the four versions have names, “Sent to the volunteers” and “Before the map”, and a button restores the one that’s open.">
+          </picture>
+        </article>
+
+        <article class="landing__showcase landing__showcase--wide reveal" id="live">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-user-group" aria-hidden="true"></i> Live editing</p>
+            <h3>Build it with other people</h3>
+            <p>Add people by their handles and build it at the same time, even in the same text box. You see everyone's mouse pointer and what they've selected, and can hide both theirs and yours. While someone presents, the others can follow along on their own screens.</p>
+            <p class="landing__fact">Everyone gets 6 hours a month, for live editing, the files you share with people and the groups you make. There's a limit because it costs us money to run, and you can ask for more in <a href="/app/settings">Settings</a>. The people you add use your hours, not theirs.</p>
+          </div>
+        </article>
+
+        <article class="landing__showcase landing__showcase--flip reveal" id="folders">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i> Folders and tags</p>
+            <h3>Keep presentations in folders</h3>
+            <p>Presentations use the same folders and colored tags as your documents, spreadsheets and forms. Filter by a tag to see only the ones you need.</p>
+          </div>
+          <picture class="landing__showcase-shot">
+            <source srcset="/screenshots/decks-folders-dark.png" media="(prefers-color-scheme: dark)">
+            <img src="/screenshots/decks-folders-light.png" width="1100" height="720" loading="lazy" alt="A list of five presentations. Most are in the folder Garden project, and they have tags such as Council, Draft and Ideas.">
+          </picture>
         </article>
       </section>
     </section>

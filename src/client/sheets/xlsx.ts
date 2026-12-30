@@ -8,6 +8,7 @@ import {
 import { hasBorder, lineFrom, type Side } from './borders.ts';
 import { testOf, shownText } from './filters.ts';
 import { filterBlocker, renameSheets, uniqueTabName } from './ops.ts';
+import { readRules, rulesXml } from './xlsxRules.ts';
 import { chartFiles } from './xlsxCharts.ts';
 import { child, children, escapeXml, find, parseXml, type XmlNode } from './xml.ts';
 
@@ -114,6 +115,14 @@ class StyleTable {
   fonts: string[];
   fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'];
   numFmts: string[] = [];
+  // What conditional formatting looks like, which only says what it changes.
+  dxfs: string[] = [];
+  dxf({ b, i, u, s, color, fill }: CellStyle): number {
+    const font = b || i || u || s || color ? `<font>${b ? '<b/>' : ''}${i ? '<i/>' : ''}${s ? '<strike/>' : ''}${u ? '<u/>' : ''}${color ? `<color rgb="${colorAttr(color)}"/>` : ''}</font>` : '';
+    const xml = `<dxf>${font}${fill ? `<fill><patternFill patternType="solid"><bgColor rgb="${colorAttr(fill)}"/></patternFill></fill>` : ''}</dxf>`;
+    const known = this.dxfs.indexOf(xml);
+    return known < 0 ? this.dxfs.push(xml) - 1 : known;
+  }
   borders = ['<border><left/><right/><top/><bottom/><diagonal/></border>'];
   xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'];
   private index = new Map<string, number>();
@@ -170,7 +179,7 @@ class StyleTable {
     const numFmts = this.numFmts.length
       ? `<numFmts count="${this.numFmts.length}">${this.numFmts.map((code, i) => `<numFmt numFmtId="${164 + i}" formatCode="${escapeXml(code)}"/>`).join('')}</numFmts>` : '';
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${numFmts}<fonts count="${this.fonts.length}">${this.fonts.join('')}</fonts><fills count="${this.fills.length}">${this.fills.join('')}</fills><borders count="${this.borders.length}">${this.borders.join('')}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${this.xfs.length}">${this.xfs.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${numFmts}<fonts count="${this.fonts.length}">${this.fonts.join('')}</fonts><fills count="${this.fills.length}">${this.fills.join('')}</fills><borders count="${this.borders.length}">${this.borders.join('')}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${this.xfs.length}">${this.xfs.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>${this.dxfs.length ? `<dxfs count="${this.dxfs.length}">${this.dxfs.join('')}</dxfs>` : ''}</styleSheet>`;
   }
 }
 
@@ -313,7 +322,7 @@ function sheetXml(tab: Tab, tabIndex: number, engine: Engine, styles: StyleTable
   const pane = fr || fc
     ? `<pane${fc ? ` xSplit="${fc}"` : ''}${fr ? ` ySplit="${fr}"` : ''} topLeftCell="${addr(fr, fc)}" activePane="${fr && fc ? 'bottomRight' : fr ? 'bottomLeft' : 'topRight'}" state="frozen"/>` : '';
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0"${tabIndex === 0 ? ' tabSelected="1"' : ''}>${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/>${cols ? `<cols>${cols}</cols>` : ''}<sheetData>${[...rows.entries()].sort(([a], [b]) => a - b).map(([row, cells]) => `<row r="${row + 1}"${hidden.has(row) ? ' hidden="1"' : ''}>${cells.join('')}</row>`).join('')}</sheetData>${filterXml(tab, tabIndex, engine)}${merges}${drawn ? '<drawing r:id="rId1"/>' : ''}</worksheet>`;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0"${tabIndex === 0 ? ' tabSelected="1"' : ''}>${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/>${cols ? `<cols>${cols}</cols>` : ''}<sheetData>${[...rows.entries()].sort(([a], [b]) => a - b).map(([row, cells]) => `<row r="${row + 1}"${hidden.has(row) ? ' hidden="1"' : ''}>${cells.join('')}</row>`).join('')}</sheetData>${filterXml(tab, tabIndex, engine)}${merges}${rulesXml({ workbook: engine.book, tab, look: (look) => styles.dxf(look), formula: formulaToExcel })}${drawn ? '<drawing r:id="rId1"/>' : ''}</worksheet>`;
 }
 
 export function workbookToXlsx(workbook: Workbook, title = 'Spreadsheet'): Uint8Array {
@@ -378,10 +387,10 @@ const on = (node: XmlNode | undefined) => Boolean(node) && node!.attrs.val !== '
 type FileFont = { style: CellStyle; name?: string; size?: number };
 // The cell styles of a file, and its default font and size where they differ
 // from ours. Cells only say how they differ from that default.
-type FileStyles = { cells: Array<CellStyle | undefined>; font?: string; size?: number };
+type FileStyles = { looks: CellStyle[]; cells: Array<CellStyle | undefined>; font?: string; size?: number };
 
 function readStyles(xml: string | undefined, theme: string[]): FileStyles {
-  if (!xml) return { cells: [] };
+  if (!xml) return { cells: [], looks: [] };
   const root = child(parseXml(xml), 'styleSheet');
   const codes: Record<number, string> = { ...BUILTIN_FORMATS };
   for (const fmt of children(child(root, 'numFmts'), 'numFmt')) codes[Number(fmt.attrs.numFmtId)] = fmt.attrs.formatCode || '';
@@ -435,8 +444,14 @@ function readStyles(xml: string | undefined, theme: string[]): FileStyles {
     if (horizontal === 'left' || horizontal === 'center' || horizontal === 'right') style.align = horizontal;
     return Object.keys(style).length ? style : undefined;
   });
+  // Their fills are the other way around: the color is the background's.
+  const looks = children(child(root, 'dxfs'), 'dxf').map((dxf): CellStyle => {
+    const font = child(dxf, 'font'), pattern = find(dxf, 'fill', 'patternFill');
+    const color = colorFrom(child(font, 'color'), theme), fill = colorFrom(child(pattern, 'bgColor') ?? child(pattern, 'fgColor'), theme);
+    return { ...(on(child(font, 'b')) ? { b: true } : {}), ...(on(child(font, 'i')) ? { i: true } : {}), ...(on(child(font, 'u')) ? { u: true } : {}), ...(on(child(font, 'strike')) ? { s: true } : {}), ...(color ? { color } : {}), ...(fill ? { fill } : {}) };
+  });
   return {
-    cells,
+    cells, looks,
     ...(baseName !== DEFAULT_FONT ? { font: baseName } : {}),
     ...(baseSize !== DEFAULT_FONT_SIZE ? { size: baseSize } : {}),
   };
@@ -468,7 +483,9 @@ export function xlsxToTabs(bytes: Uint8Array): ImportResult {
     rels.set(rel.attrs.Id, target.startsWith('/') ? target.slice(1) : `xl/${target}`);
   }
   const shared = children(child(parseXml(text('xl/sharedStrings.xml') || ''), 'sst'), 'si').map(stringItem);
-  const styles = readStyles(text('xl/styles.xml'), readTheme(text('xl/theme/theme1.xml')));
+  const theme = readTheme(text('xl/theme/theme1.xml'));
+  const styles = readStyles(text('xl/styles.xml'), theme);
+  const sheets: Array<{ tab: Tab; ws: XmlNode | undefined; called: string }> = [];
   const parsed = child(parseXml(workbookXml), 'workbook');
   // Older files from a Mac count days from 1904 instead.
   const from1904 = ['1', 'true'].includes(child(parsed, 'workbookPr')?.attrs.date1904 ?? '') ? 1462 : 0;
@@ -568,9 +585,12 @@ export function xlsxToTabs(bytes: Uint8Array): ImportResult {
       clearHiddenCells(tab);
     }
     tabs.push(tab);
+    sheets.push({ tab, ws, called });
     const node = child(ws, 'autoFilter');
     if (node) filters.push({ tab, node, hidden });
   }
+  const named = (name: string) => sheets.find(({ called }) => called.toLowerCase() === name.toLowerCase())?.tab.id;
+  for (const { tab, ws } of sheets) { const rules = readRules(ws, tab, named, styles.looks, formulaFromExcel, (node) => colorFrom(node, theme)); if (rules) tab.rules = rules; }
   // Formulas know the tabs by what they're called in the file.
   for (const tab of tabs) renameSheets(tab, names);
   const engine = new Engine({ tabs });

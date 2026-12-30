@@ -49,16 +49,18 @@ import { FUNCTION_HELP } from './help.ts';
 import type { LiveSheet, SheetShape } from './live.ts';
 import { sheetMarkup } from './markup.ts';
 import {
-  addr, cellIcon, chartRect, cleanChart, cleanFilter, type ColumnFilter, clearHiddenCells, cleanFontSize, colName, currencyPlaces, DEFAULT_FONT, DEFAULT_FONT_SIZE, cleanLocks, emptyTab, heightForSize, isLocked, lockRects, locksWithout, MAX_CHARTS, MAX_COLS, MAX_FONT_SIZE, MAX_ROWS, MIN_FONT_SIZE, newChartId, nextTabName, parseAddr, parseRange, rectAddr, rectsOverlap, styleIn, usedExtent, withoutIcon, withoutLocks, workbookFrom,
-  type Cell, type CellStyle, type Chart, type DateLook, type NumberFormat, type Workbook,
+  addr, cellIcon, chartRect, cleanChart, cleanFilter, type ColumnFilter, clearHiddenCells, cleanFontSize, colName, currencyPlaces, DEFAULT_FONT, DEFAULT_FONT_SIZE, cleanLocks, emptyTab, heightForSize, isLocked, lockRects, locksWithout, MAX_CHARTS, MAX_COLS, MAX_FONT_SIZE, MAX_ROWS, MIN_FONT_SIZE, newChartId, nextTabName, parseAddr, parseRange, rectAddr, rectsOverlap, styleIn, usedExtent, without, withoutIcon, withoutLocks, workbookFrom,
+  type Cell, type CellStyle, type Chart, type DateLook, type Rule, type NumberFormat, type Workbook,
 } from './model.ts';
 import {
-  addTabs, copyClip, deleteTab, filterBlocker, growingFilters, moveLine, duplicateTab, fill, mergeBlocker, mergeCells, mergeLosesContent, moveBlock, moveRows, moveTab,
+  addTabs, copyClip, deleteTab, filterBlocker, growingFilters, moveLine, setRules, duplicateTab, fill, mergeBlocker, mergeCells, mergeLosesContent, moveBlock, moveRows, moveTab,
   normalize, pasteClip, pasteValues, renameTab, setCell, setStyle, sortBlocker, sortOrder, structural, unmergeCells, type Clip, type Range,
 } from './ops.ts';
 import { cursorsButton } from '../live/cursors.ts';
 import { mountSheetPointers, sheetMouse } from './pointers.ts';
 import { mountPrinting } from './print.ts';
+import { itemFor, rulesFor } from './rules.ts';
+import { closePickMenu, openColorsDialog, openListDialog, openPickMenu, rangesText, type RulesHost } from './rulesDialog.ts';
 import { SheetPeople } from './presence.ts';
 import { hasResponses, withoutNumbers, withoutResponses } from './template.ts';
 import { UndoHistory } from './undo.ts';
@@ -215,6 +217,7 @@ const MENUS: Menu[] = [
     { id: 'textColor', label: 'Text color…', icon: 'fa-solid fa-font' },
     { id: 'fillColor', label: 'Fill color…', icon: 'fa-solid fa-fill-drip' },
     { id: 'resetColors', label: 'Reset colors' },
+    { id: 'colors', label: 'Conditional formatting…', icon: 'fa-solid fa-palette' },
     { id: 'colWidth', label: 'Column width…', icon: 'fa-solid fa-arrows-left-right' },
     'separator',
     { id: 'clearFormat', label: 'Clear formatting', shortcut: 'Mod+\\', icon: 'fa-solid fa-text-slash' },
@@ -228,6 +231,8 @@ const MENUS: Menu[] = [
     { id: 'filter', label: 'Filter', shortcut: 'Mod+Shift+L', icon: 'fa-solid fa-filter' },
     { id: 'filterAgain', label: 'Apply the filter again' },
     { id: 'filterClear', label: 'Show all the rows' },
+    'separator',
+    { id: 'list', label: 'Dropdown list…', icon: 'fa-solid fa-list' },
     'separator',
     { id: 'deleteRows', label: 'Delete selected rows', icon: 'fa-solid fa-grip-lines' },
     { id: 'deleteCols', label: 'Delete selected columns', icon: 'fa-solid fa-grip-lines-vertical' },
@@ -262,7 +267,7 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Strikethrough', 'Mod+Shift+X'],
   ['Number / date / currency / percent', 'Mod+Shift+1 / 3 / 4 / 5'],
   ['Filter on / off', 'Mod+Shift+L'],
-  ['Filter the column of a heading', 'Alt+↓'],
+  ['Filter the column of a heading, or pick from a list', 'Alt+↓'],
   ['Borders around / no borders', 'Mod+Shift+7 / Mod+Shift+6'],
   ['Clear formatting', 'Mod+\\'],
   ['Insert today’s date', 'Mod+;'],
@@ -380,6 +385,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     }),
     onContextMenu: (event) => showCellMenu(event.clientX, event.clientY),
     onFilter: (col, at) => filterColumn(col, at),
+    onPick: (at) => { pickHere(at); },
     capturePointer: (at, phase) => pickReference(at, phase),
     cellClass: (r, c) => (matchKeys.has(`${r}:${c}`) ? (findState.matches[findState.index]?.row === r && findState.matches[findState.index]?.col === c ? 'is-match is-current-match' : 'is-match') : charted && r >= charted.r1 && r <= charted.r2 && c >= charted.c1 && c <= charted.c2 ? 'is-charted' : ''),
     cellMark: (r1, c1, r2, c2, on) => {
@@ -633,6 +639,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     engine.reset(workbook);
     keepRows(rows, ops);
     closeFilterMenu();
+    closePickMenu();
     const now = (index: number) => workbook.tabs.findIndex((t) => t.id === before[index]);
     const place = (index: number, p: Point) => ({ tab: before[index], row: p.row, col: p.col });
     if (now(active) < 0) {
@@ -765,11 +772,16 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     cellEditor.hidden = true;
     page.classList.remove('is-editing-cell');
     hideSuggest();
-    if (commit && value !== e.original) {
+    // What's typed in a cell with a list is what's in the list, if it's there.
+    const list = commit && value !== e.original && value.trim() && !isFormula(value) ? rulesFor(workbook, e.tab, engine).list(e.row, e.col) : undefined;
+    const item = list && itemFor(list.items(), value);
+    const refused = Boolean(list?.rule.only && !item);
+    if (refused) toast(`“${value.trim().slice(0, 60)}” isn’t in the list for ${addr(e.row, e.col)}, so it wasn’t kept.`);
+    if (commit && value !== e.original && !refused) {
       if (active !== e.tab) active = e.tab;
       change(() => {
         const existing = workbook.tabs[e.tab].cells[addr(e.row, e.col)];
-        setCell(workbook.tabs[e.tab], e.row, e.col, withDate(tidyInput(asPercent(value, existing)), typedStyle(value, existing?.s), dateOrder()));
+        setCell(workbook.tabs[e.tab], e.row, e.col, item ? { v: item.v, s: existing?.s } : withDate(tidyInput(asPercent(value, existing)), typedStyle(value, existing?.s), dateOrder()));
       });
     }
     if (move) grid.select(grid.step({ row: e.row, col: e.col }, move[0], move[1]));
@@ -849,7 +861,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       }
       if ((event.key === 'Tab' || event.key === 'Enter') && current >= 0) {
         event.preventDefault();
-        acceptSuggestion(items[current].dataset.fn || '');
+        const { item } = items[current].dataset;
+        if (item !== undefined) acceptItem(item, event.key === 'Tab' ? [0, 1] : [1, 0]); else acceptSuggestion(items[current].dataset.fn || '');
         return;
       }
       if (event.key === 'Escape') { event.preventDefault(); hideSuggest(); return; }
@@ -923,8 +936,20 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const token = editing ? suggestToken() : undefined;
     const word = token?.word.toUpperCase();
     const names = word ? FUNCTION_NAMES.filter((name) => name.startsWith(word) && name !== word).slice(0, 8) : [];
-    if (!names.length) { hideSuggest(); return; }
-    suggestList.replaceChildren(...names.map((name, i) => {
+    const list = editing && !token && !editorFor().value.startsWith('=') && editorFor().value.trim() ? rulesFor(workbook, editing.tab, engine).list(editing.row, editing.col) : undefined;
+    const wanted = list ? editorFor().value.trim().toLowerCase() : '';
+    const items = list ? list.items().filter(({ text }) => text.toLowerCase().includes(wanted) && text.toLowerCase() !== wanted).slice(0, 8) : [];
+    if (!names.length && !items.length) { hideSuggest(); return; }
+    // From the list of the cell. Picked at once only if nothing else may be typed.
+    if (items.length) suggestList.replaceChildren(...items.map(({ text }, i) => {
+      const row = document.createElement('li');
+      row.dataset.item = text;
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', String(i === 0 && Boolean(list!.rule.only)));
+      row.append(Object.assign(document.createElement('strong'), { textContent: text }));
+      row.addEventListener('mousedown', (event) => { event.preventDefault(); acceptItem(text, [1, 0]); });
+      return row;
+    })); else suggestList.replaceChildren(...names.map((name, i) => {
       const item = document.createElement('li');
       item.dataset.fn = name;
       item.setAttribute('role', 'option');
@@ -943,6 +968,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     suggestList.style.left = `${Math.max(4, rect.left - box.left)}px`;
     suggestList.style.top = `${rect.bottom - box.top + 2}px`;
   };
+  const acceptItem = (text: string, move: [number, number]) => { cellEditor.value = formulaInput.value = text; finishEdit(true, move); };
   const acceptSuggestion = (name: string) => {
     const token = suggestToken();
     if (!token || !name) return;
@@ -1000,7 +1026,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const key = event.key;
     if (key === 'Escape' && !findBar.hidden) { closeFind(); return; }
     if (key === 'Escape' && filling.on) { stopFill(); return; }
-    if (key === 'ArrowDown' && event.altKey && !mod && filterHere()) { event.preventDefault(); return; }
+    if (key === 'ArrowDown' && event.altKey && !mod && (filterHere() || pickHere(grid.active))) { event.preventDefault(); return; }
     if (key === 'Tab' && atBlank()) { event.preventDefault(); goToBlank(event.shiftKey); return; }
     if (grid.handleNavKey(event)) { event.preventDefault(); return; }
     if (key === 'Enter' || key === 'F2') { event.preventDefault(); startEdit(); return; }
@@ -1356,6 +1382,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (editing) finishEdit(true);
     closeFilterMenu();
     closeBorderMenu();
+    closePickMenu();
     if (index === active || index < 0 || index >= workbook.tabs.length) return;
     active = index;
     grid.resetSize();
@@ -2238,7 +2265,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       { id: 'deleteCols', label: cols > 1 ? `Delete columns ${colName(r.c1)}–${colName(r.c2)}` : `Delete column ${colName(r.c1)}` },
       { id: 'clear', label: 'Delete values' },
       'separator',
-      { id: 'sortAsc', label: 'Sort A → Z' }, { id: 'sortDesc', label: 'Sort Z → A' }, { id: 'filter', label: 'Filter' },
+      { id: 'sortAsc', label: 'Sort A → Z' }, { id: 'sortDesc', label: 'Sort Z → A' }, { id: 'filter', label: 'Filter' }, { id: 'list', label: 'Dropdown list…' },
       { id: 'insertChart', label: 'Insert a chart' },
       ...(comments?.has(grid.active.row, grid.active.col) ? [{ id: 'showComments', label: 'Show comments' }] : []),
       ...(mayProtect ? ['separator' as const, { id: 'protectCells', label: `Protect ${rows > 1 || cols > 1 ? 'these cells' : 'this cell'}` }] : []),
@@ -2331,6 +2358,52 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const at = grid.cellElement({ row, col })?.getBoundingClientRect();
     if (at) filterColumn(col, at);
     return true;
+  };
+
+  // --- Lists and colors by rule ---
+  const pickHere = (at: Point): boolean => {
+    if (editing) finishEdit(true);
+    const list = rulesFor(workbook, active, engine).list(at.row, at.col);
+    if (!list) return false;
+    if (versionsOpen() || shut() || state.moving) return true;
+    if (group && !mayProtect && isLocked(tab(), at.row, at.col)) { setStatus(protectedText()); return true; }
+    const box = grid.cellElement(at)?.getBoundingClientRect();
+    const { id } = tab();
+    if (box) openPickMenu({
+      at: box, items: list.items(), now: rawAt(at),
+      pick: (item) => { if (tab().id === id) change(() => setCell(tab(), at.row, at.col, { v: item?.v ?? '', s: styleAt(at) })); },
+      edit: () => run('list'), closed: () => grid.container.focus({ preventScroll: true }),
+    });
+    return true;
+  };
+  const rulesHost = (): RulesHost => {
+    const r = grid.range();
+    const { id } = tab();
+    // A column by its heading, without the word at the top of it.
+    const head = wholeColumns(r) && typeof engine.value(active, 0, r.c1) === 'string' && usedExtent(tab()).rows > 0 ? 1 : 0;
+    const host: RulesHost = {
+      // As it is by then: others can be changing it too.
+      get workbook() { return workbook; }, get tabIndex() { return Math.max(0, placeOf(id)); }, engine, at: { row: Math.max(r.r1, head), col: r.c1 }, picked: rangesText([rectAddr(wholeColumns(r) ? { ...r, r1: head, r2: MAX_ROWS - 1 } : r)]),
+      typed: (text) => withDate(text, undefined, dateOrder()).v,
+      save: (key, rule) => {
+        const index = placeOf(id);
+        if (index < 0) return false;
+        const done = change(() => {
+          const on = workbook.tabs[index];
+          const { [key]: _was, ...others } = on.rules ?? {};
+          // A cell has one list, so others make way.
+          const left = Object.entries(others).map(([other, one]): [string, Rule | undefined] => {
+            if (rule?.t !== 'list' || one.t !== 'list') return [other, one];
+            const cells = rule.cells.reduce((rects, text) => without(rects, parseRange(text)!), one.cells.map((text) => parseRange(text)!));
+            return [other, cells.length ? { ...one, cells: cells.map(rectAddr) } : undefined];
+          });
+          setRules(on, rule ? [...left, [key, rule]] : left);
+        });
+        return done || JSON.stringify(workbook.tabs[placeOf(id)]?.rules?.[key] ?? null) === JSON.stringify(rule);
+      },
+      closed: () => grid.container.focus({ preventScroll: true }),
+    };
+    return host;
   };
 
   const sortRows = (range: Range, col: number, ascending: boolean) => {
@@ -2542,6 +2615,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'sortAscHeader': sort(true, true); break;
       case 'sortDescHeader': sort(false, true); break;
       case 'filter': toggleFilter(); break;
+      case 'list': if (!versionsOpen() && !shut()) openListDialog(rulesHost()); break;
+      case 'colors': if (!versionsOpen() && !shut()) openColorsDialog(rulesHost()); break;
       case 'filterAgain': engine.kept.delete(tab().id); afterChange(); break;
       case 'filterClear': if (tab().filter) setFilter(tab().filter!.cells); break;
       case 'protectCells': protectCells(); break;
@@ -2599,7 +2674,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'shortcuts': $<HTMLDialogElement>('[data-shortcuts-dialog]').showModal(); break;
       default: break;
     }
-    if (!editing && !['find', 'functions', 'rename', 'shortcuts', 'share', 'moveToFolder', 'tags', 'textColor', 'fillColor', 'googleFonts', 'saveAsTemplate', 'templateDone', 'insertChart', 'icon', 'borders'].includes(id)) {
+    if (!editing && !['find', 'functions', 'rename', 'shortcuts', 'share', 'moveToFolder', 'tags', 'textColor', 'fillColor', 'googleFonts', 'saveAsTemplate', 'templateDone', 'insertChart', 'icon', 'borders', 'list', 'colors'].includes(id)) {
       grid.container.focus({ preventScroll: true });
     }
   }

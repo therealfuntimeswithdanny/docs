@@ -100,6 +100,12 @@ in `src/shared/features.ts`.
   first"; at first, what's usual where they are) and are kept as `2026-03-05`, with
   how they were written in the cell's formatting (`src/client/sheets/dates.ts`). A
   column in a CSV file goes by those of its dates that can only be one way around.
+- Dropdown lists (Data, Dropdown list) of what's typed or what's in some cells, and
+  conditional formatting (Format) by value, duplicates, a formula, a color scale or
+  whole rows by one column. Both are `rules` of a sheet, about ranges of cells that
+  go along with inserted and deleted rows (`src/client/sheets/rules.ts`). Copying a
+  cell doesn't copy its list. They go to Excel files and back, but for typed lists
+  over 255 characters or with commas in them, which Excel has no place for.
 - Borders (Format, Borders, or the toolbar): six kinds of line in any color, each
   kept on one of the two cells beside it, so the last one put there counts
   (`src/client/sheets/borders.ts`). A sheet with borders prints without the grid's

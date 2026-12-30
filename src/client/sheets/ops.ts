@@ -3,7 +3,7 @@ import {
 } from './engine.ts';
 import {
   addr, cleanLocks, cleanMerges, cleanTabName, colIndex, colName, lockRects, MAX_COLS, MAX_ROWS, mergeRects, newTabId, parseAddr, parseRange, rectAddr, rectsOverlap,
-  type Cell, type CellStyle, type Chart, cleanFilter, type Filter, type Rect, type Tab, type Workbook,
+  type Cell, type CellStyle, type Chart, cleanFilter, cleanRule, type Filter, type Rule, type Rect, type Tab, type Workbook,
 } from './model.ts';
 
 // Changes to a workbook that rewrite formulas so they keep pointing at the
@@ -85,6 +85,9 @@ export function structural(workbook: Workbook, tabIndex: number, axis: 'row' | '
     const kept = cleanLocks(lockRects(tab).flatMap((r) => moveRect(r, axis, at, count) ?? []).map(rectAddr));
     if (kept) tab.locks = kept; else delete tab.locks;
   }
+  for (const owner of workbook.tabs) {
+    if (owner.rules) setRules(owner, Object.entries(owner.rules).map(([id, rule]) => [id, moveRule(rule, { here: owner === tab, own: owner.name, tabId: tab.id }, change)]));
+  }
   if (tab.filter) { const filter = moveFilter(tab.filter, axis, at, count); if (filter) tab.filter = filter; else delete tab.filter; }
   for (const owner of workbook.tabs) {
     if (owner.charts) owner.charts = Object.fromEntries(Object.entries(owner.charts).map(([id, chart]) => [id, moveChart(chart, owner === tab, chart.tab === tab.id, axis, at, count)]));
@@ -130,6 +133,41 @@ export function moveFilter(filter: Filter, axis: 'row' | 'col', at: number, coun
   const cols = axis === 'row' ? filter.cols : Object.fromEntries(Object.entries(filter.cols ?? {}).flatMap(([name, column]) => { const to = moveLine(colIndex(name), 'col', at, count); return to === undefined ? [] : [[colName(to), column]]; }));
   return cleanFilter({ cells: rectAddr(rect), cols });
 }
+// --- Rules ---
+export function setRules(tab: Tab, rules: Array<[string, Rule | undefined]>) {
+  const kept = rules.filter((entry): entry is [string, Rule] => entry[1] !== undefined);
+  if (kept.length) tab.rules = Object.fromEntries(kept); else delete tab.rules;
+}
+export function withRuleFormulas(rule: Rule, rewrite: (formula: string) => string): Rule {
+  if (rule.t !== 'color') return rule;
+  const [a, b] = [rule.a, rule.b].map((text) => (text && isFormula(text) ? rewrite(text) : text));
+  return a === rule.a && b === rule.b ? rule : { ...rule, ...(a === undefined ? {} : { a }), ...(b === undefined ? {} : { b }) };
+}
+// A rule goes along with its cells, as a filter does. `here`: it's on the tab
+// with the insert or delete, whose id is `tabId`; `own`: the name of the one it's on.
+export function moveRule(rule: Rule, { here, own, tabId }: { here: boolean; own: string; tabId: string }, change: Structural): Rule | undefined {
+  const { axis, at, count } = change;
+  const [last, end] = axis === 'row' ? ['r2' as const, MAX_ROWS - 1] : ['c2' as const, MAX_COLS - 1];
+  // One down to the last row stays that way.
+  const move = (rect: Rect): Rect | undefined => { const to = moveRect(rect, axis, at, count); return to && rect[last] === end ? { ...to, [last]: end } : to; };
+  let next: Rule = rule;
+  if (rule.t === 'list' && rule.from?.tab === tabId && rule.from.cells) { const to = move(parseRange(rule.from.cells)!); next = { ...rule, from: { tab: tabId, cells: to ? rectAddr(to) : '' } }; }
+  if (!here) return withRuleFormulas(next, (formula) => adjustFormula(formula, own, change));
+  const rects = rule.cells.map((text) => parseRange(text)!);
+  const cells = rects.flatMap((rect) => { const to = move(rect); return to ? [rectAddr(to)] : []; });
+  if (!cells.length) return undefined;
+  if (next.t === 'color') {
+    if (next.on && axis === 'col') { const on = moveLine(colIndex(next.on), 'col', at, count); if (on === undefined) return undefined; next = { ...next, on: colName(on) }; }
+    // Formulas are for the first cell. If that goes, they're for the next one left.
+    const start = axis === 'row' ? 'r1' as const : 'c1' as const;
+    const left = rects.flatMap((rect) => { const first = count < 0 && rect[start] >= at && rect[start] < at - count ? at - count : rect[start]; return first <= rect[last] ? [{ ...rect, [start]: first }] : []; })[0];
+    const [dRow, dCol] = [left.r1 - rects[0].r1, left.c1 - rects[0].c1];
+    next = withRuleFormulas(next, (formula) => adjustFormula(shiftFormula(formula, dRow, dCol), own, change));
+  }
+  return cleanRule({ ...next, cells });
+}
+const eachRuleFormula = (workbook: Workbook, rewrite: (formula: string) => string) => { for (const tab of workbook.tabs) if (tab.rules) tab.rules = Object.fromEntries(Object.entries(tab.rules).map(([id, rule]) => [id, withRuleFormulas(rule, rewrite)])); };
+
 // Why there can't be a filter here: a cell over several rows can't be half hidden.
 export const filterBlocker = (tab: Tab, range: Range): string | undefined => (mergeRects(tab).some((m) => m.r1 !== m.r2 && rectsOverlap(m, range))
   ? 'Can\u2019t filter cells that are merged over several rows. Unmerge them first.' : undefined);
@@ -148,7 +186,10 @@ export function growingFilters(workbook: Workbook): (after: Workbook) => void {
       const rect = parseRange(tab.filter.cells)!;
       let { r2 } = rect;
       while (r2 + 1 < MAX_ROWS && filled(tab, r2 + 1, rect.c1, rect.c2)) r2 += 1;
-      if (r2 !== rect.r2) tab.filter = { ...tab.filter, cells: rectAddr({ ...rect, r2 }) };
+      if (r2 === rect.r2) continue;
+      tab.filter = { ...tab.filter, cells: rectAddr({ ...rect, r2 }) };
+      // Lists and colors down to its last row go on as well.
+      if (tab.rules) setRules(tab, Object.entries(tab.rules).map(([id, rule]) => [id, { ...rule, cells: rule.cells.map((text) => { const one = parseRange(text)!; return one.r2 === rect.r2 && one.r1 > rect.r1 && one.c1 <= rect.c2 && one.c2 >= rect.c1 ? rectAddr({ ...one, r2 }) : text; }) }]));
     }
   };
 }
@@ -312,6 +353,7 @@ export function renameTab(wb: Workbook, index: number, name: string): string {
   if (next === tab.name) return next;
   const old = tab.name;
   eachFormula(wb, (formula) => renameSheetInFormula(formula, old, next));
+  eachRuleFormula(wb, (formula) => renameSheetInFormula(formula, old, next));
   tab.name = next;
   return next;
 }
@@ -334,12 +376,14 @@ export function renameSheets(tab: Tab, names: Map<string, string>) {
     const v = isFormula(cell.v) && cell.s?.fmt !== 'text' ? renameSheetsInFormula(cell.v, names) : cell.v;
     if (v !== cell.v) tab.cells[key] = { ...cell, v };
   }
+  if (tab.rules) tab.rules = Object.fromEntries(Object.entries(tab.rules).map(([id, rule]) => [id, withRuleFormulas(rule, (formula) => renameSheetsInFormula(formula, names))]));
 }
 
 export function deleteTab(wb: Workbook, index: number) {
   if (wb.tabs.length <= 1) throw new Error('A spreadsheet needs at least one sheet.');
   const [removed] = wb.tabs.splice(index, 1);
   eachFormula(wb, (formula) => dropSheetInFormula(formula, removed.name));
+  eachRuleFormula(wb, (formula) => dropSheetInFormula(formula, removed.name));
 }
 
 export function duplicateTab(wb: Workbook, index: number): number {
@@ -349,6 +393,7 @@ export function duplicateTab(wb: Workbook, index: number): number {
   copy.name = uniqueTabName(wb, `Copy of ${source.name}`);
   // Its charts show the copy's own cells, as its formulas do.
   for (const chart of Object.values(copy.charts ?? {})) if (chart.tab === source.id) chart.tab = copy.id;
+  for (const rule of Object.values(copy.rules ?? {})) if (rule.t === 'list' && rule.from?.tab === source.id) rule.from.tab = copy.id;
   wb.tabs.splice(index + 1, 0, copy);
   return index + 1;
 }
@@ -415,6 +460,12 @@ export function moveBlock(workbook: Workbook, from: number, rect: Rect, to: numb
       if (!shown || !within(shown, follow) || shown.r2 + dRow >= MAX_ROWS || shown.c2 + dCol >= MAX_COLS) continue;
       tab.charts = { ...tab.charts, [id]: { ...chart, tab: target.id, cells: rectAddr({ r1: shown.r1 + dRow, r2: shown.r2 + dRow, c1: shown.c1 + dCol, c2: shown.c2 + dCol }) } };
     }
+  }
+  // A list of what was in those cells goes with them.
+  for (const tab of workbook.tabs) for (const [id, rule] of Object.entries(tab.rules ?? {})) {
+    const shown = rule.t === 'list' && rule.from?.tab === source.id ? parseRange(rule.from.cells) : undefined;
+    if (!shown || !within(shown, follow) || shown.r2 + dRow >= MAX_ROWS || shown.c2 + dCol >= MAX_COLS) continue;
+    tab.rules = { ...tab.rules, [id]: { ...rule as Rule & { t: 'list' }, from: { tab: target.id, cells: rectAddr({ r1: shown.r1 + dRow, r2: shown.r2 + dRow, c1: shown.c1 + dCol, c2: shown.c2 + dCol }) } } };
   }
   const cells: Array<[number, number, Cell | undefined]> = [];
   for (let r = rect.r1; r <= rect.r2; r += 1) for (let c = rect.c1; c <= rect.c2; c += 1) {

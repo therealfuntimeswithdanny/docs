@@ -1135,6 +1135,19 @@ export class Engine {
     return result;
   }
 
+  get book() { return this.workbook; }
+  // What's wrong with how a formula is written, if anything.
+  problem(formula: string): string | undefined { const node = this.parse(formula.slice(1)); return node instanceof CellError ? node.detail || node.code : undefined; }
+
+  // What a formula would come to in a cell, without being in it.
+  formulaAt(tab: number, row: number, col: number, formula: string): Scalar {
+    const node = this.parse(formula.slice(1));
+    if (node instanceof CellError) return node;
+    try { const v = this.evaluate(node, { tab, row, col }); return v instanceof Matrix ? v.rows[0]?.[0] ?? null : v ?? null; } catch (error) {
+      return error instanceof CellError ? error : ERR.error('This formula could not be worked out');
+    }
+  }
+
   value(tab: number, row: number, col: number): Scalar {
     return this.result(tab, row, col).value;
   }

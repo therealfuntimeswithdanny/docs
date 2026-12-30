@@ -92,7 +92,22 @@ export type Tab = {
   charts?: Record<string, Chart>;
   // Which rows show (filters.ts).
   filter?: Filter;
+  // Lists to pick from and looks that go by what's in cells (rules.ts), by id.
+  rules?: Record<string, Rule>;
 };
+
+// `cells`: the ranges a rule is about. A formula in one is written for the first
+// cell of the first of them.
+// What can be picked is typed (`items`) or in some cells (`from`, a tab by id).
+// `only`: nothing else may be typed.
+export type ListRule = { t: 'list'; cells: string[]; items?: string[]; from?: { tab: string; cells: string }; only?: boolean };
+export const COLOR_OPS = ['dup', 'once', 'formula', 'scale'] as const;
+// `on`: the column that's looked at, to color whole rows by it. `n`: its turn,
+// the lowest first. `a` and `b` can be formulas.
+export type ColorRule = { t: 'color'; n: number; cells: string[]; op: FilterOp | typeof COLOR_OPS[number]; a?: string; b?: string; on?: string; look?: Pick<CellStyle, 'b' | 'i' | 'u' | 's' | 'color' | 'fill'>; colors?: string[] };
+export type Rule = ListRule | ColorRule;
+export const MAX_RULES = 100;
+export const MAX_LIST = 1000;
 
 export const FILTER_OPS = ['has', 'hasnt', 'starts', 'ends', 'is', 'isnt', 'gt', 'gte', 'lt', 'lte', 'between', 'empty', 'filled'] as const;
 export type FilterOp = typeof FILTER_OPS[number];
@@ -230,10 +245,7 @@ export function cleanLocks(value: unknown): string[] | undefined {
 }
 
 // The same blocks with these cells free: what's left of each around them.
-export const locksWithout = (tab: Tab, free: Rect): string[] | undefined => cleanLocks(lockRects(tab).flatMap((r) => (!rectsOverlap(r, free) ? [r] : [
-  { ...r, r2: free.r1 - 1 }, { ...r, r1: free.r2 + 1 },
-  { ...r, r1: Math.max(r.r1, free.r1), r2: Math.min(r.r2, free.r2), c2: free.c1 - 1 }, { ...r, r1: Math.max(r.r1, free.r1), r2: Math.min(r.r2, free.r2), c1: free.c2 + 1 },
-].filter((part) => part.r1 <= part.r2 && part.c1 <= part.c2))).map(rectAddr));
+export const locksWithout = (tab: Tab, free: Rect): string[] | undefined => cleanLocks(without(lockRects(tab), free).map(rectAddr));
 // For a copy, which has nobody to protect them from yet.
 export const withoutLocks = (workbook: Workbook): Workbook => ({ ...workbook, tabs: workbook.tabs.map(({ locked: _locked, locks: _locks, ...tab }) => tab) });
 
@@ -309,6 +321,48 @@ export function cleanFilter(value: unknown): Filter | undefined {
   }
   return { cells: rectAddr(rect), ...(Object.keys(cols).length ? { cols } : {}) };
 }
+
+export const rulesOf = (tab: Tab): Array<[string, Rule]> => Object.entries(tab.rules ?? {}).sort(([a, x], [b, y]) => (x.t === 'color' && y.t === 'color' ? x.n - y.n : 0) || (a < b ? -1 : 1));
+// Read from storage or from someone else.
+export function cleanRule(value: unknown): Rule | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  const cells = (Array.isArray(raw.cells) ? raw.cells.slice(0, 50) : []).flatMap((text) => { const rect = typeof text === 'string' ? parseRange(text) : undefined; return rect ? [rectAddr(rect)] : []; });
+  if (!cells.length) return undefined;
+  const text = (part: unknown) => (typeof part === 'string' ? part.slice(0, 500) : '');
+  if (raw.t === 'list') {
+    const from = raw.from as { tab?: unknown; cells?: unknown } | undefined;
+    const rect = typeof from?.cells === 'string' ? parseRange(from.cells) : undefined;
+    const only = raw.only === true ? { only: true } : {};
+    if (from && typeof from.tab === 'string' && from.tab.length <= 32 && (rect || from.cells === '')) return { t: 'list', cells, from: { tab: from.tab, cells: rect ? rectAddr(rect) : '' }, ...only };
+    const items = Array.isArray(raw.items) ? [...new Set(raw.items.flatMap((item) => (typeof item === 'string' && item.trim() ? [item.trim().slice(0, 200)] : [])))].slice(0, MAX_LIST) : [];
+    return items.length ? { t: 'list', cells, items, ...only } : undefined;
+  }
+  if (raw.t !== 'color') return undefined;
+  const op = [...FILTER_OPS, ...COLOR_OPS].find((one) => one === raw.op);
+  const n = int(raw.n, 0, 1_000_000) ?? 0;
+  if (!op) return undefined;
+  if (op === 'scale') {
+    const colors = (Array.isArray(raw.colors) ? raw.colors : []).filter((color): color is string => typeof color === 'string' && COLOR.test(color)).map((color) => color.toLowerCase()).slice(0, 3);
+    return colors.length > 1 ? { t: 'color', n, cells, op, colors } : undefined;
+  }
+  const { b, i, u, s, color, fill } = cleanStyle(raw.look) ?? {};
+  const look = Object.fromEntries(Object.entries({ b, i, u, s, color, fill }).filter(([, part]) => part !== undefined));
+  const bare = op === 'empty' || op === 'filled' || op === 'dup' || op === 'once';
+  if (!Object.keys(look).length || (op === 'formula' && !text(raw.a).startsWith('='))) return undefined;
+  const on = op !== 'formula' && typeof raw.on === 'string' && /^[A-Z]{1,3}$/.test(raw.on) && colIndex(raw.on) < MAX_COLS ? raw.on : undefined;
+  return { t: 'color', n, cells, op, ...(bare ? {} : { a: text(raw.a) }), ...(op === 'between' ? { b: text(raw.b) } : {}), ...(on ? { on } : {}), look };
+}
+function cleanRules(value: unknown): Record<string, Rule> | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const kept = Object.entries(value).flatMap(([id, raw]) => { const rule = isChartId(id) ? cleanRule(raw) : undefined; return rule ? [[id, rule] as const] : []; });
+  return kept.length ? Object.fromEntries(kept.slice(0, MAX_RULES)) : undefined;
+}
+// Some ranges without the cells of another.
+export const without = (rects: Rect[], free: Rect): Rect[] => rects.flatMap((r) => (!rectsOverlap(r, free) ? [r] : [
+  { ...r, r2: free.r1 - 1 }, { ...r, r1: free.r2 + 1 },
+  { ...r, r1: Math.max(r.r1, free.r1), r2: Math.min(r.r2, free.r2), c2: free.c1 - 1 }, { ...r, r1: Math.max(r.r1, free.r1), r2: Math.min(r.r2, free.r2), c1: free.c2 + 1 },
+].filter((part) => part.r1 <= part.r2 && part.c1 <= part.c2)));
 
 // The merge a cell belongs to, if any.
 export function mergeAt(tab: Tab, row: number, col: number): Rect | undefined {
@@ -557,6 +611,8 @@ export function workbookFrom(value: unknown): Workbook {
     if (charts) tab.charts = charts;
     const filter = cleanFilter(t.filter);
     if (filter) tab.filter = filter;
+    const rules = cleanRules(t.rules);
+    if (rules) tab.rules = rules;
     tabs.push(tab);
   }
   return tabs.length ? { tabs } : emptyWorkbook();

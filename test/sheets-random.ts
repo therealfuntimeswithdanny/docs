@@ -1,6 +1,6 @@
 import { cloneSheet, type Op, type Sheet } from '../src/client/sheets/changes.ts';
 import { setBorders } from '../src/client/sheets/borders.ts';
-import { addr, CHART_KINDS, type Chart, cleanFilter, cleanLocks, type CellStyle, emptyTab, type Tab } from '../src/client/sheets/model.ts';
+import { addr, CHART_KINDS, type Chart, cleanFilter, cleanRule, cleanLocks, type CellStyle, emptyTab, type Tab } from '../src/client/sheets/model.ts';
 import { deleteCols, deleteRows, deleteTab, duplicateTab, fill, insertCols, insertRows, mergeBlocker, mergeCells, moveBlock, moveRows, moveTab, renameTab, setCell, setStyle, sortBlocker, unmergeCells } from '../src/client/sheets/ops.ts';
 
 // Spreadsheets and things done to them at random, the same ones for the same seed.
@@ -65,7 +65,7 @@ export function act(r: Random, sheet: Sheet, owner = true): Op[] {
     () => { unmergeCells(tab, range); },
     () => { renameTab(sheet, index, pick(['Sheet1', 'Total', 'Costs 24', 'It’s new'])); },
     () => { if (sheet.tabs.length > 1) deleteTab(sheet, index); },
-    () => { if (sheet.tabs.length < 6) { const made = sheet.tabs[duplicateTab(sheet, index)], was = made.id; made.id = `d${ids += 1}`; for (const c of Object.values(made.charts ?? {})) if (c.tab === was) c.tab = made.id; } },
+    () => { if (sheet.tabs.length < 6) { const made = sheet.tabs[duplicateTab(sheet, index)], was = made.id; made.id = `d${ids += 1}`; for (const c of Object.values(made.charts ?? {})) if (c.tab === was) c.tab = made.id; for (const one of Object.values(made.rules ?? {})) if (one.t === 'list' && one.from?.tab === was) one.from.tab = made.id; } },
     () => { if (sheet.tabs.length < 6) sheet.tabs.push({ ...emptyTab(`New ${int(3)}${ids}`), id: `n${ids += 1}` }); },
     () => { moveTab(sheet, index, int(sheet.tabs.length)); },
     () => { tab.cols = { ...tab.cols, [pick(['A', 'B', 'C'])]: 60 + int(90) }; },
@@ -83,6 +83,18 @@ export function act(r: Random, sheet: Sheet, owner = true): Op[] {
       if (Object.keys(charts).length) tab.charts = charts; else delete tab.charts;
     }),
     () => { sheet.title = pick(['Plan', 'Plan B', '']); },
+    ...Array<() => void>(4).fill(() => {
+      const had = pick(Object.keys(tab.rules ?? {}));
+      if (had && !int(4)) { const { [had]: _gone, ...left } = tab.rules!; if (Object.keys(left).length) tab.rules = left; else delete tab.rules; return; }
+      const cells = [`${addr(r1, c1)}:${addr(r1 + int(4), c1 + int(3))}`, ...(int(3) ? [] : [`${addr(int(ROWS), int(COLS))}:F50000`])];
+      const formula = value(r, sheet);
+      const made = cleanRule(pick<() => unknown>([
+        () => ({ t: 'list', cells, items: ['red', 'sea'], only: int(2) > 0 }), () => ({ t: 'list', cells, from: { tab: pick(sheet.tabs).id, cells: 'B2:B6' } }),
+        () => ({ t: 'color', n: int(5), cells, op: 'formula', a: formula.startsWith('=') ? formula : '=$A2>1', look: { fill: '#ff0000' } }),
+        () => ({ t: 'color', n: int(5), cells, op: 'gt', a: formula, on: pick(['A', 'C', undefined]), look: { b: true } }), () => ({ t: 'color', n: 1, cells, op: 'scale', colors: ['#ffffff', '#ff0000'] }),
+      ])());
+      if (made) tab.rules = { ...tab.rules, [had && int(2) ? had : `r${ids += 1}`]: made };
+    }),
     ...Array<() => void>(2).fill(() => {
       if (tab.filter && !int(4)) { delete tab.filter; return; }
       const cells = tab.filter && int(3) ? tab.filter.cells : `${addr(r1, c1)}:${addr(r1 + 1 + int(5), c1 + int(4))}`;

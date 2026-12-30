@@ -42,7 +42,7 @@ import { createTid, errorMessage, PermissionError, RECORD_BYTE_BUDGET, type Docs
 import { deleteTemplate, leaveDeleted, saveAsTemplate, saveTemplateCopy, templateBackupKey } from '../templates/actions.ts';
 import { editedTemplateRecord, type Template, templateFrom, templatePath } from '../../shared/templates.ts';
 import {
-  aligned, type AlignTo, centered, changedCells, copied, copiedSlide, distributed, flipped, grouped, mergedCells, ordered, rangeOf, splitCells, ungrouped, withColumn, withoutColumns, withoutItems, withoutRows, withRow,
+  aligned, type AlignTo, broughtSlides, centered, changedCells, copied, copiedSlide, distributed, flipped, grouped, mergedCells, ordered, rangeOf, splitCells, ungrouped, withColumn, withoutColumns, withoutItems, withoutRows, withRow,
 } from './arrange.ts';
 import { createCanvas, type Tool } from './canvas.ts';
 import { closePopover, h, openColors } from './controls.ts';
@@ -64,6 +64,7 @@ import {
 import { createPanel, type EditorApi, type PanelName } from './panels.ts';
 import { openPresenter } from './presenter.ts';
 import { createPlayer } from './player.ts';
+import { MAX_ITEMS, MAX_LAYOUTS, MAX_PARAS, MAX_TEXT, openedDeck, reopens } from './model.ts';
 import { type FileUrl, fontName, forgetFits } from './render.ts';
 import { refreshedChart } from './sheetChart.ts';
 import { createShow } from './show.ts';
@@ -185,8 +186,32 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     const ids = picked.size ? picked : new Set([slideId]);
     history.set({ ...deck(), slides: deck().slides.map((s) => (all || ids.has(s.id) ? update(s) : s)) }, key);
   };
+  // More than this wouldn't be there when it's opened again.
+  const room = (more: number) => {
+    if (more <= 0 || items().length + more <= MAX_ITEMS) return true;
+    setStatus(`A slide can have ${MAX_ITEMS} things on it at most.`);
+    return false;
+  };
+  const roomForSlides = (more: number) => {
+    if (deck().slides.length + more <= MAX_SLIDES) return true;
+    setStatus(`A presentation can have ${MAX_SLIDES} slides at most.`);
+    return false;
+  };
+  // The chosen things, for changing them once a file has been uploaded: by then
+  // something else may be chosen.
+  const holding = () => {
+    const [ids, at, on] = [new Set(selection), slideId, master];
+    return (update: (item: Item) => Item) => {
+      const now = deck();
+      const each = <T extends { items: Item[] }>(one: T): T => ({ ...one, items: one.items.map((item) => (ids.has(item.id) ? update(item) : item)) });
+      if (!on) history.set({ ...now, slides: now.slides.map((s) => (s.id === at ? each(s) : s)) });
+      else if (on.layout) history.set({ ...now, layouts: now.layouts.map((l) => (l.id === on.layout ? each(l) : l)) });
+      else history.set({ ...now, master: each(now.master) });
+    };
+  };
   const insert = (added: Item[], { typing = false, instead }: { typing?: boolean; instead?: string } = {}) => {
     canvas.stopEditing();
+    if (!room(added.length - (instead ? 1 : 0))) return;
     setItems((all) => [...all.filter((item) => item.id !== instead), ...added]);
     select(added.map((item) => item.id));
     if (typing) canvas.editText(added[0].id); else canvas.root.focus({ preventScroll: true });
@@ -215,12 +240,21 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   });
   const imageInput = $<HTMLInputElement>('[data-deck-image]');
   const mediaInput = $<HTMLInputElement>('[data-deck-media]');
-  const pickImage = async () => {
+  const uploadImage = async () => {
     imageInput.multiple = false;
     const [file] = await choose(imageInput);
     imageInput.multiple = true;
     if (!file) return undefined;
     try { return await upload(file, 'image'); } catch (error) { setStatus(errorMessage(error)); return undefined; }
+  };
+  // For what's chosen now, so only while that's still what is chosen.
+  const pickImage = async () => {
+    const here = () => [placeName(), ...picked, ...selection].join();
+    const was = here();
+    const blob = await uploadImage();
+    if (!blob || here() === was) return blob;
+    setStatus('That picture wasn’t used, as something else was chosen while it was uploading.');
+    return undefined;
   };
 
   // --- The canvas ---
@@ -248,6 +282,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       },
       contextMenu: (event, item) => openItemMenu(event, item),
       drop: (event, at) => { void dropped(event, at); },
+      room, textFull: () => setStatus(`A text box can have ${MAX_TEXT.toLocaleString()} characters and ${MAX_PARAS} lines at most.`),
       editable: () => loaded && !state.deleted && !shut() && !small.matches,
       drawn: () => people?.draw(),
       textPlugins: () => [spell.plugin],
@@ -449,14 +484,13 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   const updateNotes = () => {
     const now = slide();
     notesBox.disabled = !now || shut();
-    // Together, someone else can be writing in it too.
+    // While someone writes in it too: the toolbar's undo changes them, and
+    // together, so can someone else.
     if (composingNotes) return;
-    if (live || document.activeElement !== notesBox || notesBox.dataset.slide !== now?.id) {
-      const value = now?.notes ?? '';
-      if (notesBox.value !== value) { if (notesBox.dataset.slide === now?.id) fillField(notesBox, value); else notesBox.value = value; noteSpelling.refresh(); }
-      notesGiven = notesBox.value;
-      notesBox.dataset.slide = now?.id ?? '';
-    }
+    const value = (now?.notes ?? '').replace(/\r\n?/g, '\n');
+    if (notesBox.value !== value) { if (notesBox.dataset.slide === now?.id) fillField(notesBox, value); else notesBox.value = value; noteSpelling.refresh(); }
+    notesGiven = notesBox.value;
+    notesBox.dataset.slide = now?.id ?? '';
   };
   notesBox.addEventListener('input', () => {
     const id = notesBox.dataset.slide;
@@ -631,19 +665,20 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   };
   const inside = (box: Box, at?: Point) => !at || (at[0] >= box.x && at[0] <= box.x + box.w && at[1] >= box.y && at[1] <= box.y + box.h);
   // A picture that fills a place, with what doesn't fit cropped away.
-  const fillWith = (spot: ShapeItem, image: ImageItem) => {
-    const { x, y, w, h: hh } = full(spot);
+  const fillWith = (spot: ShapeItem, image: ImageItem, { x, y, w, h: hh } = full(spot), change = (update: (item: Item) => Item) => setItems((all) => all.map(update))) => {
     const ratio = (image.w / image.h) / (w / hh);
     const off = Math.round((1 - (ratio > 1 ? 1 / ratio : ratio)) * 500);
     const crop = off > 2 ? (ratio > 1 ? { l: off, r: off, t: 0, b: 0 } : { l: 0, r: 0, t: off, b: off }) : undefined;
-    setItems((all) => all.map((item) => (item.id === spot.id ? { id: spot.id, type: 'image', blob: image.blob, x, y, w, h: hh, ph: spot.ph, ...(spot.inherit ? { inherit: true } : {}), ...(crop ? { crop } : {}) } : item)));
-    select([spot.id]);
+    change((item) => (item.id === spot.id ? { id: spot.id, type: 'image', blob: image.blob, x, y, w, h: hh, ph: spot.ph, ...(spot.inherit ? { inherit: true } : {}), ...(crop ? { crop } : {}) } : item));
+    if (items().some((item) => item.id === spot.id)) select([spot.id]);
   };
   const fillPicture = async (spot: ShapeItem) => {
+    select([spot.id]);
+    const [box, change] = [full(spot), holding()];
     imageInput.multiple = false;
     const [file] = await choose(imageInput);
     imageInput.multiple = true;
-    if (file) try { fillWith(spot, await imageItem(file)); } catch (error) { setStatus(errorMessage(error)); }
+    if (file) try { fillWith(spot, await imageItem(file), box, change); } catch (error) { setStatus(errorMessage(error)); }
   };
   const addMedia = async (kind: 'video' | 'audio', given?: File) => {
     let file = given;
@@ -688,7 +723,6 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     const linked = deck().slides.flatMap((s) => s.items.filter((item): item is ChartItem => item.type === 'chart' && Boolean(item.sheet) && (!only || only.includes(item.id))));
     if (!linked.length) { setStatus('No charts here come from a spreadsheet.'); return; }
     setStatus('Getting the latest values…');
-    const next = new Map<string, ChartItem>();
     let missing = 0;
     const records = new Map<string, Promise<Record<string, unknown> | undefined>>();
     try {
@@ -696,17 +730,21 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
         const { rkey: key } = chart.sheet!;
         if (!records.has(key)) records.set(key, store.getSheet(key));
         const record = await records.get(key);
-        const fresh = record && refreshedChart(chart, record);
-        if (fresh) next.set(chart.id, fresh); else missing += 1;
+        if (!record || !refreshedChart(chart, record)) missing += 1;
       }
     } catch (error) { setStatus(`The spreadsheet couldn’t be read: ${errorMessage(error)}`); return; }
-    if (next.size) history.set({ ...deck(), slides: deck().slides.map((s) => (s.items.some((item) => next.has(item.id)) ? { ...s, items: s.items.map((item) => next.get(item.id) ?? item) } : s)) });
-    setStatus(missing ? `${next.size ? `Updated ${next.size}. ` : ''}${missing === 1 ? 'One chart’s spreadsheet or cells are' : `${missing} charts’ spreadsheets or cells are`} no longer there.` : next.size === 1 ? 'The chart is up to date.' : `${next.size} charts are up to date.`);
+    // As the charts are now: they can have been changed while it was read.
+    const ids = new Set(linked.map((chart) => chart.id));
+    const read = new Map(await Promise.all([...records].map(async ([key, record]) => [key, await record] as const)));
+    const fresh = (item: Item): Item => { const record = item.type === 'chart' && ids.has(item.id) && item.sheet && read.get(item.sheet.rkey); return record ? refreshedChart(item as ChartItem, record) ?? item : item; };
+    const done = linked.length - missing;
+    if (done) history.set({ ...deck(), slides: deck().slides.map((s) => (s.items.some((item) => ids.has(item.id)) ? { ...s, items: s.items.map(fresh) } : s)) });
+    setStatus(missing ? `${done ? `Updated ${done}. ` : ''}${missing === 1 ? 'One chart’s spreadsheet or cells are' : `${missing} charts’ spreadsheets or cells are`} no longer there.` : done === 1 ? 'The chart is up to date.' : `${done} charts are up to date.`);
   };
 
   // --- Slides ---
   const addSlide = (layoutId?: string) => {
-    if (deck().slides.length >= MAX_SLIDES) { setStatus(`A presentation can have ${MAX_SLIDES} slides at most.`); return; }
+    if (!roomForSlides(1)) return;
     const at = deck().slides.length ? slideAt() : -1;
     const now = deck().slides[at];
     // After the title slide comes one with text; otherwise more of the same.
@@ -717,6 +755,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   };
   const chosenSlides = () => deck().slides.filter((s) => picked.has(s.id) || (!picked.size && s.id === slideId));
   const duplicateSlides = () => {
+    if (!chosenSlides().length || !roomForSlides(chosenSlides().length)) return;
     const copies = chosenSlides().map(copiedSlide);
     const last = Math.max(...chosenSlides().map((s) => deck().slides.indexOf(s)));
     history.set({ ...deck(), slides: [...deck().slides.slice(0, last + 1), ...copies, ...deck().slides.slice(last + 1)] });
@@ -750,6 +789,11 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     // Placed by the layout again, and with its look.
     return { ...again, items: again.items.map((item) => { if (!item.ph || item.type !== 'shape' || !own) return item; const { fill: _f, line: _l, text, ...rest } = item; return { ...rest, inherit: true, ...(text ? { text: { paras: text.paras.map(({ runs, level, list }) => ({ ...(level ? { level } : {}), ...(list ? { list } : {}), runs: runs.map(({ t, b, i, link }) => ({ t, ...(b ? { b } : {}), ...(i ? { i } : {}), ...(link ? { link } : {}) })) })) } } : {}) } as Item; }) };
   });
+  const roomForLayouts = (more: number) => {
+    if (more <= 0 || deck().layouts.length + more <= MAX_LAYOUTS) return true;
+    setStatus(`A presentation can have ${MAX_LAYOUTS} layouts at most.`);
+    return false;
+  };
   const setMaster = (on: boolean) => {
     canvas.stopEditing();
     canvas.setTool({ kind: 'select' });
@@ -762,6 +806,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     film.reveal();
   };
   const newLayout = (from?: Layout) => {
+    if (!roomForLayouts(1)) return;
     const title = deck().layouts.flatMap((l) => l.items).find((item) => item.ph?.type === 'title' && item.type === 'shape');
     const added: Layout = from ? { ...from, id: newId(), name: `${from.name} copy`.slice(0, 100), items: copied(from.items) } : { id: newId(), name: 'New layout', items: title ? copied([title]) : [] };
     history.set({ ...deck(), layouts: [...deck().layouts, added] });
@@ -807,7 +852,11 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   const pasteClip = (given: Clip, at?: Point) => {
     if (given.slides?.length && !master) {
       const layouts = (given.layouts ?? []).filter((l) => !deck().layouts.some((own) => own.id === l.id));
-      const copies = given.slides.map((s) => copiedSlide({ ...s, items: readable(s.items, given.from) })).slice(0, MAX_SLIDES - deck().slides.length);
+      if (!roomForSlides(given.slides.length) || !roomForLayouts(layouts.length)) return;
+      // Links to slides that are here still lead to those.
+      const here = new Set(deck().slides.map((s) => s.id));
+      const slides = given.slides.map((s) => ({ ...s, items: readable(s.items, given.from) }));
+      const copies = slides.some((s) => !here.has(s.id)) ? broughtSlides(slides) : slides.map(copiedSlide);
       const after = Math.max(...chosenSlides().map((s) => deck().slides.indexOf(s)));
       history.set({ ...deck(), layouts: [...deck().layouts, ...layouts], slides: [...deck().slides.slice(0, after + 1), ...copies, ...deck().slides.slice(after + 1)] });
       if (copies.length) goTo(copies[0].id, new Set(copies.map((s) => s.id)));
@@ -832,7 +881,8 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       insert([{ id: newId(), type: 'table', ...middle(each * rows[0].length, rows.length * 60), w: each * rows[0].length, h: rows.length * 60, cols: rows[0].map(() => each), rows: rows.map(() => 60), header: true, look: 'plain', cells: rows.map((line) => line.map((t): Cell => ({ text: { paras: [para(t)] } }))) }]);
       return;
     }
-    const lines = text.split('\n').slice(0, 300);
+    const lines = text.slice(0, MAX_TEXT).split('\n').slice(0, MAX_PARAS);
+    if (lines.join('\n').length < text.length) toast('That’s too much for one text box, so only the start of it was added.');
     const link = lines.length === 1 ? cleanLink(text.trim()) : undefined;
     const box = middle(Math.min(1300, Math.max(400, Math.max(...lines.map((l) => l.length)) * 19)), Math.max(60, lines.length * 46));
     insert([{ id: newId(), type: 'shape', geom: 'rect', ...box, ...(at ? { x: Math.round(at[0]), y: Math.round(at[1]) } : {}), text: { paras: lines.map((l) => (link ? { runs: [{ t: l, link }] } : para(l))), fit: 'grow' } }]);
@@ -957,7 +1007,17 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
         const now = deck().slides[shown];
         if (now && !master) goTo(now.id);
         const count = [...drawn.values()].filter((list) => list.length).length;
-        if (count) void confirmDialog(`You drew on ${count === 1 ? 'one slide' : `${count} slides`} while presenting.`, { title: 'Keep your drawings?', confirmLabel: 'Keep on the slides', cancelLabel: 'Discard' }).then((keep) => { if (keep) history.set({ ...deck(), slides: deck().slides.map((s) => (drawn.get(s.id)?.length ? { ...s, items: [...s.items, ...drawn.get(s.id)!] } : s)) }); });
+        if (count) void confirmDialog(`You drew on ${count === 1 ? 'one slide' : `${count} slides`} while presenting.`, { title: 'Keep your drawings?', confirmLabel: 'Keep on the slides', cancelLabel: 'Discard' }).then((keep) => {
+          if (!keep) return;
+          let left = 0;
+          history.set({ ...deck(), slides: deck().slides.map((s) => {
+            const strokes = drawn.get(s.id) ?? [];
+            const kept = strokes.slice(0, Math.max(0, MAX_ITEMS - s.items.length));
+            left += strokes.length - kept.length;
+            return kept.length ? { ...s, items: [...s.items, ...kept] } : s;
+          }) });
+          if (left) toast(`Some drawings weren’t kept, as a slide can have ${MAX_ITEMS} things on it at most.`);
+        });
       },
     });
     if (live) {
@@ -979,25 +1039,36 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     setStatus(`Importing ${file.name}…`);
     try {
       const { deckFromPptx } = await import('./pptxIn.ts');
-      const found = await deckFromPptx(new Uint8Array(await file.arrayBuffer()), async (bytes, type, name) => upload(new File([bytes as BlobPart], name, { type }), type.startsWith('image/') ? 'image' : 'file'), (text) => setStatus(text));
+      const found = await deckFromPptx(new Uint8Array(await file.arrayBuffer()), async (bytes, type, name) => { const picture = type.startsWith('image/'); return picture && bytes.length > IMAGE_MAX_BYTES ? undefined : upload(new File([bytes as BlobPart], name, { type }), picture ? 'image' : 'file'); }, (text) => setStatus(text));
       if (!found.deck.slides.length) throw new Error('there are no slides in it.');
       const whole = isBlank();
+      let added = found.deck.slides.length;
       if (whole) {
         history.set(found.deck);
         if (!state.title) { state.title = file.name.replace(/\.[^.]+$/, '').slice(0, 500); showTitle(); }
       } else {
-        const { slides } = resizedDeck(found.deck, deck().size);
-        const names = new Map(found.deck.layouts.map((l) => [l.id, newId()]));
+        // What's here already stays, and as many of the file's slides come in as fit.
+        const free = MAX_SLIDES - deck().slides.length;
+        if (free < 1) throw new Error(`a presentation can have ${MAX_SLIDES} slides at most.`);
+        const sized = resizedDeck(found.deck, deck().size);
+        const slides = broughtSlides(sized.slides).slice(0, free);
+        if (slides.length < sized.slides.length) found.notes.unshift(`Only the first ${slides.length} of its ${sized.slides.length} slides were added, as a presentation can have ${MAX_SLIDES}.`);
+        added = slides.length;
+        const used = new Set(slides.map((s) => s.layout));
+        const spare = MAX_LAYOUTS - deck().layouts.length;
+        const layouts = sized.layouts.length <= spare ? sized.layouts : sized.layouts.filter((l) => used.has(l.id));
+        if (layouts.length > spare) throw new Error(`a presentation can have ${MAX_LAYOUTS} layouts at most. Delete some you don’t use first, under View › Master and layouts.`);
+        const names = new Map(layouts.map((l) => [l.id, newId()]));
         const at = slideAt() + 1;
-        history.set({ ...deck(), layouts: [...deck().layouts, ...resizedDeck(found.deck, deck().size).layouts.map((l) => ({ ...l, id: names.get(l.id)! }))], slides: [...deck().slides.slice(0, at), ...slides.map((s) => ({ ...copiedSlide(s), layout: names.get(s.layout) ?? s.layout })), ...deck().slides.slice(at)].slice(0, MAX_SLIDES) });
+        history.set({ ...deck(), layouts: [...deck().layouts, ...layouts.map((l) => ({ ...l, id: names.get(l.id)! }))], slides: [...deck().slides.slice(0, at), ...slides.map((s) => ({ ...s, layout: names.get(s.layout) ?? s.layout })), ...deck().slides.slice(at)] });
       }
       goTo(deck().slides[whole ? 0 : slideAt() + 1]?.id ?? '');
       // The empty presentation may still be saving: then this is saved after it.
       void sync(true).catch(() => { /* the status says so */ });
-      setStatus(`Imported ${found.deck.slides.length} ${found.deck.slides.length === 1 ? 'slide' : 'slides'}. Press ${keyLabel('Mod+Z')} to undo.`);
+      setStatus(`Imported ${added} ${added === 1 ? 'slide' : 'slides'}. Press ${keyLabel('Mod+Z')} to undo.`);
       if (found.notes.length) {
         const { openDialog } = await import('./dialogs.ts');
-        openDialog('A few things look different', [h('p', { class: 'deck-hint' }, `${file.name} has some things AT Deck shows in its own way:`), h('ul', { class: 'deck-import-notes' }, ...found.notes.map((note) => h('li', {}, note)))], (close) => [h('button', { type: 'button', class: 'button button--primary', onclick: close }, 'OK')]);
+        openDialog('A few things are different', [h('p', { class: 'deck-hint' }, `Some of what’s in ${file.name} is different here:`), h('ul', { class: 'deck-import-notes' }, ...found.notes.map((note) => h('li', {}, note)))], (close) => [h('button', { type: 'button', class: 'button button--primary', onclick: close }, 'OK')]);
       }
     } catch (error) { setStatus(`Could not import ${file.name}: ${errorMessage(error)}`); }
   };
@@ -1118,6 +1189,8 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     try {
       const parsed = JSON.parse(localStorage.getItem(backupKey) || 'null') as Partial<Record<keyof Backup, unknown>> | null;
       if (!parsed || typeof parsed.savedAt !== 'number' || !parsed.record || typeof parsed.record !== 'object') return undefined;
+      // One that can't be read is no use, and must not stand in the way of what's stored.
+      openedDeck((parsed.record as Record<string, unknown>).deck);
       return {
         savedAt: parsed.savedAt, base: typeof parsed.base === 'string' ? parsed.base : undefined, page: typeof parsed.page === 'string' ? parsed.page : undefined, record: parsed.record as Record<string, unknown>,
         ...(Array.isArray(parsed.bases) ? { bases: parsed.bases.map(String), epoch: String(parsed.epoch), seq: Number(parsed.seq) } : {}),
@@ -1222,6 +1295,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       let record: Record<string, unknown> = {};
       const build = () => {
         contents = deck();
+        if (!reopens(contents)) throw new Error('This presentation is too large to save, and wouldn’t open again. Undo your last change, or split it into two.');
         record = deckRecord(now);
         const size = new TextEncoder().encode(JSON.stringify(record)).length;
         if (size > RECORD_BYTE_BUDGET) throw new Error(`This presentation is too large to save (${Math.round(size / 1024)} KB; your account takes about ${Math.round(RECORD_BYTE_BUDGET / 1024)} KB, not counting pictures). Split it into two, or remove some drawings. Your changes are kept in this browser for now.`);
@@ -1647,9 +1721,9 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       case 'ungroup': arrange(ungrouped); break;
       case 'lock': { const on = !chosenRaw().some((item) => item.locked); canvas.stopEditing(); changeItems((item) => { const { locked: _old, ...rest } = item; return (on ? { ...rest, locked: true } : rest) as Item; }); break; }
       case 'crop': if (chosenRaw()[0]?.type === 'image') canvas.setCrop(selection[0]); break;
-      case 'replaceImage': void pickImage().then((blob) => { if (blob) changeItems((item) => { if (item.type !== 'image') return item; const { crop: _old, ...rest } = item; return { ...rest, blob }; }); }); break;
+      case 'replaceImage': { const change = holding(); void uploadImage().then((blob) => { if (blob) change((item) => { if (item.type !== 'image') return item; const { crop: _old, ...rest } = item; return { ...rest, blob }; }); }); break; }
       case 'resetImage': changeItems((item) => { if (item.type !== 'image') return item; const { crop: _c, bright: _b, contrast: _k, tint: _t, geom: _g, ...rest } = item; return rest; }); break;
-      case 'explode': { const [item] = chosenRaw().map(full); if (item?.type !== 'diagram') break; const parts = diagramToItems(item, deck().theme, newId); setItems((all) => all.flatMap((one) => (one.id === item.id ? parts : [one]))); select(parts.map((part) => part.id)); break; }
+      case 'explode': { const [item] = chosenRaw().map(full); if (item?.type !== 'diagram') break; const parts = diagramToItems(item, deck().theme, newId); if (!room(parts.length - 1)) break; setItems((all) => all.flatMap((one) => (one.id === item.id ? parts : [one]))); select(parts.map((part) => part.id)); break; }
       case 'editData': { const [item] = chosenRaw(); if (item?.type === 'chart') openData(item); break; }
       case 'updateChart': void updateCharts(selection); break;
       case 'updateCharts': void updateCharts(); break;
@@ -2073,7 +2147,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   versions.markSaved(storedDeck(deck()));
 
   loaded = true;
-  slideId = deck().slides[0].id;
+  slideId = deck().slides[0]?.id ?? '';
   picked = new Set([slideId]);
   anchor = slideId;
   try { const height = Number(localStorage.getItem('docs:deck-notes')); if (height) notesHeight(height); } catch { /* best effort */ }

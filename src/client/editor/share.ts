@@ -83,7 +83,7 @@ export const shareDialogMarkup = shareDialogFor('document');
 
 export type ShareOptions = {
   // A spreadsheet shares its workbook and a presentation its deck
-  // (currentDocument returns them), and neither has comments.
+  // (currentDocument returns them). Presentations have no comments.
   kind?: DialogKind;
   store: DocsStore;
   rkey: string;
@@ -175,7 +175,7 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
         : peopleBox?.count ? `Only the people above can open this ${noun}.` : `Only you can open this ${noun}.`;
     icon.innerHTML = `<i class="fa-solid ${isShared ? 'fa-earth-americas' : 'fa-lock'}"></i>`;
     icon.classList.toggle('is-public', isShared);
-    role.hidden = !isShared || kind !== 'document';
+    role.hidden = !isShared || kind === 'deck';
     role.value = allowComments ? 'commenter' : 'viewer';
     role.disabled = busy;
     if (notesBox) {
@@ -211,6 +211,8 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
     updatedAt: now,
     title: title() || 'Untitled spreadsheet',
     workbook: document,
+    allowComments,
+    hiddenComments,
   } : {
     createdAt: createdAt || now,
     updatedAt: now,
@@ -289,16 +291,16 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
       // shared page (or in another tab) since this page opened stay removed,
       // and the public copy keeps the last saved text.
       await inTurn(async () => {
-        const existing = await store.getShare(rkey);
+        const existing = await store.getShare(rkey, kind);
         if (!existing) {
           setComments(false, []);
           setShared(false);
-          throw new Error('This document is no longer shared.');
+          throw new Error(`This ${noun} is no longer shared.`);
         }
         const previous = { allowed: allowComments, hidden: hiddenComments };
         setComments(allow, hiddenCommentsOf(existing.hiddenComments));
         try {
-          await store.putShare(rkey, { ...existing, allowComments: allow });
+          await store.putShare(rkey, { ...existing, allowComments: allow }, kind);
         } catch (error) {
           setComments(previous.allowed, previous.hidden);
           throw error;
@@ -440,13 +442,13 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
     // The document is being deleted: nothing more is published, unless that fails.
     async stop() { stopped = true; await queue; },
     resume() { stopped = false; },
-    // Removes someone's comment from this document (hides it for everyone).
+    // Removes someone's comment from this file (hides it for everyone).
     async hideComment(uri: string) {
       await inTurn(async () => {
-        const existing = await store.getShare(rkey);
-        if (!existing) throw new Error('This document is no longer shared.');
+        const existing = await store.getShare(rkey, kind);
+        if (!existing) throw new Error(`This ${noun} is no longer shared.`);
         const hidden = [...new Set([...hiddenCommentsOf(existing.hiddenComments), uri])];
-        await store.putShare(rkey, { ...existing, hiddenComments: hidden });
+        await store.putShare(rkey, { ...existing, hiddenComments: hidden }, kind);
         setComments(existing.allowComments === true, hidden);
       });
     },

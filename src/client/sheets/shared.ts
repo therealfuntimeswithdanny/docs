@@ -7,12 +7,13 @@ import { fetchSharedSheet, sharedSheetPath, type SharedSheet } from '../../share
 import { toCsv } from './csv.ts';
 import { downloadBlob, safeFileName, tabDisplayRows } from './files.ts';
 import { workbookFrom } from './model.ts';
+import type { mountSharedSheetComments } from './sharedComments.ts';
 import { mountReadOnlyWorkbook, showSelection } from './viewer.ts';
 import { ensureFonts } from './webFonts.ts';
 
 // The page anyone with a share link sees, at /app/sheets/{did}/{rkey}: the
-// spreadsheet, read-only, with Download and Make a copy. No sign-in is
-// needed. With ?view=og it lays out as a 1200×630 link preview card, which
+// spreadsheet, read-only, with Download and Make a copy, and comments if its
+// owner allows them. No sign-in is needed to read it. With ?view=og it lays out as a 1200×630 link preview card, which
 // the Worker screenshots with Browser Run.
 
 export type SharedSheetOptions = { root: HTMLElement; did: string; rkey: string; session?: OAuthSession; og?: boolean };
@@ -67,6 +68,8 @@ export async function mountSharedSheet({ root, did, rkey, session, og = false }:
     root.querySelector('[data-shared-updated]')!.textContent = updated;
     root.querySelector<HTMLElement>('[data-shared-updated-wrap]')!.hidden = false;
   }
+  root.querySelector<HTMLElement>('[data-shared-access="comment"]')!.hidden = !shared.allowComments;
+  root.querySelector<HTMLElement>('[data-shared-access="view"]')!.hidden = Boolean(shared.allowComments);
   const action = isOwner ? 'owner' : session ? 'copy' : 'signin';
   root.querySelectorAll<HTMLElement>('[data-shared-action]').forEach((element) => { element.hidden = element.dataset.sharedAction !== action; });
   root.querySelector<HTMLAnchorElement>('[data-shared-action="owner"]')!.href = sheetPath(rkey);
@@ -74,7 +77,11 @@ export async function mountSharedSheet({ root, did, rkey, session, og = false }:
 
   const nameEl = root.querySelector<HTMLElement>('[data-shared-cell-name]')!;
   const valueEl = root.querySelector<HTMLElement>('[data-shared-cell-value]')!;
-  const view = mountReadOnlyWorkbook(root.querySelector<HTMLElement>('[data-shared-view]')!, workbook, (grid) => showSelection(grid, workbook.tabs[view.activeTab()], nameEl, valueEl));
+  let comments: ReturnType<typeof mountSharedSheetComments> | undefined;
+  const view = mountReadOnlyWorkbook(root.querySelector<HTMLElement>('[data-shared-view]')!, workbook, (grid) => {
+    showSelection(grid, workbook.tabs[view.activeTab()], nameEl, valueEl);
+    comments?.selected(grid.active.row, grid.active.col);
+  }, undefined, (r1, c1, r2, c2) => comments?.mark(r1, c1, r2, c2));
   showSelection(view.grid, workbook.tabs[0], nameEl, valueEl);
 
   if (og) {
@@ -82,6 +89,13 @@ export async function mountSharedSheet({ root, did, rkey, session, og = false }:
     await Promise.race([ensureFonts(workbook).then(() => document.fonts.ready), new Promise((resolve) => window.setTimeout(resolve, 6000))]);
     root.setAttribute('data-shared-ready', '');
     return;
+  }
+
+  if (shared.allowComments) {
+    const column = root.querySelector<HTMLElement>('[data-comments]')!;
+    column.hidden = false;
+    const { mountSharedSheetComments: mount } = await import('./sharedComments.ts');
+    comments = mount({ shared, workbook, view, column, button: root.querySelector<HTMLElement>('[data-shared-comment]')!, session });
   }
 
   const statusEl = root.querySelector<HTMLElement>('[data-shared-status]')!;

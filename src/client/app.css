@@ -515,7 +515,7 @@ body.is-shared { --doc-canvas: var(--canvas); background: var(--doc-canvas); }
 .comments__count { color: var(--muted); font-size: 14px; }
 .comments__hint, .comments__status, .comments__empty { color: var(--muted); font-size: 13px; margin: 0; }
 .comments__status:empty { display: none; }
-.comments__list { display: grid; gap: 10px; }
+.comments__list { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 .comment-card { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-xl); box-shadow: 0 2px 8px rgba(0, 0, 0, .08); cursor: default; display: grid; gap: 6px; padding: 12px 14px; }
 .comment-card.is-active { border-color: var(--accent); box-shadow: 0 6px 18px rgba(0, 0, 0, .18); }
 .comment-card__header { align-items: center; display: flex; gap: 8px; }
@@ -889,7 +889,23 @@ body.is-resizing-col, body.is-resizing-col * { cursor: col-resize !important; us
 /* A shared spreadsheet: /app/sheets/{did}/{rkey} */
 body.is-shared-sheet { overflow: hidden; }
 .shared-sheet { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
-.shared-sheet__view { flex: 1; min-height: 0; }
+.shared-sheet__split { display: flex; flex: 1; min-height: 0; }
+.shared-sheet__view { flex: 1; min-height: 0; min-width: 0; }
+.shared-sheet__comments.comments { border-left: 1px solid var(--line); flex: none; max-height: none; padding: 14px 16px; position: static; width: 320px; }
+.shared-sheet__comments .comment-card { grid-template-columns: minmax(0, 1fr); }
+.shared-sheet__comments[hidden] { display: none; }
+.shared-sheet__comment { align-items: center; background: transparent; border: 0; border-left: 1px solid var(--line); color: var(--accent); cursor: pointer; display: flex; flex: none; font: 600 13px var(--ui-font); gap: 6px; padding: 0 14px; }
+.shared-sheet__comment[hidden] { display: none; }
+.shared-sheet__comment:hover { background: var(--paper-deep); }
+.shared-sheet__comment b { font-weight: 600; }
+.comment-card__cell { background: transparent; border-bottom: 0; border-right: 0; border-top: 0; cursor: pointer; font-family: inherit; text-align: left; }
+.comment-card__cell:hover { color: var(--ink); }
+/* A corner of the cell, over whatever else its background says. */
+.sheet-grid td { --comment-corner: linear-gradient(225deg, #d99a00 6px, transparent 6.5px); }
+.sheet-grid td.has-comment { background-image: var(--comment-corner); }
+.sheet-grid td.has-comment:is(.is-sel, .is-charted) { background-image: var(--comment-corner), linear-gradient(var(--grid-sel), var(--grid-sel)); }
+.sheet-grid td.has-comment.is-locked { background-image: var(--comment-corner), repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 16%, transparent) 0 1px, transparent 1px 6px); }
+.sheet-grid td.has-comment.is-match { background-image: var(--comment-corner), linear-gradient(var(--grid-match), var(--grid-match)); }
 .shared-sheet .shared-bar { flex: none; }
 .shared-sheet__cell { align-items: stretch; border-bottom: 1px solid var(--line); border-top: 1px solid var(--line); display: flex; flex: none; height: 30px; }
 .shared-sheet__cell span { align-items: center; display: flex; padding: 0 10px; }
@@ -899,6 +915,8 @@ body.is-shared-sheet { overflow: hidden; }
 
 @media (max-width: 899px) {
   .sheet-editor.has-side .sheet-body.doc-workspace { right: 0; }
+  .shared-sheet__split { flex-direction: column; }
+  .shared-sheet__comments.comments { border-left: 0; border-top: 1px solid var(--line); box-sizing: border-box; max-height: 42%; width: 100%; }
   .sheet-version-viewer.doc-version-viewer { right: 0; }
   .sheet-formula__name { width: 72px; }
   .sheet-tabs__summary { display: none; }

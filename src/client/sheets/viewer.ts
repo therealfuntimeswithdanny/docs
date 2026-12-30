@@ -1,6 +1,6 @@
 import { ChartLayer } from './charts.ts';
 import { Engine, isFormula } from './engine.ts';
-import { Grid } from './grid.ts';
+import { Grid, type GridOptions, type Point } from './grid.ts';
 import { addr, colName, type Tab, type Workbook } from './model.ts';
 import { ensureFonts } from './webFonts.ts';
 
@@ -17,7 +17,7 @@ export function showSelection(grid: Grid, tab: Tab | undefined, name: HTMLElemen
   value.textContent = cell ? (isFormula(cell.v) ? cell.v : cell.v.replace(/^'/, '')) : '';
 }
 
-export function mountReadOnlyWorkbook(container: HTMLElement, workbook: Workbook, onSelect?: (grid: Grid) => void, onRender?: () => void) {
+export function mountReadOnlyWorkbook(container: HTMLElement, workbook: Workbook, onSelect?: (grid: Grid) => void, onRender?: () => void, cellMark?: GridOptions['cellMark']) {
   container.classList.add('sheet-viewer');
   const gridBox = document.createElement('div');
   gridBox.className = 'sheet-viewer__grid';
@@ -33,10 +33,19 @@ export function mountReadOnlyWorkbook(container: HTMLElement, workbook: Workbook
     tab: () => book.tabs[active],
     tabIndex: () => active,
     engine: () => engine,
-  }, { readOnly: true, onSelectionChange: () => onSelect?.(grid), onRender: () => { charts?.draw(); onRender?.(); } });
+  }, { readOnly: true, cellMark, onSelectionChange: () => onSelect?.(grid), onRender: () => { charts?.draw(); onRender?.(); } });
   const charts: ChartLayer | undefined = new ChartLayer(grid, { workbook: () => book, tabIndex: () => active, engine: () => engine });
   gridBox.setAttribute('aria-readonly', 'true');
   gridBox.addEventListener('keydown', (event) => { if (grid.handleNavKey(event)) event.preventDefault(); });
+  const goTo = ({ tab, row, col }: Point & { tab: number }) => {
+    if (tab !== active) {
+      active = tab;
+      grid.resetSize();
+      grid.container.scrollTo(0, 0);
+      renderTabs();
+    }
+    grid.select({ row, col });
+  };
   const renderTabs = () => {
     tabsBar.replaceChildren(...book.tabs.map((tab, i) => {
       const button = document.createElement('button');
@@ -45,13 +54,7 @@ export function mountReadOnlyWorkbook(container: HTMLElement, workbook: Workbook
       button.setAttribute('role', 'tab');
       button.setAttribute('aria-selected', String(i === active));
       button.textContent = tab.name;
-      button.addEventListener('click', () => {
-        active = i;
-        grid.resetSize();
-        grid.container.scrollTo(0, 0);
-        grid.select({ row: 0, col: 0 });
-        renderTabs();
-      });
+      button.addEventListener('click', () => goTo({ tab: i, row: 0, col: 0 }));
       return button;
     }));
     tabsBar.hidden = book.tabs.length < 2;
@@ -74,5 +77,5 @@ export function mountReadOnlyWorkbook(container: HTMLElement, workbook: Workbook
   renderTabs();
   grid.render();
   void ensureFonts(workbook);
-  return { grid, engine, activeTab: () => active, tab: () => book.tabs[active].id, update };
+  return { grid, engine, activeTab: () => active, tab: () => book.tabs[active].id, goTo, update };
 }

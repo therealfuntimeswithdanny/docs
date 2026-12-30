@@ -30,6 +30,7 @@ import { editedTemplateRecord, type Template, templateFrom, templatePath } from 
 import { sheetLinkFrom } from '../forms/sheetLink.ts';
 import { blockAround, readingOf } from './chartData.ts';
 import { createChartPanel } from './chartPanel.ts';
+import { createSheetComments } from './comments.ts';
 import { ChartLayer } from './charts.ts';
 import { applyOps, carry, carryCells, carryNear, changesBetween, cloneSheet, diff, type Op, over, sheetFrom, written } from './changes.ts';
 import { parseCsv, toCsv } from './csv.ts';
@@ -344,7 +345,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const grid = new Grid($('[data-sheet-grid]'), {
     tab, tabIndex: () => active, engine: () => engine, showFormulas: () => state.showFormulas,
   }, {
-    onSelectionChange: () => { live?.moved(); if (loaded) leaveBlank(); if (!editing) showActiveCell(); updateToolbar(); updateSummary(); },
+    onSelectionChange: () => { live?.moved(); if (loaded) leaveBlank(); if (!editing) showActiveCell(); updateToolbar(); updateSummary(); comments?.selected(grid.active.row, grid.active.col); },
     onActivate: () => startEdit(),
     onResizeColumn: (col, width) => change(() => {
       tab().cols = { ...(tab().cols || {}), [colName(col)]: width };
@@ -353,7 +354,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     capturePointer: (at, phase) => pickReference(at, phase),
     cellClass: (r, c) => (matchKeys.has(`${r}:${c}`) ? (findState.matches[findState.index]?.row === r && findState.matches[findState.index]?.col === c ? 'is-match is-current-match' : 'is-match') : charted && r >= charted.r1 && r <= charted.r2 && c >= charted.c1 && c <= charted.c2 ? 'is-charted' : ''),
     cellMark: (r1, c1, r2, c2, on) => {
-      const mark = others?.mark(r1, c1, r2, c2, on);
+      const other = others?.mark(r1, c1, r2, c2, on);
+      const mark = comments ? comments.mark(r1, c1, r2, c2, other) : other;
       if (!lockedHere(r1, c1)) return mark;
       return { css: mark?.css ?? '', className: `is-locked ${mark?.className ?? ''}`, title: `${mark?.title ? `${mark.title}. ` : ''}Only ${mayProtect ? 'you' : ownerName} can change these cells` };
     },
@@ -365,6 +367,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   let charts: ChartLayer | undefined;
   let chartPanel: ReturnType<typeof createChartPanel> | undefined;
   let charted: Range | undefined;
+  // Set up below (see Comments).
+  let comments: ReturnType<typeof createSheetComments> | undefined;
   const others = live && new SheetPeople(grid, () => tab().id, () => drawSoon());
   // Protected blocks, looked up for every cell that's drawn. A whole tab that's
   // protected says so on the tab instead.
@@ -419,6 +423,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     void ensureFonts(workbook);
     renderTabs();
     grid.render();
+    comments?.changed();
     live?.changed();
     showActiveCell();
     updateToolbar();
@@ -615,6 +620,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     drawing = requestAnimationFrame(() => {
       drawing = 0;
       markCharted();
+      comments?.changed();
       void ensureFonts(workbook);
       drawTabs();
       if (findState.query) runFind(false); else grid.render();
@@ -1996,9 +2002,11 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   // --- Charts ---
   const versionsPanel = $('[data-doc-versions]');
   const chartSide = $('[data-chart-panel]');
+  const commentsSide = $('[data-doc-comments]');
   // One panel at a time goes beside the cells.
   const showSide = () => {
-    page.classList.toggle('has-side', !versionsPanel.hidden || !chartSide.hidden);
+    page.classList.toggle('has-side', !versionsPanel.hidden || !chartSide.hidden || !commentsSide.hidden);
+    $('[data-action="comments"]').setAttribute('aria-pressed', String(!commentsSide.hidden));
     $('[data-action="versionHistory"]').setAttribute('aria-pressed', String(!versionsPanel.hidden));
   };
   const mayChart = () => !versionsOpen() && !shut() && !state.moving && !(group && !mayProtect && tab().locked);
@@ -2020,6 +2028,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (!mayChart()) { if (tab().locked) setStatus(protectedText()); return; }
     charts!.select(id);
     if (!versionsPanel.hidden) versions.togglePanel();
+    commentsSide.hidden = true;
     chartSide.hidden = false;
     showSide();
     chartPanel!.render();
@@ -2040,6 +2049,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (!cells || usedExtent(tab()).rows < 0) { setStatus('A chart shows numbers from the sheet. Put some in first, then select them.'); return; }
     // Beside the cells goes the panel first, so the chart's place is in what's left.
     if (!versionsPanel.hidden) versions.togglePanel();
+    commentsSide.hidden = true;
     chartSide.hidden = false;
     showSide();
     const { dates, ...reading } = readingOf(active, engine, cells);
@@ -2121,6 +2131,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       'separator',
       { id: 'sortAsc', label: 'Sort A → Z' }, { id: 'sortDesc', label: 'Sort Z → A' },
       { id: 'insertChart', label: 'Insert a chart' },
+      ...(comments?.has(grid.active.row, grid.active.col) ? [{ id: 'showComments', label: 'Show comments' }] : []),
       ...(mayProtect ? ['separator' as const, { id: 'protectCells', label: `Protect ${rows > 1 || cols > 1 ? 'these cells' : 'this cell'}` }] : []),
     ], handlers);
   };
@@ -2346,14 +2357,25 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
             await versions.save('manual', name.trim() || undefined);
             setStatus(`Saved the version${name.trim() ? ` “${name.trim()}”` : ''}.`);
             closeChartPanel();
+            commentsSide.hidden = true;
             versions.openPanel();
             showSide();
           } catch (error) { setStatus(`Could not save the version: ${errorMessage(error)}`); }
         })();
         break;
       }
+      case 'comments': case 'showComments': {
+        const show = id === 'showComments' || commentsSide.hidden;
+        if (show) { closeChartPanel(); if (!versionsPanel.hidden) versions.togglePanel(); }
+        if (show && commentsSide.hidden) void comments!.load();
+        commentsSide.hidden = !show;
+        showSide();
+        if (show) comments!.selected(grid.active.row, grid.active.col);
+        break;
+      }
       case 'versionHistory': {
         closeChartPanel();
+        commentsSide.hidden = true;
         versions.togglePanel();
         showSide();
         break;
@@ -2556,9 +2578,31 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     mayAdd: maySharePeople(),
     warning: () => (state.form ? FORM_WARNING : ''),
   };
+  // --- Comments ---
+  // Those on the public copy, for whoever shared it. They're written on the
+  // shared page (sharedComments.ts).
+  const commentsButton = $('[data-doc-comments-button]');
+  const publicStore = shared?.mine ? personal : store;
+  comments = createSheetComments({
+    box: commentsSide, did: publicStore.did, rkey, session: publicStore.oauthSession, isOwner: true,
+    hidden: () => share.hiddenComments,
+    hide: (uri) => share.hideComment(uri),
+    workbook: () => workbook,
+    activeTab: () => active,
+    draw: () => grid.render(),
+    goTo: ({ tab: index, row, col }) => { if (editing) finishEdit(true); switchTab(index); grid.select({ row, col }); },
+    onCount: (count) => {
+      const badge = $('[data-doc-comments-count]');
+      badge.textContent = String(count);
+      badge.hidden = count === 0;
+    },
+  });
+  commentsSide.querySelector('[data-comments-close]')!.addEventListener('click', () => { commentsSide.hidden = true; showSide(); });
+  commentsSide.querySelector('[data-comments-reload]')!.addEventListener('click', () => void comments!.load());
+
   const share = createShare({
     kind: 'sheet',
-    store: shared?.mine ? personal : store,
+    store: publicStore,
     people,
     rkey,
     page,
@@ -2569,6 +2613,13 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     flush: async () => {
       if (!state.exists) markDirty();
       if (unsaved()) await sync(true);
+    },
+    onCommentsChange: (allowed) => {
+      commentsButton.hidden = !allowed;
+      if (allowed) { void comments!.load(); return; }
+      comments!.clear();
+      commentsSide.hidden = true;
+      showSide();
     },
     onSharedChange: (isPublic) => {
       shareIcon.setAttribute('class', `fa-solid ${isPublic ? 'fa-earth-americas' : isPublic === undefined ? 'fa-circle-question' : shared ? 'fa-user-group' : 'fa-lock'}`);

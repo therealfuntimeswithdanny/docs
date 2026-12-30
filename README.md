@@ -96,7 +96,8 @@ in `src/shared/features.ts`.
   the limit sooner.
 - Import CSV, TSV or Excel (`.xlsx`) files; download as Excel (all sheets, with
   formulas and formatting) or the current sheet as CSV.
-- Share by link, read-only, like documents (below).
+- Share by link, for reading or commenting, like documents (below). Comments are
+  on cells, and stay with them when rows and columns move.
 - Edit one with other people at the same time (Live editing, below).
 
 - Charts (Insert, Chart, or the toolbar): column, bar, line, area, pie, donut
@@ -109,8 +110,6 @@ in `src/shared/features.ts`.
   A sheet holds up to 50, each showing up to 8 series of 1,000 values. In an
   Excel download they're Excel's own charts; those in an imported file
   aren't read
-
-Not yet: comments on spreadsheets.
 
 ### AT Deck
 
@@ -654,7 +653,7 @@ record, outside the private space, to your ordinary repo:
 | Collection | Key | What |
 | --- | --- | --- |
 | `cc.coffeencode.docs.share` | the document's rkey | Title and content (no undo history), `allowComments`, `hiddenComments` |
-| `cc.coffeencode.docs.sheetShare` | the spreadsheet's rkey | Title and workbook of a shared spreadsheet |
+| `cc.coffeencode.docs.sheetShare` | the spreadsheet's rkey | Title and workbook of a shared spreadsheet, `allowComments`, `hiddenComments` |
 | `cc.coffeencode.docs.templateShare` | the template's rkey | Title, description and content of a published document template |
 | `cc.coffeencode.docs.sheetTemplateShare` | the template's rkey | The same for a spreadsheet template |
 | `cc.coffeencode.drive.formTemplateShare` | the template's rkey | The same for a form template |
@@ -697,10 +696,20 @@ Shared presentations work the same way, view only, at
 to a spreadsheet a chart came from (only its numbers), and speaker notes only if the
 owner ticks the box.
 
-Shared spreadsheets work the same way, view only: the link is
+Shared spreadsheets work the same way: the link is
 `/app/sheets/{did}/{rkey}`, readers can download it as Excel or CSV and make a
 copy, and the preview image is `/og/sheet/{did}/{rkey}.png`. The description is
 the first few filled cells of the first sheet.
+
+Comments on them are the same `comment` records, with the `sheetShare` record as
+their subject and a `cell` in place of the text quote. It holds the cell's tab
+and address, and what was in it, at the top of its column, in its row and in the
+cells around it (`src/shared/cellAnchor.ts`). `src/client/sheets/findCells.ts`
+finds the cell again from those after rows and columns are added, deleted or
+sorted. When it can't tell, the comment is listed without a cell rather than put
+on the wrong one. The owner sees them in the editor too, with a Comments panel.
+They're written on the shared page only, so a spreadsheet shared with people and
+not by link has none.
 
 ## Templates
 

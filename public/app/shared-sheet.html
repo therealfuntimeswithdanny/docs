@@ -35,6 +35,7 @@
             <span class="shared-bar__author"><span data-avatar><i class="fa-solid fa-circle-user" aria-hidden="true"></i></span><span data-shared-author></span></span>
             <span data-shared-updated-wrap hidden>Updated <span data-shared-updated></span></span>
             <span data-shared-access="view" title="Anyone with the link can view this spreadsheet."><i class="fa-solid fa-earth-americas" aria-hidden="true"></i> View only</span>
+            <span data-shared-access="comment" title="Anyone with the link can view this spreadsheet and, signed in, comment on it." hidden><i class="fa-regular fa-comment" aria-hidden="true"></i> Can comment</span>
             <a href="https://docs.coffeencode.cc/app/forms/did:plc:l37td5yhxl2irrzrgvei4qay/3n5gm65hedsee" target="_blank" rel="noopener noreferrer" data-shared-report><i class="fa-regular fa-flag" aria-hidden="true"></i> Report</a>
           </p>
         </div>
@@ -46,8 +47,11 @@
         </div>
       </header>
       <p class="shared-status" data-shared-status role="status" aria-live="polite" hidden></p>
-      <div class="shared-sheet__cell" aria-live="polite"><span data-shared-cell-name>A1</span><span data-shared-cell-value></span></div>
-      <div class="shared-sheet__view" data-shared-view></div>
+      <div class="shared-sheet__cell" aria-live="polite"><span data-shared-cell-name>A1</span><span data-shared-cell-value></span><button type="button" class="shared-sheet__comment" data-shared-comment title="Comment on the selected cell" hidden><i class="fa-regular fa-comment" aria-hidden="true"></i> <b data-comment-label>Comment</b></button></div>
+      <div class="shared-sheet__split">
+        <div class="shared-sheet__view" data-shared-view></div>
+        <aside class="comments shared-sheet__comments" data-comments aria-label="Comments" hidden></aside>
+      </div>
     </div>
   </div>
   <div class="doc-menu" role="menu" data-shared-menu hidden>

@@ -1,10 +1,11 @@
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { cdnAvatar } from '../shared/cdn.ts';
 import type { TextAnchor } from '../shared/anchors.ts';
-import { COMMENT_COLLECTION, resolvePds, shareUri } from '../shared/share.ts';
+import { cellAnchorFrom, type CellAnchor } from '../shared/cellAnchor.ts';
+import { COMMENT_COLLECTION, resolvePds } from '../shared/share.ts';
 import { PermissionError } from './store.ts';
 
-// Comments on shared documents. Each one is a public cc.coffeencode.docs.comment
+// Comments on shared documents and spreadsheets. Each one is a public cc.coffeencode.docs.comment
 // record in the commenter's own repo, pointing at the share record. AT Drive: Docs finds
 // them through Constellation's backlink index, then reads each from its
 // author's PDS (so a deleted comment disappears even if the index lags).
@@ -20,6 +21,8 @@ export type DocComment = {
   rkey: string;
   text: string;
   anchor?: TextAnchor;
+  // On a spreadsheet, the cell it's on.
+  cell?: CellAnchor;
   createdAt: string;
   author: CommentAuthor;
 };
@@ -72,6 +75,7 @@ async function readComment(did: string, rkey: string, subject: string): Promise<
     rkey,
     text: text.slice(0, MAX_COMMENT_LENGTH),
     anchor: parseAnchor(value.anchor),
+    cell: cellAnchorFrom(value.cell),
     createdAt: str(value.createdAt),
     author: { did },
   };
@@ -97,8 +101,8 @@ async function withAuthors(comments: DocComment[]): Promise<DocComment[]> {
   return comments.map((comment) => ({ ...comment, author: profiles.get(comment.did) || comment.author }));
 }
 
-export async function listComments(did: string, rkey: string, hidden: string[] = []): Promise<DocComment[]> {
-  const subject = shareUri(did, rkey);
+// `subject`: the address of the share record they're on.
+export async function listComments(subject: string, hidden: string[] = []): Promise<DocComment[]> {
   const hiddenSet = new Set(hidden);
   const links = (await backlinks(subject)).filter((link) => !hiddenSet.has(`at://${link.did}/${COMMENT_COLLECTION}/${link.rkey}`));
   const comments: DocComment[] = [];
@@ -129,22 +133,33 @@ export async function postComment(
   session: OAuthSession,
   subject: { uri: string; cid: string },
   text: string,
-  anchor?: TextAnchor,
+  on: { anchor?: TextAnchor; cell?: CellAnchor } = {},
 ): Promise<DocComment> {
   const trimmed = text.trim().slice(0, MAX_COMMENT_LENGTH);
   if (!trimmed) throw new Error('Write a comment first.');
   const createdAt = new Date().toISOString();
   const record: Record<string, unknown> = { $type: COMMENT_COLLECTION, subject, text: trimmed, createdAt };
-  if (anchor) record.anchor = anchor;
+  if (on.anchor) record.anchor = on.anchor;
+  if (on.cell) record.cell = on.cell;
   const result = await call(session, 'com.atproto.repo.createRecord', { repo: session.did, collection: COMMENT_COLLECTION, record, validate: false });
   const uri = str(result.uri);
   return {
-    uri, did: session.did, rkey: uri.split('/').pop() || '', text: trimmed, anchor, createdAt, author: { did: session.did },
+    uri, did: session.did, rkey: uri.split('/').pop() || '', text: trimmed, ...on, createdAt, author: { did: session.did },
   };
 }
 
 export async function deleteComment(session: OAuthSession, rkey: string) {
   await call(session, 'com.atproto.repo.deleteRecord', { repo: session.did, collection: COMMENT_COLLECTION, rkey });
+}
+
+// The signed-in commenter's own name and avatar for a comment just posted.
+export async function withMyName(comment: DocComment): Promise<DocComment> {
+  try {
+    const response = await fetch(`https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(comment.did)}`);
+    if (!response.ok) return comment;
+    const profile = await response.json() as { handle?: string; displayName?: string; avatar?: string };
+    return { ...comment, author: { did: comment.did, handle: profile.handle, displayName: profile.displayName?.trim() || undefined, avatar: cdnAvatar(profile.avatar) } };
+  } catch { return comment; }
 }
 
 export const authorName = (author: CommentAuthor) => author.displayName || (author.handle ? `@${author.handle}` : author.did);

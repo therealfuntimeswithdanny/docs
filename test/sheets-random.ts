@@ -1,6 +1,6 @@
 import { cloneSheet, type Op, type Sheet } from '../src/client/sheets/changes.ts';
 import { addr, CHART_KINDS, type Chart, cleanLocks, type CellStyle, emptyTab, type Tab } from '../src/client/sheets/model.ts';
-import { deleteCols, deleteRows, deleteTab, duplicateTab, fill, insertCols, insertRows, mergeBlocker, mergeCells, moveRows, moveTab, renameTab, setCell, setStyle, sortBlocker, unmergeCells } from '../src/client/sheets/ops.ts';
+import { deleteCols, deleteRows, deleteTab, duplicateTab, fill, insertCols, insertRows, mergeBlocker, mergeCells, moveBlock, moveRows, moveTab, renameTab, setCell, setStyle, sortBlocker, unmergeCells } from '../src/client/sheets/ops.ts';
 
 // Spreadsheets and things done to them at random, the same ones for the same seed.
 export function randomOf(seed: number) {
@@ -48,6 +48,7 @@ export function act(r: Random, sheet: Sheet, owner = true): Op[] {
     ...Array<() => void>(6).fill(() => { setCell(tab, r1, c1, { v: value(r, sheet), s: tab.cells[addr(r1, c1)]?.s }); }),
     () => { const style = pick<CellStyle>([{ b: true }, { i: undefined, b: undefined }, { fill: '#ffee00' }, { size: 14 }]); setStyle(tab, range, (s) => ({ ...s, ...style })); },
     () => { fill(tab, range, pick(['down', 'right'] as const)); },
+    () => { moveBlock(sheet, index, range, int(sheet.tabs.length), int(ROWS), int(COLS)); },
     () => { const n = 1 + int(2); insertRows(sheet, index, r1, n); return shift('row', r1, n); },
     () => { const n = 1 + int(3); deleteRows(sheet, index, r1, n); return shift('row', r1, -n); },
     () => { insertCols(sheet, index, c1, 1); return shift('col', c1, 1); },

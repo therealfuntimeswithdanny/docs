@@ -1,5 +1,5 @@
 import {
-  addr, colIndex, colName, MAX_COLS, MAX_ROWS, parseAddr, usedExtent, type NumberFormat, type Tab, type Workbook,
+  addr, cleanCurrency, colIndex, colName, MAX_COLS, MAX_ROWS, parseAddr, usedExtent, type NumberFormat, type Tab, type Workbook,
 } from './model.ts';
 import { clean, DAY_MS, dateToSerial, EPOCH, formatDatePattern, formatPattern, formatTextPattern, sameNumber, serialToDate, settled } from './textFormat.ts';
 
@@ -43,7 +43,7 @@ const nowSerial = () => {
 };
 
 // --- Literals: what a typed value means ---
-export type Hint = { fmt: NumberFormat; dp?: number };
+export type Hint = { fmt: NumberFormat; dp?: number; cur?: string };
 export type Literal = { value: Scalar; hint?: Hint };
 
 const NUMBER_RE = /^[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?(?:[eE][-+]?\d+)?$/;
@@ -56,7 +56,7 @@ export function parseNumberText(raw: string): Literal | undefined {
   if (/^\(.*\)$/.test(text)) { negative = true; text = text.slice(1, -1).trim(); }
   let fmt: NumberFormat | undefined;
   if (text.endsWith('%')) { fmt = 'percent'; text = text.slice(0, -1).trim(); }
-  const currency = /^([-+]?)\s*[$€£¥]\s*/.exec(text);
+  const currency = /^([-+]?)\s*(\p{Sc})\s*/u.exec(text);
   if (currency) { fmt = fmt || 'currency'; text = currency[1] + text.slice(currency[0].length); }
   if (!text || !/\d/.test(text) || !NUMBER_RE.test(text)) return undefined;
   if (text.includes(',')) fmt = fmt || 'number';
@@ -64,7 +64,8 @@ export function parseNumberText(raw: string): Literal | undefined {
   if (!Number.isFinite(value)) return undefined;
   if (negative) value = -value;
   if (fmt === 'percent') value /= 100;
-  return { value, hint: fmt ? { fmt, dp: decimals(text) } : undefined };
+  const cur = fmt === 'currency' ? cleanCurrency(currency?.[2]) : undefined;
+  return { value, hint: fmt ? { fmt, dp: decimals(text), ...(cur ? { cur } : {}) } : undefined };
 }
 
 const ISO_DATE = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/;
@@ -100,6 +101,9 @@ export function parseLiteral(raw: string, fmt?: NumberFormat): Literal {
   if (ERROR_CODES.includes(upper)) return { value: new CellError(upper) };
   return parseNumberText(raw) || parseDateText(raw) || { value: raw };
 }
+
+// Text that would otherwise be read as a number, date or formula keeps a leading '.
+export const asText = (text: string) => (text !== '' && (text.startsWith('=') || text.startsWith("'") || typeof parseLiteral(text).value !== 'string') ? `'${text}` : text);
 
 export const isFormula = (raw: string) => raw.length > 1 && raw.startsWith('=');
 
@@ -379,8 +383,9 @@ export function adjustFormula(formula: string, ownTab: string, change: Structura
     if (rowAxis ? ref.kind === 'cols' : ref.kind === 'rows') return undefined;
     const get = (c: CellRef) => (rowAxis ? c.row : c.col);
     const set = (c: CellRef, value: number): CellRef => (rowAxis ? { ...c, row: value } : { ...c, col: value });
-    const lo = get(ref.a);
-    const hi = get(ref.b);
+    // It can be written from the last to the first, like A3:A1.
+    const turned = get(ref.a) > get(ref.b);
+    const [lo, hi] = turned ? [get(ref.b), get(ref.a)] : [get(ref.a), get(ref.b)];
     const { at, count } = change;
     let nlo = lo;
     let nhi = hi;
@@ -398,7 +403,25 @@ export function adjustFormula(formula: string, ownTab: string, change: Structura
     if (nlo === lo && nhi === hi) return undefined;
     if (nhi >= limit) nhi = limit - 1;
     if (nlo >= limit) return '#REF!';
-    return refText({ ...ref, a: set(ref.a, nlo), b: set(ref.b, nhi) });
+    return refText({ ...ref, a: set(ref.a, turned ? nhi : nlo), b: set(ref.b, turned ? nlo : nhi) });
+  });
+}
+
+// A block of cells cut from the tab named `from` and pasted in the one named
+// `to`: references to cells in it follow them. `own` is the tab the formula is
+// on, and `next` the one it's on afterwards, if it's one of the cells moved.
+export type Moved = { from: string; to: string; rect: { r1: number; c1: number; r2: number; c2: number }; dRow: number; dCol: number };
+export function moveInFormula(formula: string, own: string, { from, to, rect, dRow, dCol }: Moved, next = own): string {
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  return rewriteRefs(formula, (ref) => {
+    const [r1, r2] = [Math.min(ref.a.row, ref.b.row), Math.max(ref.a.row, ref.b.row)];
+    const [c1, c2] = [Math.min(ref.a.col, ref.b.col), Math.max(ref.a.col, ref.b.col)];
+    const inside = same(ref.sheet ?? own, from) && r1 >= rect.r1 && r2 <= rect.r2 && c1 >= rect.c1 && c2 <= rect.c2
+      && !(ref.kind === 'cols' && dRow) && !(ref.kind === 'rows' && dCol);
+    if (!inside) return ref.sheet === undefined && !same(own, next) ? refText({ ...ref, sheet: own }) : undefined;
+    if (r2 + dRow >= MAX_ROWS || c2 + dCol >= MAX_COLS) return '#REF!';
+    const move = (c: CellRef): CellRef => ({ ...c, row: c.row + dRow, col: c.col + dCol });
+    return refText({ ...ref, sheet: ref.sheet === undefined && same(to, next) ? undefined : to, a: move(ref.a), b: move(ref.b) });
   });
 }
 
@@ -510,7 +533,8 @@ const scalarOf = (v: Value): Scalar => {
   throw ERR.value('A range was used where one value was expected');
 };
 // Every value in the arguments. Values inside ranges are skipped unless
-// they're numbers when `numbersOnly` (as SUM does); typed values are coerced.
+// they're numbers (as SUM does), and so is a cell given on its own: a blank one
+// is nothing, not 0. Typed values are coerced.
 function numbers(args: Node[], ev: (node: Node) => Value): number[] {
   const out: number[] = [];
   for (const arg of args) {
@@ -520,7 +544,9 @@ function numbers(args: Node[], ev: (node: Node) => Value): number[] {
         if (cell instanceof CellError) throw cell;
         if (typeof cell === 'number') out.push(cell);
       }
-    } else if (!(arg.t === 'str' && arg.v === '' && v === '')) out.push(toNumber(v));
+    } else if (arg.t === 'ref') {
+      if (typeof v === 'number') out.push(v);
+    } else if (v !== null && !(arg.t === 'str' && arg.v === '' && v === '')) out.push(toNumber(v));
   }
   return out;
 }

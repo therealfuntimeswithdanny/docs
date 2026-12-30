@@ -75,7 +75,7 @@ in `src/shared/features.ts`.
   for each function, and click-to-reference while typing a formula. Errors show
   as `#DIV/0!`, `#REF!`, `#NAME?`, `#CIRC!` and so on.
 - Formatting: bold, italic, underline, strikethrough, text and fill color,
-  alignment, number formats (number, currency, percent, date, time, text) with
+  alignment, number formats (number, currency in $, £, €, ¥ or as typed, percent, date, time, text) with
   more or fewer decimals, merged cells, column widths and frozen rows and
   columns.
 - Font Awesome icons in cells, before the text (`icon` and `iconColor` in the
@@ -83,8 +83,9 @@ in `src/shared/features.ts`.
   CSV downloads leave them out.
 - Multiple sheets (tabs): add, rename, duplicate, reorder and delete. Inserting
   or deleting rows and columns, sorting, copy and paste, fill down and right
-  all rewrite formulas the way you'd expect.
-- Find and replace, undo and redo, keyboard shortcuts, a Sum / Average / Count
+  all rewrite formulas the way you'd expect, and formulas follow cells that are
+  cut and pasted.
+- Find and replace (in what's typed, not in formulas), undo and redo, keyboard shortcuts, a Sum / Average / Count
   of the selection, and the same autosave, local backup and version history as
   documents.
 - Up to 3 MB in one spreadsheet, 50,000 rows by 200 columns a sheet. An account

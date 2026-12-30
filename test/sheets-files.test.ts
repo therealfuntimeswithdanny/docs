@@ -35,7 +35,7 @@ test('newer Excel functions get their file-format prefix', () => {
 
 test('Excel number format codes map to formats', () => {
   assert.deepEqual(formatFromCode('"$"#,##0.00'), { fmt: 'currency', dp: 2 });
-  assert.deepEqual(formatFromCode('[$€-2] #,##0'), { fmt: 'currency', dp: 0 });
+  assert.deepEqual(formatFromCode('[$€-2] #,##0'), { fmt: 'currency', dp: 0, cur: '€' });
   assert.deepEqual(formatFromCode('0.0%'), { fmt: 'percent', dp: 1 });
   assert.deepEqual(formatFromCode('m/d/yyyy'), { fmt: 'date' });
   assert.deepEqual(formatFromCode('yyyy-mm-dd hh:mm'), { fmt: 'datetime' });
@@ -110,4 +110,15 @@ test('nothing in a downloaded CSV starts like a formula, and it reads back as it
   for (const number of ['-5', '+4.5', '-.5', '1e3', '-12%', 'plain', '']) assert.equal(inertText(number), number);
   const { tab } = tabFromRows([[inertText('=1+1'), inertText('+1 555 0100')]], { id: 't', name: 'S', cells: {} });
   assert.deepEqual([tab.cells.A1.v, tab.cells.B1.v], ["'=1+1", "'+1 555 0100"]);
+});
+
+test('pounds, euros and yen come back from an Excel file as they went', () => {
+  const cells = {
+    A1: { v: '5', s: { fmt: 'currency' as const, cur: '£' } }, A2: { v: '6.5', s: { fmt: 'currency' as const, dp: 0, cur: '€' } },
+    A3: { v: '700', s: { fmt: 'currency' as const, cur: '¥' } }, A4: { v: '8', s: { fmt: 'currency' as const } }, A5: { v: '£9.50' },
+  };
+  const book = { tabs: [{ ...emptyTab('Money'), cells }] };
+  const back = xlsxToTabs(workbookToXlsx(book)).tabs[0].cells;
+  assert.deepEqual(['A1', 'A2', 'A3', 'A4', 'A5'].map((at) => [back[at].s?.fmt, back[at].s?.cur]), [['currency', '£'], ['currency', '€'], ['currency', '¥'], ['currency', undefined], ['currency', '£']]);
+  assert.equal(back.A5.v, '9.5');
 });

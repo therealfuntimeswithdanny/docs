@@ -82,6 +82,27 @@ await step('undo takes back only what you did', async () => {
   await until(async () => await shows(bob, 'A6') === 'Alice row', 'and comes back');
 });
 
+await step('cutting, while someone adds a row above', async () => {
+  await type(alice, 'F3', 'cut me');
+  await type(alice, 'F4', 'stays');
+  await pick(alice, 'F3');
+  await alice.keyboard.press('ControlOrMeta+x');
+  await until(async () => await shows(bob, 'F4') === 'stays', 'they have both');
+  await context(bob, cell(bob, 'F2'), 'Insert row above');
+  await until(async () => await shows(alice, 'F5') === 'stays', 'the row is there');
+  await pick(alice, 'G1');
+  await alice.keyboard.press('ControlOrMeta+v');
+  await until(async () => await shows(bob, 'G1') === 'cut me' && await shows(bob, 'F4') === '' && await shows(bob, 'F5') === 'stays', 'the cell that was cut is the one that moves');
+  await alice.keyboard.press('ControlOrMeta+z');
+  await until(async () => await shows(bob, 'F4') === 'cut me' && await shows(bob, 'G1') === '', 'undo puts it back');
+  await bob.keyboard.press('ControlOrMeta+z');
+  await until(async () => await shows(alice, 'F3') === 'cut me', 'and the row goes');
+  await pick(alice, 'F3');
+  await alice.keyboard.press('Shift+ArrowDown');
+  await alice.keyboard.press('Delete');
+  await until(async () => await shows(bob, 'F4') === '', 'cleared');
+});
+
 await step('rows added above where someone is typing', async () => {
   await pick(bob, 'E5');
   await bob.keyboard.type('=B1+B5');

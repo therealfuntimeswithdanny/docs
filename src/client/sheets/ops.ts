@@ -1,5 +1,5 @@
 import {
-  adjustFormula, CellError, dropSheetInFormula, isFormula, renameSheetInFormula, shiftFormula, type Engine, type Scalar, type Structural,
+  adjustFormula, CellError, dropSheetInFormula, isFormula, moveInFormula, renameSheetInFormula, shiftFormula, type Engine, type Scalar, type Moved, type Structural,
 } from './engine.ts';
 import {
   addr, cleanLocks, cleanMerges, cleanTabName, colIndex, colName, lockRects, MAX_COLS, MAX_ROWS, mergeRects, newTabId, parseAddr, parseRange, rectAddr, rectsOverlap,
@@ -304,9 +304,10 @@ export function moveTab(wb: Workbook, from: number, to: number) {
 }
 
 // A block of copied cells, pasted with its top-left corner at (row, col).
-// Formulas shift by how far they moved, unless they were cut.
-export type Clip = { cells: Array<Array<Cell | undefined>>; from: { row: number; col: number }; cut?: boolean };
-export function pasteClip(tab: Tab, clip: Clip, row: number, col: number, valuesOnly = false): Range {
+// Formulas shift by how far they are from there. Cut cells are moved instead,
+// with moveBlock.
+export type Clip = { cells: Array<Array<Cell | undefined>>; from: { row: number; col: number } };
+export function pasteClip(tab: Tab, clip: Clip, row: number, col: number): Range {
   const dRow = row - clip.from.row;
   const dCol = col - clip.from.col;
   clip.cells.forEach((cells, i) => cells.forEach((cell, j) => {
@@ -314,12 +315,55 @@ export function pasteClip(tab: Tab, clip: Clip, row: number, col: number, values
     const c = col + j;
     if (r >= MAX_ROWS || c >= MAX_COLS) return;
     if (!cell) { setCell(tab, r, c, undefined); return; }
-    const v = valuesOnly ? cell.v : isFormula(cell.v) && !clip.cut ? shiftFormula(cell.v, dRow, dCol) : cell.v;
+    const v = isFormula(cell.v) ? shiftFormula(cell.v, dRow, dCol) : cell.v;
     setCell(tab, r, c, { v, s: cell.s });
   }));
   const height = clip.cells.length;
   const width = Math.max(1, ...clip.cells.map((cells) => cells.length));
   return { r1: row, c1: col, r2: Math.min(MAX_ROWS - 1, row + height - 1), c2: Math.min(MAX_COLS - 1, col + width - 1) };
+}
+
+// Values alone, over what's there: it keeps its looks, and how numbers are
+// written comes along only where nothing says so yet.
+export function pasteValues(tab: Tab, values: Clip['cells'], row: number, col: number) {
+  values.forEach((cells, i) => cells.forEach((cell, j) => {
+    const [r, c] = [row + i, col + j];
+    if (r >= MAX_ROWS || c >= MAX_COLS) return;
+    const s = tab.cells[addr(r, c)]?.s;
+    setCell(tab, r, c, { v: cell?.v ?? '', s: s?.fmt ? s : { ...s, ...cell?.s } });
+  }));
+}
+
+// Moves a block of cells to (row, col) on a tab, over what's there. Every
+// formula and chart that uses cells in it follows them. `follow`: the cells
+// that counts for, if there are more than those with anything in them, as when
+// whole columns are moved.
+export function moveBlock(workbook: Workbook, from: number, rect: Rect, to: number, row: number, col: number, follow: Rect = rect) {
+  const [source, target] = [workbook.tabs[from], workbook.tabs[to]];
+  const [dRow, dCol] = [row - rect.r1, col - rect.c1];
+  if (rect.r2 + dRow >= MAX_ROWS || rect.c2 + dCol >= MAX_COLS) throw new Error('Those cells don\u2019t fit there. Paste them further up or to the left.');
+  const within = (r: Rect, outer: Rect) => r.r1 >= outer.r1 && r.r2 <= outer.r2 && r.c1 >= outer.c1 && r.c2 <= outer.c2;
+  const change: Moved = { from: source.name, to: target.name, rect: follow, dRow, dCol };
+  for (const tab of workbook.tabs) {
+    for (const [key, cell] of Object.entries(tab.cells)) {
+      if (!isFormula(cell.v)) continue;
+      const at = tab === source ? parseAddr(key)! : undefined;
+      const goes = at && within({ r1: at.row, r2: at.row, c1: at.col, c2: at.col }, rect);
+      const v = moveInFormula(cell.v, tab.name, change, goes ? target.name : tab.name);
+      if (v !== cell.v) tab.cells[key] = { ...cell, v };
+    }
+    for (const [id, chart] of Object.entries(tab.charts ?? {})) {
+      const shown = chart.tab === source.id ? parseRange(chart.cells) : undefined;
+      if (!shown || !within(shown, follow) || shown.r2 + dRow >= MAX_ROWS || shown.c2 + dCol >= MAX_COLS) continue;
+      tab.charts = { ...tab.charts, [id]: { ...chart, tab: target.id, cells: rectAddr({ r1: shown.r1 + dRow, r2: shown.r2 + dRow, c1: shown.c1 + dCol, c2: shown.c2 + dCol }) } };
+    }
+  }
+  const cells: Array<[number, number, Cell | undefined]> = [];
+  for (let r = rect.r1; r <= rect.r2; r += 1) for (let c = rect.c1; c <= rect.c2; c += 1) {
+    cells.push([r + dRow, c + dCol, source.cells[addr(r, c)]]);
+    delete source.cells[addr(r, c)];
+  }
+  for (const [r, c, cell] of cells) setCell(target, r, c, cell);
 }
 
 export function copyClip(tab: Tab, range: Range): Clip {

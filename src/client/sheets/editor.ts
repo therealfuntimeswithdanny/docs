@@ -33,21 +33,21 @@ import { createChartPanel } from './chartPanel.ts';
 import { ChartLayer } from './charts.ts';
 import { applyOps, carry, carryCells, carryNear, changesBetween, cloneSheet, diff, type Op, over, sheetFrom, written } from './changes.ts';
 import { parseCsv, toCsv } from './csv.ts';
-import { Engine, FUNCTION_NAMES, isFormula, numberText } from './engine.ts';
+import { Engine, FUNCTION_NAMES, isFormula, numberText, parseLiteral } from './engine.ts';
 import { downloadBlob, safeFileName, tabDisplayRows, tabsFromFile } from './files.ts';
 import { createFontPicker } from './fontPicker.ts';
-import { displayOf } from './format.ts';
+import { displayOf, valueOf } from './format.ts';
 import { fontStack, Grid, type Point } from './grid.ts';
 import { FUNCTION_HELP } from './help.ts';
 import type { LiveSheet, SheetShape } from './live.ts';
 import { sheetMarkup } from './markup.ts';
 import {
-  addr, cellIcon, chartRect, cleanChart, clearHiddenCells, cleanFontSize, colName, DEFAULT_FONT, DEFAULT_FONT_SIZE, cleanLocks, emptyTab, heightForSize, isLocked, lockRects, locksWithout, MAX_CHARTS, MAX_COLS, MAX_FONT_SIZE, MAX_ROWS, MIN_FONT_SIZE, newChartId, nextTabName, parseAddr, rectAddr, rectsOverlap, styleIn, usedExtent, withoutIcon, withoutLocks, workbookFrom,
+  addr, cellIcon, chartRect, cleanChart, clearHiddenCells, cleanFontSize, colName, currencyPlaces, DEFAULT_FONT, DEFAULT_FONT_SIZE, cleanLocks, emptyTab, heightForSize, isLocked, lockRects, locksWithout, MAX_CHARTS, MAX_COLS, MAX_FONT_SIZE, MAX_ROWS, MIN_FONT_SIZE, newChartId, nextTabName, parseAddr, rectAddr, rectsOverlap, styleIn, usedExtent, withoutIcon, withoutLocks, workbookFrom,
   type CellStyle, type Chart, type NumberFormat, type Workbook,
 } from './model.ts';
 import {
-  copyClip, deleteTab, duplicateTab, fill, mergeBlocker, mergeCells, mergeLosesContent, moveRows, moveTab,
-  normalize, pasteClip, renameTab, setCell, setStyle, sortBlocker, sortOrder, structural, uniqueTabName, unmergeCells, type Clip, type Range,
+  copyClip, deleteTab, duplicateTab, fill, mergeBlocker, mergeCells, mergeLosesContent, moveBlock, moveRows, moveTab,
+  normalize, pasteClip, pasteValues, renameTab, setCell, setStyle, sortBlocker, sortOrder, structural, uniqueTabName, unmergeCells, type Clip, type Range,
 } from './ops.ts';
 import { cursorsButton } from '../live/cursors.ts';
 import { mountSheetPointers, sheetMouse } from './pointers.ts';
@@ -169,6 +169,9 @@ const MENUS: Menu[] = [
     { id: 'fmtAuto', label: 'Number: automatic' },
     { id: 'fmtNumber', label: 'Number: 1,000.12', shortcut: 'Mod+Shift+1' },
     { id: 'fmtCurrency', label: 'Number: currency', shortcut: 'Mod+Shift+4', icon: 'fa-solid fa-dollar-sign' },
+    { id: 'fmtPound', label: 'Number: pounds (£)', icon: 'fa-solid fa-sterling-sign' },
+    { id: 'fmtEuro', label: 'Number: euros (€)', icon: 'fa-solid fa-euro-sign' },
+    { id: 'fmtYen', label: 'Number: yen (¥)', icon: 'fa-solid fa-yen-sign' },
     { id: 'fmtPercent', label: 'Number: percent', shortcut: 'Mod+Shift+5', icon: 'fa-solid fa-percent' },
     { id: 'fmtDate', label: 'Number: date', shortcut: 'Mod+Shift+3', icon: 'fa-regular fa-calendar' },
     { id: 'fmtDatetime', label: 'Number: date and time' },
@@ -212,6 +215,8 @@ const MENUS: Menu[] = [
     { id: 'functions', label: 'Functions', icon: 'fa-solid fa-square-root-variable' },
   ] },
 ];
+
+const CURRENCIES = { fmtPound: '£', fmtEuro: '€', fmtYen: '¥' } as const;
 
 const SHORTCUTS: Array<[string, string]> = [
   ['Edit the cell', 'Enter / F2'],
@@ -402,6 +407,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (!found) return;
     workbook = workbookFrom(JSON.parse(found.text));
     active = Math.min(found.where.active, workbook.tabs.length - 1);
+    // There's no telling where the cells that were cut are now.
+    if (clip?.cut) clip = { ...clip, cut: false };
     afterChange();
     grid.select(found.where.anchor, found.where.focus);
   };
@@ -453,6 +460,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     }
     // Taking it back would take others' work with it (see addResponses).
     if (undoable) past.add(before, after, at); else past.clear();
+    carryCut(known);
     afterChange();
     return true;
   };
@@ -511,6 +519,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (made === 'denied') return undone(protectedText());
     if (made === 'large') return undone('That\u2019s too much to add at once. Add it in smaller parts.');
     workbook = on.sheet;
+    carryCut(made);
     others?.carry(made);
     pointers?.carry(made);
     afterChange();
@@ -525,6 +534,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     workbook = on.sheet;
     state.title = on.sheet.title;
     showTitle();
+    carryCut(done.ops);
     others?.carry(done.ops);
     pointers?.carry(done.ops);
     // Goes to what it wrote, as that can be anywhere by now.
@@ -586,9 +596,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       if (grid.resizing) { const at = carry(ops, { tab: here, row: 0, col: grid.resizing.col }); if (at) grid.resizing.col = at.col; else grid.resizing = undefined; }
     }
     if (clip) {
-      const at = now(clip.tab);
-      const carried = at < 0 ? undefined : carryCells(ops, before[clip.tab], clip.from, clip.cells);
-      clip = carried && { ...clip, ...carried, tab: at };
+      const carried = placeOf(clip.tab) < 0 ? undefined : carryCells(ops, clip.tab, clip.from, clip.cells);
+      if (carried) clip = { ...clip, ...carried }; else if (clip.cut) clip = { ...clip, cut: false }; else clip = undefined;
     }
     filling.at = undefined;
     // Looked for again once it's drawn; until then, these are where they went.
@@ -679,7 +688,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       if (active !== e.tab) active = e.tab;
       change(() => {
         const existing = workbook.tabs[e.tab].cells[addr(e.row, e.col)];
-        setCell(workbook.tabs[e.tab], e.row, e.col, { v: tidyInput(value), s: existing?.s });
+        setCell(workbook.tabs[e.tab], e.row, e.col, { v: tidyInput(value), s: typedStyle(value, existing?.s) });
       });
     }
     if (move) grid.select(grid.step({ row: e.row, col: e.col }, move[0], move[1]));
@@ -695,6 +704,14 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     page.classList.remove('is-editing-cell');
     hideSuggest();
     grid.container.focus({ preventScroll: true });
+  };
+  // Typing €5 where amounts are in pounds makes it one in euros.
+  const typedStyle = (value: string, style: CellStyle | undefined): CellStyle | undefined => {
+    if (style?.fmt !== 'currency' || !/\p{Sc}/u.test(value)) return style;
+    const { hint } = isFormula(value) ? { hint: undefined } : parseLiteral(value);
+    if (hint?.fmt !== 'currency') return style;
+    const { cur: _cur, ...rest } = style;
+    return hint.cur ? { ...rest, cur: hint.cur } : rest;
   };
   // A formula missing closing parentheses gets them, as other spreadsheets do.
   const tidyInput = (value: string) => {
@@ -735,7 +752,9 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
 
   const editorKeydown = (event: KeyboardEvent) => {
     const input = event.currentTarget as HTMLTextAreaElement;
-    if (!editing) return;
+    // Keys that belong to a word still being put together, in Japanese for one.
+    // Safari says so only with the old key code.
+    if (!editing || event.isComposing || event.keyCode === 229) return;
     if (!suggestList.hidden) {
       const items = [...suggestList.querySelectorAll<HTMLElement>('li')];
       const current = items.findIndex((item) => item.getAttribute('aria-selected') === 'true');
@@ -921,16 +940,22 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       if (id) { event.preventDefault(); run(id); }
       return;
     }
-    if (!mod && !event.altKey && key.length === 1) {
+    // AltGr is Ctrl and Alt together on Windows, and Option writes letters on a Mac.
+    const writes = event.getModifierState('AltGraph') || (!mod && (!event.altKey || isMac));
+    if (writes && key.length === 1 && key !== '\u00a0') {
       event.preventDefault();
       startEdit(key);
+    } else if (writes && key === 'Dead') {
+      // An accent, waiting for its letter: both go in the cell.
+      startEdit('');
     }
   });
   // Typing into a cell on a phone: the on-screen keyboard sends input, not keys.
   grid.container.addEventListener('beforeinput', (event) => {
     if (editing || event.target !== grid.container) return;
     const data = (event as InputEvent).data;
-    if (data) { event.preventDefault(); startEdit(data); }
+    // What's still being put together arrives in the cell by itself.
+    if (data) { event.preventDefault(); startEdit((event as InputEvent).isComposing ? '' : data); }
   });
 
   const selectRows = () => {
@@ -958,7 +983,25 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   nameBox.addEventListener('focus', () => nameBox.select());
 
   // --- Clipboard ---
-  let clip: (Clip & { text: string; tab: number }) | undefined;
+  // `tab`: its id. `values`: what the cells came to. `size`: how many rows and
+  // columns were selected, which can be more than have anything in them.
+  let clip: (Clip & { cut: boolean; text: string; tab: string; values: Clip['cells']; size: { rows: number; cols: number } }) | undefined;
+  // Cells that were cut go along with inserted, deleted and sorted rows. Once
+  // they've come apart they can't be moved any more, only copied.
+  function carryCut(ops: Op[]) {
+    if (!clip?.cut) return;
+    const carried = carryCells(ops, clip.tab, clip.from, clip.cells);
+    clip = carried ? { ...clip, ...carried } : { ...clip, cut: false };
+  }
+  // Whether they're still what was cut: someone may have typed there since. A
+  // formula counts as the same one, as it changes along with other cells.
+  const stillThere = ({ tab: id, from, cells }: NonNullable<typeof clip>) => {
+    const on = workbook.tabs[placeOf(id)];
+    return Boolean(on) && cells.every((row, i) => row.every((cell, j) => {
+      const [was, is] = [cell?.v ?? '', on.cells[addr(from.row + i, from.col + j)]?.v ?? ''];
+      return was === is || (isFormula(was) && isFormula(is));
+    }));
+  };
   const clipText = (range: Range) => {
     const { r1, r2, c1, c2 } = normalize(range);
     const rows: string[][] = [];
@@ -974,12 +1017,17 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   };
   const tsv = (rows: string[][]) => rows.map((row) => row.map((v) => (/[\t\n"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join('\t')).join('\n');
   const htmlTable = (rows: string[][]) => `<table>${rows.map((row) => `<tr>${row.map((v) => `<td>${v.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</td>`).join('')}</tr>`).join('')}</table>`;
+  // Selected from their headings, which goes down past the last row in use.
+  const wholeColumns = (r: Range) => r.r1 === 0 && r.r2 >= Math.max(99, usedExtent(tab()).rows);
+  const wholeRows = (r: Range) => r.c1 === 0 && r.c2 >= Math.max(25, usedExtent(tab()).cols);
   const copySelection = (cut: boolean) => {
     const range = grid.range();
     const usedRows = usedExtent(tab());
     const bounded = { ...range, r2: Math.min(range.r2, Math.max(range.r1, usedRows.rows)), c2: Math.min(range.c2, Math.max(range.c1, usedRows.cols)) };
     const rows = clipText(bounded);
-    clip = { ...copyClip(tab(), bounded), cut, text: tsv(rows), tab: active };
+    const copied = copyClip(tab(), bounded);
+    const values = copied.cells.map((row, i) => row.map((cell, j) => cell && valueOf(engine.result(active, bounded.r1 + i, bounded.c1 + j), cell)));
+    clip = { ...copied, cut, text: tsv(rows), tab: tab().id, values, size: { rows: wholeColumns(range) ? MAX_ROWS : range.r2 - range.r1 + 1, cols: wholeRows(range) ? MAX_COLS : range.c2 - range.c1 + 1 } };
     return { text: clip.text, html: htmlTable(rows) };
   };
   const pasteText = (text: string, valuesOnly: boolean) => {
@@ -987,6 +1035,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     // Our own copy: formulas and formatting come along.
     if (clip && text.replace(/\r\n/g, '\n') === clip.text) {
       const source = clip;
+      const moves = source.cut && stillThere(source);
       const pasted = change(() => {
         const height = source.cells.length;
         const width = Math.max(1, ...source.cells.map((row) => row.length));
@@ -995,29 +1044,17 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         const wide = target.c2 - target.c1 + 1;
         const repeatRows = !source.cut && tall % height === 0 ? tall / height : 1;
         const repeatCols = !source.cut && wide % width === 0 ? wide / width : 1;
+        // The looks of what's there, which values alone leave as they are.
+        const looks = valuesOnly && moves ? copyClip(tab(), { r1: target.r1, c1: target.c1, r2: target.r1 + height - 1, c2: target.c1 + width - 1 }) : undefined;
+        if (moves) {
+          const { row, col } = source.from;
+          const follow = { r1: row, c1: col, r2: Math.min(MAX_ROWS, row + source.size.rows) - 1, c2: Math.min(MAX_COLS, col + source.size.cols) - 1 };
+          moveBlock(workbook, placeOf(source.tab), { r1: row, c1: col, r2: row + height - 1, c2: col + width - 1 }, active, target.r1, target.c1, follow);
+          looks?.cells.forEach((cells, i) => cells.forEach((cell, j) => setCell(tab(), target.r1 + i, target.c1 + j, cell)));
+        }
         for (let i = 0; i < repeatRows; i += 1) for (let j = 0; j < repeatCols; j += 1) {
-          pasteClip(tab(), source, target.r1 + i * height, target.c1 + j * width, valuesOnly);
-        }
-        if (source.cut) {
-          const from = workbook.tabs[source.tab];
-          source.cells.forEach((row, i) => row.forEach((_cell, j) => {
-            const r = source.from.row + i;
-            const c = source.from.col + j;
-            const inside = source.tab === active && r >= target.r1 && r < target.r1 + height && c >= target.c1 && c < target.c1 + width;
-            if (!inside) setCell(from, r, c, undefined);
-          }));
-        }
-        if (valuesOnly) {
-          // Formulas become the values they showed.
-          for (let i = 0; i < height; i += 1) for (let j = 0; j < width; j += 1) {
-            const cell = source.cells[i]?.[j];
-            if (cell && isFormula(cell.v)) {
-              const r = target.r1 + i;
-              const c = target.c1 + j;
-              const shown = displayOf(engine.result(source.tab, source.from.row + i, source.from.col + j), cell.s).text;
-              setCell(tab(), r, c, { v: shown, s: tab().cells[addr(r, c)]?.s });
-            }
-          }
+          const [row, col] = [target.r1 + i * height, target.c1 + j * width];
+          if (valuesOnly) pasteValues(tab(), source.values, row, col); else if (!moves) pasteClip(tab(), source, row, col);
         }
         grid.selectRange({ r1: target.r1, c1: target.c1, r2: target.r1 + Math.max(height * repeatRows, 1) - 1, c2: target.c1 + Math.max(width * repeatCols, 1) - 1 }, false);
       });
@@ -1075,7 +1112,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const on = !styleAt(grid.active)?.[key];
     applyStyle((s) => ({ ...s, [key]: on }));
   };
-  const setFormat = (fmt: NumberFormat) => applyStyle((s) => ({ ...s, fmt: fmt === 'auto' ? undefined : fmt, dp: undefined }));
+  const setFormat = (fmt: NumberFormat, cur?: string) => applyStyle((s) => ({ ...s, fmt: fmt === 'auto' ? undefined : fmt, dp: undefined, cur }));
   // Goes in every cell selected, before what's written there.
   const pickIcon = () => {
     const now = cellIcon(styleAt(grid.active));
@@ -1091,7 +1128,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const result = engine.result(active, p.row, p.col);
     const style = styleAt(p);
     const current = style?.dp ?? result.hint?.dp ?? (typeof result.value === 'number'
-      ? (style?.fmt === 'currency' || style?.fmt === 'number' || style?.fmt === 'percent' ? 2 : (numberText(result.value).split('.')[1]?.length ?? 0)) : 0);
+      ? (style?.fmt === 'currency' ? currencyPlaces(style.cur ?? result.hint?.cur) : style?.fmt === 'number' || style?.fmt === 'percent' ? 2 : (numberText(result.value).split('.')[1]?.length ?? 0)) : 0);
     const dp = Math.max(0, Math.min(10, current + delta));
     applyStyle((s) => ({ ...s, dp }));
   };
@@ -1154,7 +1191,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     pressed('alignLeft', style?.align === 'left');
     pressed('alignCenter', style?.align === 'center');
     pressed('alignRight', style?.align === 'right');
-    pressed('fmtCurrency', style?.fmt === 'currency');
+    pressed('fmtCurrency', style?.fmt === 'currency' && !style.cur);
     pressed('fmtPercent', style?.fmt === 'percent');
     pressed('showFormulas', state.showFormulas);
     pressed('freezeRow', Boolean(tab().frozenRows));
@@ -1358,13 +1395,17 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     grid.render();
     grid.container.focus();
   };
-  const replaceIn = (p: Point) => {
+  // Formulas stay as they are: a 1 in one is as likely to be part of A1.
+  const formulaAt = (p: Point) => { const cell = tab().cells[addr(p.row, p.col)]; return Boolean(cell && isFormula(cell.v) && cell.s?.fmt !== 'text'); };
+  const replaceIn = (p: Point): boolean => {
     const cell = tab().cells[addr(p.row, p.col)];
-    if (!cell) return;
+    if (!cell || formulaAt(p)) return false;
     const flags = findState.matchCase ? 'g' : 'gi';
     const pattern = new RegExp(findState.query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags);
     const v = cell.v.replace(pattern, () => replaceInput.value);
-    if (v !== cell.v) setCell(tab(), p.row, p.col, { v, s: cell.s });
+    if (v === cell.v) return false;
+    setCell(tab(), p.row, p.col, { v, s: cell.s });
+    return true;
   };
   findInput.addEventListener('input', () => runFind(true));
   findInput.addEventListener('keydown', (event) => {
@@ -1379,15 +1420,17 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   $('[data-replace-one]').addEventListener('click', () => {
     const p = findState.matches[findState.index];
     if (!p) return;
-    change(() => replaceIn(p));
+    if (formulaAt(p)) { stepFind(1); setStatus(`${addr(p.row, p.col)} is a formula, which Replace leaves as it is. Edit the cell to change it.`); return; }
+    change(() => { replaceIn(p); });
     runFind(false);
     stepFind(0);
   });
   $('[data-replace-all]').addEventListener('click', () => {
-    const count = findState.matches.length;
-    if (!count) return;
-    change(() => { for (const p of findState.matches) replaceIn(p); });
-    setStatus(`Replaced in ${count} cell${count === 1 ? '' : 's'}.`);
+    if (!findState.matches.length) return;
+    const formulas = findState.matches.some(formulaAt);
+    let count = 0;
+    if (!change(() => { count = findState.matches.filter(replaceIn).length; }) && count) return;
+    setStatus(`Replaced in ${count} cell${count === 1 ? '' : 's'}.${formulas ? ' Formulas stay as they are.' : ''}`);
     runFind(false);
   });
 
@@ -2100,13 +2143,13 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
 
   // --- Actions ---
   const versionsOpen = () => !$('[data-version-viewer]').hidden;
-  const clipboardAction = async (id: 'cut' | 'copy' | 'paste') => {
+  const clipboardAction = async (id: 'cut' | 'copy' | 'paste' | 'pasteValues') => {
     try {
-      if (id === 'paste') { pasteText(await navigator.clipboard.readText(), false); return; }
+      if (id === 'paste' || id === 'pasteValues') { pasteText(await navigator.clipboard.readText(), id === 'pasteValues'); return; }
       const { text } = copySelection(id === 'cut');
       await navigator.clipboard.writeText(text);
     } catch {
-      setStatus(`Your browser didn't allow that from the menu. Use ${keyLabel(`Mod+${id === 'cut' ? 'X' : id === 'copy' ? 'C' : 'V'}`)} instead.`);
+      setStatus(`Your browser didn't allow that from the menu. Use ${keyLabel(`Mod+${id === 'cut' ? 'X' : id === 'copy' ? 'C' : id === 'paste' ? 'V' : 'Shift+V'}`)} instead.`);
     }
   };
   const freeze = (key: 'frozenRows' | 'frozenCols', count: number) => {
@@ -2122,8 +2165,9 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const r = grid.range();
     const used = usedExtent(tab());
     if (used.rows < 0) return;
-    const single = r.r1 === r.r2;
-    // One cell (or one row) selected: sort the whole sheet by that column.
+    // One cell (or one row) selected, or a column by its heading: sort the whole
+    // sheet by that column, so its rows stay together.
+    const single = r.r1 === r.r2 || wholeColumns(r);
     const range = single ? { r1: skipHeader || tab().frozenRows ? Math.max(tab().frozenRows || 0, skipHeader ? 1 : 0) : 0, c1: 0, r2: used.rows, c2: used.cols }
       : { ...r, r1: r.r1 + (skipHeader ? 1 : 0), r2: Math.min(r.r2, used.rows), c2: Math.min(r.c2, Math.max(r.c1, used.cols)) };
     if (range.r2 <= range.r1) return;
@@ -2162,7 +2206,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         case 'alignRight': return checked(style?.align === 'right');
         case 'fmtAuto': return checked(!style?.fmt);
         case 'fmtNumber': return checked(style?.fmt === 'number');
-        case 'fmtCurrency': return checked(style?.fmt === 'currency');
+        case 'fmtCurrency': return checked(style?.fmt === 'currency' && !style.cur);
+        case 'fmtPound': case 'fmtEuro': case 'fmtYen': return checked(style?.fmt === 'currency' && style.cur === CURRENCIES[id]);
         case 'fmtPercent': return checked(style?.fmt === 'percent');
         case 'fmtDate': return checked(style?.fmt === 'date');
         case 'fmtDatetime': return checked(style?.fmt === 'datetime');
@@ -2191,8 +2236,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     switch (id) {
       case 'undo': undo(); break;
       case 'redo': redo(); break;
-      case 'cut': case 'copy': case 'paste': void clipboardAction(id); break;
-      case 'pasteValues': setStatus(`Press ${keyLabel('Mod+Shift+V')} to paste values only.`); break;
+      case 'cut': case 'copy': case 'paste': case 'pasteValues': void clipboardAction(id); break;
       case 'fillDown': change(() => fill(tab(), r.r1 === r.r2 ? { ...r, r1: Math.max(0, r.r1 - 1) } : r, 'down')); break;
       case 'fillRight': change(() => fill(tab(), r.c1 === r.c2 ? { ...r, c1: Math.max(0, r.c1 - 1) } : r, 'right')); break;
       case 'clear': change(() => {
@@ -2213,7 +2257,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'alignRight': applyStyle((s) => ({ ...s, align: s.align === 'right' ? undefined : 'right' })); break;
       case 'fmtAuto': setFormat('auto'); break;
       case 'fmtNumber': setFormat('number'); break;
-      case 'fmtCurrency': setFormat(styleAt(grid.active)?.fmt === 'currency' ? 'auto' : 'currency'); break;
+      case 'fmtCurrency': { const now = styleAt(grid.active); setFormat(now?.fmt === 'currency' && !now.cur ? 'auto' : 'currency'); break; }
+      case 'fmtPound': case 'fmtEuro': case 'fmtYen': setFormat('currency', CURRENCIES[id]); break;
       case 'fmtPercent': setFormat(styleAt(grid.active)?.fmt === 'percent' ? 'auto' : 'percent'); break;
       case 'fmtDate': setFormat('date'); break;
       case 'fmtDatetime': setFormat('datetime'); break;

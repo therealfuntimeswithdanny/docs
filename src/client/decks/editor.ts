@@ -58,12 +58,13 @@ import { createHistory } from './history.ts';
 import { DECK_MENUS, DECK_SHORTCUTS, deckMarkup } from './markup.ts';
 import {
   type Anim, type Blob as FileBlob, type Box, type Cell, type ChartItem, cleanBlob, cleanLink, type Color, colorIn, type Deck, deckFonts, deckFrom, type DiagramKind, type Fill, type ImageItem, type Item, itemFrom, itemText,
-  type Layout, layoutOf, type LineItem, MAX_ITEMS, MAX_LAYOUTS, MAX_PARAS, MAX_SLIDES, MAX_TEXT, type MediaItem, newId, newSlide, openedDeck, para, type PlaceholderType, reconnected, reopens, resizedDeck, resolved, type ShapeItem, type Slide, slideFrom, slideTitle, storedDeck, type TableItem,
+  type Layout, layoutOf, type LineItem, MAX_SLIDES, type MediaItem, newId, newSlide, para, type PlaceholderType, reconnected, resizedDeck, resolved, type ShapeItem, type Slide, slideFrom, slideTitle, storedDeck, type TableItem,
   publicDeck, type TextBody, withLayout, youtubeId,
 } from './model.ts';
 import { createPanel, type EditorApi, type PanelName } from './panels.ts';
 import { openPresenter } from './presenter.ts';
 import { createPlayer } from './player.ts';
+import { MAX_ITEMS, MAX_LAYOUTS, MAX_PARAS, MAX_TEXT, openedDeck, reopens } from './model.ts';
 import { type FileUrl, fontName, forgetFits } from './render.ts';
 import { refreshedChart } from './sheetChart.ts';
 import { createShow } from './show.ts';
@@ -239,12 +240,21 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   });
   const imageInput = $<HTMLInputElement>('[data-deck-image]');
   const mediaInput = $<HTMLInputElement>('[data-deck-media]');
-  const pickImage = async () => {
+  const uploadImage = async () => {
     imageInput.multiple = false;
     const [file] = await choose(imageInput);
     imageInput.multiple = true;
     if (!file) return undefined;
     try { return await upload(file, 'image'); } catch (error) { setStatus(errorMessage(error)); return undefined; }
+  };
+  // For what's chosen now, so only while that's still what is chosen.
+  const pickImage = async () => {
+    const here = () => [placeName(), ...picked, ...selection].join();
+    const was = here();
+    const blob = await uploadImage();
+    if (!blob || here() === was) return blob;
+    setStatus('That picture wasn’t used, as something else was chosen while it was uploading.');
+    return undefined;
   };
 
   // --- The canvas ---
@@ -522,15 +532,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     return item.alt?.slice(0, 40) || ITEM_NAMES[item.type];
   };
   const api: EditorApi = {
-    deck, slide, layout, master: () => Boolean(master), items, url, nameOf, setText, textState, setGround,
-    pickImage: async () => {
-      const here = () => [placeName(), ...picked, ...selection].join();
-      const was = here();
-      const blob = await pickImage();
-      if (!blob || here() === was) return blob;
-      setStatus('That picture wasn’t used, as something else was chosen while it was uploading.');
-      return undefined;
-    },
+    deck, slide, layout, master: () => Boolean(master), items, url, nameOf, setText, textState, pickImage, setGround,
     chosen: () => chosenRaw().map(full), select: (ids) => { select(ids); later(); }, run: (id) => run(id),
     change: changeItems, changeItems: setItems, changeSlides, changeDeck: (update, key) => history.set(update(deck()), key),
     ground: () => (master ? (master.layout ? layout()?.bg : deck().master.bg) : slide()?.bg),
@@ -1719,7 +1721,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       case 'ungroup': arrange(ungrouped); break;
       case 'lock': { const on = !chosenRaw().some((item) => item.locked); canvas.stopEditing(); changeItems((item) => { const { locked: _old, ...rest } = item; return (on ? { ...rest, locked: true } : rest) as Item; }); break; }
       case 'crop': if (chosenRaw()[0]?.type === 'image') canvas.setCrop(selection[0]); break;
-      case 'replaceImage': { const change = holding(); void pickImage().then((blob) => { if (blob) change((item) => { if (item.type !== 'image') return item; const { crop: _old, ...rest } = item; return { ...rest, blob }; }); }); break; }
+      case 'replaceImage': { const change = holding(); void uploadImage().then((blob) => { if (blob) change((item) => { if (item.type !== 'image') return item; const { crop: _old, ...rest } = item; return { ...rest, blob }; }); }); break; }
       case 'resetImage': changeItems((item) => { if (item.type !== 'image') return item; const { crop: _c, bright: _b, contrast: _k, tint: _t, geom: _g, ...rest } = item; return rest; }); break;
       case 'explode': { const [item] = chosenRaw().map(full); if (item?.type !== 'diagram') break; const parts = diagramToItems(item, deck().theme, newId); if (!room(parts.length - 1)) break; setItems((all) => all.flatMap((one) => (one.id === item.id ? parts : [one]))); select(parts.map((part) => part.id)); break; }
       case 'editData': { const [item] = chosenRaw(); if (item?.type === 'chart') openData(item); break; }

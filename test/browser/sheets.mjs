@@ -71,7 +71,10 @@ ok(await vis('[data-templates-row]'), 'documents row still open');
 await p.goto(origin + '/app/sheets');
 await p.waitForTimeout(500);
 ok(!(await vis('[data-templates-row]')), 'sheets row still closed');
-await p.click('[data-templates-toggle]');
+// Leaving the page before this is saved would keep the row closed further down.
+await Promise.all([p.waitForResponse((r) => r.url().endsWith('com.atproto.space.putRecord')), p.click('[data-templates-toggle]')]);
+set = db.space.get(key(ALICE, SET, 'self'));
+ok(!set.hideSheetTemplates && (await vis('[data-templates-row]')), 'opened again, and saved', set);
 const save = async (choice, name) => {
   await p.goto(origin + '/app/sheets/3laaaaaaaaaaa');
   await p.waitForSelector('.sheet-grid td');

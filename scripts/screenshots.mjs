@@ -30,10 +30,10 @@ await build({
   define: { 'process.env.NODE_ENV': '"production"' },
 });
 // The app's pages with the demo in place of their own script: demo.html is
-// the All files page, demo-docs.html, demo-sheets.html and demo-forms.html the
+// the All files page, demo-docs.html, demo-sheets.html, demo-decks.html and demo-forms.html the
 // tabs with a Templates row, and demo-form.html and demo-settings.html a form
 // and Settings.
-for (const [file, id, shellName] of [['app/all.html', 'all', 'demo.html'], ['app/docs.html', 'docs', 'demo-docs.html'], ['app/sheets.html', 'sheets', 'demo-sheets.html'], ['app/forms.html', 'forms', 'demo-forms.html'],
+for (const [file, id, shellName] of [['app/all.html', 'all', 'demo.html'], ['app/docs.html', 'docs', 'demo-docs.html'], ['app/sheets.html', 'sheets', 'demo-sheets.html'], ['app/decks.html', 'decks', 'demo-decks.html'], ['app/forms.html', 'forms', 'demo-forms.html'],
   ['app/form.html', 'form', 'demo-form.html'], ['app/deck.html', 'deck', 'demo-deck.html'], ['app/settings.html', 'settings', 'demo-settings.html']]) {
   const appHtml = await readFile(join(root, 'dist', file), 'utf8');
   const shell = appHtml.replace(`/assets/pages/${id}.js`, '/assets/demo.js');
@@ -135,6 +135,18 @@ const allShots = [
     await page.click('.doc-menubar__item >> nth=0');
     await page.click('.doc-menu [role^=menuitem]:has-text("Download")');
   } },
+  { name: 'decks-templates', shell: 'demo-decks', home: '/app/decks', size: [1100, 720], query: 'features=docSharing,sheets,forms,decks,templates' },
+  { name: 'decks-folders', shell: 'demo-decks', home: '/app/decks', size: [1100, 720], query: 'features=docSharing,sheets,forms,decks' },
+  { name: 'decks-history', shell: 'demo-deck', deck: 'cleanup', size: [1100, 720], act: async (page) => {
+    await page.click('.doc-bar__actions [data-action="versionHistory"]');
+    await page.waitForSelector('[data-version-list] button, [data-version-list] li');
+    await page.locator('[data-version-list] button, [data-version-list] li').nth(1).click();
+    await page.waitForTimeout(800);
+  } },
+  { name: 'decks-sharing', shell: 'demo-deck', deck: 'cleanup', features: 'docSharing,decks', size: [1100, 720], act: async (page) => {
+    await page.click('.doc-bar [data-action="share"]');
+    await page.waitForTimeout(800);
+  } },
   { name: 'sheets-files', home: '/app', size: [1100, 720] },
   { name: 'dictionary', doc: 'spelling', size: [1100, 720], spell: true, act: async (page) => {
     const word = page.locator('.doc-lint--spelling', { hasText: 'Eurosky' }).first();
@@ -169,7 +181,7 @@ try {
       // Spelling marks on demo text are noise in a screenshot.
       if (!shot.spell) await context.addInitScript(() => localStorage.setItem('docs:spellcheck', 'off'));
       const page = await context.newPage();
-      await page.goto(`${origin}/${shot.shell || 'demo'}.html?${shot.home ? `home=${encodeURIComponent(shot.home)}` : shot.deck ? `deck=${shot.deck}&features=decks` : shot.sheet ? `sheet=${shot.sheet}` : shot.form ? `form=${shot.form}` : shot.settings ? 'settings' : `doc=${shot.doc}`}${shot.query ? `&${shot.query}` : ''}`);
+      await page.goto(`${origin}/${shot.shell || 'demo'}.html?${shot.home ? `home=${encodeURIComponent(shot.home)}` : shot.deck ? `deck=${shot.deck}&features=${shot.features || 'decks'}` : shot.sheet ? `sheet=${shot.sheet}` : shot.form ? `form=${shot.form}` : shot.settings ? 'settings' : `doc=${shot.doc}`}${shot.query ? `&${shot.query}` : ''}`);
       await page.waitForSelector('body[data-ready="true"]');
       await page.evaluate(() => document.fonts.ready);
       await page.mouse.click(5, shot.size[1] - 10);

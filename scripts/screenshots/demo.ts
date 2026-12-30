@@ -162,7 +162,24 @@ const sheets = new Map<string, Record<string, unknown>>([
   ['trip-costs', { createdAt: iso(5200), updatedAt: iso(4000), title: 'Trip costs', workbook: { tabs: [{ id: 't', name: 'Costs', cells: { A1: { v: 'Item', s: head } } }] }, folder: 'travel' }],
 ]);
 // --- Presentations ---
-const decks = new Map<string, Record<string, unknown>>([['cleanup', { title: 'Coast cleanup day', createdAt: iso(3000), updatedAt: iso(3), deck: demoDeck }]]);
+const decks = new Map<string, Record<string, unknown>>([
+  ['cleanup', { title: 'Coast cleanup day', createdAt: iso(3000), updatedAt: iso(3), deck: demoDeck }],
+  ['garden-pitch', { title: 'Garden pitch to the council', createdAt: iso(2900), updatedAt: iso(35), deck: demoDeck, folder: 'garden', tags: ['t-council'] }],
+  ['build-day', { title: 'Build day briefing', createdAt: iso(2700), updatedAt: iso(180), deck: demoDeck, folder: 'garden', tags: ['t-council', 't-draft'] }],
+  ['seed-swap', { title: 'Seed swap talk', createdAt: iso(4200), updatedAt: iso(1600), deck: demoDeck, folder: 'garden', tags: ['t-ideas'] }],
+  ['trip-photos', { title: 'Three days on the coast', createdAt: iso(5200), updatedAt: iso(4100), deck: demoDeck, folder: 'travel', tags: ['t-shared'] }],
+]);
+// The cleanup presentation as it was: fewer slides the further back it goes.
+const deckVersion = (minutesAgo: number, slides: number, kind: string, name?: string): StoredRecord => ({
+  rkey: `kv${minutesAgo}`,
+  value: { deck: 'cleanup', createdAt: iso(minutesAgo), kind, title: 'Coast cleanup day', content: { ...demoDeck, slides: (demoDeck.slides as unknown[]).slice(0, slides) }, ...(name ? { name } : {}) },
+});
+const deckVersions: StoredRecord[] = [
+  deckVersion(6, 6, 'manual', 'Sent to the volunteers'),
+  deckVersion(38, 5, 'auto'),
+  deckVersion(115, 4, 'manual', 'Before the map'),
+  deckVersion(1500, 2, 'auto'),
+];
 
 const sheetVersion = (minutesAgo: number, stage: number, kind: string, name?: string): StoredRecord => ({
   rkey: `sv${minutesAgo}`,
@@ -262,7 +279,7 @@ const store = {
     decks.set(rkey, record);
     return record;
   },
-  async listDeckVersions(): Promise<ListPage> { return { records: [] }; },
+  async listDeckVersions(): Promise<ListPage> { return { records: deckVersions }; },
   async putDeckVersion() { /* demo */ },
   async listFormVersions(): Promise<ListPage> { return { records: [] }; },
   async putFormVersion() { /* demo */ },

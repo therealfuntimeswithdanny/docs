@@ -39,6 +39,8 @@ export const FORM_VERSION_COLLECTION = 'cc.coffeencode.drive.formVersion';
 export { DECK_COLLECTION, DECK_VERSION_COLLECTION };
 // Brand kits: a saved name, logo, colors and fonts to use on forms (forms/kits.ts).
 export const BRAND_KIT_COLLECTION = 'cc.coffeencode.drive.brandKit';
+// Images, encrypted before they're uploaded (images/files.ts).
+export const IMAGE_COLLECTION = 'cc.coffeencode.drive.image';
 // The person's settings (theme, alpha and beta features): one record, rkey self.
 export const SETTINGS_COLLECTION = 'cc.coffeencode.docs.settings';
 export const SPACE_TYPE = docsSpace.$spaceType;
@@ -400,6 +402,21 @@ export class DocsStore {
   }
   deleteBrandKit(rkey: string) { return this.remove(BRAND_KIT_COLLECTION, rkey); }
 
+  // --- Images ---
+  // Deleting one is enough for its files: a host drops those no record names.
+  listImages() { return this.listAll(IMAGE_COLLECTION); }
+  putImage(rkey: string, record: Record<string, unknown>) {
+    return this.put({ ...record, $type: IMAGE_COLLECTION }, rkey);
+  }
+  async patchImage(rkey: string, patch: Record<string, unknown>) {
+    const latest = await this.get(IMAGE_COLLECTION, rkey);
+    if (!latest) throw new Error('That image no longer exists.');
+    const record = applyPatch(latest, patch);
+    await this.putImage(rkey, record);
+    return record;
+  }
+  deleteImage(rkey: string) { return this.remove(IMAGE_COLLECTION, rkey); }
+
   // --- Folders and tags ---
   listFolders() { return this.listAll(FOLDER_COLLECTION); }
   putFolder(rkey: string, record: Record<string, unknown>) {
@@ -516,6 +533,22 @@ export class DocsStore {
     const payload = await response.json().catch(() => null) as { error?: string; message?: string } | null;
     if (response.status === 413) throw new Error("That file is larger than your account's host accepts.");
     throw new Error([payload?.error, payload?.message].filter(Boolean).join(': ') || `Upload failed (${response.status}).`);
+  }
+
+  // A file's bytes, always through the private space.
+  async readBlob(cid: string): Promise<Uint8Array> {
+    const space = await this.space();
+    try {
+      return (await space.getBlob({ cid } as Parameters<typeof space.getBlob>[0])).body as unknown as Uint8Array;
+    } catch (error) { throw wrap(error); }
+  }
+
+  // The most bytes your account's host takes in one file. One that doesn't say
+  // is taken to have the usual limit.
+  async uploadLimit(): Promise<number> {
+    const said = await this.repoCall('GET', 'com.atproto.server.describeServer', {}).catch(() => undefined);
+    const limit = said?.blobUploadLimit;
+    return typeof limit === 'number' && limit > 0 ? limit : 5 * 1024 * 1024;
   }
 
   // While a file is open on two devices: one can show what the other just

@@ -24,7 +24,7 @@ Each feature that isn't finished has a stage in [`app.config.json`](app.config.j
 | `beta` | The same, under "Beta features" |
 | `on` | Shipped to everyone; the toggle is gone |
 
-Today AT Sheets, AT Deck, templates, groups and custom domains are alpha, and
+Today AT Sheets, AT Deck, templates, groups, custom domains and images are alpha, and
 everything else, AT Forms included, has shipped; the document editor itself has no flag. A feature that's off is hidden from its
 owner only: answering a form and opening a shared link always work, and
 nothing is deleted. A form that already has logic keeps its logic controls. Choices are saved in the `cc.coffeencode.docs.settings`
@@ -239,6 +239,7 @@ on your PDS. Its records:
 | `cc.coffeencode.docs.sheetTemplate` | TID | A spreadsheet template: title, description, `workbook`, and `source` |
 | `cc.coffeencode.drive.formTemplate` | TID | A form template: title, description, `form` (the form's own description, items and settings), and `source` |
 | `cc.coffeencode.drive.brandKit` | TID | A brand kit for forms: its name, `look` (in the shape of a form's `settings.look`) and `include`, what it sets besides the brand, logo, main color and fonts |
+| `cc.coffeencode.drive.image` | TID | An image: its name, type, size, `folder`, `tags`, the `key` it's encrypted with, and its encrypted files (`parts`, and `thumb` for the small picture) |
 | `cc.coffeencode.drive.deck` | TID | A presentation: title, `folder`, `tags` and the `deck` (its size, theme, master, layouts and slides), which is packed once it's over 90 KB, beside the `files` it uses |
 | `cc.coffeencode.drive.deckVersion` | TID | A saved version of one presentation |
 | `cc.coffeencode.drive.deckTemplate` | TID | A presentation template: title, description, `deck`, and `source` |
@@ -468,6 +469,39 @@ signs someone in just to answer that form. A form's own link already does
 this, so you only need it to send people through the sign-in page first. Someone
 signed in with `forms` who then opens AT Drive is asked to sign in again with
 the full set.
+
+## Images
+
+With **Images** turned on (alpha), **Upload images** in All files and Folders
+takes images or a whole folder of them, up to 100 MB each, as does dropping them
+on the page. A folder keeps its name and the folders inside it. Images are in
+folders, tags and search like other files, and open in a viewer (`src/client/images/`).
+All files leaves out the ones in a folder unless you search or filter.
+
+- **Who can see one.** Blobs are uploaded outside the private space. The
+  reference PDS (checked in 0.7.3) gives a blob to the public only if a public
+  record names it, but other and older hosts may give it to anyone who knows its
+  CID. So each image is encrypted in the browser first, with AES-256-GCM and a
+  key of its own, kept in its `cc.coffeencode.drive.image` record. The host stores
+  that record too, so whoever runs it could open the images.
+- Nothing goes through atCDN or the Worker: images are read with
+  `com.atproto.space.getBlob` and decrypted in the browser. Names, sizes and
+  folders are in the record, so the host can read those. What a camera wrote in a
+  photo, such as where it was taken, stays in it, encrypted with the rest.
+- An image larger than the host's upload limit (`blobUploadLimit` in
+  `describeServer`, or 5 MB when it doesn't say) is sent in parts. One over 200 KB
+  also gets a small encrypted JPEG for the lists.
+- The reference PDS takes 1,000 uploads a day from an account, so about 500 large
+  photos. At a limit the upload stops, and doing it again skips what's there (the
+  same name and size in the same folder).
+- Deleting an image deletes its record, and with it the key. The host then drops
+  the files, as no record names them. An upload cut short leaves files no record
+  ever named, which hosts clear away.
+- They can't be shared, or put in a document from here, yet.
+- Deploying: run `npm run publish-lexicons` first (`space` changed and `image` is
+  new), then people sign out and in again.
+
+**Not yet tried against a real account.**
 
 ## Groups
 

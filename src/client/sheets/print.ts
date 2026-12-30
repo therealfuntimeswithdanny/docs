@@ -6,6 +6,7 @@ import { isBordered, hasBorder, lineCss, linesAround, stylesOf } from './borders
 import type { Engine } from './engine.ts';
 import { displayOf } from './format.ts';
 import { styleCss } from './grid.ts';
+import { rulesFor } from './rules.ts';
 import { addr, cellIcon, chartsOf, colName, colWidth, mergeRects, styleIn, usedExtent, type Workbook } from './model.ts';
 
 // A sheet on paper, or as a PDF: made when the browser is about to print, from
@@ -32,6 +33,7 @@ export function printHtml({ title, workbook, tab: index, engine }: Printed): { h
   // What's only formatted counts if it has a fill.
   let [lastRow, lastCol] = [-1, -1];
   const styleAt = stylesOf(tab);
+  const rules = rulesFor(workbook, index, engine);
   for (let r = used.rows; r >= 0 && lastRow < 0; r -= 1) for (let c = 0; c <= used.cols; c += 1) { const cell = tab.cells[addr(r, c)]; if (cell && (cell.v || cell.s?.fill || cell.s?.icon || hasBorder(cell.s))) { lastRow = r; break; } }
   for (let c = used.cols; c >= 0 && lastCol < 0; c -= 1) for (let r = 0; r <= lastRow; r += 1) { const cell = tab.cells[addr(r, c)]; if (cell && (cell.v || cell.s?.fill || cell.s?.icon || hasBorder(cell.s))) { lastCol = c; break; } }
   for (const m of merges) if (m.r1 <= lastRow && m.c1 <= lastCol) { lastRow = Math.max(lastRow, m.r2); lastCol = Math.max(lastCol, m.c2); }
@@ -81,10 +83,12 @@ export function printHtml({ title, workbook, tab: index, engine }: Printed): { h
       const next = (row: number, by: number) => { let at = row + by; while (hidden.has(at)) at += by; return at; };
       const lines = linesAround(styleAt, { r1: top, c1: left, r2: merge?.r2 ?? r, c2: merge?.c2 ?? c }, next(top, -1), next(merge?.r2 ?? r, 1));
       const borders = ([['bt', 'top'], ['br', 'right'], ['bb', 'bottom'], ['bl', 'left']] as const).flatMap(([side, name]) => (lines[side] ? [`border-${name}:${lineCss(lines[side]!)}`] : [])).join(';');
-      if (!stored) return `<td${span}${borders ? ` style="${esc(borders)}"` : ''}></td>`;
+      const look = rules.any ? rules.look(top, left) : undefined;
+      const own = look ? { ...stored?.s, ...look } : stored?.s;
+      if (!stored) { const css = [look ? styleCss(look, 'left') : '', borders].filter(Boolean).join(';'); return `<td${span}${css ? ` style="${esc(css)}"` : ''}></td>`; }
       const shown = displayOf(engine.result(index, top, left), stored.s);
       const icon = cellIcon(stored.s);
-      const css = styleCss(styleIn(tab, stored.s), shown.align).replace(/line-height:[^;]+;?/, '') + (stored.s?.fill && !stored.s.color ? `;color:${readableOn(stored.s.fill)}` : '') + (stored.s?.va ? `;vertical-align:${stored.s.va}` : '') + (borders ? `;${borders}` : '');
+      const css = styleCss(styleIn(tab, own), shown.align).replace(/line-height:[^;]+;?/, '') + (own?.fill && !own.color ? `;color:${readableOn(own.fill)}` : '') + (stored.s?.va ? `;vertical-align:${stored.s.va}` : '') + (borders ? `;${borders}` : '');
       return `<td${span}${css ? ` style="${esc(css)}"` : ''}>${icon ? iconHtml(icon) : ''}${esc(shown.text)}</td>`;
     };
     const lines = (from: number, to: number) => { let html = ''; for (const r of seen(from, to)) html += `<tr>${cols.map((c) => cell(r, c, to)).join('')}</tr>`; return html; };

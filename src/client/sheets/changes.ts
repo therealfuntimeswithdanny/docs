@@ -1,9 +1,9 @@
 import { adjustFormula, dropSheetInFormula, isFormula, renameSheetInFormula, shiftFormula } from './engine.ts';
 import {
-  addr, cleanFilter, type Filter, cleanChart, cleanChartParts, cleanLocks, cleanMerges, cleanStyle, cleanTabName, clearHiddenCells, colIndex, colName, isChartId, isLocked, lockRects, MAX_CHARTS, MAX_COL_WIDTH, MAX_COLS, MAX_ROWS, mergeRects,
+  addr, cleanFilter, cleanRule, type Filter, MAX_RULES, parseRange, type Rule, cleanChart, cleanChartParts, cleanLocks, cleanMerges, cleanStyle, cleanTabName, clearHiddenCells, colIndex, colName, isChartId, isLocked, lockRects, MAX_CHARTS, MAX_COL_WIDTH, MAX_COLS, MAX_ROWS, mergeRects,
   MIN_COL_WIDTH, parseAddr, parseRect, rectAddr, rectsOverlap, workbookFrom, type Cell, type CellStyle, type Chart, type Rect, type Tab, type Workbook,
 } from './model.ts';
-import { deleteTab, moveChart, moveFilter, moveLine, moveRect, moveRows, moveTab, renameTab, setCell, sortBlocker, structural, uniqueTabName } from './ops.ts';
+import { deleteTab, moveChart, moveFilter, moveRule, setRules, withRuleFormulas, moveLine, moveRect, moveRows, moveTab, renameTab, setCell, sortBlocker, structural, uniqueTabName } from './ops.ts';
 
 // Changes to a spreadsheet as data, for editing it together (live.ts). Everyone
 // applies the same changes in the same order, so what applying one does may
@@ -28,6 +28,7 @@ export type TabPatch = {
   charts?: Patch<ChartPatch>;
   // All of it, or null for none.
   filter?: Filter | null;
+  rules?: Patch<Rule>;
 };
 // `name` is what the tab is called at that point, which formulas know it by.
 type Shift = { t: 'shift'; tab: string; name: string; axis: 'row' | 'col'; at: number; count: number };
@@ -50,7 +51,7 @@ const copyOf = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const cloneTab = (tab: Tab): Tab => ({
   ...tab, cells: { ...tab.cells },
   ...(tab.cols && { cols: { ...tab.cols } }), ...(tab.rowKeys && { rowKeys: { ...tab.rowKeys } }), ...(tab.colKeys && { colKeys: { ...tab.colKeys } }),
-  ...(tab.merges && { merges: [...tab.merges] }), ...(tab.locks && { locks: [...tab.locks] }), ...(tab.charts && { charts: { ...tab.charts } }),
+  ...(tab.merges && { merges: [...tab.merges] }), ...(tab.locks && { locks: [...tab.locks] }), ...(tab.charts && { charts: { ...tab.charts } }), ...(tab.rules && { rules: { ...tab.rules } }),
 });
 export const cloneSheet = (sheet: Sheet): Sheet => ({ ...sheet, tabs: sheet.tabs.map(cloneTab) });
 export const sheetFrom = (value: unknown): Sheet => {
@@ -186,7 +187,7 @@ function applyOne(sheet: Sheet, op: Op, owner: boolean, applied: Applied): Op | 
       return empty(cells) ? undefined : { ...op, cells };
     }
     case 'tab': {
-      const { locked, locks: blocks, charts: parts, filter, ...rest } = op;
+      const { locked, locks: blocks, charts: parts, filter, rules, ...rest } = op;
       if (shut) return deny();
       if (!owner && (locked !== undefined || blocks !== undefined)) deny();
       const free = (text: string) => { const rect = parseRect(text)!; if (!locks.some((r) => rectsOverlap(r, rect))) return true; deny(); return false; };
@@ -208,7 +209,16 @@ function applyOne(sheet: Sheet, op: Op, owner: boolean, applied: Applied): Op | 
       if (done.locked !== undefined) { if (done.locked) tab.locked = true; else delete tab.locked; }
       if (done.locks) { const kept = cleanLocks(done.locks); if (kept) tab.locks = kept; else delete tab.locks; }
       if (filter === null) delete tab.filter; else if (filter) tab.filter = filter;
-      return { ...done, ...(charts ? { charts } : {}), ...(filter === undefined ? {} : { filter }) };
+      const ruled: Patch<Rule> = {};
+      for (const [id, rule] of Object.entries(rules ?? {})) {
+        const was = tab.rules?.[id];
+        if ((!was && !rule) || (!was && Object.keys(tab.rules ?? {}).length >= MAX_RULES)) continue;
+        if ([was, rule].some((one) => one?.cells.some((text) => locks.some((r) => rectsOverlap(r, parseRange(text)!))))) { deny(); continue; }
+        const { [id]: _was, ...others } = tab.rules ?? {};
+        setRules(tab, Object.entries(rule ? { ...others, [id]: rule } : others));
+        ruled[id] = rule;
+      }
+      return { ...done, ...(charts ? { charts } : {}), ...(filter === undefined ? {} : { filter }), ...(empty(ruled) ? {} : { rules: ruled }) };
     }
     default: return undefined;
   }
@@ -280,6 +290,12 @@ export function diff(before: Sheet, after: Sheet): Op[] {
     const charts = chartsPatch(was.charts, tab.charts);
     if (charts) patch.charts = charts;
     if (was.filter !== tab.filter && JSON.stringify(cleanFilter(was.filter)) !== JSON.stringify(cleanFilter(tab.filter))) patch.filter = cleanFilter(tab.filter) ?? null;
+    if (was.rules !== tab.rules) {
+      const rules: Patch<Rule> = {};
+      for (const id of Object.keys(was.rules ?? {})) if (!tab.rules?.[id]) rules[id] = null;
+      for (const [id, rule] of Object.entries(tab.rules ?? {})) if (was.rules?.[id] !== rule && JSON.stringify(sorted(was.rules?.[id])) !== JSON.stringify(sorted(rule))) rules[id] = rule;
+      if (!empty(rules)) patch.rules = rules;
+    }
     if (!empty(patch)) add({ t: 'tab', tab: tab.id, ...patch });
     const { cells: from } = old();
     const cells: Record<string, CellPatch> = {};
@@ -323,8 +339,19 @@ export function inverse(ops: Op[], before: Sheet, after: Sheet): Op[] {
 
 const NO_TAB = '\u0000';
 
+// The rules a change makes, or a tab it adds has, changed. One that's gone
+// after is taken away.
+function withRules(op: Op, change: (rule: Rule | null, own: string) => Rule | null | undefined): Op {
+  if (op.t === 'tab' && op.rules) return { ...op, rules: Object.fromEntries(Object.entries(op.rules).map(([id, rule]) => [id, change(rule, NO_TAB) ?? null])) };
+  if (op.t !== 'add' || !op.tab.rules) return op;
+  const tab = { ...op.tab };
+  setRules(tab, Object.entries(op.tab.rules).map(([id, rule]) => [id, change(rule, op.tab.name) ?? undefined]));
+  return { ...op, tab };
+}
+
 // Every formula a change writes, rewritten.
-function withFormulas(op: Op, rewrite: (formula: string, own: string) => string): Op {
+function withFormulas(given: Op, rewrite: (formula: string, own: string) => string): Op {
+  const op = withRules(given, (rule, own) => rule && withRuleFormulas(rule, (formula) => rewrite(formula, own)));
   if (op.t !== 'set' && op.t !== 'add') return op;
   const own = op.t === 'add' ? op.tab.name : NO_TAB;
   let touched = false;
@@ -373,7 +400,11 @@ function overShift(op: Op, by: Shift, first: boolean): Op[] {
   const here = opTab(op) === by.tab && op.t !== 'add';
   const chartsMoved = <T extends ChartPatch | null>(charts: Record<string, T> | undefined) => charts && Object.fromEntries(Object.entries(charts).map(([id, chart]) => [id, chart && moveChart(chart as Partial<Chart>, here, chart.tab === by.tab, axis, at, count)])) as Record<string, T>;
   const moved = op.t === 'tab' && op.charts ? { ...op, charts: chartsMoved(op.charts) } : op.t === 'add' && op.tab.charts ? { ...op, tab: { ...op.tab, charts: chartsMoved(op.tab.charts) } } : op;
-  const next = withFormulas(moved, (formula, own) => adjustFormula(formula, here ? by.name : own, { tab: by.name, axis, at, count }));
+  // Rules have more than formulas to move, and all of it is done at once.
+  const shift = { tab: by.name, axis, at, count };
+  const ruled = withRules(moved, (rule, own) => rule && moveRule(rule, { here, own: here ? by.name : own, tabId: by.tab }, shift));
+  const formulas = withFormulas(moved, (formula, own) => adjustFormula(formula, here ? by.name : own, shift));
+  const next = formulas.t === 'tab' && ruled.t === 'tab' && ruled.rules ? { ...formulas, rules: ruled.rules } : formulas.t === 'add' && ruled.t === 'add' && ruled.tab.rules ? { ...formulas, tab: { ...formulas.tab, rules: ruled.tab.rules } } : formulas;
   if (!here) return [next];
   const line = (index: number) => moveLine(index, axis, at, count);
   const cell = (key: string) => {
@@ -599,6 +630,7 @@ export function opsFrom(value: unknown): Op[] {
           locks: Array.isArray(raw.locks) ? cleanLocks(raw.locks) ?? [] : undefined,
           charts: cleanCharts(raw.charts),
           filter: raw.filter === null ? null : cleanFilter(raw.filter),
+          rules: isObject(raw.rules) ? Object.fromEntries(Object.entries(raw.rules).flatMap(([key, one]) => { const rule = one === null ? null : cleanRule(one); return isChartId(key) && rule !== undefined ? [[key, rule]] : []; })) : undefined,
         })];
       }
       default: return [];

@@ -49,6 +49,24 @@ await step('undoing it', async () => {
   await until(async () => (await heads(alice)).startsWith('1,2,5'), 'back, as it is now');
   await until(() => copies(rkey())[0].workbook.tabs[0].filter?.cells === 'A2:B5', 'saved where it is', copies(rkey())[0]?.workbook.tabs[0].filter);
 });
+await step('a list and colors', async () => {
+  await menu(alice, 'Data', 'Show all the rows');
+  await cell(alice, 'B3').click();
+  await menu(alice, 'Data', 'Dropdown list');
+  await alice.fill('[data-rules-cells]', 'B3:B5'); await alice.fill('[data-rules-items]', 'Leeds\nYork\nHull');
+  // Typing in a box here isn't undone by what the other does.
+  await context(bob, cell(bob, 'A1'), 'Insert row above');
+  await until(async () => await shows(alice, 'A3') === 'Name', 'a row above while it’s open');
+  ok(await alice.inputValue('[data-rules-items]') === 'Leeds\nYork\nHull', 'nothing typed is lost');
+  await alice.fill('[data-rules-cells]', 'B4:B6'); await alice.click('dialog[data-rules] >> text=Save');
+  await until(async () => await bob.locator('[data-pick]').count() >= 2, 'the other has the list');
+  await cell(bob, 'B4').click(); await bob.keyboard.press('Alt+ArrowDown'); await bob.click('.pick-menu >> text=Hull');
+  await until(async () => await shows(alice, 'B4') === 'Hull', 'and picks from it');
+  await cell(bob, 'A4').click(); await menu(bob, 'Format', 'Conditional formatting');
+  await bob.fill('[data-rules-cells]', 'A4:B6'); await bob.selectOption('[data-rules-op]', 'has'); await bob.fill('[data-rules-a]', 'hull'); await bob.click('dialog[data-rules] >> text=Save'); await bob.click('dialog[data-rules] >> text=Close');
+  await until(async () => await cell(alice, 'B4').evaluate((el) => getComputedStyle(el).backgroundColor) === 'rgb(252, 232, 230)', 'and the colors');
+  await until(() => Object.keys(copies(rkey())[0].workbook.tabs[0].rules ?? {}).length === 2, 'saved');
+});
 ok(!alice.errors.length && !bob.errors.length, 'no errors', [alice.errors, bob.errors]);
 await live.worker.stop();
 await finish();

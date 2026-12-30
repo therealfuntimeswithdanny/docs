@@ -4,6 +4,7 @@ import { iconHtml, iconsReady, loadKit } from '../icons/kit.ts';
 import { lineCss, linesAround, lineWidth, type Side, stylesOf } from './borders.ts';
 import type { Engine } from './engine.ts';
 import { displayOf } from './format.ts';
+import { rulesFor } from './rules.ts';
 import { forgetHeights, heightsNeeded, isWrapped, linesCss } from './lines.ts';
 import {
   addr, cellIcon, chartsOf, colName, colWidth, emptyTab, heightForSize, MAX_COLS, MAX_ROWS, mergeRects, parseRange, MIN_COL_WIDTH, MAX_COL_WIDTH, ROW_HEIGHT, rowLayout, styleIn, usedExtent,
@@ -46,6 +47,8 @@ export type GridOptions = {
   onRender?: () => void;
   // The button on the heading of a column in a filter was used.
   onFilter?: (col: number, at: DOMRect) => void;
+  // The arrow in a cell with a list to pick from was.
+  onPick?: (at: Point) => void;
 };
 export type CellMark = { css: string; className: string; title: string };
 
@@ -347,6 +350,7 @@ export class Grid {
     const hidden = engine.hidden(tabIndex);
     const rows = this.rows = same ? this.rows : rowLayout(tab, hidden, showFormulas ? undefined : heightsNeeded(tab, (r, c) => { const result = engine.result(tabIndex, r, c); return typeof result.value === 'string' ? displayOf(result, tab.cells[addr(r, c)]?.s).text : undefined; }));
     const styleAt = stylesOf(tab);
+    const rules = rulesFor(engine.book, tabIndex, engine);
     const nextShown = (r: number, by: number) => { let next = r + by; while (hidden.has(next)) next += by; return next; };
     const filter = tab.filter && parseRange(tab.filter.cells);
     // How many of some rows show, and the first that does.
@@ -415,22 +419,27 @@ export class Grid {
       let icon = '';
       let css = '';
       let title = mark?.title ?? '';
+      // How it looks by the rules goes over how it looks by itself.
+      const look = rules.any ? rules.look(r, c) : undefined;
+      const own = look ? { ...stored?.s, ...look } : stored?.s;
       if (stored) {
         const shape = cellIcon(stored.s);
         if (shape) { icon = iconHtml(shape); this.waitForIcons(); }
         if (showFormulas && stored.v.startsWith('=')) {
           text = stored.v;
-          css = styleCss(styleIn(tab, stored.s), 'left', height);
-          if (stored.s?.fill && !stored.s.color) css += `;color:${readableOn(stored.s.fill)}`;
+          css = styleCss(styleIn(tab, own), 'left', height);
+          if (own?.fill && !own.color) css += `;color:${readableOn(own.fill)}`;
         } else {
           const shown = displayOf(engine.result(tabIndex, r, c), stored.s);
           text = shown.text;
-          css = styleCss(styleIn(tab, stored.s), shown.align, height);
+          css = styleCss(styleIn(tab, own), shown.align, height);
           // The text's own color is light in the dark theme, and a fill isn't.
-          if (stored.s?.fill && !stored.s.color && !shown.error) css += `;color:${readableOn(stored.s.fill)}`;
+          if (own?.fill && !own.color && !shown.error) css += `;color:${readableOn(own.fill)}`;
           if (shown.error) { classes.push('is-error'); title = shown.error; }
         }
-      }
+      } else if (look) css = styleCss(look, 'left');
+      const list = rules.any ? rules.list(r, c) : undefined;
+      if (list && rules.strays(r, c)) { classes.push('is-stray'); title ||= 'This isn\u2019t in the list for this cell'; }
       const lines = linesAround(styleAt, { r1: span?.merge.r1 ?? row, r2: span?.merge.r2 ?? row, c1: c, c2: span?.merge.c2 ?? col }, nextShown(span?.merge.r1 ?? row, -1), nextShown(span?.merge.r2 ?? row, 1));
       // The cell above or to the left draws the line between them.
       const drawn: Array<[Side, string]> = [['br', 'right'], ['bb', 'bottom'], ...(nextShown(row, -1) < 0 ? [['bt', 'top'] as [Side, string]] : []), ...(col === 0 ? [['bl', 'left'] as [Side, string]] : [])];
@@ -449,6 +458,7 @@ export class Grid {
         else if (on) button = `<span class="sheet-filter is-on" title="This column is filtered">${inside}</span>`;
         if (button) classes.push('has-filter');
       }
+      if (list && !button && this.options.onPick) { button = `<button type="button" class="sheet-filter sheet-pick${r > engine.extent(tabIndex).rows ? ' is-idle' : ''}" data-pick tabindex="-1" title="Pick from the list" aria-label="Pick from the list"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4h8L6 9z"/></svg></button>`; classes.push('has-filter'); }
       const sticky = [col < fc ? `left:${lefts[col]}px` : '', top !== undefined ? `top:${top}px` : ''].filter(Boolean).join(';');
       const style = [css, sticky, mark?.css].filter(Boolean).join(';');
       const spanAttrs = `${span && span.rows > 1 ? ` rowspan="${span.rows}"` : ''}${span && span.cols > 1 ? ` colspan="${span.cols}"` : ''}`;
@@ -525,6 +535,7 @@ export class Grid {
     const filter = target.closest<HTMLElement>('[data-filter]');
     if (filter) { event.preventDefault(); this.options.onFilter?.(Number(filter.dataset.filter), filter.getBoundingClientRect()); return; }
     const at = this.pointAt(target);
+    if (at && target.closest('[data-pick]')) { event.preventDefault(); this.select(at, at, false); this.options.onPick?.(at); return; }
     if (at && this.options.capturePointer?.(at, 'down', event)) {
       event.preventDefault();
       const move = (e: MouseEvent) => { const p = this.pointFromEvent(e); if (p) this.options.capturePointer?.(p, 'move', e); };

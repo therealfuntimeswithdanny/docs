@@ -1,5 +1,5 @@
 import {
-  adjustFormula, CellError, dropSheetInFormula, isFormula, moveInFormula, renameSheetInFormula, shiftFormula, type Engine, type Scalar, type Moved, type Structural,
+  adjustFormula, CellError, dropSheetInFormula, isFormula, moveInFormula, renameSheetInFormula, renameSheetsInFormula, shiftFormula, type Engine, type Scalar, type Moved, type Structural,
 } from './engine.ts';
 import {
   addr, cleanLocks, cleanMerges, cleanTabName, colIndex, colName, lockRects, MAX_COLS, MAX_ROWS, mergeRects, newTabId, parseAddr, parseRange, rectAddr, rectsOverlap,
@@ -278,6 +278,26 @@ export function renameTab(wb: Workbook, index: number, name: string): string {
   eachFormula(wb, (formula) => renameSheetInFormula(formula, old, next));
   tab.name = next;
   return next;
+}
+
+// Puts tabs from a file at the end. One whose name is taken gets another, and
+// the formulas that came with it go by that one, not by the tab that has it.
+export function addTabs(wb: Workbook, tabs: Tab[]) {
+  const names = new Map<string, string>();
+  const added = tabs.map((tab): Tab => {
+    const name = uniqueTabName(wb, tab.name);
+    names.set(tab.name.toLowerCase(), name);
+    const next = { ...tab, name, cells: { ...tab.cells } };
+    wb.tabs.push(next);
+    return next;
+  });
+  for (const tab of added) renameSheets(tab, names);
+}
+export function renameSheets(tab: Tab, names: Map<string, string>) {
+  for (const [key, cell] of Object.entries(tab.cells)) {
+    const v = isFormula(cell.v) && cell.s?.fmt !== 'text' ? renameSheetsInFormula(cell.v, names) : cell.v;
+    if (v !== cell.v) tab.cells[key] = { ...cell, v };
+  }
 }
 
 export function deleteTab(wb: Workbook, index: number) {

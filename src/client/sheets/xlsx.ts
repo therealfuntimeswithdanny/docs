@@ -1,10 +1,11 @@
 import { strToU8, strFromU8, unzipSync, zipSync } from 'fflate';
-import { asText, CellError, Engine, isFormula, numberText, shiftFormula, tokenize, type Hint, type Scalar } from './engine.ts';
+import { asText, CellError, Engine, exactText, isFormula, parseFormula, shiftFormula, tokenize, type Hint, type Scalar } from './engine.ts';
 import { formatDatePattern } from './engine.ts';
 import {
   addr, cleanCurrency, cleanFont, cleanFontSize, cleanMerges, cleanTabName, clearHiddenCells, colIndex, colName, currencyPlaces, DEFAULT_COL_WIDTH, DEFAULT_FONT, DEFAULT_FONT_SIZE, MAX_COLS, MAX_ROWS, newTabId, parseAddr, styleIn,
   type CellStyle, type NumberFormat, type Tab, type Workbook,
 } from './model.ts';
+import { renameSheets, uniqueTabName } from './ops.ts';
 import { chartFiles } from './xlsxCharts.ts';
 import { child, children, escapeXml, find, parseXml, type XmlNode } from './xml.ts';
 
@@ -18,17 +19,35 @@ const PX_PER_CHAR = 7;
 // Functions newer than Excel 2007 carry a prefix in the file format.
 const XLFN = new Set(['CONCAT', 'TEXTJOIN', 'IFS', 'SWITCH', 'XOR', 'XLOOKUP', 'IFNA', 'DAYS', 'STDEV.S', 'VAR.S']);
 
-export function formulaToExcel(formula: string): string {
+// These can do without their last part here, and can't in Excel.
+const NEEDS_SECOND: Record<string, string> = { ROUND: '0', ROUNDUP: '0', ROUNDDOWN: '0', CEILING: '1', FLOOR: '1' };
+
+// Undefined for one that can't be read: Excel calls the whole file damaged if
+// there's one like that in it.
+export function formulaToExcel(formula: string): string | undefined {
   const src = formula.slice(1);
   let tokens;
-  try { tokens = tokenize(src); } catch { return src; }
+  try { parseFormula(src); tokens = tokenize(src); } catch { return undefined; }
   let out = '';
   let last = 0;
-  for (const token of tokens) {
-    if (token.type !== 'func' || !XLFN.has(token.name)) continue;
-    out += `${src.slice(last, token.start)}_xlfn.${src.slice(token.start, token.end)}`;
-    last = token.end;
-  }
+  const put = (at: number, text: string, end = at) => { out += src.slice(last, at) + text; last = end; };
+  // The brackets we're in: which function's, and how many commas so far.
+  const open: Array<{ name?: string; commas: number }> = [];
+  tokens.forEach((token, i) => {
+    if (token.type === 'func' && XLFN.has(token.name)) put(token.start, '_xlfn.');
+    if (token.type !== 'op') return;
+    const before = tokens[i - 1];
+    if (token.value === '(') open.push({ name: before?.type === 'func' ? before.name : undefined, commas: 0 });
+    if (token.value === ',') {
+      if (open.length) open[open.length - 1].commas += 1;
+      // Written with a semicolon, as in some countries. Files always have commas.
+      if (src[token.start] === ';') put(token.start, ',', token.end);
+    }
+    if (token.value === ')') {
+      const { name, commas } = open.pop() ?? { commas: 0 };
+      if (name && !commas && NEEDS_SECOND[name]) put(token.start, `,${NEEDS_SECOND[name]}`);
+    }
+  });
   return out + src.slice(last);
 }
 
@@ -151,7 +170,7 @@ function cellXml(cell: XlsxCell, styleId: number): string {
   if (v === null) return f ? `<c r="${cell.ref}"${s}>${f}</c>` : `<c r="${cell.ref}"${s}/>`;
   if (v instanceof CellError) return `<c r="${cell.ref}"${s} t="e">${f}<v>${escapeXml(v.code === '#CIRC!' || v.code === '#ERROR!' ? '#VALUE!' : v.code)}</v></c>`;
   if (typeof v === 'boolean') return `<c r="${cell.ref}"${s} t="b">${f}<v>${v ? 1 : 0}</v></c>`;
-  if (typeof v === 'number') return `<c r="${cell.ref}"${s}>${f}<v>${numberText(v)}</v></c>`;
+  if (typeof v === 'number') return `<c r="${cell.ref}"${s}>${f}<v>${exactText(v)}</v></c>`;
   if (f) return `<c r="${cell.ref}"${s} t="str">${f}<v>${escapeXml(v)}</v></c>`;
   return `<c r="${cell.ref}"${s} t="inlineStr"><is><t xml:space="preserve">${escapeXml(v)}</t></is></c>`;
 }
@@ -167,7 +186,9 @@ function sheetXml(tab: Tab, tabIndex: number, engine: Engine, styles: StyleTable
     const formula = isFormula(cell.v) && cell.s?.fmt !== 'text';
     const result = engine.result(tabIndex, at.row, at.col);
     const style = withHint(cell.s, result.hint);
-    const xml = cellXml({ ref: key, value: result.value, formula: formula ? formulaToExcel(cell.v) : undefined }, styles.id(styleIn(tab, style)));
+    const written = formula ? formulaToExcel(cell.v) : undefined;
+    // One that can't be read goes as what was typed.
+    const xml = cellXml({ ref: key, value: formula && written === undefined ? cell.v : result.value, formula: written }, styles.id(styleIn(tab, style)));
     if (!rows.has(at.row)) rows.set(at.row, []);
     rows.get(at.row)!.push(xml);
   }
@@ -223,7 +244,23 @@ export function workbookToXlsx(workbook: Workbook, title = 'Spreadsheet'): Uint8
 }
 
 // --- Reading ---
-const colorFrom = (node: XmlNode | undefined) => {
+// A color of the file's theme, made lighter or darker by `tint`.
+function themeColor(theme: string[], node: XmlNode): string | undefined {
+  // Text and background come the other way around in the theme's own list.
+  const at = Number(node.attrs.theme);
+  const hex = theme[at < 4 ? at ^ 1 : at];
+  if (!hex) return undefined;
+  const tint = Math.max(-1, Math.min(1, Number(node.attrs.tint) || 0));
+  const parts = [0, 2, 4].map((i) => { const c = parseInt(hex.slice(i, i + 2), 16); return Math.round(tint < 0 ? c * (1 + tint) : c + (255 - c) * tint); });
+  return `#${parts.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+}
+function readTheme(xml: string | undefined): string[] {
+  if (!xml) return [];
+  const scheme = find(parseXml(xml), 'theme', 'themeElements', 'clrScheme');
+  return (scheme?.children ?? []).map(({ children: [color] }) => { const hex = color?.attrs.lastClr ?? color?.attrs.val ?? ''; return /^[0-9a-fA-F]{6}$/.test(hex) ? hex : ''; });
+}
+const colorFrom = (node: XmlNode | undefined, theme: string[]) => {
+  if (node?.attrs.theme !== undefined) return themeColor(theme, node);
   const rgb = node?.attrs.rgb;
   return rgb && /^[0-9a-fA-F]{8}$/.test(rgb) ? `#${rgb.slice(2).toLowerCase()}` : rgb && /^[0-9a-fA-F]{6}$/.test(rgb) ? `#${rgb.toLowerCase()}` : undefined;
 };
@@ -234,7 +271,7 @@ type FileFont = { style: CellStyle; name?: string; size?: number };
 // from ours. Cells only say how they differ from that default.
 type FileStyles = { cells: Array<CellStyle | undefined>; font?: string; size?: number };
 
-function readStyles(xml: string | undefined): FileStyles {
+function readStyles(xml: string | undefined, theme: string[]): FileStyles {
   if (!xml) return { cells: [] };
   const root = child(parseXml(xml), 'styleSheet');
   const codes: Record<number, string> = { ...BUILTIN_FORMATS };
@@ -245,7 +282,7 @@ function readStyles(xml: string | undefined): FileStyles {
     if (on(child(font, 'i'))) style.i = true;
     if (on(child(font, 'strike'))) style.s = true;
     if (on(child(font, 'u'))) style.u = true;
-    const color = colorFrom(child(font, 'color'));
+    const color = colorFrom(child(font, 'color'), theme);
     if (color && color !== '#000000') style.color = color;
     return { style, name: cleanFont(child(font, 'name')?.attrs.val), size: cleanFontSize(Number(child(font, 'sz')?.attrs.val)) };
   });
@@ -255,7 +292,7 @@ function readStyles(xml: string | undefined): FileStyles {
   const baseSize = base?.size ?? DEFAULT_FONT_SIZE;
   const fills = children(child(root, 'fills'), 'fill').map((fill) => {
     const pattern = child(fill, 'patternFill');
-    return pattern?.attrs.patternType === 'solid' ? colorFrom(child(pattern, 'fgColor')) : undefined;
+    return pattern?.attrs.patternType === 'solid' ? colorFrom(child(pattern, 'fgColor'), theme) : undefined;
   });
   const cells = xfs.map((xf) => {
     const font = fonts[Number(xf.attrs.fontId)];
@@ -288,6 +325,12 @@ const stringItem = (si: XmlNode) => {
   return children(si, 'r').map((r) => child(r, 't')?.text || '').join('');
 };
 
+// With its seconds, if it has any.
+function dateText(n: number): string {
+  const text = formatDatePattern(n, 'yyyy-mm-dd hh:mm:ss');
+  return Number.isInteger(n) ? text.slice(0, -9) : text.replace(/:00$/, '');
+}
+
 export type ImportResult = { tabs: Tab[]; truncated: boolean };
 
 export function xlsxToTabs(bytes: Uint8Array): ImportResult {
@@ -302,25 +345,35 @@ export function xlsxToTabs(bytes: Uint8Array): ImportResult {
     rels.set(rel.attrs.Id, target.startsWith('/') ? target.slice(1) : `xl/${target}`);
   }
   const shared = children(child(parseXml(text('xl/sharedStrings.xml') || ''), 'sst'), 'si').map(stringItem);
-  const styles = readStyles(text('xl/styles.xml'));
+  const styles = readStyles(text('xl/styles.xml'), readTheme(text('xl/theme/theme1.xml')));
+  const parsed = child(parseXml(workbookXml), 'workbook');
+  // Older files from a Mac count days from 1904 instead.
+  const from1904 = ['1', 'true'].includes(child(parsed, 'workbookPr')?.attrs.date1904 ?? '') ? 1462 : 0;
   const tabs: Tab[] = [];
   let truncated = false;
-  const names = new Set<string>();
-  for (const sheet of children(find(parseXml(workbookXml), 'workbook', 'sheets'), 'sheet')) {
+  // What each is called in the file, by its name here.
+  const names = new Map<string, string>();
+  for (const sheet of children(child(parsed, 'sheets'), 'sheet')) {
     const path = rels.get(sheet.attrs['r:id'] || '');
     const xml = path ? text(path.replace(/\/\.\//g, '/')) : undefined;
     if (!xml) continue;
-    let name = cleanTabName(sheet.attrs.name || `Sheet${tabs.length + 1}`);
-    while (names.has(name.toLowerCase())) name = `${name.slice(0, 28)} ${tabs.length + 1}`;
-    names.add(name.toLowerCase());
+    const called = sheet.attrs.name || `Sheet${tabs.length + 1}`;
+    const name = uniqueTabName({ tabs }, cleanTabName(called));
+    names.set(called.toLowerCase(), name);
     const tab: Tab = { id: newTabId(), name, cells: {} };
     if (styles.font) tab.font = styles.font;
     if (styles.size) tab.size = styles.size;
     const ws = child(parseXml(xml), 'worksheet');
     const sharedFormulas = new Map<string, { formula: string; row: number; col: number }>();
+    // Some programs leave out where cells are: each is after the one before.
+    let rowAt = -1;
     for (const row of children(child(ws, 'sheetData'), 'row')) {
+      rowAt = row.attrs.r ? Number(row.attrs.r) - 1 : rowAt + 1;
+      let colAt = -1;
       for (const c of children(row, 'c')) {
-        const at = parseAddr(c.attrs.r || '');
+        const ref = c.attrs.r || addr(rowAt, colAt + 1);
+        colAt = colIndex(ref.replace(/\d+$/, ''));
+        const at = parseAddr(ref);
         if (!at) { truncated = true; continue; }
         if (at.row >= MAX_ROWS || at.col >= MAX_COLS) { truncated = true; continue; }
         // A cell without a style of its own has the file's first one.
@@ -350,8 +403,8 @@ export function xlsxToTabs(bytes: Uint8Array): ImportResult {
             const n = Number(v);
             if (!Number.isFinite(n)) raw = v;
             else if (style?.fmt === 'date' || style?.fmt === 'datetime') {
-              raw = formatDatePattern(n, Number.isInteger(n) ? 'yyyy-mm-dd' : 'yyyy-mm-dd hh:mm');
-            } else raw = numberText(n);
+              raw = dateText(n + from1904);
+            } else raw = exactText(n);
           }
         }
         // An empty cell isn't worth keeping for its font alone.
@@ -382,6 +435,8 @@ export function xlsxToTabs(bytes: Uint8Array): ImportResult {
     if (merges) { tab.merges = merges; clearHiddenCells(tab); }
     tabs.push(tab);
   }
+  // Formulas know the tabs by what they're called in the file.
+  for (const tab of tabs) renameSheets(tab, names);
   if (!tabs.length) throw new Error('That workbook has no sheets AT Drive could read.');
   return { tabs, truncated };
 }

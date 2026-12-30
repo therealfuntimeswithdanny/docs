@@ -1,4 +1,5 @@
 import { fontStack } from '../../shared/fonts.ts';
+import { readableOn } from '../charts/draw.ts';
 import { iconHtml, iconsReady, loadKit } from '../icons/kit.ts';
 import type { Engine } from './engine.ts';
 import { displayOf } from './format.ts';
@@ -388,10 +389,13 @@ export class Grid {
         if (showFormulas && stored.v.startsWith('=')) {
           text = stored.v;
           css = styleCss(styleIn(tab, stored.s), 'left', height);
+          if (stored.s?.fill && !stored.s.color) css += `;color:${readableOn(stored.s.fill)}`;
         } else {
           const shown = displayOf(engine.result(tabIndex, r, c), stored.s);
           text = shown.text;
           css = styleCss(styleIn(tab, stored.s), shown.align, height);
+          // The text's own color is light in the dark theme, and a fill isn't.
+          if (stored.s?.fill && !stored.s.color && !shown.error) css += `;color:${readableOn(stored.s.fill)}`;
           if (shown.error) { classes.push('is-error'); title = shown.error; }
         }
       }

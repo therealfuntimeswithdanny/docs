@@ -75,7 +75,7 @@ in `src/shared/features.ts`.
   for each function, and click-to-reference while typing a formula. Errors show
   as `#DIV/0!`, `#REF!`, `#NAME?`, `#CIRC!` and so on.
 - Formatting: bold, italic, underline, strikethrough, text and fill color,
-  alignment, number formats (number, currency in $, £, €, ¥ or as typed, percent, date, time, text) with
+  alignment, number formats (number, currency in $, £, €, ¥ or as typed, percent, date, date and time, text) with
   more or fewer decimals, merged cells, column widths and frozen rows and
   columns.
 - Font Awesome icons in cells, before the text (`icon` and `iconColor` in the

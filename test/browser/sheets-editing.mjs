@@ -107,5 +107,14 @@ await step('letters that take more than one key', async () => {
   ok(!await editor.isVisible() && await shows('A1') === 'にほん', 'the next one closes it', await shows('A1'));
 });
 
+await step('percents, and text on a fill', async () => {
+  await book({ A1: { v: '', s: { fmt: 'percent', dp: 0 } }, B1: { v: '0.05', s: { fmt: 'percent', dp: 0 } }, C1: { v: 'x', s: { fill: '#fff2a8' } } });
+  await type('A1', '5'); await type('B1', '0.2');
+  ok(await shows('A1') === '5%' && await shows('B1') === '20%', '5 is 5%, and what was a fraction stays one', [await shows('A1'), await shows('B1')]);
+  await p.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  const color = await p.evaluate(() => getComputedStyle(document.querySelector('td[data-r="0"][data-c="2"]')).color);
+  ok(color === 'rgb(31, 31, 31)', 'text on a light fill is dark in the dark theme', color);
+});
+
 ok(!p.errors.length, 'no errors on the page', p.errors);
 await finish();

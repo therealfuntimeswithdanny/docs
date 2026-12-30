@@ -828,7 +828,7 @@ body.is-sheet { --sheet-formula-h: 34px; --sheet-tabs-h: 38px; --sheet-top: calc
 .sheet-grid__row-header-col { width: 46px; }
 .sheet-scroll:focus { outline: none; }
 .sheet-grid { border-collapse: separate; border-spacing: 0; color: var(--ink); font: 13px var(--ui-font); table-layout: fixed; user-select: none; }
-.sheet-grid td, .sheet-grid th { background-color: var(--paper); border-bottom: 1px solid var(--grid-line); border-right: 1px solid var(--grid-line); height: 24px; line-height: 23px; overflow: hidden; padding: 0 5px; white-space: nowrap; }
+.sheet-grid td, .sheet-grid th { background-color: var(--paper); border-bottom: 1px solid var(--grid-line); border-right: 1px solid var(--grid-line); height: 24px; line-height: 23px; overflow: hidden; padding: 0 5px; text-overflow: ellipsis; white-space: nowrap; }
 .sheet-grid th { background-color: var(--grid-head); color: var(--muted); font-size: 12px; font-weight: 600; text-align: center; }
 .sheet-grid thead th { position: sticky; top: 0; z-index: 3; }
 .sheet-grid th[scope="row"] { left: 0; padding: 0 2px; position: sticky; z-index: 2; }

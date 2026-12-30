@@ -44,11 +44,11 @@ import type { LiveSheet, SheetShape } from './live.ts';
 import { sheetMarkup } from './markup.ts';
 import {
   addr, cellIcon, chartRect, cleanChart, clearHiddenCells, cleanFontSize, colName, currencyPlaces, DEFAULT_FONT, DEFAULT_FONT_SIZE, cleanLocks, emptyTab, heightForSize, isLocked, lockRects, locksWithout, MAX_CHARTS, MAX_COLS, MAX_FONT_SIZE, MAX_ROWS, MIN_FONT_SIZE, newChartId, nextTabName, parseAddr, rectAddr, rectsOverlap, styleIn, usedExtent, withoutIcon, withoutLocks, workbookFrom,
-  type CellStyle, type Chart, type NumberFormat, type Workbook,
+  type Cell, type CellStyle, type Chart, type NumberFormat, type Workbook,
 } from './model.ts';
 import {
-  copyClip, deleteTab, duplicateTab, fill, mergeBlocker, mergeCells, mergeLosesContent, moveBlock, moveRows, moveTab,
-  normalize, pasteClip, pasteValues, renameTab, setCell, setStyle, sortBlocker, sortOrder, structural, uniqueTabName, unmergeCells, type Clip, type Range,
+  addTabs, copyClip, deleteTab, duplicateTab, fill, mergeBlocker, mergeCells, mergeLosesContent, moveBlock, moveRows, moveTab,
+  normalize, pasteClip, pasteValues, renameTab, setCell, setStyle, sortBlocker, sortOrder, structural, unmergeCells, type Clip, type Range,
 } from './ops.ts';
 import { cursorsButton } from '../live/cursors.ts';
 import { mountSheetPointers, sheetMouse } from './pointers.ts';
@@ -694,7 +694,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       if (active !== e.tab) active = e.tab;
       change(() => {
         const existing = workbook.tabs[e.tab].cells[addr(e.row, e.col)];
-        setCell(workbook.tabs[e.tab], e.row, e.col, { v: tidyInput(value), s: typedStyle(value, existing?.s) });
+        setCell(workbook.tabs[e.tab], e.row, e.col, { v: tidyInput(asPercent(value, existing)), s: typedStyle(value, existing?.s) });
       });
     }
     if (move) grid.select(grid.step({ row: e.row, col: e.col }, move[0], move[1]));
@@ -719,6 +719,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const { cur: _cur, ...rest } = style;
     return hint.cur ? { ...rest, cur: hint.cur } : rest;
   };
+  // 5 in a cell of percents is 5%. One that already holds 0.05 is written that way.
+  const asPercent = (value: string, cell: Cell | undefined) => (cell?.s?.fmt === 'percent' && (!cell.v || cell.v.trim().endsWith('%')) && /^\s*[-+]?[\d,]*\.?\d+\s*$/.test(value) ? `${value.trim()}%` : value);
   // A formula missing closing parentheses gets them, as other spreadsheets do.
   const tidyInput = (value: string) => {
     if (!isFormula(value)) return value;
@@ -1870,10 +1872,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const added = change(() => {
       if (replace) workbook.tabs = [];
       if (!state.title) state.title = name;
-      for (const t of imported) {
-        t.name = uniqueTabName(workbook, t.name);
-        workbook.tabs.push(t);
-      }
+      addTabs(workbook, imported);
       active = replace ? 0 : workbook.tabs.length - imported.length;
     });
     if (!added) return;

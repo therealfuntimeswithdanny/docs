@@ -66,6 +66,11 @@ export const PAGES: Page[] = [
   { id: 'shared-deck-template', title: 'Template – AT Deck', bodyClass: 'app-shell is-shared is-shared-deck' },
 ];
 
+// The pages that list files (home.ts), which switch between each other without
+// a page load.
+const FILE_LISTS: PageId[] = ['all', 'docs', 'folders', 'sheets', 'forms', 'decks'];
+export const isFileList = (id: PageId | undefined) => id !== undefined && FILE_LISTS.includes(id);
+
 // The asset that holds a page's HTML, and its file under public/. The first
 // page is app/all.html, though its URL is /app.
 export const pageAsset = (id: PageId) => `/app/${id}`;

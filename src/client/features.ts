@@ -53,6 +53,28 @@ export async function loadSettings(store: DocsStore): Promise<Settings> {
   return current;
 }
 
+// The same for the file lists, which open with the copy kept in this browser
+// rather than wait, and check it meanwhile. `changed` is called if other
+// features turn out to be on, as when one was turned on from another device.
+export async function openSettings(store: DocsStore, changed: () => void): Promise<void> {
+  const kept = readCache(store.did);
+  if (!kept) { await loadSettings(store); return; }
+  current = kept;
+  applyTheme(kept.theme);
+  void store.getSettings().then((record) => {
+    // Saved here since then: that's newer.
+    if (current !== kept) return;
+    const now = settingsFrom(record);
+    current = now;
+    writeCache(store.did, now);
+    applyTheme(now.theme);
+    const on = ({ features }: Settings) => [...features].sort().join();
+    // Only once it's kept, or the page would start over again and again.
+    const stored = readCache(store.did);
+    if (on(now) !== on(kept) && stored && on(stored) === on(now)) changed();
+  }).catch(() => { /* the copy will do */ });
+}
+
 // Saves run one after another, so quick changes land in order.
 let saving: Promise<void> = Promise.resolve();
 

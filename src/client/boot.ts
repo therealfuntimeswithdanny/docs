@@ -1,6 +1,6 @@
 import { clearDrafts } from './forms/draft.ts';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
-import { hasDriveAccess, initAuth, loadProfile, signOut } from './auth.ts';
+import { hasDriveAccess, initAuth, loadProfile, type Profile, signOut } from './auth.ts';
 import { askForDeckAccess } from './deckAccess.ts';
 import { PDS_URL, RESPONDENT_SCOPE } from './config.ts';
 import { toast } from './dialog.ts';
@@ -12,7 +12,7 @@ import {
   rememberNewDocumentFolder, RESPOND_ROUTE, safeNext, SHEET_ROUTE, sheetPath, withoutOAuthParams,
 } from './routes.ts';
 import { createTid, DocsStore, errorMessage, isRecordKey } from './store.ts';
-import { featureOn, loadSettings } from './features.ts';
+import { featureOn, loadSettings, openSettings } from './features.ts';
 import type { OwnKind } from './live/own.ts';
 import type { DeckShape } from './decks/live.ts';
 import type { FormShape } from './forms/live.ts';
@@ -21,7 +21,7 @@ import type { Shape } from './live/turns.ts';
 import type { SheetShape } from './sheets/live.ts';
 import type { FeatureId } from '../shared/features.ts';
 import { SHARED_DOCUMENT_ROUTE } from '../shared/groups.ts';
-import { type PageId, TEMPLATE_PAGES } from '../shared/pages.ts';
+import { isFileList, type PageId, TEMPLATE_PAGES } from '../shared/pages.ts';
 import type { DomainPage } from '../shared/domains.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
 import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
@@ -157,6 +157,22 @@ function checkedKey(rkey: string): string | undefined {
   return rkey;
 }
 
+// The name and picture in the corner come from another service, which no page
+// but Settings has to wait for: last time's do until the next page.
+async function profileFor(page: PageId, did: string): Promise<Profile> {
+  const key = `docs:profile:${did}`;
+  const asked = loadProfile(did).then((profile) => {
+    if (profile.handle) { try { localStorage.setItem(key, JSON.stringify(profile)); } catch { /* best effort */ } }
+    return profile;
+  });
+  if (page === 'settings') return asked;
+  try {
+    const kept = JSON.parse(localStorage.getItem(key) || 'null') as Profile | null;
+    if (kept && typeof kept.handle === 'string') return kept;
+  } catch { /* unreadable */ }
+  return asked;
+}
+
 async function showApp(page: PageId, session: OAuthSession) {
   // Signed in only to answer a form: AT Drive itself needs its permissions.
   if (!await hasDriveAccess(session)) {
@@ -166,7 +182,10 @@ async function showApp(page: PageId, session: OAuthSession) {
 
   const store = new DocsStore(session);
   // Settings decide the theme and which alpha and beta features show.
-  const [profile] = await Promise.all([loadProfile(session.did), loadSettings(store)]);
+  const [profile] = await Promise.all([
+    profileFor(page, session.did),
+    isFileList(page) ? openSettings(store, () => window.location.reload()) : loadSettings(store),
+  ]);
   if (await askForDeckAccess(store)) return;
   const accountLabel = profile.handle ? `@${profile.handle}` : session.did;
   const onSignOut = () => { clearDrafts(session.did); void signOut(session).then(() => window.location.assign('/')); };

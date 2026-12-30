@@ -37,7 +37,7 @@ export function withoutNumbers(workbook: Workbook): Workbook {
       if (isFormula(cell.v)) continue;
       const { value, hint } = parseLiteral(cell.v, cell.s?.fmt);
       if (typeof value !== 'number') continue;
-      const style: CellStyle = { ...(hint && !cell.s?.fmt ? { fmt: hint.fmt, ...(hint.dp !== undefined ? { dp: hint.dp } : {}) } : {}), ...cell.s };
+      const style: CellStyle = { ...(hint && !cell.s?.fmt ? { fmt: hint.fmt, ...(hint.dp !== undefined ? { dp: hint.dp } : {}), ...(hint.cur ? { cur: hint.cur } : {}) } : {}), ...cell.s };
       if (Object.keys(style).length) tab.cells[key] = { v: '', s: style };
       else delete tab.cells[key];
     }

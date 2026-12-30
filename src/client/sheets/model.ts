@@ -31,6 +31,7 @@ export type CellStyle = {
   align?: Align;
   fmt?: NumberFormat;
   dp?: number; // decimal places (0–10), for numbers
+  cur?: string; // the currency's sign, like "£", when it isn't "$"
   font?: string; // font family name, when it isn't the tab's
   size?: number; // font size in whole points, when it isn't the tab's
   icon?: string; // a Font Awesome icon before the text, like "solid/star"
@@ -391,6 +392,11 @@ export function nextTabName(workbook: Workbook, base = 'Sheet'): string {
   }
 }
 
+// A currency's sign or short name. Dollars are what it is without one.
+export const cleanCurrency = (value: unknown): string | undefined => (typeof value === 'string' && value !== '$' && /^[\p{Sc}\p{L}.]{1,5}$/u.test(value) ? value : undefined);
+// How many decimals an amount has when nothing says.
+export const currencyPlaces = (cur: string | undefined) => (cur === '¥' ? 0 : 2);
+
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const int = (value: unknown, min: number, max: number) =>
   (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : undefined);
@@ -418,6 +424,8 @@ export function cleanStyle(value: unknown): CellStyle | undefined {
   if (typeof raw.fmt === 'string' && (NUMBER_FORMATS as string[]).includes(raw.fmt) && raw.fmt !== 'auto') style.fmt = raw.fmt as NumberFormat;
   const dp = int(raw.dp, 0, 10);
   if (dp !== undefined) style.dp = dp;
+  const cur = cleanCurrency(raw.cur);
+  if (cur) style.cur = cur;
   const font = cleanFont(raw.font);
   if (font) style.font = font;
   const size = cleanFontSize(raw.size);

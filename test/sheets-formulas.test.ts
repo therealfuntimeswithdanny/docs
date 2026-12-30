@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CellError, Engine } from '../src/client/sheets/engine.ts';
 import { displayOf } from '../src/client/sheets/format.ts';
-import type { Workbook } from '../src/client/sheets/model.ts';
+import type { CellStyle, Workbook } from '../src/client/sheets/model.ts';
 
 // What other spreadsheets answer, for what used to come out wrong here.
 
 const sheet = (cells: Record<string, string>): Workbook => ({ tabs: [{ id: 'a', name: 'S', cells: Object.fromEntries(Object.entries(cells).map(([at, v]) => [at, { v }])) }] });
 const shown = (v: unknown) => (v instanceof CellError ? v.code : v);
 const f = (formula: string, cells: Record<string, string> = {}) => shown(new Engine(sheet({ ...cells, Z1: formula })).value(0, 0, 25));
-const all = (cases: Array<[string, unknown]>) => { for (const [formula, answer] of cases) assert.equal(f(formula), answer, formula); };
+const all = (cases: Array<[string, unknown]>, cells?: Record<string, string>) => { for (const [formula, answer] of cases) assert.equal(f(formula, cells), answer, formula); };
 const text = (value: string, pattern: string) => f(`=TEXT(${value}, "${pattern.replace(/"/g, '""')}")`);
 
 test('months later is the same day, or the last one of a shorter month', () => {
@@ -144,4 +144,16 @@ test('a circle is still found, however long', () => {
   // One that hangs off a circle, and one that never needs its circular part.
   const engine = new Engine(sheet({ A1: '=B1', B1: '=A1', C1: '=A1+1', D1: '=IF(TRUE, 1, D1)' }));
   assert.deepEqual([shown(engine.value(0, 0, 2)), engine.value(0, 0, 3)], ['#CIRC!', 1]);
+});
+
+test('a blank cell counts for nothing, whatever way it is given', () => all([
+  ['=AVERAGE(A1, A2, A3)', 6], ['=MIN(A1, A2, A3)', 4], ['=MAX(A2, A3)', 8], ['=PRODUCT(A1, A2, A3)', 32], ['=COUNT(A1, A2, A3)', 2],
+  ['=SUM(A1, B1)', 4], ['=AVERAGE(A1, B1)', 4], ['=SUM(A1, 2, "3")', 9], ['=SUM(A1, "x")', '#VALUE!'], ['=SUM(A1, C1)', '#DIV/0!'],
+], { A1: '4', A3: '8', B1: 'text', C1: '=1/0' }));
+
+test('amounts keep the currency they were typed in', () => {
+  const show = (v: string, s?: CellStyle) => { const book = sheet({ A1: v }); if (s) book.tabs[0].cells.A1.s = s; const e = new Engine(book); return displayOf(e.result(0, 0, 0), s).text; };
+  assert.deepEqual(['£5', '€1,234.5', '¥700', '$5', '-£5'].map((v) => show(v)), ['£5', '€1,234.5', '¥700', '$5', '-£5']);
+  assert.equal(show('5', { fmt: 'currency', cur: '£' }), '£5.00');
+  assert.equal(show('5', { fmt: 'currency' }), '$5.00');
 });

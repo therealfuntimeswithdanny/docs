@@ -70,9 +70,10 @@ export function chartData(workbook: Workbook, engine: Engine, chart: Chart): Cha
   // Numbers are written the way the first of them is.
   const writer = (at: At | undefined): (value: number) => string => {
     const style = at && cells[addr(at.row, at.col)]?.s;
-    const fmt = style?.fmt ?? (at && engine.result(tab, at.row, at.col).hint?.fmt);
+    const hint = at && engine.result(tab, at.row, at.col).hint;
+    const fmt = style?.fmt ?? hint?.fmt;
     if (fmt === 'percent') return (v) => `${short(v * 100)}%`;
-    if (fmt === 'currency') return (v) => `${v < 0 ? '-' : ''}$${short(Math.abs(v))}`;
+    if (fmt === 'currency') return (v) => `${v < 0 ? '-' : ''}${style?.cur ?? hint?.cur ?? '$'}${short(Math.abs(v))}`;
     if (fmt === 'date' || fmt === 'datetime') return (v) => formatNumber(v, 'date');
     return short;
   };

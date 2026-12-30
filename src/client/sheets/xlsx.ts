@@ -1,8 +1,8 @@
 import { strToU8, strFromU8, unzipSync, zipSync } from 'fflate';
-import { CellError, Engine, isFormula, numberText, parseLiteral, shiftFormula, tokenize, type Hint, type Scalar } from './engine.ts';
+import { asText, CellError, Engine, isFormula, numberText, shiftFormula, tokenize, type Hint, type Scalar } from './engine.ts';
 import { formatDatePattern } from './engine.ts';
 import {
-  addr, cleanFont, cleanFontSize, cleanMerges, cleanTabName, clearHiddenCells, colIndex, colName, DEFAULT_COL_WIDTH, DEFAULT_FONT, DEFAULT_FONT_SIZE, MAX_COLS, MAX_ROWS, newTabId, parseAddr, styleIn,
+  addr, cleanCurrency, cleanFont, cleanFontSize, cleanMerges, cleanTabName, clearHiddenCells, colIndex, colName, currencyPlaces, DEFAULT_COL_WIDTH, DEFAULT_FONT, DEFAULT_FONT_SIZE, MAX_COLS, MAX_ROWS, newTabId, parseAddr, styleIn,
   type CellStyle, type NumberFormat, type Tab, type Workbook,
 } from './model.ts';
 import { chartFiles } from './xlsxCharts.ts';
@@ -35,11 +35,11 @@ export function formulaToExcel(formula: string): string {
 export const formulaFromExcel = (text: string) => `=${text.replace(/_xl(?:fn|ws)\./gi, '')}`;
 
 // --- Number formats ---
-function numFmtCode(fmt: NumberFormat, dp: number | undefined): string | undefined {
+function numFmtCode(fmt: NumberFormat, dp: number | undefined, cur?: string): string | undefined {
   const decimals = (n: number) => (n > 0 ? `.${'0'.repeat(n)}` : '');
   switch (fmt) {
     case 'number': return `#,##0${decimals(dp ?? 2)}`;
-    case 'currency': return `"$"#,##0${decimals(dp ?? 2)}`;
+    case 'currency': return `"${cur ?? '$'}"#,##0${decimals(dp ?? currencyPlaces(cur))}`;
     case 'percent': return `0${decimals(dp ?? 2)}%`;
     case 'date': return 'yyyy-mm-dd';
     case 'datetime': return 'yyyy-mm-dd hh:mm';
@@ -54,14 +54,22 @@ const BUILTIN_FORMATS: Record<number, string> = {
   37: '#,##0', 38: '#,##0', 39: '#,##0.00', 40: '#,##0.00', 44: '"$"#,##0.00', 49: '@',
 };
 
-export function formatFromCode(code: string): { fmt?: NumberFormat; dp?: number } {
-  const plain = code.split(';')[0].replace(/"[^"]*"|\\.|\[[^\]]*\]/g, (m) => (/[$€£¥]/.test(m) ? '$' : ''));
+export function formatFromCode(code: string): { fmt?: NumberFormat; dp?: number; cur?: string } {
+  // Its sign can be in quotes, or with a language, as in [$€-407] and [$CHF-807].
+  let sign: string | undefined;
+  const plain = code.split(';')[0].replace(/"[^"]*"|\\.|\[[^\]]*\]/g, (m) => {
+    const found = m.startsWith('[') ? /^\[\$([^\]-]+)/.exec(m)?.[1].trim() : /\p{Sc}/u.exec(m)?.[0];
+    if (!found) return '';
+    sign ??= found;
+    return '$';
+  });
+  const cur = cleanCurrency(sign ?? /\p{Sc}/u.exec(plain)?.[0]);
   if (plain === '@') return { fmt: 'text' };
   const dot = /\.(0+)/.exec(plain);
   const dp = dot ? dot[1].length : /0/.test(plain) ? 0 : undefined;
   if (/[ymd]/i.test(plain) && !/[#0]/.test(plain)) return { fmt: /h/i.test(plain) ? 'datetime' : 'date' };
   if (/%/.test(plain)) return { fmt: 'percent', dp };
-  if (/[$€£¥]/.test(plain)) return { fmt: 'currency', dp };
+  if (/\p{Sc}/u.test(plain)) return { fmt: 'currency', dp, ...(cur ? { cur } : {}) };
   if (/#,##0/.test(plain)) return { fmt: 'number', dp };
   if (/^0(\.0+)?$/.test(plain.trim())) return { dp };
   return {};
@@ -106,7 +114,7 @@ class StyleTable {
       if (fillId < 0) fillId = this.fills.push(fill) - 1;
     }
     let numFmtId = 0;
-    const code = numFmtCode(style.fmt || 'auto', style.dp);
+    const code = numFmtCode(style.fmt || 'auto', style.dp, style.cur);
     if (code === '@') numFmtId = 49;
     else if (code) {
       let i = this.numFmts.indexOf(code);
@@ -131,8 +139,9 @@ class StyleTable {
 // The style a cell is written with: its own, plus the format its value
 // suggested ($1,200 is currency) when it has none.
 const withHint = (style: CellStyle | undefined, hint: Hint | undefined): CellStyle | undefined => {
-  if (!hint || style?.fmt) return style;
-  return { ...style, fmt: hint.fmt, ...(hint.dp !== undefined && style?.dp === undefined ? { dp: hint.dp } : {}) };
+  if (!hint) return style;
+  if (style?.fmt) return style.fmt === 'currency' && hint.cur && !style.cur ? { ...style, cur: hint.cur } : style;
+  return { ...style, fmt: hint.fmt, ...(hint.cur ? { cur: hint.cur } : {}), ...(hint.dp !== undefined && style?.dp === undefined ? { dp: hint.dp } : {}) };
 };
 
 function cellXml(cell: XlsxCell, styleId: number): string {
@@ -184,7 +193,7 @@ export function workbookToXlsx(workbook: Workbook, title = 'Spreadsheet'): Uint8
   const parts: string[] = [];
   const codeOf = (index: number, { row, col }: { row: number; col: number }) => {
     const style = withHint(workbook.tabs[index].cells[addr(row, col)]?.s, engine.result(index, row, col).hint);
-    return numFmtCode(style?.fmt || 'auto', style?.dp) ?? 'General';
+    return numFmtCode(style?.fmt || 'auto', style?.dp, style?.cur) ?? 'General';
   };
   let drawings = 0;
   workbook.tabs.forEach((tab, i) => {
@@ -257,8 +266,9 @@ function readStyles(xml: string | undefined): FileStyles {
     if (fill && fill !== '#ffffff') style.fill = fill;
     const code = codes[Number(xf.attrs.numFmtId)];
     if (code) {
-      const { fmt, dp } = formatFromCode(code);
+      const { fmt, dp, cur } = formatFromCode(code);
       if (fmt) style.fmt = fmt;
+      if (cur) style.cur = cur;
       if (dp !== undefined && fmt !== 'date' && fmt !== 'datetime') style.dp = dp;
     }
     const horizontal = child(xf, 'alignment')?.attrs.horizontal;
@@ -277,9 +287,6 @@ const stringItem = (si: XmlNode) => {
   if (t) return t.text;
   return children(si, 'r').map((r) => child(r, 't')?.text || '').join('');
 };
-
-// Text that would otherwise be read as a number, date or formula keeps a leading '.
-const asText = (text: string) => (text !== '' && (text.startsWith('=') || text.startsWith("'") || typeof parseLiteral(text).value !== 'string') ? `'${text}` : text);
 
 export type ImportResult = { tabs: Tab[]; truncated: boolean };
 

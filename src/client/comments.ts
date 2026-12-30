@@ -2,10 +2,11 @@ import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { cdnAvatar } from '../shared/cdn.ts';
 import type { TextAnchor } from '../shared/anchors.ts';
 import { cellAnchorFrom, type CellAnchor } from '../shared/cellAnchor.ts';
+import { type SlideAnchor, slideAnchorFrom } from '../shared/slideAnchor.ts';
 import { COMMENT_COLLECTION, resolvePds } from '../shared/share.ts';
 import { PermissionError } from './store.ts';
 
-// Comments on shared documents and spreadsheets. Each one is a public cc.coffeencode.docs.comment
+// Comments on shared documents, spreadsheets and presentations. Each one is a public cc.coffeencode.docs.comment
 // record in the commenter's own repo, pointing at the share record. AT Drive: Docs finds
 // them through Constellation's backlink index, then reads each from its
 // author's PDS (so a deleted comment disappears even if the index lags).
@@ -23,6 +24,8 @@ export type DocComment = {
   anchor?: TextAnchor;
   // On a spreadsheet, the cell it's on.
   cell?: CellAnchor;
+  // On a presentation, the slide or the thing on it.
+  slide?: SlideAnchor;
   createdAt: string;
   author: CommentAuthor;
 };
@@ -76,6 +79,7 @@ async function readComment(did: string, rkey: string, subject: string): Promise<
     text: text.slice(0, MAX_COMMENT_LENGTH),
     anchor: parseAnchor(value.anchor),
     cell: cellAnchorFrom(value.cell),
+    slide: slideAnchorFrom(value.slide),
     createdAt: str(value.createdAt),
     author: { did },
   };
@@ -133,7 +137,7 @@ export async function postComment(
   session: OAuthSession,
   subject: { uri: string; cid: string },
   text: string,
-  on: { anchor?: TextAnchor; cell?: CellAnchor } = {},
+  on: { anchor?: TextAnchor; cell?: CellAnchor; slide?: SlideAnchor } = {},
 ): Promise<DocComment> {
   const trimmed = text.trim().slice(0, MAX_COMMENT_LENGTH);
   if (!trimmed) throw new Error('Write a comment first.');
@@ -141,6 +145,7 @@ export async function postComment(
   const record: Record<string, unknown> = { $type: COMMENT_COLLECTION, subject, text: trimmed, createdAt };
   if (on.anchor) record.anchor = on.anchor;
   if (on.cell) record.cell = on.cell;
+  if (on.slide) record.slide = on.slide;
   const result = await call(session, 'com.atproto.repo.createRecord', { repo: session.did, collection: COMMENT_COLLECTION, record, validate: false });
   const uri = str(result.uri);
   return {

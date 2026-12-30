@@ -3,14 +3,14 @@ import { test } from 'node:test';
 import { deckAccessOutdated } from '../src/shared/access.ts';
 import { deckDescription, deckPreviewImagePath, deckTitle, fetchSharedDeck, SHARED_DECK_ROUTE, sharedDeckPath, UNTITLED_DECK } from '../src/shared/deckShare.ts';
 import { clicksOf, lengthOf, startsHidden } from '../src/client/decks/animate.ts';
-import { aligned, copiedSlide, grouped, mergedCells, ordered, splitCells, withColumn, withoutItems, withoutRows, withRow } from '../src/client/decks/arrange.ts';
+import { aligned, broughtSlides, copiedSlide, grouped, mergedCells, ordered, splitCells, withColumn, withoutItems, withoutRows, withRow } from '../src/client/decks/arrange.ts';
 import { comparePlaces, deckBlanks } from '../src/client/decks/blanks.ts';
 import { numberIn, ticksFor } from '../src/client/decks/charts.ts';
 import { diagramNodes, diagramParts, diagramToItems } from '../src/client/decks/diagrams.ts';
 import { GEOMS, segmentsOf, shapePath, textBox } from '../src/client/decks/geom.ts';
 import { createHistory } from '../src/client/decks/history.ts';
-import { cleanLink, contrast, colorIn, deckBlobs, deckFonts, deckFrom, deckSearchText, DIAGRAM_KINDS, lineBetween, lineEnds, newSlide, para, parentsOf, publicDeck, reconnected, resizedDeck, resolved, storedDeck, textOf, withLayout, youtubeId, type DiagramItem, type Item, type LineItem, type ShapeItem, type TableItem } from '../src/client/decks/model.ts';
-import { layoutsFor, newDeck, themed, themeOf, THEMES, withTheme } from '../src/client/decks/themes.ts';
+import { cleanLink, contrast, colorIn, deckBlobs, deckFonts, deckFrom, deckSearchText, DIAGRAM_KINDS, lineBetween, lineEnds, MAX_PARAS, MAX_TEXT, newSlide, overText, para, parentsOf, publicDeck, reconnected, reopens, resizedDeck, resolved, storedDeck, textOf, withLayout, youtubeId, type DiagramItem, type Item, type LineItem, type ShapeItem, type TableItem } from '../src/client/decks/model.ts';
+import { layoutsFor, newDeck, themed, themeOf, THEMES, wholeDeck, withTheme } from '../src/client/decks/themes.ts';
 import { matched } from '../src/client/decks/transitions.ts';
 import { DECK_STARTERS } from '../src/client/templates/deckStarters.ts';
 import { FORM_STARTERS } from '../src/client/templates/formStarters.ts';
@@ -43,6 +43,51 @@ test('anything can be read as a presentation', () => {
   }
 });
 
+test('a stored presentation that can\'t be read is never taken for an empty one', () => {
+  const { packed } = storedDeck(sampleDeck(), 1000) as { packed: string };
+  for (const bad of ['%%%', 'AAAA', packed.slice(0, 2000)]) assert.throws(() => wholeDeck({ packed: bad }), /damaged/, bad.slice(0, 10));
+  assert.equal(wholeDeck({ packed }).slides.length, sampleDeck().slides.length);
+  assert.equal(wholeDeck(undefined).slides.length, 1);
+});
+
+test('one without slides or layouts keeps everything else', () => {
+  const deck = { ...resizedDeck(withTheme(newDeck(), 'harbor'), { w: 1440, h: 1080 }), footer: { text: 'Ours' }, loop: true };
+  const slideless = wholeDeck(plain({ ...deck, slides: [] }));
+  assert.equal(slideless.slides.length, 1);
+  assert.deepEqual({ ...slideless, slides: [] }, { ...deck, slides: [] });
+  const bare = wholeDeck(plain({ ...deck, layouts: [] }));
+  assert.ok(bare.layouts.length);
+  assert.deepEqual([bare.theme, bare.size, bare.master, bare.footer, bare.slides], [deck.theme, deck.size, deck.master, deck.footer, deck.slides]);
+});
+
+test('what would be cut from a text is known beforehand', () => {
+  const lost = (paras: ReturnType<typeof para>[]) => textOf({ paras }).length - textOf((deckFrom({ slides: [{ items: [shape('a', 0, 0, { text: { paras } })] }] }).slides[0].items[0] as ShapeItem).text).length;
+  for (const [paras, fits] of [[[para('x'.repeat(MAX_TEXT))], true], [[para('x'.repeat(MAX_TEXT)), para('y')], false], [Array.from({ length: MAX_PARAS }, () => para('a')), true], [Array.from({ length: MAX_PARAS + 1 }, () => para('a')), false], [[{ runs: Array.from({ length: MAX_PARAS + 1 }, (_, i) => ({ t: 'a', size: 20 + (i % 2) })) }], false]] as Array<[ReturnType<typeof para>[], boolean]>) {
+    assert.equal(overText(paras) === 0, fits);
+    assert.equal(lost(paras) === 0, fits);
+  }
+});
+
+test('one too large to be read again is known before it is saved', () => {
+  const deck = newDeck();
+  assert.ok(reopens(deck));
+  const slide = { ...deck.slides[0], notes: 'x'.repeat(2000) };
+  const large = { ...deck, slides: Array.from({ length: 20 }, (_, i) => ({ ...slide, id: `s${i}` })) };
+  assert.ok(!reopens(large, 40_000));
+  assert.ok(reopens(large, 80_000));
+});
+
+test('slides from another presentation link to each other, not to where they came from', () => {
+  const deck = newDeck();
+  const link = '#slide:one';
+  const from = [{ id: 'one', layout: 'blank', items: [shape('a')] }, { id: 'two', layout: 'blank', items: [shape('b', 0, 0, { link, text: { paras: [{ runs: [{ t: 'Back', link }, { t: 'Out', link: 'https://example.com/' }, { t: 'Gone', link: '#slide:three' }] }] } })] }];
+  const [one, two] = broughtSlides(deckFrom(plain({ ...deck, slides: from })).slides);
+  const item = two.items[0] as ShapeItem;
+  assert.notEqual(one.id, 'one');
+  assert.equal(item.link, `#slide:${one.id}`);
+  assert.deepEqual(item.text!.paras[0].runs.map((run) => run.link), [`#slide:${one.id}`, 'https://example.com/', '#slide:three']);
+});
+
 test('links and videos only go to safe places', () => {
   assert.equal(cleanLink('https://example.com/a'), 'https://example.com/a');
   assert.equal(cleanLink('mailto:a@example.com'), 'mailto:a@example.com');
@@ -55,12 +100,15 @@ test('links and videos only go to safe places', () => {
 test('a public copy leaves out notes, hidden slides and where charts came from', () => {
   const deck = sampleDeck();
   const chart = deck.slides.flatMap((s) => s.items).find((i) => i.type === 'chart')!;
-  Object.assign(chart, { sheet: { file: '3lsheet', tab: 0, range: 'A1:B3' } });
+  Object.assign(chart, { sheet: { rkey: '3lsheet', tab: 't1', range: 'A1:B3', title: 'Budget', at: '' } });
   const open = publicDeck(deckFrom(plain(deck)));
   assert.ok(!JSON.stringify(open).includes('3lsheet'));
   assert.ok(open.slides.every((s) => !('notes' in s) && !s.hidden));
   assert.equal(open.slides.length, deck.slides.filter((s) => !s.hidden).length);
   assert.equal(publicDeck(deck, { notes: true }).slides[0].notes, 'Say hello\nThen begin');
+  // Nor in what's behind the slides.
+  const behind = publicDeck({ ...deck, master: { ...deck.master, items: [chart] }, layouts: deck.layouts.map((l) => ({ ...l, items: [chart] })) });
+  assert.ok(!JSON.stringify(behind).includes('3lsheet'));
 });
 
 // --- Themes, layouts and placeholders ---

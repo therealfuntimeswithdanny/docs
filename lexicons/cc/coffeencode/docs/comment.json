@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "tid",
-      "description": "A comment on a shared AT Drive document or spreadsheet, in the commenter's own repo. Its subject is the cc.coffeencode.docs.share or cc.coffeencode.docs.sheetShare record; AT Drive: Docs finds comments by their backlinks to it. AT Drive: Docs only shows comments while the owner allows them (allowComments on the share record), and hides any the owner removed (hiddenComments).",
+      "description": "A comment on a shared AT Drive document, spreadsheet or presentation, in the commenter's own repo. Its subject is the cc.coffeencode.docs.share, cc.coffeencode.docs.sheetShare or cc.coffeencode.drive.deckShare record; AT Drive: Docs finds comments by their backlinks to it. AT Drive: Docs only shows comments while the owner allows them (allowComments on the share record), and hides any the owner removed (hiddenComments).",
       "record": {
         "type": "object",
         "required": [
@@ -17,7 +17,7 @@
           "subject": {
             "type": "ref",
             "ref": "#subject",
-            "description": "The cc.coffeencode.docs.share or cc.coffeencode.docs.sheetShare record commented on."
+            "description": "The cc.coffeencode.docs.share, cc.coffeencode.docs.sheetShare or cc.coffeencode.drive.deckShare record commented on."
           },
           "text": {
             "type": "string",
@@ -32,6 +32,11 @@
             "type": "ref",
             "ref": "#cellAnchor",
             "description": "On a spreadsheet, the cell commented on."
+          },
+          "slide": {
+            "type": "ref",
+            "ref": "#slideAnchor",
+            "description": "On a presentation, the slide or the object commented on."
           },
           "createdAt": {
             "type": "string",
@@ -87,6 +92,15 @@
         "right": { "type": "string", "maxLength": 2000, "maxGraphemes": 200, "description": "What's in the cell to its right." },
         "above": { "type": "string", "maxLength": 2000, "maxGraphemes": 200, "description": "What's in the cell above it." },
         "below": { "type": "string", "maxLength": 2000, "maxGraphemes": 200, "description": "What's in the cell below it." }
+      }
+    },
+    "slideAnchor": {
+      "type": "object",
+      "description": "The slide a comment is on, or one object on it. Ids stay the same when slides are reordered and objects move. Nothing on the slide is copied here, as the slide can be taken out of the public copy later.",
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 40, "description": "The id of the slide." },
+        "item": { "type": "string", "maxLength": 40, "description": "The id of the object on it. Missing means the whole slide." }
       }
     },
     "subject": {

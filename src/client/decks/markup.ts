@@ -1,5 +1,6 @@
 import { isMac, type Menu } from '../editor/chrome.ts';
 import { DECKS_PATH } from '../routes.ts';
+import { deckCommentsMarkup } from './comments.ts';
 
 // The presentation editor's fixed parts: its menus, and markup. It uses the
 // document editor's bar, toolbar, side panel and dialogs, so all look alike.
@@ -203,6 +204,7 @@ export const deckMarkup = (shareDialog: string) => `
       <button type="button" class="doc-bar__icon" data-action="versionHistory" aria-pressed="false" title="Version history" aria-label="Version history"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i></button>
       <span class="deck-present" data-deck-present><button type="button" class="deck-present__main" data-action="presentHere" title="Present from this slide"><i class="fa-solid fa-play" aria-hidden="true"></i> <span>Present</span></button><button type="button" class="deck-present__more" data-action="presentMenu" aria-haspopup="menu" title="More ways to present" aria-label="More ways to present"><i class="fa-solid fa-caret-down" aria-hidden="true"></i></button></span>
       <button type="button" class="doc-bar__share" data-action="templateDone" data-deck-template-done title="Save and go back to the template" hidden><i class="fa-solid fa-check" aria-hidden="true"></i> Done</button>
+      <button type="button" class="doc-bar__icon doc-bar__comments" data-action="comments" data-doc-comments-button hidden aria-pressed="false" title="Comments" aria-label="Comments"><i class="fa-regular fa-comment" aria-hidden="true"></i><span class="doc-bar__badge" data-doc-comments-count hidden></span></button>
       <button type="button" class="doc-bar__share" data-action="share" title="Share" aria-haspopup="dialog"><i class="fa-solid fa-lock" data-doc-share-icon aria-hidden="true"></i> Share</button>
       <button type="button" class="doc-bar__avatar" data-doc-account aria-label="Account"><img data-doc-avatar alt="" hidden><i class="fa-solid fa-circle-user" data-doc-avatar-placeholder aria-hidden="true"></i></button>
     </div>
@@ -279,7 +281,7 @@ export const deckMarkup = (shareDialog: string) => `
       <p class="doc-side__hint" data-version-status role="status" aria-live="polite"></p>
       <div class="doc-versions__list" data-version-list></div>
     </aside>
-  </div>
+  </div>${deckCommentsMarkup}
   <div class="deck-small" data-deck-small hidden></div>
   <section class="doc-gate" data-doc-gate hidden aria-labelledby="doc-gate-title"><h2 id="doc-gate-title">This presentation couldn’t be opened</h2><p data-doc-gate-message></p><p><a class="button" href="${DECKS_PATH}">Back to your presentations</a></p></section>
   <input type="file" data-deck-import accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden>

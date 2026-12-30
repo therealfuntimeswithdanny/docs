@@ -5,7 +5,7 @@
     "main": {
       "type": "permission-set",
       "title": "AT Drive: Docs",
-      "detail": "Keep your documents, spreadsheets, versions and dictionary, share documents and spreadsheets, comment on them, keep and publish templates, and keep folders and tags.",
+      "detail": "Keep your documents, spreadsheets, versions and dictionary, share documents and spreadsheets, comment on shared files, keep and publish templates, and keep folders and tags.",
       "permissions": [
         {
           "type": "permission",

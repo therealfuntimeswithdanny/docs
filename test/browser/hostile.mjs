@@ -60,7 +60,7 @@ const stored = (contents) => ({ title: 'Theirs', createdAt: now, updatedAt: now,
 const KINDS = [
   { name: 'documents', path: `/app/document/${ALICE}/${ID}`, collection: `${N}share`, record: stored({ document: sampleDocument, allowComments: true }) },
   { name: 'spreadsheets', path: `/app/sheets/${ALICE}/${ID}`, collection: `${N}sheetShare`, record: stored({ workbook, allowComments: true }) },
-  { name: 'presentations', path: `/app/decks/${ALICE}/${ID}`, collection: `${V}deckShare`, record: stored({ deck: JSON.parse(JSON.stringify(sampleDeck())) }) },
+  { name: 'presentations', path: `/app/decks/${ALICE}/${ID}`, collection: `${V}deckShare`, record: stored({ deck: JSON.parse(JSON.stringify(sampleDeck())), allowComments: true }) },
   { name: 'document templates', path: `/app/templates/${ALICE}/${ID}`, collection: `${N}templateShare`, record: stored({ document: sampleDocument }) },
   { name: 'spreadsheet templates', path: `/app/sheet-templates/${ALICE}/${ID}`, collection: `${N}sheetTemplateShare`, record: stored({ workbook }) },
   { name: 'form templates', path: `/app/form-templates/${ALICE}/${ID}`, collection: `${V}formTemplateShare`, record: stored({ form }) },

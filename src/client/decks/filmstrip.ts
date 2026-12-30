@@ -17,6 +17,8 @@ export type FilmHost = {
   menu: (event: MouseEvent, id: string) => void;
   // Other people who have this one open.
   here?: (id: string) => Array<{ name: string; color: string }>;
+  // How many comments are on this one.
+  comments?: (id: string) => number;
 };
 
 type Card = { element: HTMLElement; view: HTMLElement; key: unknown[]; seen: boolean; draw: () => void };
@@ -96,8 +98,9 @@ export function createFilm(root: HTMLElement, host: FilmHost) {
       deck.slides.forEach((slide: Slide, i) => {
         const layout: Layout | undefined = layoutOf(deck, slide);
         const icon = (name: string, title: string) => h('i', { class: `fa-solid ${name}`, title, 'aria-hidden': 'true' });
+        const comments = host.comments?.(slide.id) ?? 0;
         const moves = (slide.transition && slide.transition.type !== 'none') || slide.anims?.length;
-        add(slide.id, `Slide ${i + 1}${slideTitle(slide) ? `: ${slideTitle(slide)}` : ''}${slide.hidden ? ', skipped' : ''}`, [String(i + 1), ...(moves ? [icon('fa-wand-magic-sparkles', 'Has a transition or animations')] : []), ...(slide.hidden ? [icon('fa-eye-slash', 'Skipped')] : [])],
+        add(slide.id, `Slide ${i + 1}${slideTitle(slide) ? `: ${slideTitle(slide)}` : ''}${slide.hidden ? ', skipped' : ''}${comments ? `, ${comments === 1 ? '1 comment' : `${comments} comments`}` : ''}`, [String(i + 1), ...(moves ? [icon('fa-wand-magic-sparkles', 'Has a transition or animations')] : []), ...(slide.hidden ? [icon('fa-eye-slash', 'Skipped')] : []), ...(comments ? [icon('fa-comment', comments === 1 ? '1 comment' : `${comments} comments`)] : [])],
           slide.hidden ? ' is-skipped' : '', [slide.items, slide.bg, slide.layout, slide.hideMaster, layout, deck.theme, deck.master, deck.size, deck.footer, deck.footer?.num ? i : 0],
           () => { const now = host.deck(); const at = now.slides.findIndex((s) => s.id === slide.id); return renderSlide({ deck: now, url: host.url, mode: 'thumb', number: at + 1 }, now.slides[at] ?? slide); });
       });

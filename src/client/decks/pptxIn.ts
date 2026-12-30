@@ -2,7 +2,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { cleanFont } from '../../shared/fonts.ts';
 import { allText, child, children, find, parseXml, type XmlNode } from '../sheets/xml.ts';
 import {
-  type Anchor, type Anim, type Blob, type Cell, type ChartItem, type ChartKind, clamp, type Deck, deckFrom, EMU_PER_UNIT, type Fill, type Footer, type Item, type Layout, type LineItem, MAX_ITEMS, MAX_SIDE, MAX_SLIDES, newId, type Para,
+  type Anchor, type Anim, type Blob, type Cell, type ChartItem, type ChartKind, clamp, type Deck, deckFrom, EMU_PER_UNIT, type Fill, type Footer, type Item, type Layout, type LineItem, MAX_ITEMS, MAX_LAYOUTS, MAX_POINTS, MAX_SIDE, MAX_SLIDES, MAX_TABLE, newId, type Para,
   type Pattern, type Placeholder, type PlaceholderType, resolved, type Run, type RunStyle, type ShapeItem, type Slide, type Stroke, type TableItem, type TextBody, turned, type VAlign, youtubeId,
 } from './model.ts';
 import { animationsFrom, transitionFrom } from './pptxMotion.ts';
@@ -59,8 +59,9 @@ const siteSide = (prst: string, idx: number): Anchor['side'] | undefined => {
 
 const SAID = {
   transition: 'Some transitions became the nearest one here', animation: 'Some animations became a simpler one', trigger: 'Animations that start by pressing something were left out', shape: 'Some shapes became the nearest one here', art: 'SmartArt became ordinary shapes',
-  chart: 'Some charts became a simpler kind', noChart: 'Some charts could not be read and were left out', chart3d: '3-D charts became flat ones', picture: 'Pictures in a format browsers can’t show (EMF, WMF or TIFF) are gray boxes', recolor: 'Some pictures lost their recoloring',
+  chart: 'Some charts became a simpler kind', noChart: 'Some charts could not be read and were left out', chart3d: '3-D charts became flat ones', picture: 'Pictures over 20 MB, or in a format browsers can’t show (EMF, WMF or TIFF), are gray boxes', recolor: 'Some pictures lost their recoloring',
   media: 'Some videos or sounds could not be added', object: 'Embedded files became pictures of them', sideways: 'Text that ran down or up its box now runs across', equation: 'Equations became plain text', gradient: 'Gradients of many colors keep their first and last', many: `Some things were left out, as a slide holds ${MAX_ITEMS}`,
+  slides: `Only the first ${MAX_SLIDES} slides were added, as a presentation holds no more`, table: `Tables keep their first ${MAX_TABLE} rows and columns`, points: `Charts keep their first ${MAX_POINTS} points and 12 series`,
 } as const;
 type Said = keyof typeof SAID;
 
@@ -482,6 +483,7 @@ export async function deckFromPptx(bytes: Uint8Array, upload: Upload, say: (text
     const props = child(tbl, 'tblPr');
     const cols = children(child(tbl, 'tblGrid'), 'gridCol').map((col) => Math.max(20, Math.round(u(col.attrs.w))));
     const rows = children(tbl, 'tr');
+    if (rows.length > MAX_TABLE || cols.length > MAX_TABLE) note('table', page);
     const header = props?.attrs.firstRow === '1' || props?.attrs.firstRow === 'true';
     const style = allText(child(props, 'tableStyleId')).toUpperCase();
     const tcs = rows.map((row) => children(row, 'tc'));
@@ -522,6 +524,7 @@ export async function deckFromPptx(bytes: Uint8Array, upload: Upload, say: (text
       return { list, format: allText(child(cache, 'formatCode')) };
     };
     const lists = plots.flatMap((one) => children(one, 'ser'));
+    if (lists.length > 12 || lists.some((ser) => ['cat', 'xVal', 'val', 'yVal'].some((key) => Number(anywhere(child(ser, key), 'ptCount')?.attrs.val) > MAX_POINTS))) note('points', page);
     const cats = points(child(lists[0], 'cat') ?? child(lists[0], 'xVal'));
     const values = lists.map((ser) => points(child(ser, 'val') ?? child(ser, 'yVal')));
     const count = Math.max(cats.list.length, ...values.map((v) => v.list.length));
@@ -640,7 +643,8 @@ export async function deckFromPptx(bytes: Uint8Array, upload: Upload, say: (text
   };
 
   // --- Master and layouts ---
-  const slideList = children(child(pres, 'sldIdLst'), 'sldId').flatMap((one) => { const at = presRels.get(rel(one, 'id') ?? '')?.target; return at && files[at] ? [at] : []; }).slice(0, MAX_SLIDES);
+  const slideList = children(child(pres, 'sldIdLst'), 'sldId').flatMap((one) => { const at = presRels.get(rel(one, 'id') ?? '')?.target; return at && files[at] ? [at] : []; });
+  if (slideList.splice(MAX_SLIDES).length) note('slides');
   const slideIds = new Map(slideList.map((path) => [path, newId()]));
   const sizeNode = child(pres, 'sldSz')!;
   const size = { w: Math.round(u(sizeNode.attrs.cx)), h: Math.round(u(sizeNode.attrs.cy)) };
@@ -660,6 +664,9 @@ export async function deckFromPptx(bytes: Uint8Array, upload: Upload, say: (text
     return page;
   };
   const layoutIds = new Map<string, Layout>();
+  // With more layouts than there's room for, those the slides are on come first.
+  const inUse = new Set(slideList.map((path) => byType(relsOf(path), 'slideLayout')));
+  const crowded = masterPaths.reduce((sum, path) => sum + children(child(xml(path), 'sldLayoutIdLst'), 'sldLayoutId').length, 0) > MAX_LAYOUTS;
   const layoutPages = new Map<string, { holders: Holder[]; master: MasterPage; map: Record<string, string> }>();
   const LAYOUT_NAMES: Record<string, string> = { title: 'title', secHead: 'section', obj: 'content', twoObj: 'two', twoTxTwoObj: 'compare', titleOnly: 'heading', picTx: 'picture', blank: 'blank' };
   for (const path of masterPaths) {
@@ -682,7 +689,7 @@ export async function deckFromPptx(bytes: Uint8Array, upload: Upload, say: (text
     for (const id of children(child(node, 'sldLayoutIdLst'), 'sldLayoutId')) {
       const at = page.rels.get(rel(id, 'id') ?? '')?.target;
       const one = xml(at);
-      if (!at || !one || deck.layouts.length >= 60) continue;
+      if (!at || !one || deck.layouts.length >= MAX_LAYOUTS || (crowded && !inUse.has(at))) continue;
       const layoutPage = pageFor(at, theme, map, { main, above: [master.holders], styles: page.styles });
       const inside = find(one, 'cSld', 'spTree');
       const own = LAYOUT_NAMES[one.attrs.type ?? ''];

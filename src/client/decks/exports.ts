@@ -1,7 +1,7 @@
 import { downloadBlob, safeFileName } from '../sheets/files.ts';
 import { fontCssUrl, googleFonts, loadFont } from '../sheets/webFonts.ts';
 import type { DownloadPick } from './dialogs.ts';
-import { type Blob as FileBlob, type Deck, deckBlobs, deckFonts, type Slide } from './model.ts';
+import { type Blob as FileBlob, type Deck, deckBlobs, deckFonts, publicDeck, type Slide } from './model.ts';
 import type { FileBytes } from './pptxOut.ts';
 import { type FileUrl, fitText, renderSlide, scaleTo } from './render.ts';
 
@@ -255,7 +255,7 @@ async function print(deck: Deck, url: FileUrl, { layout, hidden }: DownloadPick)
 // --- A web page of its own ---
 const MAX_PAGE_BYTES = 250 * 1024 * 1024;
 async function webPage(deck: Deck, title: string, url: FileUrl, notes: boolean): Promise<string> {
-  const shown = { ...(notes ? deck : withoutNotes(deck)), slides: (notes ? deck : withoutNotes(deck)).slides.filter((slide) => !slide.hidden) };
+  const shown = publicDeck(deck, { notes });
   if (!shown.slides.length) throw new Error('every slide is skipped.');
   const response = await fetch('/assets/deck-player.js');
   if (!response.ok) throw new Error('the player could not be loaded. Try again.');

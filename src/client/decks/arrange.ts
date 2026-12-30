@@ -129,6 +129,22 @@ export function copiedSlide(slide: Slide): Slide {
   const anims = slide.anims?.flatMap((anim): Anim[] => { const item = ids.get(anim.item); return item ? [{ ...anim, id: newId(), item }] : []; });
   return { ...slide, id: newId(), items: items.map((item, i) => (slide.items[i].inherit ? { ...item, inherit: true } : item)), ...(anims?.length ? { anims } : {}) };
 }
+// Links to these slides go to the ones they are now, wherever they're in there.
+export function relinked<T>(value: T, ids: ReadonlyMap<string, string>): T {
+  if (Array.isArray(value)) return value.map((one) => relinked(one, ids)) as T;
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, one]) => {
+    const to = key === 'link' && typeof one === 'string' && one.startsWith('#slide:') ? ids.get(one.slice(7)) : undefined;
+    return [key, to ? `#slide:${to}` : relinked(one, ids)];
+  })) as T;
+}
+// Slides from another presentation, with new ids, and links that still lead to
+// each other.
+export function broughtSlides(slides: Slide[]): Slide[] {
+  const copies = slides.map(copiedSlide);
+  const ids = new Map(slides.map((slide, i) => [slide.id, copies[i].id]));
+  return copies.map((slide) => ({ ...slide, items: relinked(slide.items, ids) }));
+}
 // Without some things, nor anything that was about them.
 export function withoutItems(slide: Slide, ids: Ids): Slide {
   const next: Slide = { ...slide, items: slide.items.filter((item) => !ids.has(item.id)) };

@@ -134,10 +134,12 @@ in `src/shared/features.ts`.
 - Import PowerPoint (`.pptx`) files, with a list of what was simplified.
   Download as PowerPoint, PDF (through the print dialog), a PNG or SVG of one
   slide, or a web page that plays offline.
-- View-only sharing by link. Skipped slides are left out, and so are speaker
-  notes unless the owner includes them.
+- Share by link, for viewing or commenting, like documents (below). Skipped
+  slides are left out, and so are speaker notes unless the owner includes them.
+  Comments are on a slide or something on it, and stay with it when slides are
+  reordered and objects move.
 
-Phones can view and present, but not edit. Not yet: comments.
+Phones can view, present and comment, but not edit.
 
 ### AT Forms
 
@@ -686,7 +688,7 @@ record, outside the private space, to your ordinary repo:
 | `cc.coffeencode.docs.templateShare` | the template's rkey | Title, description and content of a published document template |
 | `cc.coffeencode.docs.sheetTemplateShare` | the template's rkey | The same for a spreadsheet template |
 | `cc.coffeencode.drive.formTemplateShare` | the template's rkey | The same for a form template |
-| `cc.coffeencode.drive.deckShare` | the presentation's rkey | Title and slides of a shared presentation, and whether its speaker notes are in it (`notes`) |
+| `cc.coffeencode.drive.deckShare` | the presentation's rkey | Title and slides of a shared presentation, and whether its speaker notes are in it (`notes`), `allowComments`, `hiddenComments` |
 | `cc.coffeencode.drive.deckTemplateShare` | the template's rkey | The same as `templateShare`, for a presentation template |
 
 Every save updates it while sharing is on. Choosing **Restricted**, or deleting
@@ -720,10 +722,19 @@ page's `?view=og` layout (1200×630), and the result is kept in the R2 bucket
 shared page's URL without `https://`), one object per record CID, so an edit
 gets a fresh image.
 
-Shared presentations work the same way, view only, at
-`/app/decks/{did}/{rkey}`. The public record holds no skipped slides, no link
+Shared presentations work the same way, at `/app/decks/{did}/{rkey}`. The public record holds no skipped slides, no link
 to a spreadsheet a chart came from (only its numbers), and speaker notes only if the
 owner ticks the box.
+
+Comments on them are the same `comment` records, with the `deckShare` record as
+their subject and a `slide` in place of the text quote. It holds the ids of the
+slide and the object, which stay the same when either is moved, and nothing that
+was on the slide (`src/shared/slideAnchor.ts`, `src/client/decks/commentPlaces.ts`).
+Once a slide is skipped or deleted, the shared page leaves out its comments for
+everyone but whoever wrote them, as what they say could give away what was on
+it. The owner still sees them in the editor's Comments panel. The records
+themselves stay public on their authors' accounts. As with spreadsheets (below),
+comments are written on the shared page only.
 
 Shared spreadsheets work the same way: the link is
 `/app/sheets/{did}/{rkey}`, readers can download it as Excel or CSV and make a
@@ -1099,6 +1110,10 @@ AT Drive: Docs deploys as its own Cloudflare Worker with static assets.
    scope: publish the lexicons, then deploy. People who are already signed in
    have to sign out and in again before versions of their forms are saved, and
    the form editor says so. Everything else keeps working until they do.
+   Comments on presentations add optional fields to `cc.coffeencode.docs.comment`
+   (`slide`) and `cc.coffeencode.drive.deckShare` (`allowComments`,
+   `hiddenComments`). Publish the lexicons before deploying them. They need no
+   new permission, so nobody signs in again.
 
 The OAuth `client_id` is `https://<origin>/oauth-client-metadata.json`,
 served by the Worker from the same config. A preview deployment

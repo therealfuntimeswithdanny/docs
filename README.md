@@ -69,13 +69,13 @@ in `src/shared/features.ts`.
 - A Sheets tab on the home page with the same new, import, move, tag, rename,
   copy, delete and search (over titles and cell text). Folders and tags are
   shared with documents, and a folder shows both.
-- A grid with formulas: about 95 functions (`SUM`, `AVERAGE`, `IF`, `IFS`,
+- A grid with formulas: about 150 functions (`SUM`, `AVERAGE`, `IF`, `IFS`,
   `VLOOKUP`, `XLOOKUP`, `INDEX`/`MATCH`, `SUMIFS`, `COUNTIFS`, `TEXT`, dates and
   more), references to other sheets (`'Sheet 2'!A1:B9`), autocomplete with help
   for each function, and click-to-reference while typing a formula. Errors show
   as `#DIV/0!`, `#REF!`, `#NAME?`, `#CIRC!` and so on.
 - Formatting: bold, italic, underline, strikethrough, text and fill color,
-  alignment, number formats (number, currency in $, £, €, ¥ or as typed, percent, date, time, text) with
+  alignment, number formats (number, currency in $, £, €, ¥ or as typed, percent, date, date and time, time or hours, text) with
   more or fewer decimals, merged cells, column widths and frozen rows and
   columns.
 - Font Awesome icons in cells, before the text (`icon` and `iconColor` in the
@@ -96,6 +96,26 @@ in `src/shared/features.ts`.
   the limit sooner.
 - Import CSV, TSV or Excel (`.xlsx`) files; download as Excel (all sheets, with
   formulas and formatting) or the current sheet as CSV.
+- Dates typed or pasted go by the person's own order (Format, "I type dates day
+  first"; at first, what's usual where they are) and are kept as `2026-03-05`, with
+  how they were written in the cell's formatting (`src/client/sheets/dates.ts`). A
+  column in a CSV file goes by those of its dates that can only be one way around.
+- Borders (Format, Borders, or the toolbar): six kinds of line in any color, each
+  kept on one of the two cells beside it, so the last one put there counts
+  (`src/client/sheets/borders.ts`). A sheet with borders prints without the grid's
+  own lines. Text wraps to its column and can have new lines in it, and is at the
+  top, middle or bottom of its row. Rows are as tall as their text, which the
+  browser lays out once to tell (`src/client/sheets/lines.ts`); they aren't resized
+  by hand. All of it goes to Excel files and back.
+- Filters (Data, Filter): a button on each heading sorts, and picks rows by their
+  values or a condition. One for each sheet, the same for everyone in it, stored as
+  the sheet's `filter` (`src/client/sheets/filters.ts`). Hidden rows are left alone:
+  copying, pasting, filling, formatting and deleting only take those that show, and
+  charts, printing and `SUBTOTAL` leave them out. A row written in stays until the
+  filter is applied again, and rows added right under it become part of it. Goes to
+  Excel files and back.
+- Print, or save as PDF, the sheet that's open (`src/client/sheets/print.ts`):
+  frozen rows on every page, wide sheets over several, and charts after the cells.
 - Share by link, for reading or commenting, like documents (below). Comments are
   on cells, and stay with them when rows and columns move.
 - Edit one with other people at the same time (Live editing, below).

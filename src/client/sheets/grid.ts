@@ -1,9 +1,12 @@
 import { fontStack } from '../../shared/fonts.ts';
+import { readableOn } from '../charts/draw.ts';
 import { iconHtml, iconsReady, loadKit } from '../icons/kit.ts';
+import { lineCss, linesAround, lineWidth, type Side, stylesOf } from './borders.ts';
 import type { Engine } from './engine.ts';
 import { displayOf } from './format.ts';
+import { forgetHeights, heightsNeeded, isWrapped, linesCss } from './lines.ts';
 import {
-  addr, cellIcon, chartsOf, colName, colWidth, emptyTab, heightForSize, MAX_COLS, MAX_ROWS, mergeRects, MIN_COL_WIDTH, MAX_COL_WIDTH, ROW_HEIGHT, rowLayout, styleIn, usedExtent,
+  addr, cellIcon, chartsOf, colName, colWidth, emptyTab, heightForSize, MAX_COLS, MAX_ROWS, mergeRects, parseRange, MIN_COL_WIDTH, MAX_COL_WIDTH, ROW_HEIGHT, rowLayout, styleIn, usedExtent,
   type CellStyle, type Rect, type RowLayout, type Tab,
 } from './model.ts';
 import { normalize, type Range } from './ops.ts';
@@ -41,6 +44,8 @@ export type GridOptions = {
   // How others being there shows on a cell, or on all those merged into it.
   cellMark?: (r1: number, c1: number, r2: number, c2: number, active: boolean) => CellMark | undefined;
   onRender?: () => void;
+  // The button on the heading of a column in a filter was used.
+  onFilter?: (col: number, at: DOMRect) => void;
 };
 export type CellMark = { css: string; className: string; title: string };
 
@@ -93,11 +98,10 @@ export class Grid {
     container.replaceChildren(this.table);
     container.addEventListener('scroll', () => this.queueRender(), { passive: true });
     window.addEventListener('resize', () => this.queueRender());
+    // A font that has come takes another amount of room.
+    document.fonts?.addEventListener('loadingdone', () => { forgetHeights(); if (container.isConnected && Object.values(this.model.tab()?.cells ?? {}).some(isWrapped)) this.render(); });
     this.table.addEventListener('pointerdown', (event) => { this.lastPointer = event.pointerType; });
     this.table.addEventListener('mousedown', (event) => this.onMouseDown(event));
-    this.table.addEventListener('dblclick', (event) => {
-      if ((event.target as HTMLElement).closest('td[data-r]')) options.onActivate?.();
-    });
     this.table.addEventListener('contextmenu', (event) => {
       const at = this.pointAt(event.target as HTMLElement);
       if (!at || !options.onContextMenu) return;
@@ -124,7 +128,26 @@ export class Grid {
     const m = this.mergeAt(p);
     const row = m ? (dRow > 0 ? m.r2 : dRow < 0 ? m.r1 : p.row) : p.row;
     const col = m ? (dCol > 0 ? m.c2 : dCol < 0 ? m.c1 : p.col) : p.col;
-    return { row: row + dRow, col: col + dCol };
+    return { row: dRow ? this.nextRow(row, dRow) : row, col: col + dCol };
+  }
+
+  // --- Rows a filter hides ---
+  hidden(): ReadonlySet<number> { return this.model.engine().hidden(this.model.tabIndex()); }
+  // The next one that shows, or where it was if there's none that way.
+  private nextRow(row: number, by: number): number {
+    const hidden = this.hidden();
+    let next = row + by;
+    while (hidden.has(next)) next += Math.sign(by);
+    return next < 0 ? row : next;
+  }
+  // Somewhere that shows: that row, one below it, or one above.
+  private seen(p: Point): Point {
+    const hidden = this.hidden();
+    if (!hidden.has(p.row)) return p;
+    let row = p.row;
+    while (hidden.has(row)) row += 1;
+    if (row >= MAX_ROWS) { row = p.row; while (row > 0 && hidden.has(row)) row -= 1; }
+    return { ...p, row };
   }
 
   // --- Selection ---
@@ -154,10 +177,10 @@ export class Grid {
   }
   select(anchor: Point, focus: Point = anchor, scroll = true) {
     // A merge is selected by its top-left cell, the one that holds its contents.
-    const start = this.clamp(anchor);
+    const start = this.seen(this.clamp(anchor));
     const merge = this.mergeAt(start);
     this.anchor = merge ? { row: merge.r1, col: merge.c1 } : start;
-    this.focus = this.clamp(focus);
+    this.focus = focus.row === anchor.row ? { ...this.clamp(focus), row: start.row } : this.clamp(focus);
     this.grow(this.focus);
     this.render(true);
     if (scroll) this.scrollTo(this.focus);
@@ -204,7 +227,8 @@ export class Grid {
     const used = usedExtent(this.model.tab());
     const limit = { row: dr > 0 ? Math.max(used.rows, from.row) : 0, col: dc > 0 ? Math.max(used.cols, from.col) : 0 };
     let p = from;
-    const next = (q: Point) => ({ row: q.row + dr, col: q.col + dc });
+    const hidden = this.hidden();
+    const next = (q: Point) => { let row = q.row + dr; while (dr && hidden.has(row)) row += dr; return { row, col: q.col + dc }; };
     if (filled(p) && inBounds(next(p)) && filled(next(p))) {
       while (inBounds(next(p)) && filled(next(p))) p = next(p);
       return p;
@@ -214,7 +238,8 @@ export class Grid {
       if ((dr > 0 && p.row >= limit.row) || (dc > 0 && p.col >= limit.col) || (dr < 0 && p.row <= 0) || (dc < 0 && p.col <= 0)) break;
       p = next(p);
     }
-    return this.clamp(p);
+    const at = this.clamp(p);
+    return hidden.has(at.row) ? from : at;
   }
 
   // --- Layout ---
@@ -319,7 +344,13 @@ export class Grid {
     const tabIndex = this.model.tabIndex();
     const engine = this.model.engine();
     const showFormulas = this.model.showFormulas?.() ?? false;
-    const rows = this.rows = same ? this.rows : rowLayout(tab);
+    const hidden = engine.hidden(tabIndex);
+    const rows = this.rows = same ? this.rows : rowLayout(tab, hidden, showFormulas ? undefined : heightsNeeded(tab, (r, c) => { const result = engine.result(tabIndex, r, c); return typeof result.value === 'string' ? displayOf(result, tab.cells[addr(r, c)]?.s).text : undefined; }));
+    const styleAt = stylesOf(tab);
+    const nextShown = (r: number, by: number) => { let next = r + by; while (hidden.has(next)) next += by; return next; };
+    const filter = tab.filter && parseRange(tab.filter.cells);
+    // How many of some rows show, and the first that does.
+    const showing = (a: number, b: number) => { let [first, count] = [-1, 0]; for (let r = a; r <= b; r += 1) if (!hidden.has(r)) { if (first < 0) first = r; count += 1; } return { first, count }; };
     const fr = Math.min(tab.frozenRows || 0, this.rowCount);
     const fc = Math.min(tab.frozenCols || 0, this.colCount);
     const { start, end } = this.visibleRows();
@@ -339,7 +370,7 @@ export class Grid {
     // aren't drawn. Only the rows being drawn count, so a merge that starts
     // above them is drawn from the first row in view, and one that crosses the
     // frozen rows (a separate part of the table) is drawn in two pieces.
-    type Span = { rows: number; cols: number; merge: Rect };
+    type Span = { rows: number; until: number; cols: number; merge: Rect };
     const spans = new Map<string, Span>();
     const covered = new Set<string>();
     for (const m of this.merges()) {
@@ -351,8 +382,10 @@ export class Grid {
       const last = Math.min(m.r2, to);
       if (first <= last && last >= fr) pieces.push([Math.max(first, fr), last]);
       for (const [top, bottom] of pieces) {
-        spans.set(`${top}:${m.c1}`, { rows: bottom - top + 1, cols: lastCol - m.c1 + 1, merge: m });
-        for (let r = top; r <= bottom; r += 1) for (let c = m.c1; c <= lastCol; c += 1) if (r !== top || c !== m.c1) covered.add(`${r}:${c}`);
+        const { first: head, count } = showing(top, bottom);
+        if (!count) continue;
+        spans.set(`${head}:${m.c1}`, { rows: count, until: bottom, cols: lastCol - m.c1 + 1, merge: m });
+        for (let r = head; r <= bottom; r += 1) for (let c = m.c1; c <= lastCol; c += 1) if (r !== head || c !== m.c1) covered.add(`${r}:${c}`);
       }
     }
 
@@ -361,7 +394,7 @@ export class Grid {
       // A merge is its top-left cell, wherever the piece being drawn begins.
       const r = span ? span.merge.r1 : row;
       const c = span ? span.merge.c1 : col;
-      const lastRow = row + (span?.rows ?? 1) - 1;
+      const lastRow = span?.until ?? row;
       const lastCol = col + (span?.cols ?? 1) - 1;
       const key = addr(r, c);
       const height = rows.top(lastRow + 1) - rows.top(row);
@@ -388,20 +421,43 @@ export class Grid {
         if (showFormulas && stored.v.startsWith('=')) {
           text = stored.v;
           css = styleCss(styleIn(tab, stored.s), 'left', height);
+          if (stored.s?.fill && !stored.s.color) css += `;color:${readableOn(stored.s.fill)}`;
         } else {
           const shown = displayOf(engine.result(tabIndex, r, c), stored.s);
           text = shown.text;
           css = styleCss(styleIn(tab, stored.s), shown.align, height);
+          // The text's own color is light in the dark theme, and a fill isn't.
+          if (stored.s?.fill && !stored.s.color && !shown.error) css += `;color:${readableOn(stored.s.fill)}`;
           if (shown.error) { classes.push('is-error'); title = shown.error; }
         }
+      }
+      const lines = linesAround(styleAt, { r1: span?.merge.r1 ?? row, r2: span?.merge.r2 ?? row, c1: c, c2: span?.merge.c2 ?? col }, nextShown(span?.merge.r1 ?? row, -1), nextShown(span?.merge.r2 ?? row, 1));
+      // The cell above or to the left draws the line between them.
+      const drawn: Array<[Side, string]> = [['br', 'right'], ['bb', 'bottom'], ...(nextShown(row, -1) < 0 ? [['bt', 'top'] as [Side, string]] : []), ...(col === 0 ? [['bl', 'left'] as [Side, string]] : [])];
+      // What lines take of its height, the thicker one under frozen rows too.
+      const taken = Math.max(lastRow === fr - 1 ? 2 : 1, lineWidth(lines.bb)) + (nextShown(row, -1) < 0 ? lineWidth(lines.bt) : 0);
+      for (const [side, name] of drawn) if (lines[side]) css += `${css ? ';' : ''}border-${name}:${lineCss(lines[side]!)}`;
+      const several = isWrapped(stored) && !(showFormulas && stored!.v.startsWith('=')) && typeof engine.value(tabIndex, r, c) === 'string';
+      if (several) css += `${css ? ';' : ''}line-height:1`;
+      else if (taken > 1) css += `;line-height:${Math.min(heightForSize(styleIn(tab, stored?.s).size), height) - taken}px`;
+      if (stored?.s?.va) css += `${css ? ';' : ''}vertical-align:${stored.s.va}`;
+      let button = '';
+      if (filter && row === filter.r1 && col >= filter.c1 && col <= filter.c2) {
+        const on = Boolean(tab.filter!.cols?.[colName(col)]);
+        const inside = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="${on ? 'M1 2h10L7.2 6.6V11L4.8 9.6v-3z' : 'M2 4h8L6 9z'}"/></svg>`;
+        if (this.options.onFilter) button = `<button type="button" class="sheet-filter${on ? ' is-on' : ''}" data-filter="${col}" tabindex="-1" title="Filter this column" aria-label="Filter column ${colName(col)}${on ? ', on' : ''}">${inside}</button>`;
+        else if (on) button = `<span class="sheet-filter is-on" title="This column is filtered">${inside}</span>`;
+        if (button) classes.push('has-filter');
       }
       const sticky = [col < fc ? `left:${lefts[col]}px` : '', top !== undefined ? `top:${top}px` : ''].filter(Boolean).join(';');
       const style = [css, sticky, mark?.css].filter(Boolean).join(';');
       const spanAttrs = `${span && span.rows > 1 ? ` rowspan="${span.rows}"` : ''}${span && span.cols > 1 ? ` colspan="${span.cols}"` : ''}`;
-      return `<td data-r="${r}" data-c="${c}"${spanAttrs}${classes.length ? ` class="${classes.join(' ')}"` : ''}${style ? ` style="${esc(style)}"` : ''}${title ? ` title="${esc(title)}"` : ''}>${icon}${esc(text)}</td>`;
+      return `<td data-r="${r}" data-c="${c}"${spanAttrs}${classes.length ? ` class="${classes.join(' ')}"` : ''}${style ? ` style="${esc(style)}"` : ''}${title ? ` title="${esc(title)}"` : ''}>${several ? `<div class="cell-lines" style="${linesCss(styleIn(tab, stored!.s))};margin-bottom:${Math.max(0, 3 - taken)}px;max-height:${height - 2 - Math.max(3, taken)}px">${icon}${esc(text)}${text.endsWith('\n') ? '\u200b' : ''}</div>` : `${icon}${esc(text)}`}${button}</td>`;
     };
     const rowHtml = (r: number, top?: number) => {
-      const headClass = r >= sel.r1 && r <= sel.r2 ? ' class="is-sel"' : '';
+      if (hidden.has(r)) return '';
+      const head = [r >= sel.r1 && r <= sel.r2 ? 'is-sel' : '', filter && tab.filter!.cols && r > filter.r1 && r <= filter.r2 ? 'is-filtered' : ''].filter(Boolean).join(' ');
+      const headClass = head ? ` class="${head}"` : '';
       let html = `<tr style="height:${rows.height(r)}px"><th scope="row" data-row-head="${r}"${headClass}${top !== undefined ? ` style="top:${top}px"` : ''}>${r + 1}</th>`;
       for (let c = 0; c < this.colCount; c += 1) if (!covered.has(`${r}:${c}`)) html += cell(r, c, top);
       return `${html}</tr>`;
@@ -466,6 +522,8 @@ export class Grid {
     const target = event.target as HTMLElement;
     const resize = target.closest<HTMLElement>('[data-resize]');
     if (resize) { this.startResize(event, Number(resize.dataset.resize)); return; }
+    const filter = target.closest<HTMLElement>('[data-filter]');
+    if (filter) { event.preventDefault(); this.options.onFilter?.(Number(filter.dataset.filter), filter.getBoundingClientRect()); return; }
     const at = this.pointAt(target);
     if (at && this.options.capturePointer?.(at, 'down', event)) {
       event.preventDefault();
@@ -505,8 +563,10 @@ export class Grid {
       else {
         const wasActive = at.row === this.anchor.row && at.col === this.anchor.col && this.range().r1 === this.range().r2 && this.range().c1 === this.range().c2;
         this.select(at, at, false);
-        // A second tap on the active cell edits it (phones have no double-click).
-        if (wasActive && this.lastPointer === 'touch') this.options.onActivate?.();
+        // A double-click edits it, as does a second tap (phones have no
+        // double-click). Told by the press: the cells are drawn again after the
+        // first, so the browser doesn't say that both were on this one.
+        if (wasActive && (this.lastPointer === 'touch' || event.detail === 2) && this.options.onActivate) { this.options.onActivate(); return; }
       }
     } else return;
     this.dragging = true;

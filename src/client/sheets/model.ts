@@ -17,9 +17,15 @@ export const MIN_COL_WIDTH = 24;
 export const MAX_COL_WIDTH = 1000;
 export const ROW_HEIGHT = 24;
 
-export type NumberFormat = 'auto' | 'number' | 'currency' | 'percent' | 'date' | 'datetime' | 'text';
-export const NUMBER_FORMATS: NumberFormat[] = ['auto', 'number', 'currency', 'percent', 'date', 'datetime', 'text'];
+export type NumberFormat = 'auto' | 'number' | 'currency' | 'percent' | 'date' | 'datetime' | 'time' | 'text';
+// How a date is written, when it isn't 2026-01-31: 31/01/2026, 01/31/2026 or 31 Jan 2026.
+export const DATE_LOOKS = { dmy: 'dd/mm/yyyy', mdy: 'mm/dd/yyyy', long: 'd mmm yyyy' } as const;
+export type DateLook = keyof typeof DATE_LOOKS;
+export const datePattern = (look: DateLook | undefined) => (look ? DATE_LOOKS[look] : 'yyyy-mm-dd');
+export const NUMBER_FORMATS: NumberFormat[] = ['auto', 'number', 'currency', 'percent', 'date', 'datetime', 'time', 'text'];
 export type Align = 'left' | 'center' | 'right';
+export const BORDER_KINDS = ['thin', 'medium', 'thick', 'dashed', 'dotted', 'double'] as const;
+export type BorderKind = typeof BORDER_KINDS[number];
 
 export type CellStyle = {
   b?: boolean; // bold
@@ -29,8 +35,13 @@ export type CellStyle = {
   color?: string; // text color, #rrggbb
   fill?: string; // background color, #rrggbb
   align?: Align;
+  va?: 'top' | 'middle'; // where text is in a taller row, when it isn't at the bottom
+  wrap?: boolean; // goes on to more lines when it's wider than its column
+  // Lines on its top, right, bottom and left, like "thin" or "thick #ff0000" (borders.ts).
+  bt?: string; br?: string; bb?: string; bl?: string;
   fmt?: NumberFormat;
   dp?: number; // decimal places (0–10), for numbers
+  date?: DateLook; // how a date is written
   cur?: string; // the currency's sign, like "£", when it isn't "$"
   font?: string; // font family name, when it isn't the tab's
   size?: number; // font size in whole points, when it isn't the tab's
@@ -79,7 +90,18 @@ export type Tab = {
   locks?: string[];
   // Charts over the cells, by id. Those made later sort last, and are on top.
   charts?: Record<string, Chart>;
+  // Which rows show (filters.ts).
+  filter?: Filter;
 };
+
+export const FILTER_OPS = ['has', 'hasnt', 'starts', 'ends', 'is', 'isnt', 'gt', 'gte', 'lt', 'lte', 'between', 'empty', 'filled'] as const;
+export type FilterOp = typeof FILTER_OPS[number];
+// What a row has to have in a column: none of the texts in `hide`, one of those
+// in `show`, and what the condition says, whichever of them there are.
+export type ColumnFilter = { hide?: string[]; show?: string[]; op?: FilterOp; a?: string; b?: string };
+// `cells` start with the row of headings. `cols` go by letter.
+export type Filter = { cells: string; cols?: Record<string, ColumnFilter> };
+export const MAX_FILTER_VALUES = 5000;
 
 export const CHART_KINDS = ['column', 'bar', 'line', 'area', 'pie', 'donut', 'scatter'] as const;
 export type ChartKind = typeof CHART_KINDS[number];
@@ -262,6 +284,32 @@ function cleanCharts(value: unknown): Record<string, Chart> | undefined {
   return kept.length ? Object.fromEntries(kept.slice(0, MAX_CHARTS)) : undefined;
 }
 
+// Read from storage or from someone else. The columns are in order, so the same
+// filter is always written the same way.
+export function cleanFilter(value: unknown): Filter | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  const rect = typeof raw.cells === 'string' ? parseRange(raw.cells) : undefined;
+  if (!rect) return undefined;
+  const texts = (list: unknown) => (Array.isArray(list) ? [...new Set(list.filter((text): text is string => typeof text === 'string'))].slice(0, MAX_FILTER_VALUES) : undefined);
+  const cols: Record<string, ColumnFilter> = {};
+  const given = raw.cols && typeof raw.cols === 'object' ? raw.cols as Record<string, unknown> : {};
+  for (let col = rect.c1; col <= rect.c2; col += 1) {
+    const name = colName(col);
+    const one = Object.hasOwn(given, name) ? given[name] as Record<string, unknown> | null : undefined;
+    if (!one || typeof one !== 'object') continue;
+    const [hide, show] = [texts(one.hide), texts(one.show)];
+    const op = FILTER_OPS.find((known) => known === one.op);
+    const text = (part: unknown) => (typeof part === 'string' ? part.slice(0, 500) : '');
+    const next: ColumnFilter = {
+      ...(hide?.length ? { hide } : {}), ...(show ? { show } : {}),
+      ...(op ? { op, ...(op === 'empty' || op === 'filled' ? {} : { a: text(one.a) }), ...(op === 'between' ? { b: text(one.b) } : {}) } : {}),
+    };
+    if (Object.keys(next).length) cols[name] = next;
+  }
+  return { cells: rectAddr(rect), ...(Object.keys(cols).length ? { cols } : {}) };
+}
+
 // The merge a cell belongs to, if any.
 export function mergeAt(tab: Tab, row: number, col: number): Rect | undefined {
   if (!tab.merges?.length) return undefined;
@@ -328,13 +376,15 @@ export type RowLayout = {
   at: (y: number) => number;
 };
 
-export function rowLayout(tab: Tab): RowLayout {
+// `hidden`: rows a filter leaves out, which take no room.
+// `needs`: how tall cells with several lines have to be (lines.ts).
+export function rowLayout(tab: Tab, hidden?: ReadonlySet<number>, needs?: ReadonlyMap<string, number>): RowLayout {
   const merges = mergeRects(tab);
   const heights = new Map<number, number>();
   const height = (row: number) => heights.get(row) ?? ROW_HEIGHT;
   const spanning: Array<{ rect: Rect; need: number }> = [];
   for (const key in tab.cells) {
-    const need = heightForSize(tab.cells[key].s?.size ?? tab.size);
+    const need = needs?.get(key) ?? heightForSize(tab.cells[key].s?.size ?? tab.size);
     if (need === ROW_HEIGHT) continue;
     const at = parseAddr(key);
     if (!at) continue;
@@ -348,6 +398,7 @@ export function rowLayout(tab: Tab): RowLayout {
     for (let r = rect.r1; r <= rect.r2 && have < need; r += 1) have += height(r);
     if (have < need) heights.set(rect.r1, height(rect.r1) + need - have);
   }
+  if (hidden) for (const row of hidden) heights.set(row, 0);
   const tall = [...heights.keys()].sort((a, b) => a - b);
   // extra[i]: how much taller than usual the first i tall rows are together.
   const extra = [0];
@@ -398,6 +449,7 @@ export const cleanCurrency = (value: unknown): string | undefined => (typeof val
 export const currencyPlaces = (cur: string | undefined) => (cur === '¥' ? 0 : 2);
 
 const COLOR = /^#[0-9a-fA-F]{6}$/;
+const BORDER = new RegExp(`^(${BORDER_KINDS.join('|')})( #[0-9a-fA-F]{6})?$`);
 const int = (value: unknown, min: number, max: number) =>
   (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : undefined);
 
@@ -421,9 +473,13 @@ export function cleanStyle(value: unknown): CellStyle | undefined {
   if (typeof raw.color === 'string' && COLOR.test(raw.color)) style.color = raw.color.toLowerCase();
   if (typeof raw.fill === 'string' && COLOR.test(raw.fill)) style.fill = raw.fill.toLowerCase();
   if (raw.align === 'left' || raw.align === 'center' || raw.align === 'right') style.align = raw.align;
+  if (raw.va === 'top' || raw.va === 'middle') style.va = raw.va;
+  if (raw.wrap === true) style.wrap = true;
+  for (const side of ['bt', 'br', 'bb', 'bl'] as const) { const line = raw[side]; if (typeof line === 'string' && BORDER.test(line)) style[side] = line.toLowerCase(); }
   if (typeof raw.fmt === 'string' && (NUMBER_FORMATS as string[]).includes(raw.fmt) && raw.fmt !== 'auto') style.fmt = raw.fmt as NumberFormat;
   const dp = int(raw.dp, 0, 10);
   if (dp !== undefined) style.dp = dp;
+  if (typeof raw.date === 'string' && Object.hasOwn(DATE_LOOKS, raw.date)) style.date = raw.date as DateLook;
   const cur = cleanCurrency(raw.cur);
   if (cur) style.cur = cur;
   const font = cleanFont(raw.font);
@@ -499,6 +555,8 @@ export function workbookFrom(value: unknown): Workbook {
     if (locks) tab.locks = locks;
     const charts = cleanCharts(t.charts);
     if (charts) tab.charts = charts;
+    const filter = cleanFilter(t.filter);
+    if (filter) tab.filter = filter;
     tabs.push(tab);
   }
   return tabs.length ? { tabs } : emptyWorkbook();

@@ -134,7 +134,9 @@ export type HideTemplates = (typeof HIDE_TEMPLATES)[number];
 // showing them yours.
 export const HIDE_CURSORS = ['hideCursors', 'hideMyCursor'] as const;
 export type HideCursors = (typeof HIDE_CURSORS)[number];
-export type Settings = { theme: Theme; features: FeatureId[] } & Record<HideTemplates | HideCursors, boolean>;
+// Which way around someone types dates, when it isn't what's usual where they are.
+export type DateOrder = 'dmy' | 'mdy';
+export type Settings = { theme: Theme; features: FeatureId[]; dateOrder?: DateOrder } & Record<HideTemplates | HideCursors, boolean>;
 export const DEFAULT_SETTINGS: Settings = { theme: 'system', features: [], hideCursors: false, hideMyCursor: false, hideTemplates: false, hideSheetTemplates: false, hideFormTemplates: false, hideDeckTemplates: false };
 
 export const themeFrom = (value: unknown): Theme => (value === 'light' || value === 'dark' ? value : 'system');
@@ -144,7 +146,7 @@ export function settingsFrom(value: unknown): Settings {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const features = Array.isArray(raw.features) ? [...new Set(raw.features.filter(isFeatureId))] : [];
   const [hideTemplates, hideSheetTemplates, hideFormTemplates, hideDeckTemplates] = HIDE_TEMPLATES.map((key) => raw[key] === true);
-  return { theme: themeFrom(raw.theme), features, hideCursors: raw.hideCursors === true, hideMyCursor: raw.hideMyCursor === true, hideTemplates, hideSheetTemplates, hideFormTemplates, hideDeckTemplates };
+  return { theme: themeFrom(raw.theme), features, hideCursors: raw.hideCursors === true, hideMyCursor: raw.hideMyCursor === true, hideTemplates, hideSheetTemplates, hideFormTemplates, hideDeckTemplates, ...(raw.dateOrder === 'dmy' || raw.dateOrder === 'mdy' ? { dateOrder: raw.dateOrder } : {}) };
 }
 
 export function isEnabled(id: FeatureId, stages: Record<FeatureId, Stage>, settings: Settings): boolean {

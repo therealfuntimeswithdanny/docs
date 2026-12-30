@@ -97,6 +97,39 @@ test('a chain of formulas can be as long as a sheet', () => {
   assert.ok(Date.now() - started < 15_000);
 });
 
+const GRID = { A1: '1', A2: '2', A3: '3', B1: '10', B2: '20', B3: '30' };
+
+test('a position with a fraction is the one before it', () => {
+  for (const [formula, answer] of [
+    ['=INDEX(A1:A3, 1.5)', 1], ['=INDEX(A1:A2, 3/2)', 1], ['=INDEX(A1:B3, 2.9, 2.1)', 20], ['=INDEX(A1:B1, 2.5)', 10], ['=INDEX(A1:A3, 0.3/0.1)', 3],
+    ['=INDEX(A1:A3, 3.5)', 3], ['=INDEX(A1:A3, 4.5)', '#REF!'], ['=INDEX(A1:A3, -1.5)', '#REF!'],
+    ['=VLOOKUP(2, A1:B3, 1.5, FALSE)', 2], ['=VLOOKUP(2, A1:B3, 2.5, FALSE)', 20], ['=VLOOKUP(2, A1:B3, 0.5, FALSE)', '#REF!'], ['=VLOOKUP(2, A1:B3, 3.5, FALSE)', '#REF!'],
+    ['=HLOOKUP(10, A1:B3, 1.5, FALSE)', 10], ['=HLOOKUP(10, A1:B3, 2.5, FALSE)', 20], ['=HLOOKUP(10, A1:B3, 0.5, FALSE)', '#REF!'],
+  ] as Array<[string, unknown]>) assert.equal(f(formula, GRID), answer, formula);
+});
+
+test('INDEX: 0 is all the rows or columns', () => {
+  for (const [formula, answer] of [
+    ['=INDEX(A1:B3, 0, 0)', 1], ['=SUM(INDEX(A1:B3, 0, 0))', 66], ['=ROWS(INDEX(A1:B3, 0, 0))', 3], ['=COLUMNS(INDEX(A1:B3, 0, 0))', 2], ['=SUM(INDEX(A1:B3, 0))', 66],
+    ['=SUM(INDEX(A1:A3, 0))', 6], ['=SUM(INDEX(A1:B1, 0))', 11], ['=SUM(INDEX(A1:B3, 0, 2))', 60], ['=SUM(INDEX(A1:B3, 2, 0))', 22], ['=SUM(INDEX(A1:B3, 0.5, 0.5))', 66],
+  ] as Array<[string, unknown]>) assert.equal(f(formula, GRID), answer, formula);
+});
+
+test('a formula that goes wrong in a way nobody planned for is only an error in its cell', () => {
+  // There's no month to name: working this out throws something that isn't a cell's error.
+  const broken = '=TEXT(1E+300, "mmm")';
+  const engine = new Engine(sheet({ A1: broken, A2: '=A1', A3: '=IFERROR(A1, "caught")', A4: '=SUM(A1:A1)', A5: '=1+1', A6: `=IF(TRUE, ${broken.slice(1)})` }));
+  const column = () => Array.from({ length: 6 }, (_, row) => shown(engine.value(0, row, 0)));
+  const answers = ['#ERROR!', '#ERROR!', 'caught', '#ERROR!', 2, '#ERROR!'];
+  assert.deepEqual(column(), answers);
+  assert.equal(displayOf(engine.result(0, 0, 0)).text, '#ERROR!');
+  // Nothing of it is left over for the next time.
+  engine.reset();
+  assert.deepEqual(column(), answers);
+  // Further from the cell asked for than is worked out in one go.
+  assert.equal(shown(new Engine(chain(300, (i) => `=A${i}`, broken)).value(0, 299, 0)), '#ERROR!');
+});
+
 test('an error, or a date, goes all the way down a long chain', () => {
   assert.equal(shown(new Engine(chain(2000, (i) => `=A${i}+1`, '=1/0')).value(0, 1999, 0)), '#DIV/0!');
   const dates = new Engine(chain(2000, (i) => `=A${i}`, '=DATE(2026,3,5)'));

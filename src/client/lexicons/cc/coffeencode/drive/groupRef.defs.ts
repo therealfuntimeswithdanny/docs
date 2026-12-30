@@ -3,6 +3,7 @@
  */
 
 import { l } from "@atproto/lex";
+import * as DriveGroup from "./group.defs.ts";
 
 const $nsid = "cc.coffeencode.drive.groupRef";
 
@@ -11,7 +12,12 @@ type $nsid = typeof $nsid;
 export { $nsid };
 
 /** A group this account belongs to, or a file shared with it or by it, kept in its private space so it can be listed. */
-type Main = { $type: "cc.coffeencode.drive.groupRef";"owner":l.DidString;"key":string;"name"?:string;"addedAt"?:l.DatetimeString;
+type Main = { $type: "cc.coffeencode.drive.groupRef";"owner":l.DidString;"key":string;"name"?:string;
+
+  /**
+   * The group's icon, as it was when this account last opened it.
+   */
+  "icon"?:DriveGroup.Icon;"addedAt"?:l.DatetimeString;
 
   /**
    * Set for a shared file: its record key in the space.
@@ -36,7 +42,7 @@ type Main = { $type: "cc.coffeencode.drive.groupRef";"owner":l.DidString;"key":s
 export type { Main };
 
 /** A group this account belongs to, or a file shared with it or by it, kept in its private space so it can be listed. */
-const main = /*#__PURE__*/ l.record<"any", Main>("any", $nsid, /*#__PURE__*/ l.object({"owner":/*#__PURE__*/ l.string({"format":"did"}),"key":/*#__PURE__*/ l.string(),"name":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string()),"addedAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"document":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"kind":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["sheet","form","deck"]}>()),"folder":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"record-key"}), {"maxLength":100}))}));
+const main = /*#__PURE__*/ l.record<"any", Main>("any", $nsid, /*#__PURE__*/ l.object({"owner":/*#__PURE__*/ l.string({"format":"did"}),"key":/*#__PURE__*/ l.string(),"name":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string()),"icon":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<DriveGroup.Icon>((() => DriveGroup.icon) as any)),"addedAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"document":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"kind":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["sheet","form","deck"]}>()),"folder":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"record-key"}), {"maxLength":100}))}));
 
 export { main };
 

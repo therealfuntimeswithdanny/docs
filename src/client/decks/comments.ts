@@ -2,7 +2,9 @@ import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { deckShareUri } from '../../shared/deckShare.ts';
 import { authorName, deleteComment, listComments, type DocComment } from '../comments.ts';
 import { confirmDialog } from '../dialog.ts';
+import { commentTextHtml } from '../commentIcons.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
+import { hydrateIcons } from '../icons/kit.ts';
 import { errorMessage } from '../store.ts';
 import { relativeTime } from '../time.ts';
 import { commentable, type CommentPlace, isWithheld, placeOf } from './commentPlaces.ts';
@@ -159,7 +161,7 @@ export function createDeckComments({ box, did, rkey, session, isOwner, open, hid
           ${own || isOwner ? `<button type="button" class="comment-card__action" data-comment-remove title="${title}" aria-label="${title}"><i class="fa-solid ${icon}" aria-hidden="true"></i></button>` : ''}
         </header>
         ${there ? `<button type="button" class="comment-card__quote comment-card__cell" data-comment-go title="Go to this slide">${words}</button>` : about ? `<p class="comment-card__quote">${words}</p>` : ''}
-        <p class="comment-card__text">${esc(comment.text)}</p>`;
+        <p class="comment-card__text">${commentTextHtml(comment)}</p>`;
       card.addEventListener('click', (event) => {
         if ((event.target as HTMLElement).closest('[data-comment-remove]')) return;
         const to = place(comment);
@@ -169,6 +171,7 @@ export function createDeckComments({ box, did, rkey, session, isOwner, open, hid
       card.querySelector('[data-comment-remove]')?.addEventListener('click', () => void remove(comment, own));
       list.append(card);
     }
+    void hydrateIcons(list);
     onCount?.(sorted.length);
   };
   const show = () => { render(); paint(); };

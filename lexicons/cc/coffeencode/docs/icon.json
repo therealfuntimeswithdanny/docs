@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "object",
-      "description": "A rich text facet feature: a Font Awesome icon drawn in place of the text it covers, which reads \":name:\". Used alongside the pub.leaflet.richtext.facet features in AT Drive: Docs document bodies.",
+      "description": "A rich text facet feature: a Font Awesome icon drawn in place of the text it covers, which reads \":name:\". Used alongside the pub.leaflet.richtext.facet features in AT Drive: Docs document bodies, and in the facets of a cc.coffeencode.docs.comment.",
       "required": [
         "name",
         "style"

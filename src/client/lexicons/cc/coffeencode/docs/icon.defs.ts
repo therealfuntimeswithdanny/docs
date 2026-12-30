@@ -10,7 +10,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** A rich text facet feature: a Font Awesome icon drawn in place of the text it covers, which reads ":name:". Used alongside the pub.leaflet.richtext.facet features in AT Drive: Docs document bodies. */
+/** A rich text facet feature: a Font Awesome icon drawn in place of the text it covers, which reads ":name:". Used alongside the pub.leaflet.richtext.facet features in AT Drive: Docs document bodies, and in the facets of a cc.coffeencode.docs.comment. */
 type Main = { $type?: "cc.coffeencode.docs.icon";
 
   /**
@@ -35,7 +35,7 @@ type Main = { $type?: "cc.coffeencode.docs.icon";
 
 export type { Main };
 
-/** A rich text facet feature: a Font Awesome icon drawn in place of the text it covers, which reads ":name:". Used alongside the pub.leaflet.richtext.facet features in AT Drive: Docs document bodies. */
+/** A rich text facet feature: a Font Awesome icon drawn in place of the text it covers, which reads ":name:". Used alongside the pub.leaflet.richtext.facet features in AT Drive: Docs document bodies, and in the facets of a cc.coffeencode.docs.comment. */
 const main = /*#__PURE__*/ l.typedObject<Main>($nsid, "main", /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":64}),"style":/*#__PURE__*/ l.string<{"knownValues":["solid","regular","brands"]}>(),"color":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":7})),"size":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.integer({"minimum":100,"maximum":300})),"rotate":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.integer({"minimum":0,"maximum":270})),"flip":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["horizontal","vertical","both"]}>())}));
 
 export { main };

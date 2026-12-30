@@ -3,6 +3,7 @@ import { memberspace, MemberspacePolicyManager, SpaceClient, SpaceManager } from
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import * as groupSpace from '../lexicons/cc/coffeencode/drive/groupSpace.ts';
 import { plainRecord } from '../plainRecord.ts';
+import type { PlainIcon } from '../../shared/icons.ts';
 import { canEdit, GROUP_COLLECTION, type Group, groupFrom, LOCK_COLLECTION, LOCK_MS, lockHolder, mergeRecords, type RepoRecord, roleOf, soloEditor, writtenAt, TOMBSTONE_COLLECTION } from '../../shared/groups.ts';
 
 // One group's space, at:space/{creator}/cc.coffeencode.drive.groupSpace/{key},
@@ -107,6 +108,13 @@ export class GroupSpace {
   // Creator only, as are the member changes below.
   async writeGroup(group: Group) {
     await this.put(GROUP_COLLECTION, 'self', { ...group, updatedAt: new Date().toISOString() });
+  }
+
+  async setIcon(icon: PlainIcon | undefined): Promise<Group> {
+    const { icon: _was, ...group } = await this.group();
+    const next = { ...group, ...(icon ? { icon } : {}) };
+    await this.writeGroup(next);
+    return next;
   }
 
   private members() { return this.manager().managePolicy({ policies: [MemberspacePolicyManager] }); }

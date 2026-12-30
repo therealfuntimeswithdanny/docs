@@ -528,8 +528,11 @@ body.is-shared { --doc-canvas: var(--canvas); background: var(--doc-canvas); }
 .comment-card__action:hover { background: var(--paper-deep); color: var(--danger); }
 .comment-card__quote { border-left: 3px solid rgba(214, 170, 40, .8); color: var(--muted); display: -webkit-box; font-size: 13px; margin: 0; overflow: hidden; padding-left: 8px; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .comment-card__quote.is-orphaned { border-left-color: var(--line); text-decoration: line-through; }
-.comment-card__text { font-size: 14px; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+:is(.comment-card__text, .comment-composer__preview) { font-size: 14px; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .comment-composer textarea { background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--ink); font: 14px/1.45 var(--ui-font); padding: 8px; resize: vertical; width: 100%; }
+.comment-composer__preview { border: 1px dashed var(--line-strong); border-radius: var(--radius); max-height: 160px; overflow-y: auto; padding: 8px; }
+.comment-composer__preview[hidden] { display: none; }
+.comment-composer__icon { margin-right: auto; }
 .comment-composer__actions { display: flex; gap: 8px; justify-content: flex-end; }
 .comment-anchor { background: rgba(244, 196, 48, .32); border-bottom: 2px solid rgba(214, 170, 40, .9); border-radius: 2px; color: inherit; cursor: pointer; padding: 0; }
 .comment-anchor.is-active { background: rgba(244, 196, 48, .6); }
@@ -1880,6 +1883,10 @@ body.has-look::before, body.has-look::after, .form-panel.has-watermark::after, .
 .group-back a, .group-file > p a { color: var(--muted); text-decoration: none; }
 button.home__tab { background: none; border-width: 0 0 3px; border-style: solid; border-color: transparent; cursor: pointer; font: 600 15px var(--ui-font); }
 .group-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.group-head { flex-direction: row; justify-content: flex-start; }
+.group-head [data-group-logo]:empty { display: none; }
+.group-head [data-group-logo] { flex: none; font-size: 26px; line-height: 1; }
+.group-head .form-icon-button.has-icon { font-size: 26px; height: 40px; width: 40px; }
 .group-list { list-style: none; margin: 0; padding: 0; }
 .group-row { align-items: center; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 10px; padding: 10px 0; }
 .group-row > a, .group-row__name { color: var(--ink); flex: 1; font-weight: 600; min-width: 180px; overflow-wrap: anywhere; }

@@ -14,18 +14,20 @@ export async function listRefs(store: DocsStore): Promise<GroupRef[]> {
 let known: GroupRef[] | undefined;
 export const knownRefs = () => known;
 
-type Place = Pick<GroupRef, 'owner' | 'key' | 'name' | 'document' | 'kind'>;
+type Place = Pick<GroupRef, 'owner' | 'key' | 'name' | 'icon' | 'document' | 'kind'>;
 
-// Opening something puts it in your list, or brings its name up to date. An
+// Opening something puts it in your list, or brings its name and icon up to date. An
 // entry's key is never taken over by something else: whoever makes a group
 // picks its key, and could pick one you already have.
 export async function remember(store: DocsStore, place: Place): Promise<GroupRef> {
   const refs = await listRefs(store);
   const held = refs.find((ref) => ref.owner === place.owner && ref.key === place.key);
-  if (held?.name === place.name && held.document === place.document && held.kind === place.kind) return held;
+  const same = JSON.stringify(held?.icon) === JSON.stringify(place.icon);
+  if (held?.name === place.name && same && held.document === place.document && held.kind === place.kind) return held;
   const wanted = place.document && place.owner === store.did ? place.document : place.key;
+  const { icon: _was, ...rest } = held ?? {};
   const ref: GroupRef = {
-    ...held, ...place,
+    ...rest, ...place,
     rkey: held?.rkey ?? (refs.some((other) => other.rkey === wanted) ? createTid() : wanted),
     tags: held?.tags ?? [], addedAt: held?.addedAt || new Date().toISOString(),
   };

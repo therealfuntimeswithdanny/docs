@@ -11,7 +11,12 @@ type $nsid = typeof $nsid;
 export { $nsid };
 
 /** A group's name and members, written by its creator in the group's space. */
-type Main = { $type: "cc.coffeencode.drive.group";"name":string;"members":(Member)[];"createdAt"?:l.DatetimeString;"updatedAt"?:l.DatetimeString;
+type Main = { $type: "cc.coffeencode.drive.group";"name":string;
+
+  /**
+   * Shown beside its name.
+   */
+  "icon"?:Icon;"members":(Member)[];"createdAt"?:l.DatetimeString;"updatedAt"?:l.DatetimeString;
 
   /**
    * Set when files here can be edited together.
@@ -36,7 +41,7 @@ type Main = { $type: "cc.coffeencode.drive.group";"name":string;"members":(Membe
 export type { Main };
 
 /** A group's name and members, written by its creator in the group's space. */
-const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":800,"maxGraphemes":80}),"members":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<Member>((() => member) as any), {"maxLength":100}),"createdAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"updatedAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"live":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Live>((() => live) as any)),"hideCursors":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"document":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"kind":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["sheet","form","deck"]}>())}));
+const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":800,"maxGraphemes":80}),"icon":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Icon>((() => icon) as any)),"members":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<Member>((() => member) as any), {"maxLength":100}),"createdAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"updatedAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"live":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Live>((() => live) as any)),"hideCursors":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"document":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"kind":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["sheet","form","deck"]}>())}));
 
 export { main };
 
@@ -57,6 +62,26 @@ export const $parse = /*#__PURE__*/ main.parse.bind(main);
 export const $safeParse = /*#__PURE__*/ main.safeParse.bind(main);
 export const $validate = /*#__PURE__*/ main.validate.bind(main);
 export const $safeValidate = /*#__PURE__*/ main.safeValidate.bind(main);
+
+/** A Font Awesome icon. */
+type Icon = { $type?: "cc.coffeencode.drive.group#icon";
+
+  /**
+   * Its Font Awesome name, such as mug-saucer.
+   */
+  "name":string;"style":"solid" | "regular" | "brands" | l.UnknownString;
+
+  /**
+   * #rrggbb. Missing means the color of the text.
+   */
+  "color"?:string };
+
+export type { Icon };
+
+/** A Font Awesome icon. */
+const icon = /*#__PURE__*/ l.typedObject<Icon>($nsid, "icon", /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":64}),"style":/*#__PURE__*/ l.string<{"knownValues":["solid","regular","brands"]}>(),"color":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":7}))}));
+
+export { icon };
 
 type Member = { $type?: "cc.coffeencode.drive.group#member";"did":l.DidString;"role":"editor" | "viewer" | l.UnknownString };
 

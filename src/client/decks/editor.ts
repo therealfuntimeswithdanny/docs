@@ -58,7 +58,7 @@ import { createFillBar, forgetFill, shouldFill } from '../templates/fill.ts';
 import { createHistory } from './history.ts';
 import { DECK_MENUS, DECK_SHORTCUTS, deckMarkup } from './markup.ts';
 import {
-  type Anim, type Blob as FileBlob, type Box, type Cell, type ChartItem, cleanBlob, cleanLink, type Color, colorIn, type Deck, deckFonts, deckFrom, type DiagramKind, type Fill, type ImageItem, type Item, itemFrom, itemName, itemText,
+  type Anim, type Blob as FileBlob, type Box, type Cell, type ChartItem, cleanBlob, cleanLink, type Color, colorIn, type Deck, deckFonts, deckFrom, type DiagramKind, type Fill, type ImageItem, isIcon, type Item, itemFrom, itemName, itemText,
   type Layout, layoutOf, type LineItem, MAX_SLIDES, type MediaItem, newId, newSlide, para, type PlaceholderType, reconnected, resizedDeck, resolved, type ShapeItem, type Slide, slideFrom, slideTitle, storedDeck, type TableItem,
   publicDeck, type TextBody, withLayout, youtubeId,
 } from './model.ts';
@@ -627,14 +627,31 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   };
   // An icon is a shape once it's here: its outline is kept, so it can take any
   // of the theme's colors, and nobody else needs Font Awesome to see it.
-  const addIcon = async (choice: IconChoice) => {
+  const outlineOf = async (choice: IconChoice) => {
     const shape = await iconShape(choice.name, choice.style).catch(() => undefined);
-    if (!shape) { setStatus('Couldn’t reach Font Awesome. Check your connection and try again.'); return; }
-    const path = iconOutline(shape);
+    if (!shape) setStatus('Couldn’t reach Font Awesome. Check your connection and try again.');
+    return shape && iconOutline(shape);
+  };
+  const addIcon = async (choice: IconChoice) => {
+    const path = await outlineOf(choice);
+    if (!path) return;
     const h = 240;
     const w = Math.max(1, Math.round((h * path.w) / path.h));
     const name = `${choice.label} icon`;
     insert([{ id: newId(), type: 'shape', geom: 'custom', ...middle(w, h), path, fill: { type: 'solid', color: 'a1' }, name, alt: name }]);
+  };
+  // Another icon in the place of one: as tall, in the same middle, with its
+  // colors, its turn and whatever moves it.
+  const changeIcon = async (choice: IconChoice, change: ReturnType<typeof holding>) => {
+    const path = await outlineOf(choice);
+    if (!path) return;
+    change((item) => {
+      if (!isIcon(item)) return item;
+      const w = Math.max(1, Math.round((item.h * path.w) / path.h));
+      const name = `${choice.label} icon`;
+      // Words someone wrote to describe it themselves stay.
+      return { ...item, path, w, x: Math.round(item.x + (item.w - w) / 2), name, ...(item.alt === item.name ? { alt: name } : {}) };
+    });
   };
   const addChart = (chart: Omit<ChartItem, 'id' | 'x' | 'y' | 'w' | 'h'>) => { settle({ ...chart, id: newId(), ...middle(1200, 720) } as ChartItem, true); showPanel('format'); };
   const addDiagram = (kind: DiagramKind) => { settle({ id: newId(), type: 'diagram', kind, nodes: diagramNodes(kind), ...middle(1400, 760) }, true); showPanel('format'); };
@@ -1511,6 +1528,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       ...(item.type === 'table' && !many ? [{ id: 'rowAbove', label: 'Row above' }, { id: 'rowBelow', label: 'Row below' }, { id: 'colLeft', label: 'Column left' }, { id: 'colRight', label: 'Column right' }, { id: 'deleteRow', label: 'Delete row' }, { id: 'deleteCol', label: 'Delete column' }, { id: 'mergeCells', label: 'Merge cells' }, { id: 'splitCells', label: 'Split cell' }, 'separator' as const] : []),
       ...(item.type === 'chart' && !many ? [{ id: 'editData', label: 'Edit data…' }, ...(item.sheet ? [{ id: 'updateChart', label: 'Update from AT Sheets' }] : []), 'separator' as const] : []),
       ...(item.type === 'image' && !many ? [{ id: 'crop', label: 'Crop' }, { id: 'replaceImage', label: 'Replace picture…' }, { id: 'resetImage', label: 'Reset picture' }, 'separator' as const] : []),
+      ...(isIcon(item) && !many && featureOn('icons') ? [{ id: 'changeIcon', label: 'Change icon…' }, 'separator' as const] : []),
       ...(item.type === 'diagram' && !many ? [{ id: 'explode', label: 'Turn into shapes' }, 'separator' as const] : []),
       { id: 'front', label: 'Bring to front' }, { id: 'forward', label: 'Bring forward' }, { id: 'backward', label: 'Send backward' }, { id: 'back', label: 'Send to back' }, 'separator',
       ...(many && !chosenRaw().every((one) => one.group && one.group === item.group) ? [{ id: 'group', label: 'Group' }] : []), ...(chosenRaw().some((one) => one.group) ? [{ id: 'ungroup', label: 'Ungroup' }] : []),
@@ -1518,7 +1536,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       ...(!master && comments?.has(slideId, item.id) ? [{ id: 'showComments', label: 'Show comments' }] : []),
     ] : [{ id: 'paste', label: 'Paste' }, { id: 'selectAll', label: 'Select all' }, 'separator', { id: 'newSlide', label: 'New slide' }, { id: 'layout', label: 'Change layout…' }, { id: 'resetSlide', label: 'Reset to the layout' }, { id: 'skipSlide', label: 'Skip slide' }, 'separator', { id: 'panel:design', label: 'Theme and background' }, { id: 'panel:animate', label: 'Transition' }, { id: 'guides', label: 'Guides' }, { id: 'rulers', label: 'Rulers' }, { id: 'grid', label: 'Grid' }], handlers);
   };
-  const ON_ITEMS = new Set(['front', 'forward', 'backward', 'back', 'left', 'center', 'right', 'top', 'middle', 'bottom', 'centerX', 'centerY', 'turnRight', 'turnLeft', 'flipX', 'flipY', 'ungroup', 'lock', 'link', 'copyLook', 'pasteLook', 'crop', 'replaceImage', 'resetImage', 'explode']);
+  const ON_ITEMS = new Set(['front', 'forward', 'backward', 'back', 'left', 'center', 'right', 'top', 'middle', 'bottom', 'centerX', 'centerY', 'turnRight', 'turnLeft', 'flipX', 'flipY', 'ungroup', 'lock', 'link', 'copyLook', 'pasteLook', 'crop', 'replaceImage', 'resetImage', 'changeIcon', 'explode']);
   const ON_TEXT = new Set(['bold', 'italic', 'underline', 'strike', 'sup', 'sub', 'alignLeft', 'alignCenter', 'alignRight', 'alignJustify', 'bullets', 'numbers', 'indent', 'outdent', 'clearFormat']);
   const ON_SLIDES = new Set(['newSlide', 'newSlideLayout', 'duplicateSlide', 'deleteSlide', 'skipSlide', 'slideUp', 'slideDown', 'slideFirst', 'slideLast', 'layout', 'resetSlide', 'panel:animate', 'chart', 'sheetChart']);
   const handlers: MenuHandlers = {
@@ -1659,6 +1677,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       case 'textBox': startText(); break;
       case 'shape': pickShape(toolButton('shape'), deck().theme, (geom) => { shapePending = true; startShape(geom); }); break;
       case 'icon': openIconPicker({ at: () => toolButton('icon').getBoundingClientRect(), pick: (choice) => void addIcon(choice), back: () => canvas.root.focus({ preventScroll: true }) }); break;
+      case 'changeIcon': if (selection.length === 1 && chosenRaw().some(isIcon)) { const change = holding(); openIconPicker({ at: () => toolButton('icon').getBoundingClientRect(), pick: (choice) => void changeIcon(choice, change), back: () => canvas.root.focus({ preventScroll: true }) }); } break;
       case 'line': startLine({ kind: 'straight' }); break;
       case 'arrow': startLine({ kind: 'straight', end: 'arrow' }); break;
       case 'elbow': startLine({ kind: 'elbow', end: 'arrow' }); break;

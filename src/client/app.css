@@ -1883,7 +1883,7 @@ body.has-look::before, body.has-look::after, .form-panel.has-watermark::after, .
 .group-back a, .group-file > p a { color: var(--muted); text-decoration: none; }
 button.home__tab { background: none; border-width: 0 0 3px; border-style: solid; border-color: transparent; cursor: pointer; font: 600 15px var(--ui-font); }
 .group-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
-.group-head { flex-direction: row; justify-content: flex-start; }
+.group-head { align-items: center; flex-direction: row; justify-content: flex-start; }
 .group-head [data-group-logo]:empty { display: none; }
 .group-head [data-group-logo] { flex: none; font-size: 26px; line-height: 1; }
 .group-head .form-icon-button.has-icon { font-size: 26px; height: 40px; width: 40px; }

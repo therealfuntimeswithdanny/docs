@@ -123,7 +123,7 @@ const versions: StoredRecord[] = [
 
 // --- Spreadsheets ---
 type DemoCell = { v: string; s?: Record<string, unknown> };
-const head = { b: true, fill: '#e9e2cf', color: '#2b1d12' };
+const head = { b: true, fill: '#ceead6', color: '#1f1f1f' };
 const money = { fmt: 'currency', dp: 2 };
 const budgetCells = (stage: number): Record<string, DemoCell> => {
   const cells: Record<string, DemoCell> = {};
@@ -145,7 +145,7 @@ const budgetCells = (stage: number): Record<string, DemoCell> => {
   const last = lines.length + 1;
   const total = last + 1;
   cells[`A${total}`] = { v: 'Total', s: { b: true } };
-  cells[`E${total}`] = { v: `=SUM(E2:E${last})`, s: { ...money, b: true, fill: '#f3ecdc' } };
+  cells[`E${total}`] = { v: `=SUM(E2:E${last})`, s: { ...money, b: true, fill: '#e6f4ea', color: '#1f1f1f' } };
   cells[`A${total + 1}`] = { v: 'Grant covers', s: { i: true } };
   cells[`E${total + 1}`] = { v: '2500', s: { ...money, i: true } };
   cells[`A${total + 2}`] = { v: 'Still to raise', s: { b: true } };
@@ -267,6 +267,9 @@ const store = {
   async listFormVersions(): Promise<ListPage> { return { records: [] }; },
   async putFormVersion() { /* demo */ },
   async listForms() { return home === '/app/forms' ? forms : []; },
+  async listOwnForms() { return this.listForms(); },
+  async listImages() { return []; },
+  async listGroupRefs() { return []; },
   async getForm(rkey: string) { return forms.find((form) => form.rkey === rkey)?.value; },
   async putForm() { /* demo */ },
   async listBrandKits() { return brandKits; },
@@ -299,7 +302,7 @@ if (params.has('settings')) {
 } else if (home) {
   window.history.replaceState(null, '', home);
   const { mountHome } = await import('../../src/client/home.ts');
-  await mountHome({ root, store, accountLabel: '@demo', onSignOut: () => {}, onImport: () => {}, onImportSheet: () => {}, onImportDeck: () => {} });
+  await mountHome({ root, store, accountLabel: '@demo', onSignOut: () => {}, onImport: () => {}, onImportSheet: () => {}, onImportDeck: () => {}, onMount: () => {} });
 } else if (params.get('form')) {
   document.body.classList.add('is-form');
   const { mountFormEditor } = await import('../../src/client/forms/editor.ts');

@@ -83,7 +83,7 @@ export const shareDialogMarkup = shareDialogFor('document');
 
 export type ShareOptions = {
   // A spreadsheet shares its workbook and a presentation its deck
-  // (currentDocument returns them). Presentations have no comments.
+  // (currentDocument returns them).
   kind?: DialogKind;
   store: DocsStore;
   rkey: string;
@@ -175,7 +175,7 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
         : peopleBox?.count ? `Only the people above can open this ${noun}.` : `Only you can open this ${noun}.`;
     icon.innerHTML = `<i class="fa-solid ${isShared ? 'fa-earth-americas' : 'fa-lock'}"></i>`;
     icon.classList.toggle('is-public', isShared);
-    role.hidden = !isShared || kind === 'deck';
+    role.hidden = !isShared;
     role.value = allowComments ? 'commenter' : 'viewer';
     role.disabled = busy;
     if (notesBox) {
@@ -206,6 +206,8 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
     title: title() || 'Untitled presentation',
     ...(withNotes ? { notes: true } : {}),
     deck: publicDeck!(document, withNotes),
+    allowComments,
+    hiddenComments,
   } : kind === 'sheet' ? {
     createdAt: createdAt || now,
     updatedAt: now,
@@ -330,9 +332,12 @@ export function createShare({ kind = 'document', store, rkey, page, avatarUrl, a
       asked += 1;
       const turn = asked;
       await inTurn(async () => {
-        if (!await store.getShare(rkey, kind)) { setShared(false); throw new Error(`This ${noun} is no longer shared.`); }
+        const existing = await store.getShare(rkey, kind);
+        if (!existing) { setComments(false, []); setShared(false); throw new Error(`This ${noun} is no longer shared.`); }
         // A save that was on its way has just read the choice from before.
         withNotes = wanted;
+        // Comments removed on the shared page since stay removed.
+        setComments(existing.allowComments === true, hiddenCommentsOf(existing.hiddenComments));
         await store.putShare(rkey, record(now), kind);
         written = turn;
         publishedAt = now;

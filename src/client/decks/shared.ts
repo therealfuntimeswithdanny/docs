@@ -10,11 +10,13 @@ import { publicBlobUrl } from '../../shared/share.ts';
 import { loadDeckFonts } from './fonts.ts';
 import { type Deck, deckFrom, storedDeck } from './model.ts';
 import { type FileUrl, fitText, forgetFits, renderSlide, scaleTo } from './render.ts';
-import { createShow } from './show.ts';
+import type { mountSharedDeckComments } from './sharedComments.ts';
+import { createShow, type Show } from './show.ts';
 
 // The page anyone with a share link sees, at /app/decks/{did}/{rkey}: the
 // presentation, to play right there or over the whole screen, with Download
-// and Make a copy. No sign-in is needed. With ?view=og it's the first slide
+// and Make a copy, and comments if its owner allows them. No sign-in is needed
+// to see it. With ?view=og it's the first slide
 // as a 1200×630 link preview card, which the Worker screenshots.
 
 export type SharedDeckOptions = { root: HTMLElement; did: string; rkey: string; session?: OAuthSession; og?: boolean };
@@ -75,6 +77,8 @@ export async function mountSharedDeck({ root, did, rkey, session, og = false }: 
     root.querySelector('[data-shared-updated]')!.textContent = new Date(time).toLocaleDateString(undefined, { dateStyle: 'medium' });
     root.querySelector<HTMLElement>('[data-shared-updated-wrap]')!.hidden = false;
   }
+  root.querySelector<HTMLElement>('[data-shared-access="comment"]')!.hidden = !shared.allowComments;
+  root.querySelector<HTMLElement>('[data-shared-access="view"]')!.hidden = Boolean(shared.allowComments);
   const action = isOwner ? 'owner' : session ? 'copy' : 'signin';
   root.querySelectorAll<HTMLElement>('[data-shared-action]').forEach((element) => { element.hidden = element.dataset.sharedAction !== action; });
   root.querySelector<HTMLAnchorElement>('[data-shared-action="owner"]')!.href = deckPath(rkey);
@@ -88,16 +92,26 @@ export async function mountSharedDeck({ root, did, rkey, session, og = false }: 
     root.querySelector('[data-shared-notes-text]')!.textContent = text;
   };
   let current = 0;
+  let embedded: Show | undefined;
+  let comments: ReturnType<typeof mountSharedDeckComments> | undefined;
   const play = root.querySelector<HTMLButtonElement>('[data-shared-play]')!;
   if (!deck.slides.length) { play.hidden = true; stage.append(pageText('empty')); } else {
     const first = Math.max(0, deck.slides.findIndex((slide) => !slide.hidden));
-    const show = createShow({ mount: stage, deck, url, embedded: true, at: first, onPlace: ({ slide }) => { current = slide; showNotes(slide); } });
+    const show = createShow({ mount: stage, deck, url, embedded: true, at: first, onPlace: ({ slide }) => { current = slide; showNotes(slide); comments?.moved(); } });
+    embedded = show;
     play.addEventListener('click', () => {
       createShow({ mount: document.body, deck, url, at: current, onPlace: ({ slide }) => { current = slide; }, onClose: () => { document.body.classList.remove('is-presenting'); show.player.show(current, { still: true }); play.focus(); } });
       document.body.classList.add('is-presenting');
       const full = document.querySelector<HTMLElement>('.deck-show--full');
       void full?.requestFullscreen?.().catch(() => { /* shown over the page instead */ });
     });
+  }
+
+  if (shared.allowComments) {
+    const column = root.querySelector<HTMLElement>('[data-comments]')!;
+    column.hidden = false;
+    const { mountSharedDeckComments: mount } = await import('./sharedComments.ts');
+    comments = mount({ shared, deck, show: embedded, column, session });
   }
 
   const statusEl = root.querySelector<HTMLElement>('[data-shared-status]')!;

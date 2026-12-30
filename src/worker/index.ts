@@ -194,7 +194,8 @@ async function asset(env: Env, asked: Request, request: Request, respond = false
   const headers = securityHeaders(new Headers(response.headers), respond);
   // The site's pages ask for a video by its version, so that copy never changes.
   if (video && response.ok && url.searchParams.has('v')) headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-  if (path.startsWith('/assets/') && response.ok) headers.set('Cache-Control', 'public, max-age=300, must-revalidate');
+  // Most of the app's code is in files named after what's in them.
+  if (path.startsWith('/assets/') && response.ok) headers.set('Cache-Control', /^\/assets\/chunks\/.*-[A-Z0-9]{8}\.js$/.test(path) ? 'public, max-age=31536000, immutable' : 'public, max-age=300, must-revalidate');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 

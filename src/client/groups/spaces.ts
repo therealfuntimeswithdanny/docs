@@ -64,6 +64,17 @@ export class GroupSpace {
     this.space = SpaceClient.openSpace(groupSpace.main, { authority: owner as Did, skey: key }, { agent: this.client.agent });
   }
 
+  // Several things ask the same at once, and one answer does for all of them.
+  // Nothing asked before a change here is used after it.
+  private asking = new Map<string, Promise<unknown>>();
+  private once<T>(what: string, ask: () => Promise<T>): Promise<T> {
+    const already = this.asking.get(what) as Promise<T> | undefined;
+    if (already) return already;
+    const asked = ask().finally(() => { if (this.asking.get(what) === asked) this.asking.delete(what); });
+    this.asking.set(what, asked);
+    return asked;
+  }
+
   private get uri() { return `at:space/${this.owner}/${groupSpace.$spaceType}/${this.key}`; }
   private manager() {
     return new SpaceManager(this.client.agent as ConstructorParameters<typeof SpaceManager>[0], this.uri as ConstructorParameters<typeof SpaceManager>[1]);
@@ -84,7 +95,8 @@ export class GroupSpace {
   }
 
   // --- The group ---
-  async group(): Promise<Group> {
+  group(): Promise<Group> { return this.once('group', () => this.readGroup()); }
+  private async readGroup(): Promise<Group> {
     try {
       const record = await this.getFrom(this.owner, GROUP_COLLECTION, 'self');
       if (!record) throw goneError(this.what);
@@ -121,15 +133,17 @@ export class GroupSpace {
 
   // --- Records ---
   async put(collection: string, rkey: string, record: Record<string, unknown>) {
+    this.asking.clear();
     try {
       await this.space.putRecord({ ...record, $type: collection } as Parameters<Space['putRecord']>[0], rkey);
-    } catch (error) { throw wrapGroup(error, this.what); }
+    } catch (error) { throw wrapGroup(error, this.what); } finally { this.asking.clear(); }
   }
 
   async removeMine(collection: string, rkey: string) {
+    this.asking.clear();
     try {
       await this.space.deleteRecord(collection as Nsid, rkey);
-    } catch (error) { if (!isMissing(error)) throw wrapGroup(error, this.what); }
+    } catch (error) { if (!isMissing(error)) throw wrapGroup(error, this.what); } finally { this.asking.clear(); }
   }
 
   async getFrom(repo: string, collection: string, rkey: string): Promise<Record<string, unknown> | undefined> {
@@ -145,7 +159,8 @@ export class GroupSpace {
 
   // The accounts that have written anything here, and always the creator and
   // this one.
-  async repos(): Promise<string[]> {
+  repos(): Promise<string[]> { return this.once('repos', () => this.readRepos()); }
+  private async readRepos(): Promise<string[]> {
     const repos = new Set([this.owner, this.me]);
     for await (const writer of this.space.writers()) {
       if (writer.$type === 'com.atproto.space.defs#repoWrite') repos.add(writer.repo);
@@ -156,7 +171,10 @@ export class GroupSpace {
   // A collection as every repo has it. A current editor's repo that can't be
   // read fails the whole read: showing an older copy as the newest would get it
   // saved over. Anyone else's (someone removed) is left out.
-  async readAll(collection: string): Promise<RepoRecord[]> {
+  readAll(collection: string): Promise<RepoRecord[]> {
+    return collection === TOMBSTONE_COLLECTION ? this.once(collection, () => this.readEvery(collection)) : this.readEvery(collection);
+  }
+  private async readEvery(collection: string): Promise<RepoRecord[]> {
     try {
       const [repos, group] = await Promise.all([this.repos(), this.group()]);
       const all = await Promise.all(repos.map(async (repo) => {

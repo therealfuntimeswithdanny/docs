@@ -55,3 +55,9 @@ test('ranges that can\'t be met, or shouldn\'t be', async () => {
   // Everything else is served as it was.
   assert.equal((await get('/site.css', { Range: 'bytes=0-1' })).status, 200);
 });
+
+test('only code named after its contents is kept for good', async () => {
+  const cache = async (path: string) => (await get(path)).headers.get('Cache-Control');
+  assert.equal(await cache('/assets/chunks/home-SIXDOAEW.js'), 'public, max-age=31536000, immutable');
+  for (const path of ['/assets/pages/forms.js', '/assets/app.css', '/assets/chunks/home.js']) assert.equal(await cache(path), 'public, max-age=300, must-revalidate', path);
+});

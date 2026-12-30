@@ -2,7 +2,7 @@ import { loadProfile } from '../auth.ts';
 import { choiceDialog, confirmDialog, linkDialog, promptDialog, toast } from '../dialog.ts';
 import { featureOn } from '../features.ts';
 import { createTid, errorMessage, type DocsStore, type StoredRecord } from '../store.ts';
-import { canEdit, type Group, GROUP_FILE_ROUTE, GROUP_ROUTE, GROUPS_PATH, groupFilePath, type GroupFileKind, groupPath, KIND_NOUNS, type MyRole, type Role, roleOf, sharedDocumentPath } from '../../shared/groups.ts';
+import { canEdit, type Group, GROUP_FILE_ROUTE, type GroupRef, GROUP_ROUTE, GROUPS_PATH, groupFilePath, type GroupFileKind, groupPath, KIND_NOUNS, type MyRole, type Role, roleOf, sharedDocumentPath } from '../../shared/groups.ts';
 import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, type TemplateKind } from '../../shared/templates.ts';
 import { forgetLive } from '../live/manage.ts';
 import { takeBackNotice } from '../notices/send.ts';
@@ -11,7 +11,8 @@ import { leftOf } from '../forms/place.ts';
 import { bringFiles } from './listed.ts';
 import { wireHeader } from './header.ts';
 import { didOf, peopleIn } from './people.ts';
-import { forgetRef, listRefs, remember } from './refs.ts';
+import { goTo } from '../shell.ts';
+import { forgetRef, knownRefs, listRefs, remember } from './refs.ts';
 import { GroupSpace, wrapGroup } from './spaces.ts';
 import { GroupStore } from './store.ts';
 import { button, el, type GroupPageOptions, icon } from './ui.ts';
@@ -41,20 +42,32 @@ export async function mountGroups(options: GroupPageOptions) {
       const key = createTid();
       await GroupSpace.create(store.oauthSession, key, name.slice(0, 80));
       await remember(store, { owner: store.did, key, name });
-      window.location.assign(groupPath(store.did, key));
+      goTo(groupPath(store.did, key));
     } catch (error) { status.textContent = errorMessage(wrapGroup(error)); }
   });
 
-  try {
+  const showRefs = (all: GroupRef[]) => {
     // Files shared one by one are with your files (home.ts).
-    const refs = (await listRefs(store)).filter((ref) => !ref.document);
+    const refs = all.filter((ref) => !ref.document);
     status.textContent = refs.length ? '' : 'You\'re not in any groups yet. Make one, or open the link someone sent you.';
     list.replaceChildren(...refs.map((ref) => el('li', { class: 'group-row' },
       el('a', { href: groupPath(ref.owner, ref.key) }, icon('fa-users'), ' ', ref.name || 'Group'),
       el('small', {}, ref.owner === store.did ? 'You made this' : 'Member'),
     )));
+  };
+  const known = knownRefs();
+  if (known) showRefs(known);
+  try {
+    const now = await listRefs(store);
+    if (JSON.stringify(now) !== JSON.stringify(known)) showRefs(now);
   } catch (error) { status.textContent = errorMessage(error); }
 }
+
+// The groups opened on this page, as they were last read: shown while they're
+// read again.
+type Files = Record<GroupFileKind, StoredRecord[]>;
+type Seen = { group: Group; files?: Files };
+const seen = new Map<string, Seen>();
 
 export async function mountGroup(options: GroupPageOptions) {
   const { root, store } = options;
@@ -77,14 +90,31 @@ export async function mountGroup(options: GroupPageOptions) {
     item.addEventListener('click', () => pick(item.dataset.groupTab!));
   });
 
-  let group: Group;
+  const listFiles = async (): Promise<Files> => {
+    const [document, sheet, form, deck] = await Promise.all([shared.listDocuments(), shared.listSheets(), shared.listForms(), shared.listDecks()]);
+    return { document, sheet, form, deck };
+  };
+  const id = `${owner}/${key}`;
+  // Asked for along with the group, as nearly everyone comes for them.
+  let coming: Promise<Files> | undefined = listFiles();
+  coming.catch(() => { /* said when they're shown */ });
+  const reading = space.group();
+  reading.catch(() => { /* said below */ });
+  const before = seen.get(id);
+  let old = before?.files;
+
+  let group!: Group;
   let role: MyRole;
-  try {
-    group = await space.group();
-    if (group.document) { window.location.replace(sharedDocumentPath(owner, key)); return; }
-    role = roleOf(group, owner, store.did);
+  const enter = (found: Group) => {
+    group = found;
+    role = roleOf(found, owner, store.did);
     if (!role) throw new Error('You aren\'t in this group. Ask the person who made it to add you.');
-  } catch (error) {
+    heading.textContent = found.name;
+    document.title = `${found.name} – AT Drive`;
+  };
+  const refuse = (error: unknown) => {
+    seen.delete(id);
+    pick = () => {};
     heading.textContent = 'Group';
     status.textContent = errorMessage(wrapGroup(error));
     // A group that's gone, or one you were removed from, can leave your list.
@@ -92,12 +122,18 @@ export async function mountGroup(options: GroupPageOptions) {
       await forgetRef(store, owner, key);
       window.location.assign(GROUPS_PATH);
     }));
-    return;
-  }
-  heading.textContent = group.name;
-  document.title = `${group.name} – AT Drive`;
+  };
+  try {
+    const found = before?.group ?? await reading;
+    if (found.document) { window.location.replace(sharedDocumentPath(owner, key)); return; }
+    // Another page was opened meanwhile (shell.ts).
+    if (!root.isConnected) return;
+    enter(found);
+    seen.set(id, { ...before, group: found });
+  } catch (error) { if (root.isConnected) refuse(error); return; }
   // Opening the link is how a member gets the group into their own list.
-  void remember(store, { owner, key, name: group.name }).catch(() => {});
+  const listIt = () => void remember(store, { owner, key, name: group.name }).catch(() => {});
+  if (!before) listIt();
   const members = peopleIn(space, shared);
   if (role === 'owner') void members.prepare();
 
@@ -106,6 +142,8 @@ export async function mountGroup(options: GroupPageOptions) {
   const act = async (doing: string, work: () => Promise<unknown>) => {
     if (busy) return;
     busy = true;
+    // Read before this, so not what's there after it.
+    coming = old = undefined;
     status.textContent = doing;
     try {
       await work();
@@ -170,13 +208,14 @@ export async function mountGroup(options: GroupPageOptions) {
 
   const KIND_ICONS: Record<GroupFileKind, string> = { document: 'fa-file-lines', sheet: 'fa-table', form: 'fa-clipboard-list', deck: 'fa-person-chalkboard' };
   async function files() {
-    const [documents, sheets, forms, decks] = await Promise.all([shared.listDocuments(), shared.listSheets(), shared.listForms(), shared.listDecks()]);
-    const all = [
-      ...documents.map((file) => ({ ...file, kind: 'document' as const })),
-      ...sheets.map((file) => ({ ...file, kind: 'sheet' as const })),
-      ...forms.map((file) => ({ ...file, kind: 'form' as const })),
-      ...decks.map((file) => ({ ...file, kind: 'deck' as const })),
-    ].sort((a, b) => (Date.parse(String(b.value.updatedAt)) || 0) - (Date.parse(String(a.value.updatedAt)) || 0));
+    let held = old;
+    old = undefined;
+    if (!held) {
+      held = await (coming ?? listFiles());
+      coming = undefined;
+      seen.set(id, { group, files: held });
+    }
+    const all = (Object.keys(held) as GroupFileKind[]).flatMap((kind) => held[kind].map((file) => ({ ...file, kind }))).sort((a, b) => (Date.parse(String(b.value.updatedAt)) || 0) - (Date.parse(String(a.value.updatedAt)) || 0));
     const [sheetsOn, formsOn, decksOn] = [featureOn('sheets'), featureOn('forms'), featureOn('decks')];
     return [
       ...(canEdit(role) ? [toolbar(
@@ -309,4 +348,19 @@ export async function mountGroup(options: GroupPageOptions) {
   }
   pick = (next) => { status.textContent = ''; void show(next as keyof typeof TABS); };
   await show(wanted as keyof typeof TABS);
+  if (!before) return;
+
+  // That was as it was last time.
+  try {
+    const now = await reading;
+    if (!root.isConnected) return;
+    const changed = JSON.stringify(now) !== JSON.stringify(before.group);
+    // Changed here meanwhile: that's newer.
+    if (group === before.group) enter(now);
+    if (changed) listIt();
+    const files = await coming;
+    if (!files || busy || !root.isConnected) return;
+    if (changed || (tab === 'files' && JSON.stringify(files) !== JSON.stringify(before.files))) await show(tab);
+    coming = undefined;
+  } catch (error) { if (root.isConnected) refuse(wrapGroup(error)); }
 }

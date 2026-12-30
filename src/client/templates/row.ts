@@ -1,7 +1,7 @@
 import { signInOutdated } from '../access.ts';
 import { signInAgain } from '../auth.ts';
 import { toast } from '../dialog.ts';
-import { currentSettings, featureOn, saveSettings } from '../features.ts';
+import { changeSettings, currentSettings, featureOn } from '../features.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
 import { errorMessage, type DocsStore } from '../store.ts';
 import {
@@ -33,7 +33,8 @@ type Own = { rkey: string; record: Rec; published?: Rec | null };
 const PLACES_MAX = 12;
 const shortTitle = (title: string) => ([...title].length > 40 ? `${[...title].slice(0, 39).join('').trim()}…` : title);
 
-export async function mountTemplateRow(section: HTMLElement, store: DocsStore) {
+// Returns what lists the person's own again, for when the row is come back to.
+export function mountTemplateRow(section: HTMLElement, store: DocsStore): () => void {
   const kind = section.dataset.templates as TemplateKind;
   const { noun, share } = TEMPLATE_KINDS[kind];
   const { hide } = TEMPLATE_FILES[kind];
@@ -322,7 +323,7 @@ export async function mountTemplateRow(section: HTMLElement, store: DocsStore) {
     const open = !isOpen();
     menu.close();
     show(open);
-    saveSettings(store, { ...currentSettings(), [hide]: !open }).catch((error) => {
+    changeSettings(store, (settings) => ({ ...settings, [hide]: !open })).catch((error) => {
       // The row stays as they left it; it just won't be remembered.
       if (open) say(`Couldn't save that this row is open: ${errorMessage(error)}`);
     });
@@ -338,9 +339,11 @@ export async function mountTemplateRow(section: HTMLElement, store: DocsStore) {
   if (undoable) offerUndo(undoable);
   // Coming back with the Back button: a template may have changed since, and
   // a card's button may still be off from being pressed.
-  window.addEventListener('pageshow', (event) => {
-    if (!event.persisted || !run) return;
+  const again = () => {
+    if (!run) return;
     row.querySelectorAll<HTMLButtonElement>('.template-card__use').forEach((use) => { use.disabled = false; });
     void load();
-  });
+  };
+  window.addEventListener('pageshow', (event) => { if (event.persisted) again(); });
+  return again;
 }

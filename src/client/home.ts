@@ -30,7 +30,9 @@ import { type Place, placeOf, placePath } from './forms/place.ts';
 import type { ListedPlace } from './groups/listed.ts';
 import { fileRef, listRefs } from './groups/refs.ts';
 import { mountTemplateRow } from './templates/row.ts';
-import { pageFor } from '../shared/pages.ts';
+import { isFileList, pageFor, type PageId } from '../shared/pages.ts';
+import { pageHtml } from './pageHtml.ts';
+import { goTo } from './shell.ts';
 import { documentText, highlightHtml, parseQuery, searchDocument, type SearchQuery } from './search.ts';
 import { createTid, eachOf, errorMessage, PermissionError, type DocsStore, type StoredRecord } from './store.ts';
 
@@ -197,6 +199,8 @@ export type HomeOptions = {
   onImportSheet: (file: File, folder?: string) => void;
   // And for a PowerPoint file, as a new presentation.
   onImportDeck: (file: File, folder?: string) => void;
+  // Is given what to call when the lists are back on the page (shell.ts).
+  onMount: (again: () => void) => void;
 };
 
 type View = { tab: 'all' } | { tab: 'documents' } | { tab: 'sheets' } | { tab: 'forms' } | { tab: 'decks' } | { tab: 'folders'; folder?: string };
@@ -219,7 +223,7 @@ const viewFromLocation = (): View => {
   return { tab: 'folders', folder: match[1] ? decodeURIComponent(match[1]) : undefined };
 };
 
-export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOut, onImport, onImportSheet, onImportDeck }: HomeOptions) {
+export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOut, onImport, onImportSheet, onImportDeck, onMount }: HomeOptions) {
   document.title = APP_NAME;
   // AT Sheets is a beta feature and AT Deck an alpha one, and AT Forms has a flag too: switched off, everything of
   // theirs is hidden here (their files are left alone).
@@ -234,8 +238,11 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const plurals = listOf(nouns.map((noun) => `${noun}s`)).replace(/ or ([^ ]+)$/, ' and $1');
   // The page's markup is its own HTML file (public/app.html, public/app/docs.html, …);
   // this fills in what depends on who is signed in and which features are on.
-  root.querySelectorAll<HTMLElement>('[data-feature]').forEach((element) => { element.hidden = !featureOn(element.dataset.feature as FeatureId); });
-  root.querySelectorAll<HTMLElement>('[data-stage]').forEach((element) => { element.innerHTML = stageTag(element.dataset.stage as FeatureId); });
+  const showFeatures = (within: ParentNode) => {
+    within.querySelectorAll<HTMLElement>('[data-feature]').forEach((element) => { element.hidden = !featureOn(element.dataset.feature as FeatureId); });
+    within.querySelectorAll<HTMLElement>('[data-stage]').forEach((element) => { element.innerHTML = stageTag(element.dataset.stage as FeatureId); });
+  };
+  showFeatures(root);
   if (avatarUrl) {
     const avatar = document.createElement('img');
     avatar.src = avatarUrl;
@@ -255,6 +262,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const sortSelect = $<HTMLSelectElement>('[data-home-sort]');
   const newDocButton = $<HTMLButtonElement>('[data-home-new]');
   const importButton = $<HTMLButtonElement>('[data-home-import]');
+  const uploadButton = $<HTMLButtonElement>('[data-home-upload]');
   const allActions = $('[data-home-all-actions]');
   const brand = $<HTMLAnchorElement>('[data-home-brand]');
 
@@ -296,25 +304,78 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const showError = (error: unknown) => { notice = errorMessage(error); status.textContent = notice; };
   const currentFolder = () => (view.tab === 'folders' && view.folder && folders.has(view.folder) ? view.folder : undefined);
 
-  // --- Navigation inside a page, without a page load ---
-  const go = (path: string) => {
-    // Each page is its own HTML file: a path that belongs to another page loads it.
-    if (pageFor(path) !== pageFor(window.location.pathname)) { window.location.assign(path); return; }
-    if (path !== window.location.pathname) window.history.pushState(null, '', path);
+  // --- Navigation between the file lists, without a page load ---
+  // Everything is already here to list, so another tab shows at once, and what
+  // may have changed since is read again behind it.
+  let page = pageFor(window.location.pathname);
+  const show = () => {
     view = viewFromLocation();
-    search.value = '';
     notice = '';
+    const next = pageFor(window.location.pathname);
+    const moved = next !== page;
+    page = next;
+    if (moved) tagFilter.clear();
     render();
+    if (!moved) return;
+    void showParts();
+    if (loaded) void load();
+  };
+  const go = (path: string) => {
+    // Groups, and a tab whose feature is off, are pages of their own.
+    const next = pageFor(path);
+    const kind = TAB_KINDS[next === 'docs' ? 'documents' : next as keyof typeof TAB_KINDS];
+    if (!isFileList(next) || (kind && !kindOn[kind])) { goTo(path); return; }
+    if (path !== window.location.pathname) window.history.pushState(null, '', path);
+    search.value = '';
+    show();
     window.scrollTo(0, 0);
   };
-  window.addEventListener('popstate', () => { view = viewFromLocation(); notice = ''; render(); });
+  window.addEventListener('popstate', () => { if (root.isConnected && isFileList(pageFor(window.location.pathname))) show(); });
   root.addEventListener('click', (event) => {
     const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-nav]');
     if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
     event.preventDefault();
     go(link.pathname);
   });
-  root.querySelectorAll<HTMLAnchorElement>('[data-home-tab]').forEach((tab) => { tab.dataset.nav = ''; });
+  root.querySelectorAll<HTMLAnchorElement>('[data-home-tab], [data-home-brand]').forEach((tab) => { tab.dataset.nav = ''; });
+
+  // What render() can't fill in is in each page's own HTML file: its icon, and
+  // its Templates row. Each is fetched once and kept.
+  type Parts = { icon?: string; templates?: HTMLElement; again?: () => void };
+  const partsIn = (from: Document): Parts => ({
+    icon: from.querySelector('link[rel="icon"]')?.getAttribute('href') ?? undefined,
+    templates: from.querySelector<HTMLElement>('[data-templates]') ?? undefined,
+  });
+  const parts = new Map<PageId, Promise<Parts>>([[page!, Promise.resolve(partsIn(document))]]);
+  const partsOf = (id: PageId) => {
+    let found = parts.get(id);
+    if (!found) {
+      found = pageHtml(id).then((html) => {
+        const got = partsIn(html);
+        if (got.templates) {
+          got.templates = document.importNode(got.templates, true);
+          got.templates.hidden = !featureOn('templates');
+          showFeatures(got.templates);
+        }
+        return got;
+      });
+      parts.set(id, found);
+      // Asked for again next time.
+      found.catch(() => parts.delete(id));
+    }
+    return found;
+  };
+  const showParts = async () => {
+    const shown = page!;
+    root.querySelector('[data-templates]')?.remove();
+    const found = await partsOf(shown).catch(() => undefined);
+    if (!found || page !== shown) return;
+    if (found.icon) document.querySelector('link[rel="icon"]')?.setAttribute('href', found.icon);
+    if (!found.templates) return;
+    crumbs.before(found.templates);
+    if (!featureOn('templates')) return;
+    if (found.again) found.again(); else found.again = mountTemplateRow(found.templates, store);
+  };
 
   // --- New / import / account ---
   const newFile = (kind: FileKind) => {
@@ -392,7 +453,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   };
   root.querySelector('[data-home-upload]')?.addEventListener('click', () => void uploadImages());
   // Images and folders can be dropped anywhere on the pages that list them.
-  const takesDrop = (event: DragEvent) => imagesOn && loaded && !document.querySelector('dialog[open]')
+  const takesDrop = (event: DragEvent) => imagesOn && loaded && root.isConnected && !document.querySelector('dialog[open]')
     && (view.tab === 'all' || view.tab === 'folders') && event.dataTransfer?.types.includes('Files');
   document.addEventListener('dragover', (event) => { if (takesDrop(event)) event.preventDefault(); });
   document.addEventListener('drop', (event) => {
@@ -421,6 +482,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   // Changes to one document are written one after another, each with the
   // row's latest folder and tags, so quick clicks never undo each other.
   const saveRow = (row: Row) => {
+    store.changes += 1;
     row.saving = (row.saving || Promise.resolve()).catch(() => {}).then(async () => {
       if (row.ref) { await fileRef(store, row.rkey, row); return; }
       const patch = { folder: row.folder, tags: row.tags.length ? row.tags : undefined };
@@ -429,7 +491,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
           : row.kind === 'form' ? await store.patchForm(row.rkey, patch)
           : row.kind === 'deck' ? await store.patchDeck(row.rkey, patch) : await store.patchDocument(row.rkey, patch);
     });
-    row.saving.catch(showError);
+    row.saving.catch(showError).finally(() => { store.changes += 1; });
     return row.saving;
   };
 
@@ -695,6 +757,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     const menus = !tabKind;
     allActions.hidden = !menus;
     newDocButton.hidden = menus;
+    uploadButton.hidden = !menus || !imagesOn;
     // Forms have nothing to import.
     importButton.hidden = menus || forms;
     if (!menus) closeMenus();
@@ -999,6 +1062,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   // --- Load ---
   // Each shared file is in a space of its own, so they come after the rest.
   const readShared = async (shared: Row[]) => {
+    const before = listed();
     const { readListed } = await import('./groups/listed.ts');
     await eachOf(shared, async (row) => {
       try {
@@ -1007,55 +1071,92 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         if (record) { const { title, updatedAt } = ROW_FROM[row.kind]({ rkey: row.rkey, value: record }); Object.assign(row, { record, title, updatedAt }); }
       } catch { /* its name is still there to open it by */ }
     });
-    render();
+    if (listed() !== before) render();
   };
-  const load = async () => {
+  // Everything the lists show, to tell whether reading them again changed any.
+  const listed = () => JSON.stringify([
+    rows.map(({ kind, rkey, title, updatedAt, folder, tags: its, label, record }) => [kind, rkey, title, updatedAt, folder, its, label, record.published]),
+    [...folders.values()], [...tags.values()],
+  ]);
+  // Those already listed stay the same objects, as something may be happening
+  // to one (it's being renamed, say) while the lists are read again.
+  const keepEach = <T extends { rkey: string }>(kept: Map<string, T>, found: T[]) => {
+    const old = new Map(kept);
+    kept.clear();
+    for (const one of found) kept.set(one.rkey, Object.assign(old.get(one.rkey) ?? one, one));
+  };
+  const keepRows = (found: Row[]) => {
+    const keyOf = (row: Row) => `${row.kind} ${row.rkey} ${row.ref ? 'shared' : row.place ? 'group' : ''}`;
+    const old = new Map(rows.map((row) => [keyOf(row), row]));
+    return found.map((row) => {
+      const kept = old.get(keyOf(row));
+      if (!kept) return row;
+      // What's known of one that's elsewhere stays until it has been read.
+      const { folder, tags: its, ref, place } = row;
+      return Object.assign(kept, listedPlace(row) ? { folder, tags: its, ref, place } : row);
+    });
+  };
+  let loads = 0;
+  const load = async (): Promise<void> => {
+    loads += 1;
+    const run = loads, changes = store.changes, before = loaded ? listed() : '';
+    // What can't be read again stays as it was.
+    const failed = new Set<Kind | 'shared'>();
+    const couldnt = (what: Kind | 'shared', words: string, error: unknown) => { failed.add(what); notice = `${words} couldn't load: ${errorMessage(error)}`; return []; };
     try {
       // Spreadsheets, folders and tags are extras: if they can't load, the documents still do.
       const [docs, sheetRecords, formRecords, deckRecords, imageRecords, folderRecords, tagRecords, refs] = await Promise.all([
         store.listDocuments(),
-        !sheetsOn ? [] : store.listSheets().catch((error) => { notice = `Spreadsheets couldn't load: ${errorMessage(error)}`; return []; }),
+        !sheetsOn ? [] : store.listSheets().catch((error) => couldnt('sheet', 'Spreadsheets', error)),
         !formsOn ? [] : store.listOwnForms().catch((error) => {
           // Everyone has Forms, whether or not their sign-in is from before it.
           // That's only worth saying to someone who came for them.
           if (!(error instanceof PermissionError) || view.tab === 'forms') notice = `Forms couldn't load: ${errorMessage(error)}`;
+          failed.add('form');
           return [];
         }),
-        !decksOn ? [] : store.listDecks().catch((error) => { notice = `Presentations couldn't load: ${errorMessage(error)}`; return []; }),
-        !imagesOn ? [] : store.listImages().catch((error) => { notice = `Images couldn't load: ${errorMessage(error)}`; return []; }),
+        !decksOn ? [] : store.listDecks().catch((error) => couldnt('deck', 'Presentations', error)),
+        !imagesOn ? [] : store.listImages().catch((error) => couldnt('image', 'Images', error)),
         store.listFolders().catch((error) => { notice = `Folders couldn't load: ${errorMessage(error)}`; return undefined; }),
         store.listTags().catch((error) => { notice = `Tags couldn't load: ${errorMessage(error)}`; return undefined; }),
-        listRefs(store).catch((error) => { notice = `Files shared with people couldn't load: ${errorMessage(error)}`; return []; }),
+        listRefs(store).catch((error) => couldnt('shared', 'Files shared with people', error)),
       ]);
-      if (folderRecords) {
-        folders.clear();
-        for (const folder of folderRecords.map(folderFrom)) folders.set(folder.rkey, folder);
-      }
-      if (tagRecords) {
-        tags.clear();
-        for (const tag of tagRecords.map(tagFrom)) tags.set(tag.rkey, tag);
-      }
+      if (run !== loads) return;
+      // Something was changed here meanwhile, and this may be from before it.
+      if (loaded && changes !== store.changes) { await load(); return; }
+      if (folderRecords) keepEach(folders, folderRecords.map(folderFrom));
+      if (tagRecords) keepEach(tags, tagRecords.map(tagFrom));
       const refRows = refs.filter((ref) => ref.document).map(sharedRowFrom);
       // One shared with people one by one has an entry of its own.
       const formRows = formRecords.map(formRowFrom).filter(({ place }) => !place?.shared);
       const shared = [...refRows, ...formRows.filter(({ place }) => place)];
-      rows = [...docs.map(rowFrom), ...sheetRecords.map(sheetRowFrom), ...deckRecords.map(deckRowFrom), ...imageRecords.map(imageRowFrom), ...formRows, ...refRows].sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
-      loaded = true;
-      render();
-      if (shared.length) void readShared(shared);
+      rows = keepRows([...docs.map(rowFrom), ...sheetRecords.map(sheetRowFrom), ...deckRecords.map(deckRowFrom), ...imageRecords.map(imageRowFrom), ...formRows, ...refRows]).concat(rows.filter((row) => failed.has(row.ref ? 'shared' : row.kind))).sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+      if (!loaded || notice || listed() !== before) { loaded = true; render(); }
+      if (shared.length) void readShared(rows.filter(listedPlace));
     } catch (error) {
+      if (run !== loads) return;
       loaded = true;
       render();
       showError(error);
     }
   };
+  onMount(() => {
+    const was = page;
+    search.value = '';
+    show();
+    // From another list, show() has done this.
+    if (was === page && loaded) { void showParts(); void load(); }
+  });
   render();
   // The Templates row is in the HTML of the Documents, Sheets, Forms and Decks pages,
   // which says what kind it shows. It loads by itself, so the files never wait
   // for it.
-  const templates = root.querySelector<HTMLElement>('[data-templates]');
-  if (templates && featureOn('templates')) void mountTemplateRow(templates, store);
+  void showParts();
   await load();
+  // What the other tabs need, so they open whole.
+  for (const id of ['all', 'docs', 'folders', 'sheets', 'forms', 'decks'] as const) {
+    if (id === 'all' || id === 'folders' || kindOn[TAB_KINDS[id === 'docs' ? 'documents' : id]]) void partsOf(id).catch(() => { /* asked for again when it's opened */ });
+  }
   // Back from a document can show this page just as it was left, from the
   // browser's memory: list again, since titles and dates may have changed.
   window.addEventListener('pageshow', (event) => { if (event.persisted) void load(); });

@@ -103,6 +103,11 @@ export class DocsStore {
   private readonly client: Client;
   private readonly repoCall: RepoCall;
   private readonly dictionary: RepoDictionary;
+  // Records asked for before whoever wants them was ready to (readAhead).
+  private ahead = new Map<string, Promise<Record<string, unknown> | undefined>>();
+  // Goes up as each change to the space starts, and again when it ends: a list
+  // read while this changed may be from before it.
+  changes = 0;
   private spacePromise: Promise<SpaceClient<typeof docsSpace.main>> | undefined;
   protected blobUrls = new Map<string, Promise<string | undefined>>();
   private publicBlobs = new Map<string, Promise<boolean>>();
@@ -128,14 +133,33 @@ export class DocsStore {
     return this.spacePromise;
   }
 
+  // Once it's been seen in this browser, nothing waits to hear it's still there.
   private async openOrCreateSpace() {
-    const { spaces } = await this.client.call(listSpaces, { spaceDid: this.did as `did:${string}:${string}`, spaceType: SPACE_TYPE });
-    if (spaces.length) {
-      return SpaceClient.openSpace(docsSpace.main, { authority: this.did as `did:${string}:${string}` }, { agent: this.client.agent });
+    const key = `docs:space:${this.did}`;
+    const remember = () => { try { localStorage.setItem(key, '1'); } catch { /* best effort */ } };
+    const opened = () => SpaceClient.openSpace(docsSpace.main, { authority: this.did as `did:${string}:${string}` }, { agent: this.client.agent });
+    let seen = false;
+    try { seen = localStorage.getItem(key) === '1'; } catch { /* best effort */ }
+    if (seen) {
+      // Gone after all: made again, for whatever is asked of it next.
+      void this.hasSpace().then((there) => {
+        if (there) return;
+        try { localStorage.removeItem(key); } catch { /* best effort */ }
+        this.spacePromise = undefined;
+        return this.space();
+      }).catch(() => { /* what's asked of it says so */ });
+      return opened();
     }
-    return SpaceClient.createSpace(this.client.agent, docsSpace.main, {
+    const space = await this.hasSpace() ? opened() : await SpaceClient.createSpace(this.client.agent, docsSpace.main, {
       policy: personalspace.policy.$build({}),
     });
+    remember();
+    return space;
+  }
+
+  private async hasSpace() {
+    const { spaces } = await this.client.call(listSpaces, { spaceDid: this.did as `did:${string}:${string}`, spaceType: SPACE_TYPE });
+    return spaces.length > 0;
   }
 
   protected async list(collection: string, cursor?: string, limit = 100): Promise<ListPage> {
@@ -169,7 +193,22 @@ export class DocsStore {
     return all;
   }
 
-  protected async get(collection: string, rkey: string): Promise<Record<string, unknown> | undefined> {
+  // Asks for a record now, for the first to read it.
+  readAhead(collection: string, rkey: string) {
+    const asked = this.read(collection, rkey);
+    asked.catch(() => { /* whoever reads it hears */ });
+    this.ahead.set(`${collection} ${rkey}`, asked);
+  }
+  forgetAhead() { this.ahead.clear(); }
+
+  protected get(collection: string, rkey: string): Promise<Record<string, unknown> | undefined> {
+    const key = `${collection} ${rkey}`;
+    const asked = this.ahead.get(key);
+    this.ahead.delete(key);
+    return asked ?? this.read(collection, rkey);
+  }
+
+  private async read(collection: string, rkey: string): Promise<Record<string, unknown> | undefined> {
     const space = await this.space();
     try {
       const response = await space.getRecord(collection as `${string}.${string}.${string}`, rkey);
@@ -182,20 +221,23 @@ export class DocsStore {
   }
 
   protected async put(record: AnyRecord, rkey: string) {
+    this.ahead.delete(`${record.$type} ${rkey}`);
     const space = await this.space();
+    this.changes += 1;
     try {
       await space.putRecord(record as Parameters<typeof space.putRecord>[0], rkey);
-    } catch (error) { throw wrap(error); }
+    } catch (error) { throw wrap(error); } finally { this.changes += 1; }
   }
 
   protected async remove(collection: string, rkey: string) {
     const space = await this.space();
+    this.changes += 1;
     try {
       await space.deleteRecord(collection as `${string}.${string}.${string}`, rkey);
     } catch (error) {
       if (isNotFound(error)) return;
       throw wrap(error);
-    }
+    } finally { this.changes += 1; }
   }
 
   // --- Documents ---

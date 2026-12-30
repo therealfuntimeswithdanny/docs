@@ -101,6 +101,9 @@ export async function mountGroupFile(options: GroupPageOptions) {
   let group: Group;
   let role: MyRole;
   let record: Record<string, unknown> | undefined;
+  // Its address says which file it is, so it's asked for along with the group.
+  const early = inGroup ? read() : undefined;
+  early?.catch(() => { /* said below */ });
   try {
     group = await space.group();
     if (inGroup && group.document) { window.location.replace(sharedDocumentPath(owner, key)); return; }
@@ -111,7 +114,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
     }
     role = roleOf(group, owner, store.did);
     if (!role) { message(inGroup ? 'You aren\'t in this group. Ask the person who made it to add you.' : 'This file isn\'t shared with you. Ask whoever sent you the link to add you.', true); return; }
-    record = await read();
+    record = await (early ?? read());
     if (!record && !(fresh && canEdit(role))) { message(missing, !inGroup); return; }
   } catch (error) { message(errorMessage(wrapGroup(error, space.what)), !inGroup); return; }
 

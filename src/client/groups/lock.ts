@@ -21,14 +21,20 @@ export class EditLock {
 
   // Takes the lock, or says who has it.
   async acquire(): Promise<string | undefined> {
-    const held = await this.space.holder(this.rkey);
+    // With nobody else who can edit, there's nobody to wait for. Someone added
+    // later finds this lock.
+    const group = await this.space.group();
+    const others = this.space.owner !== this.space.me || group.members.some(({ role }) => role === 'editor');
+    const held = others ? await this.space.holder(this.rkey) : undefined;
     if (held && held !== this.space.me) return held;
     await this.take();
-    await new Promise((resolve) => { window.setTimeout(resolve, SETTLE_MS); });
-    const now = await this.space.holder(this.rkey);
-    if (now && now !== this.space.me) {
-      await this.space.releaseLock(this.rkey);
-      return now;
+    if (others) {
+      await new Promise((resolve) => { window.setTimeout(resolve, SETTLE_MS); });
+      const now = await this.space.holder(this.rkey);
+      if (now && now !== this.space.me) {
+        await this.space.releaseLock(this.rkey);
+        return now;
+      }
     }
     this.timer = window.setInterval(() => { void this.renew().catch(() => { /* the next save checks again */ }); }, LOCK_RENEW_MS);
     // The timer keeps going, so if the page stays after all (a link that opened

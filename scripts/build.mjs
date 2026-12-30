@@ -1,7 +1,7 @@
-import { copyFile, cp, mkdir, rm } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { PAGES } from '../src/shared/pages.ts';
+import { isFileList, pageFile, pageScript, PAGES, TEMPLATE_PAGES } from '../src/shared/pages.ts';
 import { themeCssPlugin } from './theme-css.mjs';
 
 // Builds the browser app into dist/: the static HTML file of each page of the
@@ -34,7 +34,8 @@ await cp(path('public/landing'), path('dist'), { recursive: true });
 await rm(path('dist/landing'), { recursive: true });
 await copyFile(path('node_modules/harper.js/dist/harper_wasm_slim_bg.wasm'), path('dist/assets/harper_wasm_slim_bg.wasm'));
 
-await build({
+const { metafile } = await build({
+  metafile: true,
   entryPoints: {
     ...Object.fromEntries(PAGES.map(({ id }) => [`pages/${id}`, `page:${id}`])),
     app: path('src/client/app.css'),
@@ -55,6 +56,54 @@ await build({
   // Lets Settings force the light or dark theme (see theme-css.mjs).
   plugins: [pageScripts, themeCssPlugin(path('src/client/app.css'))],
 });
+
+// What each page goes on to load (see boot.ts) is named in its HTML, so the
+// browser fetches it all at once rather than finding out file by file.
+const LIVE = 'src/client/live/own.ts';
+const EDITORS = { document: 'src/client/editor/index.ts', sheet: 'src/client/sheets/editor.ts', form: 'src/client/forms/editor.ts', deck: 'src/client/decks/editor.ts' };
+const LOADS = {
+  ...Object.fromEntries(PAGES.filter(({ id }) => isFileList(id)).map(({ id }) => [id, ['src/client/home.ts']])),
+  groups: ['src/client/groups/pages.ts'],
+  group: ['src/client/groups/pages.ts'],
+  settings: ['src/client/settings.ts'],
+  new: ['src/client/newPage.ts'],
+  signup: ['src/client/signup.ts'],
+  respond: ['src/client/forms/respond.ts'],
+  'live-admin': ['src/client/live/admin.ts'],
+  'shared-document': ['src/client/shared.ts'],
+  'shared-sheet': ['src/client/sheets/shared.ts'],
+  'shared-deck': ['src/client/decks/shared.ts'],
+};
+for (const [kind, editor] of Object.entries(EDITORS)) {
+  LOADS[kind] = [editor, LIVE];
+  // The page is the same for a file shared with people, whatever kind it is.
+  LOADS[`group-${kind}`] = ['src/client/groups/file.ts', ...(kind === 'document' ? [] : [editor])];
+  const view = `src/client/templates/${kind}View.ts`;
+  LOADS[TEMPLATE_PAGES[kind].own] = ['src/client/templates/page.ts', view];
+  LOADS[TEMPLATE_PAGES[kind].edit] = [editor];
+  LOADS[TEMPLATE_PAGES[kind].shared] = ['src/client/templates/shared.ts', view];
+}
+const outputs = Object.entries(metafile.outputs);
+const outputOf = (source) => {
+  const found = outputs.find(([file, { entryPoint }]) => entryPoint === source && file.endsWith('.js'));
+  if (!found) throw new Error(`${source} isn't a file of its own in the build`);
+  return found[0];
+};
+for (const [id, sources] of Object.entries(LOADS)) {
+  const files = new Set();
+  const add = (file) => {
+    if (files.has(file)) return;
+    files.add(file);
+    for (const { path: next, kind, external } of metafile.outputs[file].imports) if (kind === 'import-statement' && !external) add(next);
+  };
+  [`dist${pageScript(id)}`, ...sources.map(outputOf)].forEach(add);
+  const html = path(`dist/${pageFile(id)}`);
+  const links = [...files].filter((file) => file !== `dist${pageScript(id)}`).map((file) => `  <link rel="modulepreload" href="${file.replace(/^dist/, '')}">\n`).join('');
+  const text = await readFile(html, 'utf8');
+  const at = text.indexOf('  <script type="module"');
+  if (at < 0) throw new Error(`${pageFile(id)} has no script to load`);
+  await writeFile(html, text.slice(0, at) + links + text.slice(at));
+}
 
 // The player that a presentation downloaded as a web page carries with it, in
 // one file (src/client/decks/exports.ts).

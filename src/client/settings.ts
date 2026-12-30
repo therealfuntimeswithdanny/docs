@@ -1,6 +1,6 @@
 import { wireAccountMenu } from './accountMenu.ts';
 import { wireLinks } from './links.ts';
-import { currentSettings, featureOn, saveSettings, STAGES, stageTag } from './features.ts';
+import { changeSettings, currentSettings, featureOn, STAGES, stageTag } from './features.ts';
 import { errorMessage, type DocsStore } from './store.ts';
 import { mountUsage } from './live/usage.ts';
 import { mountBell } from './notices/bell.ts';
@@ -73,10 +73,10 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
   wireAccountMenu(root.querySelector('[data-settings-account]')!, { accountLabel, onSignOut });
   root.querySelector('[data-settings-signout]')!.addEventListener('click', onSignOut);
 
-  const save = async (next: ReturnType<typeof currentSettings>, done: () => void, undo: () => void) => {
+  const save = async (change: Parameters<typeof changeSettings>[1], done: () => void, undo: () => void) => {
     say('Saving');
     try {
-      await saveSettings(store, next);
+      await changeSettings(store, change);
       done();
     } catch (error) {
       undo();
@@ -89,7 +89,7 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
       if (!input.checked) return;
       const previous = currentSettings().theme;
       const name = input.closest('label')!.textContent!.trim();
-      void save({ ...currentSettings(), theme: input.value as Theme }, () => say('Theme', { name }), () => {
+      void save((now) => ({ ...now, theme: input.value as Theme }), () => say('Theme', { name }), () => {
         root.querySelector<HTMLInputElement>(`input[name="theme"][value="${previous}"]`)!.checked = true;
       });
     });
@@ -101,7 +101,7 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
       const name = FEATURES.find((f) => f.id === id)!.name;
       const turnOn = button.getAttribute('aria-checked') !== 'true';
       button.setAttribute('aria-checked', String(turnOn));
-      void save(withFeature(currentSettings(), id, turnOn), () => { say(turnOn ? 'On' : 'Off', { name }); showKits(); showDomains(); }, () => {
+      void save((now) => withFeature(now, id, turnOn), () => { say(turnOn ? 'On' : 'Off', { name }); showKits(); showDomains(); }, () => {
         button.setAttribute('aria-checked', String(!turnOn));
       });
     });

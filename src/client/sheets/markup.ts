@@ -2,6 +2,7 @@
 // bar, toolbar, side panel and dialogs, so the two look and work alike.
 import { shareDialogFor } from '../editor/share.ts';
 import { chartPanelMarkup } from './chartPanel.ts';
+import { sheetCommentsMarkup } from './comments.ts';
 import { FONT_SIZES } from './model.ts';
 import { SHEETS_PATH } from '../routes.ts';
 
@@ -27,6 +28,7 @@ export const sheetMarkup = `
     <div class="doc-bar__actions">
       <button type="button" class="doc-bar__icon" data-action="versionHistory" aria-pressed="false" title="Version history" aria-label="Version history"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i></button>
       <button type="button" class="doc-bar__share" data-action="templateDone" data-sheet-template-done title="Save and go back to the template" hidden><i class="fa-solid fa-check" aria-hidden="true"></i> Done</button>
+      <button type="button" class="doc-bar__icon doc-bar__comments" data-action="comments" data-doc-comments-button hidden aria-pressed="false" title="Comments" aria-label="Comments"><i class="fa-regular fa-comment" aria-hidden="true"></i><span class="doc-bar__badge" data-doc-comments-count hidden></span></button>
       <button type="button" class="doc-bar__share" data-action="share" title="Share" aria-haspopup="dialog"><i class="fa-solid fa-lock" data-doc-share-icon aria-hidden="true"></i> Share</button>
       <button type="button" class="doc-bar__avatar" data-doc-account aria-label="Account"><img data-doc-avatar alt="" hidden><i class="fa-solid fa-circle-user" data-doc-avatar-placeholder aria-hidden="true"></i></button>
     </div>
@@ -122,7 +124,7 @@ export const sheetMarkup = `
       <p class="doc-side__hint">A version is saved about every minute while you work, or every 10 minutes in a large spreadsheet. Versions are private, like the spreadsheet.</p>
       <p class="doc-side__hint" data-version-status role="status" aria-live="polite"></p>
       <div class="doc-versions__list" data-version-list></div>
-    </aside>${chartPanelMarkup}
+    </aside>${chartPanelMarkup}${sheetCommentsMarkup}
   </div>
   <footer class="sheet-tabs" data-sheet-footer hidden>
     <button type="button" class="sheet-tabs__add" data-action="addTab" title="Add a sheet" aria-label="Add a sheet"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>

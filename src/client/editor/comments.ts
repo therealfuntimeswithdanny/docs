@@ -3,6 +3,7 @@ import type { Node as PMNode } from 'prosemirror-model';
 import { Plugin, PluginKey, TextSelection, type EditorState } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { findAnchor } from '../../shared/anchors.ts';
+import { shareUri } from '../../shared/share.ts';
 import { authorName, deleteComment, listComments, type DocComment } from '../comments.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
 import { errorMessage, type DocsStore } from '../store.ts';
@@ -153,7 +154,7 @@ export function createCommentsPanel({ store, rkey, page, view, hidden, hide, onC
   const load = async () => {
     status.textContent = 'Loading comments…';
     try {
-      comments = await listComments(store.did, rkey, hidden());
+      comments = await listComments(shareUri(store.did, rkey), hidden());
       place();
       render();
       onCount(comments.length);

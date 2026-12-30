@@ -1,11 +1,10 @@
 import { relativeTime } from './time.ts';
 import { confirmDialog } from './dialog.ts';
-import { cdnAvatar } from '../shared/cdn.ts';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { anchorAt, findAnchor, type TextAnchor } from '../shared/anchors.ts';
 import { hiddenCommentsOf, shareUri, sharedPath, type SharedDocument } from '../shared/share.ts';
 import {
-  authorName, deleteComment, listComments, MAX_COMMENT_LENGTH, postComment, type DocComment,
+  authorName, deleteComment, listComments, MAX_COMMENT_LENGTH, postComment, withMyName, type DocComment,
 } from './comments.ts';
 import { draftEscapeHtml as esc } from './html.ts';
 import { loginPath } from './routes.ts';
@@ -228,9 +227,8 @@ export function mountSharedComments({ shared, article, column, session, isOwner 
     submit.disabled = true;
     setStatus('Posting…');
     try {
-      const comment = await postComment(session, { uri: shareUri(shared.did, shared.rkey), cid: shared.cid }, composerText.value, draft);
-      const [me] = await listAuthor(comment);
-      comments.push(me);
+      const comment = await postComment(session, { uri: shareUri(shared.did, shared.rkey), cid: shared.cid }, composerText.value, { anchor: draft });
+      comments.push(await withMyName(comment));
       closeComposer();
       render();
       focusComment(comment.uri);
@@ -249,18 +247,8 @@ export function mountSharedComments({ shared, article, column, session, isOwner 
   });
 
   setStatus('Loading comments…');
-  listComments(shared.did, shared.rkey, hidden).then(
+  listComments(shareUri(shared.did, shared.rkey), hidden).then(
     (loaded) => { comments = loaded; render(); setStatus(''); },
     (error) => { render(); setStatus(`Comments couldn't be loaded: ${errorMessage(error)}`); },
   );
-}
-
-// The signed-in commenter's own name and avatar for a comment just posted.
-async function listAuthor(comment: DocComment): Promise<DocComment[]> {
-  try {
-    const response = await fetch(`https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(comment.did)}`);
-    if (!response.ok) return [comment];
-    const profile = await response.json() as { handle?: string; displayName?: string; avatar?: string };
-    return [{ ...comment, author: { did: comment.did, handle: profile.handle, displayName: profile.displayName?.trim() || undefined, avatar: cdnAvatar(profile.avatar) } }];
-  } catch { return [comment]; }
 }

@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "tid",
-      "description": "A comment on a shared AT Drive: Docs document, in the commenter's own repo. Its subject is the cc.coffeencode.docs.share record; AT Drive: Docs finds comments by their backlinks to it. AT Drive: Docs only shows comments while the document's owner allows them (allowComments on the share record), and hides any the owner removed (hiddenComments).",
+      "description": "A comment on a shared AT Drive document or spreadsheet, in the commenter's own repo. Its subject is the cc.coffeencode.docs.share or cc.coffeencode.docs.sheetShare record; AT Drive: Docs finds comments by their backlinks to it. AT Drive: Docs only shows comments while the owner allows them (allowComments on the share record), and hides any the owner removed (hiddenComments).",
       "record": {
         "type": "object",
         "required": [
@@ -17,7 +17,7 @@
           "subject": {
             "type": "ref",
             "ref": "#subject",
-            "description": "The cc.coffeencode.docs.share record commented on."
+            "description": "The cc.coffeencode.docs.share or cc.coffeencode.docs.sheetShare record commented on."
           },
           "text": {
             "type": "string",
@@ -27,6 +27,11 @@
           "anchor": {
             "type": "ref",
             "ref": "#anchor"
+          },
+          "cell": {
+            "type": "ref",
+            "ref": "#cellAnchor",
+            "description": "On a spreadsheet, the cell commented on."
           },
           "createdAt": {
             "type": "string",
@@ -59,6 +64,29 @@
           "maxGraphemes": 64,
           "description": "Text just after the quote."
         }
+      }
+    },
+    "cellAnchor": {
+      "type": "object",
+      "description": "The cell a comment is on. What was in it and beside it is kept with its address, so it can be found again once rows or columns are added, deleted or sorted. Formulas are left out of everything but value, as they change when they move.",
+      "required": ["tab", "cell"],
+      "properties": {
+        "tab": { "type": "string", "maxLength": 320, "maxGraphemes": 32, "description": "The id of the sheet it's in." },
+        "cell": { "type": "string", "maxLength": 9, "description": "Its address when the comment was written, such as B7." },
+        "shown": { "type": "string", "maxLength": 2000, "maxGraphemes": 200, "description": "What the cell showed." },
+        "value": { "type": "string", "maxLength": 2000, "maxGraphemes": 200, "description": "What was typed in it." },
+        "head": { "type": "string", "maxLength": 2000, "maxGraphemes": 200, "description": "The first thing in its column, when that's above it." },
+        "row": {
+          "type": "array",
+          "maxLength": 6,
+          "items": { "type": "string", "maxLength": 2000, "maxGraphemes": 200 },
+          "description": "Other things in its row."
+        },
+        "twin": { "type": "boolean", "description": "Whether another row had all of those too." },
+        "left": { "type": "string", "maxLength": 2000, "maxGraphemes": 200, "description": "What's in the cell to its left." },
+        "right": { "type": "string", "maxLength": 2000, "maxGraphemes": 200, "description": "What's in the cell to its right." },
+        "above": { "type": "string", "maxLength": 2000, "maxGraphemes": 200, "description": "What's in the cell above it." },
+        "below": { "type": "string", "maxLength": 2000, "maxGraphemes": 200, "description": "What's in the cell below it." }
       }
     },
     "subject": {

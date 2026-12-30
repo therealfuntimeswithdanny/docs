@@ -259,6 +259,11 @@ const xrpc = (as, nsid, q, body, raw, type) => {
     }
     case 'com.atproto.repo.listRecords':
       return [200, { records: pub(q.get('repo'), c).map(({ rkey, value }) => ({ uri: `at://${as}/${c}/${rkey}`, cid: CID, value })) }];
+    case 'com.atproto.repo.createRecord': {
+      const rkey = `3lcreated${String(db.repo.size).padStart(4, '0').replace(/\d/g, (d) => 'bcdefghijk'[d])}`;
+      db.repo.set(key(as, c, rkey), body.record);
+      return [200, { uri: `at://${as}/${c}/${rkey}`, cid: CID }];
+    }
     case 'com.atproto.repo.putRecord':
       if (JSON.stringify(body.record).includes('{"/":')) return [400, { error: 'InvalidRequest', message: 'bad blob' }];
       if (!putWithBlobs(db.repo, key(as, c, r), body.record)) return [400, { error: 'InvalidRequest', message: 'Could not find blob' }];
@@ -506,6 +511,12 @@ export async function open(as, { spelling = false, ...opts } = {}) {
       external.push(u.href);
       // Turnstile, which nobody has to answer.
       if (u.host === 'challenges.cloudflare.com') return db.fail.has('turnstile') ? route.abort() : route.fulfill({ contentType: 'text/javascript', body: 'window.turnstile = { render: (_, { callback }) => { setTimeout(() => callback("human"), 50); return "1"; }, remove() {} };' });
+      // The index of what points at a record, which finds a shared file's comments.
+      if (u.host === 'constellation.microcosm.blue') {
+        const [collection] = u.searchParams.get('source').split(':');
+        const records = [...db.repo].filter(([k, value]) => k.split('|')[1] === collection && value.subject?.uri === u.searchParams.get('subject')).map(([k]) => ({ did: k.split('|')[0], collection, rkey: k.split('|')[2] }));
+        return route.fulfill({ headers: cors, json: { total: records.length, records, cursor: null } });
+      }
       if (u.host === 'plc.directory') return route.fulfill({ headers: cors, json: await didDocument(decodeURIComponent(u.pathname.slice(1))) });
       if (u.host === 'pds.example') {
         if (u.pathname.endsWith('getBlob'))

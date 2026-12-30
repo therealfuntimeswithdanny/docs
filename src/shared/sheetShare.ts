@@ -1,5 +1,5 @@
 import { isPacked, shortened, workbookText } from './packedSheet.ts';
-import { resolvePds } from './share.ts';
+import { hiddenCommentsOf, resolvePds } from './share.ts';
 
 // Shared spreadsheets: a public cc.coffeencode.docs.sheetShare record in the
 // owner's repo, read at /app/sheets/{did}/{rkey}. The Worker uses this for
@@ -8,6 +8,7 @@ import { resolvePds } from './share.ts';
 export const SHEET_SHARE_COLLECTION = 'cc.coffeencode.docs.sheetShare';
 export const SHARED_SHEET_ROUTE = /^\/app\/sheets\/(did:[a-z0-9]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~:-]{1,512})\/?$/;
 export const sharedSheetPath = (did: string, rkey: string) => `/app/sheets/${did}/${encodeURIComponent(rkey)}`;
+export const sheetShareUri = (did: string, rkey: string) => `at://${did}/${SHEET_SHARE_COLLECTION}/${rkey}`;
 export const sheetPreviewImagePath = (did: string, rkey: string) => `/og/sheet/${did}/${encodeURIComponent(rkey)}.png`;
 
 export type SharedSheet = {
@@ -18,6 +19,10 @@ export type SharedSheet = {
   title: string;
   updatedAt?: string;
   workbook: Record<string, unknown>;
+  // As for a document (share.ts): whether people with the link may comment,
+  // and the comments the owner removed.
+  allowComments?: boolean;
+  hiddenComments?: string[];
 };
 
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -45,5 +50,7 @@ export async function fetchSharedSheet(did: string, rkey: string, fetcher: typeo
     title: sheetTitle(value),
     updatedAt: str(value.updatedAt) || undefined,
     workbook: value.workbook as Record<string, unknown>,
+    allowComments: value.allowComments === true,
+    hiddenComments: hiddenCommentsOf(value.hiddenComments),
   };
 }

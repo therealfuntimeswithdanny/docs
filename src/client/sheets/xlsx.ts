@@ -1,11 +1,12 @@
 import { strToU8, strFromU8, unzipSync, zipSync } from 'fflate';
-import { asText, CellError, Engine, exactText, isFormula, parseFormula, readTime, shiftFormula, timeText, tokenize, type Hint, type Scalar } from './engine.ts';
+import { asText, CellError, Engine, exactText, isFormula, parseFormula, parseLiteral, readTime, shiftFormula, timeText, tokenize, type Hint, type Scalar } from './engine.ts';
 import { formatDatePattern } from './engine.ts';
 import {
   addr, cleanCurrency, cleanFont, cleanFontSize, cleanMerges, cleanTabName, clearHiddenCells, colIndex, colName, currencyPlaces, datePattern, DEFAULT_COL_WIDTH, DEFAULT_FONT, DEFAULT_FONT_SIZE, MAX_COLS, MAX_ROWS, newTabId, parseAddr, styleIn,
-  type CellStyle, type DateLook, type NumberFormat, type Tab, type Workbook,
+  cleanFilter, type ColumnFilter, type FilterOp, parseRange, type CellStyle, type DateLook, type NumberFormat, type Tab, type Workbook,
 } from './model.ts';
-import { renameSheets, uniqueTabName } from './ops.ts';
+import { testOf, shownText } from './filters.ts';
+import { filterBlocker, renameSheets, uniqueTabName } from './ops.ts';
 import { chartFiles } from './xlsxCharts.ts';
 import { child, children, escapeXml, find, parseXml, type XmlNode } from './xml.ts';
 
@@ -184,6 +185,72 @@ function cellXml(cell: XlsxCell, styleId: number): string {
   return `<c r="${cell.ref}"${s} t="inlineStr"><is><t xml:space="preserve">${escapeXml(v)}</t></is></c>`;
 }
 
+// --- Filters ---
+const EXCEL_OPS: Partial<Record<FilterOp, string>> = { gt: 'greaterThan', gte: 'greaterThanOrEqual', lt: 'lessThan', lte: 'lessThanOrEqual', isnt: 'notEqual' };
+const wild = (text: string) => text.replace(/[~*?]/g, '~$&');
+// Excel has a list or a condition for a column, so both together go as the list
+// of what's left.
+function filterXml(tab: Tab, index: number, engine: Engine): string {
+  const rect = tab.filter && parseRange(tab.filter.cells);
+  if (!rect) return '';
+  const columns = Object.entries(tab.filter!.cols ?? {}).map(([name, column]) => {
+    const col = colIndex(name);
+    const { op, a = '', b = '' } = column;
+    const custom = (list: Array<[string, string]>, and = false) => `<customFilters${and ? ' and="1"' : ''}>${list.map(([operator, val]) => `<customFilter${operator === 'equal' ? '' : ` operator="${operator}"`} val="${escapeXml(val)}"/>`).join('')}</customFilters>`;
+    const number = (text: string) => { const { value } = parseLiteral(text); return typeof value === 'number' ? exactText(value) : text; };
+    let inside: string | undefined;
+    if (!column.hide && !column.show) {
+      if (op === 'empty') inside = '<filters blank="1"/>';
+      if (op === 'filled') inside = custom([['notEqual', ' ']]);
+      if (op === 'has') inside = custom([['equal', `*${wild(a)}*`]]);
+      if (op === 'hasnt') inside = custom([['notEqual', `*${wild(a)}*`]]);
+      if (op === 'starts') inside = custom([['equal', `${wild(a)}*`]]);
+      if (op === 'ends') inside = custom([['equal', `*${wild(a)}`]]);
+      if (op === 'is') inside = custom([['equal', number(a)]]);
+      if (op === 'between') { const [low, high] = [number(a), number(b)].sort((x, y) => Number(x) - Number(y)); inside = custom([['greaterThanOrEqual', low], ['lessThanOrEqual', high]], true); }
+      if (op && EXCEL_OPS[op]) inside = custom([[EXCEL_OPS[op]!, number(a)]]);
+    }
+    if (!inside) {
+      const fits = testOf(column);
+      const texts = new Set<string>();
+      for (let row = rect.r1 + 1; row <= rect.r2; row += 1) { const result = engine.result(index, row, col), cell = tab.cells[addr(row, col)]; if (fits(result, cell)) texts.add(shownText(result, cell)); }
+      inside = `<filters${texts.delete('') ? ' blank="1"' : ''}>${[...texts].map((text) => `<filter val="${escapeXml(text)}"/>`).join('')}</filters>`;
+    }
+    return `<filterColumn colId="${col - rect.c1}">${inside}</filterColumn>`;
+  }).join('');
+  return `<autoFilter ref="${tab.filter!.cells}">${columns}</autoFilter>`;
+}
+// What a file says about a column. Its lists have texts as Excel shows them,
+// which can differ from here (dates do), and some kinds aren't here at all:
+// then it's told by the rows the file hides.
+function columnFrom(node: XmlNode, texts: Array<{ text: string; hidden: boolean }>): ColumnFilter | undefined {
+  const list = child(node, 'filters');
+  if (list) {
+    const show = children(list, 'filter').map((one) => one.attrs.val ?? '');
+    if (['1', 'true'].includes(list.attrs.blank ?? '')) show.push('');
+    const known = new Set(texts.map(({ text }) => text));
+    if (show.length && show.every((text) => known.has(text))) return { show };
+  }
+  const custom = child(node, 'customFilters');
+  const rules = children(custom, 'customFilter').map(({ attrs }) => ({ operator: attrs.operator ?? 'equal', val: attrs.val ?? '' }));
+  const plain = (text: string) => text.replace(/~([~*?])/g, '$1');
+  const [one, two] = rules;
+  if (rules.length === 1) {
+    const op = (Object.keys(EXCEL_OPS) as FilterOp[]).find((key) => EXCEL_OPS[key] === one.operator);
+    if (one.operator === 'notEqual' && !one.val.trim()) return { op: 'filled' };
+    const around = /^(\*?)((?:[^*?~]|~.)*)(\*?)$/.exec(one.val);
+    if (around && (one.operator === 'equal' || one.operator === 'notEqual')) {
+      const [, start, text, end] = around;
+      const a = plain(text);
+      if (one.operator === 'notEqual') { if (start && end) return { op: 'hasnt', a }; if (!start && !end) return { op: 'isnt', a }; } else return { op: start && end ? 'has' : start ? 'ends' : end ? 'starts' : 'is', a };
+    } else if (op && !around?.[1] && !around?.[3]) return { op, a: one.val };
+  }
+  if (rules.length === 2 && ['1', 'true'].includes(custom?.attrs.and ?? '') && one.operator === 'greaterThanOrEqual' && two.operator === 'lessThanOrEqual') return { op: 'between', a: one.val, b: two.val };
+  const seen = new Set(texts.filter(({ hidden }) => !hidden).map(({ text }) => text));
+  const hide = [...new Set(texts.filter(({ text, hidden }) => hidden && !seen.has(text)).map(({ text }) => text))];
+  return hide.length ? { hide } : undefined;
+}
+
 function sheetXml(tab: Tab, tabIndex: number, engine: Engine, styles: StyleTable, drawn: boolean): string {
   const rows = new Map<number, string[]>();
   const keys = Object.keys(tab.cells)
@@ -207,6 +274,9 @@ function sheetXml(tab: Tab, tabIndex: number, engine: Engine, styles: StyleTable
     .sort((a, b) => a.index - b.index)
     .map(({ index, width }) => `<col min="${index + 1}" max="${index + 1}" width="${(width / PX_PER_CHAR).toFixed(2)}" customWidth="1"/>`)
     .join('');
+  const hidden = engine.hidden(tabIndex);
+  // A row that's hidden is there even with nothing in it.
+  for (const row of hidden) if (!rows.has(row)) rows.set(row, []);
   const mergeList = cleanMerges(tab.merges) || [];
   const merges = mergeList.length ? `<mergeCells count="${mergeList.length}">${mergeList.map((ref) => `<mergeCell ref="${ref}"/>`).join('')}</mergeCells>` : '';
   const fr = tab.frozenRows || 0;
@@ -214,7 +284,7 @@ function sheetXml(tab: Tab, tabIndex: number, engine: Engine, styles: StyleTable
   const pane = fr || fc
     ? `<pane${fc ? ` xSplit="${fc}"` : ''}${fr ? ` ySplit="${fr}"` : ''} topLeftCell="${addr(fr, fc)}" activePane="${fr && fc ? 'bottomRight' : fr ? 'bottomLeft' : 'topRight'}" state="frozen"/>` : '';
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0"${tabIndex === 0 ? ' tabSelected="1"' : ''}>${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/>${cols ? `<cols>${cols}</cols>` : ''}<sheetData>${[...rows.entries()].map(([row, cells]) => `<row r="${row + 1}">${cells.join('')}</row>`).join('')}</sheetData>${merges}${drawn ? '<drawing r:id="rId1"/>' : ''}</worksheet>`;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0"${tabIndex === 0 ? ' tabSelected="1"' : ''}>${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/>${cols ? `<cols>${cols}</cols>` : ''}<sheetData>${[...rows.entries()].sort(([a], [b]) => a - b).map(([row, cells]) => `<row r="${row + 1}"${hidden.has(row) ? ' hidden="1"' : ''}>${cells.join('')}</row>`).join('')}</sheetData>${filterXml(tab, tabIndex, engine)}${merges}${drawn ? '<drawing r:id="rId1"/>' : ''}</worksheet>`;
 }
 
 export function workbookToXlsx(workbook: Workbook, title = 'Spreadsheet'): Uint8Array {
@@ -361,6 +431,7 @@ export function xlsxToTabs(bytes: Uint8Array): ImportResult {
   // Older files from a Mac count days from 1904 instead.
   const from1904 = ['1', 'true'].includes(child(parsed, 'workbookPr')?.attrs.date1904 ?? '') ? 1462 : 0;
   const tabs: Tab[] = [];
+  const filters: Array<{ tab: Tab; node: XmlNode; hidden: Set<number> }> = [];
   let truncated = false;
   // What each is called in the file, by its name here.
   const names = new Map<string, string>();
@@ -378,8 +449,10 @@ export function xlsxToTabs(bytes: Uint8Array): ImportResult {
     const sharedFormulas = new Map<string, { formula: string; row: number; col: number }>();
     // Some programs leave out where cells are: each is after the one before.
     let rowAt = -1;
+    const hidden = new Set<number>();
     for (const row of children(child(ws, 'sheetData'), 'row')) {
       rowAt = row.attrs.r ? Number(row.attrs.r) - 1 : rowAt + 1;
+      if (['1', 'true'].includes(row.attrs.hidden ?? '')) hidden.add(rowAt);
       let colAt = -1;
       for (const c of children(row, 'c')) {
         const ref = c.attrs.r || addr(rowAt, colAt + 1);
@@ -445,9 +518,25 @@ export function xlsxToTabs(bytes: Uint8Array): ImportResult {
     const merges = cleanMerges(children(child(ws, 'mergeCells'), 'mergeCell').map((m) => m.attrs.ref || ''));
     if (merges) { tab.merges = merges; clearHiddenCells(tab); }
     tabs.push(tab);
+    const node = child(ws, 'autoFilter');
+    if (node) filters.push({ tab, node, hidden });
   }
   // Formulas know the tabs by what they're called in the file.
   for (const tab of tabs) renameSheets(tab, names);
+  const engine = new Engine({ tabs });
+  for (const { tab, node, hidden } of filters) {
+    const rect = parseRange(node.attrs.ref ?? '');
+    if (!rect || rect.r1 === rect.r2 || filterBlocker(tab, rect)) continue;
+    const cols: Record<string, ColumnFilter> = {};
+    for (const column of children(node, 'filterColumn')) {
+      const col = rect.c1 + Number(column.attrs.colId);
+      const texts = [];
+      for (let row = rect.r1 + 1; row <= rect.r2; row += 1) texts.push({ text: shownText(engine.result(tabs.indexOf(tab), row, col), tab.cells[addr(row, col)]), hidden: hidden.has(row) });
+      const asked = columnFrom(column, texts);
+      if (asked && col <= rect.c2) cols[colName(col)] = asked;
+    }
+    tab.filter = cleanFilter({ cells: node.attrs.ref, cols });
+  }
   if (!tabs.length) throw new Error('That workbook has no sheets AT Drive could read.');
   return { tabs, truncated };
 }

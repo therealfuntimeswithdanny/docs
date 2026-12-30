@@ -1,5 +1,5 @@
 import { cloneSheet, type Op, type Sheet } from '../src/client/sheets/changes.ts';
-import { addr, CHART_KINDS, type Chart, cleanLocks, type CellStyle, emptyTab, type Tab } from '../src/client/sheets/model.ts';
+import { addr, CHART_KINDS, type Chart, cleanFilter, cleanLocks, type CellStyle, emptyTab, type Tab } from '../src/client/sheets/model.ts';
 import { deleteCols, deleteRows, deleteTab, duplicateTab, fill, insertCols, insertRows, mergeBlocker, mergeCells, moveBlock, moveRows, moveTab, renameTab, setCell, setStyle, sortBlocker, unmergeCells } from '../src/client/sheets/ops.ts';
 
 // Spreadsheets and things done to them at random, the same ones for the same seed.
@@ -81,6 +81,12 @@ export function act(r: Random, sheet: Sheet, owner = true): Op[] {
       if (Object.keys(charts).length) tab.charts = charts; else delete tab.charts;
     }),
     () => { sheet.title = pick(['Plan', 'Plan B', '']); },
+    ...Array<() => void>(2).fill(() => {
+      if (tab.filter && !int(4)) { delete tab.filter; return; }
+      const cells = tab.filter && int(3) ? tab.filter.cells : `${addr(r1, c1)}:${addr(r1 + 1 + int(5), c1 + int(4))}`;
+      const first = cells.replace(/\d.*$/, '');
+      tab.filter = cleanFilter({ cells, cols: { ...tab.filter?.cols, [first]: pick([{ hide: ['red', ''] }, { show: ['sea'] }, { op: 'gt', a: String(int(50)) }, {}]) } });
+    }),
     ...(owner ? [
       () => { const locks = cleanLocks([...(tab.locks ?? []), `${addr(range.r1, range.c1)}:${addr(range.r2, range.c2)}`]); if (int(3) && locks) tab.locks = locks; else delete tab.locks; },
       () => { if (int(2)) tab.locked = true; else delete tab.locked; },

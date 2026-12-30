@@ -38,6 +38,8 @@ import { parseCsv, toCsv } from './csv.ts';
 import { datesInRows, withDate } from './dates.ts';
 import { Engine, FUNCTION_NAMES, isFormula, numberText, parseLiteral } from './engine.ts';
 import { downloadBlob, safeFileName, tabDisplayRows, tabsFromFile } from './files.ts';
+import { closeFilterMenu, openFilterMenu } from './filterMenu.ts';
+import { valuesIn } from './filters.ts';
 import { createFontPicker } from './fontPicker.ts';
 import { formatNumber, displayOf, valueOf } from './format.ts';
 import { fontStack, Grid, type Point } from './grid.ts';
@@ -45,11 +47,11 @@ import { FUNCTION_HELP } from './help.ts';
 import type { LiveSheet, SheetShape } from './live.ts';
 import { sheetMarkup } from './markup.ts';
 import {
-  addr, cellIcon, chartRect, cleanChart, clearHiddenCells, cleanFontSize, colName, currencyPlaces, DEFAULT_FONT, DEFAULT_FONT_SIZE, cleanLocks, emptyTab, heightForSize, isLocked, lockRects, locksWithout, MAX_CHARTS, MAX_COLS, MAX_FONT_SIZE, MAX_ROWS, MIN_FONT_SIZE, newChartId, nextTabName, parseAddr, rectAddr, rectsOverlap, styleIn, usedExtent, withoutIcon, withoutLocks, workbookFrom,
+  addr, cellIcon, chartRect, cleanChart, cleanFilter, type ColumnFilter, clearHiddenCells, cleanFontSize, colName, currencyPlaces, DEFAULT_FONT, DEFAULT_FONT_SIZE, cleanLocks, emptyTab, heightForSize, isLocked, lockRects, locksWithout, MAX_CHARTS, MAX_COLS, MAX_FONT_SIZE, MAX_ROWS, MIN_FONT_SIZE, newChartId, nextTabName, parseAddr, parseRange, rectAddr, rectsOverlap, styleIn, usedExtent, withoutIcon, withoutLocks, workbookFrom,
   type Cell, type CellStyle, type Chart, type DateLook, type NumberFormat, type Workbook,
 } from './model.ts';
 import {
-  addTabs, copyClip, deleteTab, duplicateTab, fill, mergeBlocker, mergeCells, mergeLosesContent, moveBlock, moveRows, moveTab,
+  addTabs, copyClip, deleteTab, filterBlocker, growingFilters, moveLine, duplicateTab, fill, mergeBlocker, mergeCells, mergeLosesContent, moveBlock, moveRows, moveTab,
   normalize, pasteClip, pasteValues, renameTab, setCell, setStyle, sortBlocker, sortOrder, structural, unmergeCells, type Clip, type Range,
 } from './ops.ts';
 import { cursorsButton } from '../live/cursors.ts';
@@ -216,6 +218,10 @@ const MENUS: Menu[] = [
     { id: 'sortAscHeader', label: 'Sort below the header row, A → Z' },
     { id: 'sortDescHeader', label: 'Sort below the header row, Z → A' },
     'separator',
+    { id: 'filter', label: 'Filter', shortcut: 'Mod+Shift+L', icon: 'fa-solid fa-filter' },
+    { id: 'filterAgain', label: 'Apply the filter again' },
+    { id: 'filterClear', label: 'Show all the rows' },
+    'separator',
     { id: 'deleteRows', label: 'Delete selected rows', icon: 'fa-solid fa-grip-lines' },
     { id: 'deleteCols', label: 'Delete selected columns', icon: 'fa-solid fa-grip-lines-vertical' },
     'separator',
@@ -248,6 +254,8 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Bold / italic / underline', 'Mod+B / Mod+I / Mod+U'],
   ['Strikethrough', 'Mod+Shift+X'],
   ['Number / date / currency / percent', 'Mod+Shift+1 / 3 / 4 / 5'],
+  ['Filter on / off', 'Mod+Shift+L'],
+  ['Filter the column of a heading', 'Alt+↓'],
   ['Clear formatting', 'Mod+\\'],
   ['Insert today’s date', 'Mod+;'],
   ['Move / resize a selected chart', '↑↓←→ / Shift+↑↓←→'],
@@ -363,6 +371,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       tab().cols = { ...(tab().cols || {}), [colName(col)]: width };
     }),
     onContextMenu: (event) => showCellMenu(event.clientX, event.clientY),
+    onFilter: (col, at) => filterColumn(col, at),
     capturePointer: (at, phase) => pickReference(at, phase),
     cellClass: (r, c) => (matchKeys.has(`${r}:${c}`) ? (findState.matches[findState.index]?.row === r && findState.matches[findState.index]?.col === c ? 'is-match is-current-match' : 'is-match') : charted && r >= charted.r1 && r <= charted.r2 && c >= charted.c1 && c <= charted.c2 ? 'is-charted' : ''),
     cellMark: (r1, c1, r2, c2, on) => {
@@ -421,6 +430,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const step = (which: 'undo' | 'redo') => {
     const found = past[which](JSON.stringify(workbook), where());
     if (!found) return;
+    engine.kept.clear();
     workbook = workbookFrom(JSON.parse(found.text));
     active = Math.min(found.where.active, workbook.tabs.length - 1);
     // There's no telling where the cells that were cut are now.
@@ -428,8 +438,37 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     afterChange();
     grid.select(found.where.anchor, found.where.focus);
   };
-  const afterChange = () => {
+  // --- Rows a filter hides ---
+  const hiddenRows = () => engine.hidden(active);
+  // The rows of a range that show.
+  const seenIn = (r: Range) => { const hidden = hiddenRows(); const rows: number[] = []; for (let row = r.r1; row <= r.r2; row += 1) if (!hidden.has(row)) rows.push(row); return rows; };
+  type Filtered = Map<string, { asked: string; hidden: ReadonlySet<number> }>;
+  const filtered = (): Filtered => new Map(workbook.tabs.flatMap((t, i) => (t.filter?.cols ? [[t.id, { asked: JSON.stringify(t.filter.cols), hidden: engine.hidden(i) }] as const] : [])));
+  // After a change, with `was` from before it. A row that stopped fitting stays
+  // until the filter is applied again, or it would go while it's being filled in.
+  const keepRows = (was: Filtered, ops: Op[]) => {
+    let again = false;
+    for (const id of [...engine.kept.keys()]) if (!was.has(id)) { engine.kept.delete(id); again = true; }
+    if (again) engine.reset(workbook);
+    workbook.tabs.forEach((t, i) => {
+      const before = was.get(t.id);
+      if (!before) return;
+      const moves = ops.filter((op) => (op.t === 'shift' || op.t === 'sort') && op.tab === t.id);
+      const rows = moves.length || JSON.stringify(t.filter?.cols) !== before.asked ? undefined : [...engine.hidden(i)].filter((row) => !before.hidden.has(row));
+      const kept = engine.kept.get(t.id);
+      if (rows && !rows.length) return;
+      if (!rows && !kept) return;
+      if (rows) engine.kept.set(t.id, new Set([...(kept ?? []), ...rows]));
+      else if (JSON.stringify(t.filter?.cols) === before.asked && moves.every((op) => op.t === 'shift' && op.axis === 'row')) {
+        const line = (row: number) => moves.reduce<number | undefined>((at, op) => (at === undefined || op.t !== 'shift' ? undefined : moveLine(at, 'row', op.at, op.count)), row);
+        engine.kept.set(t.id, new Set([...kept!].flatMap((row) => line(row) ?? [])));
+      } else engine.kept.delete(t.id);
+      engine.reset(workbook);
+    });
+  };
+  const afterChange = (was?: Filtered, ops: Op[] = []) => {
     engine.reset(workbook);
+    if (was) keepRows(was, ops);
     markCharted();
     markDirty();
     void ensureFonts(workbook);
@@ -442,6 +481,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     updateSummary();
     if (findState.query) runFind(false);
     showFill();
+    if (!editing && hiddenRows().has(grid.anchor.row)) grid.select(grid.anchor);
   };
   const protectedText = () => (tab()?.locked ? `This sheet is protected. Only ${ownerName} can change it.` : `Those cells are protected. Only ${ownerName} can change them.`);
   // Pasting or filling over a merge can't leave anything in the cells it hides.
@@ -456,6 +496,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (shut() || state.moving) return false;
     if (side) return changeTogether(side, mutate, known, undoable);
     const before = JSON.stringify(workbook);
+    const was = filtered();
+    const grown = growingFilters(workbook);
     const at = where();
     const undone = (why: string) => {
       workbook = workbookFrom(JSON.parse(before));
@@ -468,6 +510,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     try {
       mutate();
       tidy();
+      grown(workbook);
     } catch (error) { return undone(errorMessage(error)); }
     const after = JSON.stringify(workbook);
     if (after === before) { grid.render(); return false; }
@@ -478,7 +521,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     // Taking it back would take others' work with it (see addResponses).
     if (undoable) past.add(before, after, at); else past.clear();
     carryCut(known);
-    afterChange();
+    afterChange(was, known);
     return true;
   };
   const undo = () => {
@@ -510,6 +553,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   };
   function changeTogether(on: LiveSheet, mutate: () => void, known: Op[], undoable: boolean): boolean {
     const was = active;
+    const rows = filtered();
+    const grown = growingFilters(on.sheet);
     const next = cloneSheet(on.sheet);
     workbook = next;
     const undone = (why?: string) => {
@@ -525,6 +570,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     try {
       mutate();
       tidy();
+      grown(next);
     } catch (error) { return undone(errorMessage(error)); }
     next.title = state.title;
     // Nobody could save it. Making it smaller always works.
@@ -539,12 +585,13 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     carryCut(made);
     others?.carry(made);
     pointers?.carry(made);
-    afterChange();
+    afterChange(rows, made);
     return true;
   }
   function stepTogether(on: LiveSheet, which: 'undo' | 'redo') {
     if (shut()) return;
     const here = tab().id;
+    const was = filtered();
     const done = on[which]();
     if (!done) return;
     if (done === 'denied') { setStatus(protectedText()); updateToolbar(); return; }
@@ -560,7 +607,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const moved = workbook.tabs[at]?.id !== here;
     active = at < 0 ? Math.min(active, workbook.tabs.length - 1) : at;
     if (moved) grid.resetSize();
-    afterChange();
+    afterChange(was, done.ops);
     const cells = done.cells.filter((c) => c.tab === tab().id);
     if (!cells.length) { grid.select(grid.anchor, grid.focus); return; }
     const [rows, cols] = [cells.map((c) => c.row), cells.map((c) => c.col)];
@@ -573,8 +620,11 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (!side) return;
     const before = workbook.tabs.map((t) => t.id);
     const here = before[active];
+    const rows = filtered();
     workbook = side.sheet;
     engine.reset(workbook);
+    keepRows(rows, ops);
+    closeFilterMenu();
     const now = (index: number) => workbook.tabs.findIndex((t) => t.id === before[index]);
     const place = (index: number, p: Point) => ({ tab: before[index], row: p.row, col: p.col });
     if (now(active) < 0) {
@@ -614,7 +664,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     }
     if (clip) {
       const carried = placeOf(clip.tab) < 0 ? undefined : carryCells(ops, clip.tab, clip.from, clip.cells);
-      if (carried) clip = { ...clip, ...carried }; else if (clip.cut) clip = { ...clip, cut: false }; else clip = undefined;
+      // Rows a filter hid between them may have come or gone.
+      if (clip.rows && ops.some((op) => op.t === 'shift' || op.t === 'sort')) clip = undefined; else if (carried) clip = { ...clip, ...carried }; else if (clip.cut) clip = { ...clip, cut: false }; else clip = undefined;
     }
     filling.at = undefined;
     // Looked for again once it's drawn; until then, these are where they went.
@@ -899,7 +950,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const blankCells = () => workbook.tabs.flatMap((t, index) => Object.entries(t.cells).flatMap(([key, { v }]) => {
     const [blank] = isFormula(v) ? [] : findBlanks(v);
     const at = blank && parseAddr(key);
-    return at ? [{ tab: index, ...at, ...blank, whole: blank.to - blank.from === v.trim().length }] : [];
+    return at && !engine.hidden(index).has(at.row) ? [{ tab: index, ...at, ...blank, whole: blank.to - blank.from === v.trim().length }] : [];
   }).sort(order));
   const activeAt = (): CellAt => ({ tab: active, row: grid.active.row, col: grid.active.col });
   const atBlank = () => filling.on && ((filling.at && !order(filling.at, activeAt())) || (!isFormula(rawAt(grid.active)) && findBlanks(rawAt(grid.active)).length > 0));
@@ -937,6 +988,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const key = event.key;
     if (key === 'Escape' && !findBar.hidden) { closeFind(); return; }
     if (key === 'Escape' && filling.on) { stopFill(); return; }
+    if (key === 'ArrowDown' && event.altKey && !mod && filterHere()) { event.preventDefault(); return; }
     if (key === 'Tab' && atBlank()) { event.preventDefault(); goToBlank(event.shiftKey); return; }
     if (grid.handleNavKey(event)) { event.preventDefault(); return; }
     if (key === 'Enter' || key === 'F2') { event.preventDefault(); startEdit(); return; }
@@ -949,7 +1001,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       const k = key.toLowerCase();
       const id = k === 'z' ? (event.shiftKey ? 'redo' : 'undo') : k === 'y' ? 'redo'
         : k === 'b' ? 'bold' : k === 'i' ? 'italic' : k === 'u' ? 'underline'
-          : k === 'x' && event.shiftKey ? 'strike' : k === 'd' ? 'fillDown' : k === 'r' ? 'fillRight'
+          : k === 'x' && event.shiftKey ? 'strike' : k === 'l' && event.shiftKey ? 'filter' : k === 'd' ? 'fillDown' : k === 'r' ? 'fillRight'
             : k === 'a' ? 'selectAll' : k === '\\' ? 'clearFormat' : k === '`' ? 'showFormulas'
               : k === ';' ? 'insertDate'
                 : event.shiftKey && (event.code === 'Digit1') ? 'fmtNumber'
@@ -1025,7 +1077,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const clipText = (range: Range) => {
     const { r1, r2, c1, c2 } = normalize(range);
     const rows: string[][] = [];
-    for (let r = r1; r <= r2; r += 1) {
+    for (const r of seenIn({ r1, r2, c1, c2 })) {
       const row: string[] = [];
       for (let c = c1; c <= c2; c += 1) {
         const cell = tab().cells[addr(r, c)];
@@ -1045,22 +1097,29 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const usedRows = usedExtent(tab());
     const bounded = { ...range, r2: Math.min(range.r2, Math.max(range.r1, usedRows.rows)), c2: Math.min(range.c2, Math.max(range.c1, usedRows.cols)) };
     const rows = clipText(bounded);
-    const copied = copyClip(tab(), bounded);
-    const values = copied.cells.map((row, i) => row.map((cell, j) => cell && valueOf(engine.result(active, bounded.r1 + i, bounded.c1 + j), cell)));
+    const copied = copyClip(tab(), bounded, hiddenRows());
+    if (cut && copied.rows) { cut = false; setStatus('Copied the rows that show. Rows a filter hides can\u2019t be cut along with them, so nothing is moved.'); }
+    const values = copied.cells.map((row, i) => row.map((cell, j) => cell && valueOf(engine.result(active, copied.rows?.[i] ?? bounded.r1 + i, bounded.c1 + j), cell)));
     clip = { ...copied, cut, text: tsv(rows), tab: tab().id, values, size: { rows: wholeColumns(range) ? MAX_ROWS : range.r2 - range.r1 + 1, cols: wholeRows(range) ? MAX_COLS : range.c2 - range.c1 + 1 } };
     return { text: clip.text, html: htmlTable(rows) };
   };
   const pasteText = (text: string, valuesOnly: boolean) => {
     const target = grid.range();
+    // The nth row that shows, from the first of these.
+    const hidden = hiddenRows();
+    const places: number[] = [];
+    const to = (n: number) => { while (places.length <= n) { let row = places.length ? places[places.length - 1] + 1 : target.r1; while (hidden.has(row)) row += 1; places.push(row); } return places[n]; };
     // Our own copy: formulas and formatting come along.
     if (clip && text.replace(/\r\n/g, '\n') === clip.text) {
       const source = clip;
       const moves = source.cut && stillThere(source);
+      const last = target.r1 + source.cells.length - 1;
+      if (moves && [...hidden].some((row) => row >= target.r1 && row <= last)) { setStatus('Rows a filter hides are in the way. Show all the rows, then paste again.'); return; }
       const pasted = change(() => {
         const height = source.cells.length;
         const width = Math.max(1, ...source.cells.map((row) => row.length));
         // One copied cell (or block) over a bigger selection fills it.
-        const tall = target.r2 - target.r1 + 1;
+        const tall = seenIn(target).length;
         const wide = target.c2 - target.c1 + 1;
         const repeatRows = !source.cut && tall % height === 0 ? tall / height : 1;
         const repeatCols = !source.cut && wide % width === 0 ? wide / width : 1;
@@ -1074,9 +1133,10 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         }
         for (let i = 0; i < repeatRows; i += 1) for (let j = 0; j < repeatCols; j += 1) {
           const [row, col] = [target.r1 + i * height, target.c1 + j * width];
-          if (valuesOnly) pasteValues(tab(), source.values, row, col); else if (!moves) pasteClip(tab(), source, row, col);
+          const nth = (n: number) => to(i * height + n);
+          if (valuesOnly) pasteValues(tab(), source.values, row, col, nth); else if (!moves) pasteClip(tab(), source, row, col, nth);
         }
-        grid.selectRange({ r1: target.r1, c1: target.c1, r2: target.r1 + Math.max(height * repeatRows, 1) - 1, c2: target.c1 + Math.max(width * repeatCols, 1) - 1 }, false);
+        grid.selectRange({ r1: target.r1, c1: target.c1, r2: Math.min(MAX_ROWS - 1, to(Math.max(height * repeatRows, 1) - 1)), c2: target.c1 + Math.max(width * repeatCols, 1) - 1 }, false);
       });
       if (source.cut && pasted) clip = undefined;
       return;
@@ -1087,17 +1147,17 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     change(() => {
       const fillAll = rows.length === 1 && rows[0].length === 1;
       if (fillAll) {
-        for (let r = target.r1; r <= Math.min(target.r2, MAX_ROWS - 1); r += 1) for (let c = target.c1; c <= target.c2; c += 1) {
+        for (const r of seenIn(target)) for (let c = target.c1; c <= target.c2; c += 1) {
           setCell(tab(), r, c, dated(0, 0, tab().cells[addr(r, c)]?.s));
         }
         return;
       }
       rows.forEach((row, i) => row.forEach((_value, j) => {
-        const r = target.r1 + i;
+        const r = to(i);
         const c = target.c1 + j;
         if (r < MAX_ROWS && c < MAX_COLS) setCell(tab(), r, c, dated(i, j, tab().cells[addr(r, c)]?.s));
       }));
-      grid.selectRange({ r1: target.r1, c1: target.c1, r2: target.r1 + rows.length - 1, c2: target.c1 + Math.max(...rows.map((row) => row.length)) - 1 }, false);
+      grid.selectRange({ r1: target.r1, c1: target.c1, r2: Math.min(MAX_ROWS - 1, to(rows.length - 1)), c2: target.c1 + Math.max(...rows.map((row) => row.length)) - 1 }, false);
     });
   };
   const gridHasFocus = () => document.activeElement === grid.container;
@@ -1128,7 +1188,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   }, true);
 
   // --- Formatting ---
-  const applyStyle = (update: (style: CellStyle) => CellStyle) => change(() => setStyle(tab(), grid.range(), update));
+  const applyStyle = (update: (style: CellStyle) => CellStyle) => change(() => setStyle(tab(), grid.range(), update, hiddenRows()));
   const toggle = (key: 'b' | 'i' | 'u' | 's') => {
     const on = !styleAt(grid.active)?.[key];
     applyStyle((s) => ({ ...s, [key]: on }));
@@ -1216,6 +1276,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     pressed('fmtPercent', style?.fmt === 'percent');
     pressed('showFormulas', state.showFormulas);
     pressed('freezeRow', Boolean(tab().frozenRows));
+    pressed('filter', Boolean(tab().filter));
     // The merge button shows when merging is on, and otherwise only on a merge, so it can be undone.
     const merged = selectionMerged();
     const mergeButton = toolbar.querySelector<HTMLButtonElement>('[data-action="toggleMerge"]');
@@ -1242,13 +1303,20 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const updateSummary = () => {
     const r = grid.range();
     const cells = (r.r2 - r.r1 + 1) * (r.c2 - r.c1 + 1);
-    if (cells < 2) { summary.textContent = ''; return; }
+    const { filter } = tab();
+    const hidden = hiddenRows();
+    if (cells < 2) {
+      const rect = filter?.cols && parseRange(filter.cells);
+      summary.textContent = rect ? `Showing ${(rect.r2 - rect.r1 - hidden.size).toLocaleString()} of ${(rect.r2 - rect.r1).toLocaleString()} rows` : '';
+      return;
+    }
     const used = usedExtent(tab());
     let sum = 0;
     let count = 0;
     let filled = 0;
     let times = 0;
     for (let row = r.r1; row <= Math.min(r.r2, used.rows); row += 1) {
+      if (hidden.has(row)) continue;
       for (let col = r.c1; col <= Math.min(r.c2, used.cols); col += 1) {
         if (!tab().cells[addr(row, col)]) continue;
         const { value: v, hint } = engine.result(active, row, col);
@@ -1265,6 +1333,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   // --- Tabs ---
   const switchTab = (index: number) => {
     if (editing) finishEdit(true);
+    closeFilterMenu();
     if (index === active || index < 0 || index >= workbook.tabs.length) return;
     active = index;
     grid.resetSize();
@@ -1386,6 +1455,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       const norm = (s: string) => (findState.matchCase ? s : s.toLowerCase());
       for (const [key, cell] of Object.entries(tab().cells)) {
         const p = parseAddr(key)!;
+        if (hiddenRows().has(p.row)) continue;
         const shown = displayOf(engine.result(active, p.row, p.col), cell.s).text;
         if (norm(shown).includes(q) || norm(cell.v).includes(q)) { findState.matches.push(p); matchKeys.add(`${p.row}:${p.col}`); }
       }
@@ -2131,7 +2201,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   // --- Context menu ---
   const showCellMenu = (x: number, y: number) => {
     const r = grid.range();
-    const rows = r.r2 - r.r1 + 1;
+    const rows = seenIn(r).length;
     const cols = r.c2 - r.c1 + 1;
     showContextMenu(x, y, [
       { id: 'cut', label: 'Cut' }, { id: 'copy', label: 'Copy' }, { id: 'paste', label: 'Paste' },
@@ -2142,11 +2212,11 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       { id: 'rowAbove', label: `Insert ${rows > 1 ? `${rows} rows` : 'row'} above` }, { id: 'rowBelow', label: `Insert ${rows > 1 ? `${rows} rows` : 'row'} below` },
       { id: 'colLeft', label: `Insert ${cols > 1 ? `${cols} columns` : 'column'} left` }, { id: 'colRight', label: `Insert ${cols > 1 ? `${cols} columns` : 'column'} right` },
       'separator',
-      { id: 'deleteRows', label: rows > 1 ? `Delete rows ${r.r1 + 1}–${r.r2 + 1}` : `Delete row ${r.r1 + 1}` },
+      { id: 'deleteRows', label: rows < r.r2 - r.r1 + 1 ? `Delete the ${rows} row${rows === 1 ? '' : 's'} that show` : rows > 1 ? `Delete rows ${r.r1 + 1}–${r.r2 + 1}` : `Delete row ${r.r1 + 1}` },
       { id: 'deleteCols', label: cols > 1 ? `Delete columns ${colName(r.c1)}–${colName(r.c2)}` : `Delete column ${colName(r.c1)}` },
       { id: 'clear', label: 'Delete values' },
       'separator',
-      { id: 'sortAsc', label: 'Sort A → Z' }, { id: 'sortDesc', label: 'Sort Z → A' },
+      { id: 'sortAsc', label: 'Sort A → Z' }, { id: 'sortDesc', label: 'Sort Z → A' }, { id: 'filter', label: 'Filter' },
       { id: 'insertChart', label: 'Insert a chart' },
       ...(comments?.has(grid.active.row, grid.active.col) ? [{ id: 'showComments', label: 'Show comments' }] : []),
       ...(mayProtect ? ['separator' as const, { id: 'protectCells', label: `Protect ${rows > 1 || cols > 1 ? 'these cells' : 'this cell'}` }] : []),
@@ -2189,28 +2259,97 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       else delete tab()[key];
     });
   };
+  // --- Filter ---
+  const setFilter = (cells: string | undefined, cols?: Record<string, ColumnFilter>) => {
+    engine.kept.delete(tab().id);
+    return change(() => { const next = cells && cleanFilter({ cells, cols }); if (next) tab().filter = next; else delete tab().filter; });
+  };
+  const toggleFilter = () => {
+    closeFilterMenu();
+    if (tab().filter) { if (setFilter(undefined)) setStatus('Removed the filter. All the rows show.'); return; }
+    const picked = grid.range();
+    const used = usedExtent(tab());
+    const one = picked.r1 === picked.r2 && picked.c1 === picked.c2;
+    const around = one || selectionIsOneMerge() ? blockAround(tab(), picked.r1, picked.c1) : picked;
+    const cells = around && { ...around, r2: Math.min(around.r2, used.rows), c2: Math.min(around.c2, Math.max(around.c1, used.cols)) };
+    if (!cells || cells.r2 <= cells.r1) { setStatus('A filter needs a row of headings with rows under it. Select them first.'); return; }
+    const blocked = filterBlocker(tab(), cells);
+    if (blocked) { setStatus(blocked); return; }
+    if (setFilter(rectAddr(cells))) setStatus('Added a filter. Use the buttons on the headings to choose which rows show.');
+  };
+  const filterColumn = (col: number, at: DOMRect) => {
+    if (editing) finishEdit(true);
+    const { filter, id } = tab();
+    const rect = filter && parseRange(filter.cells);
+    if (!rect || versionsOpen() || shut() || state.moving) return;
+    if (group && !mayProtect && tab().locked) { setStatus(protectedText()); return; }
+    const others = engine.hiddenBut(active, col);
+    const cells = [];
+    for (let row = rect.r1 + 1; row <= rect.r2; row += 1) if (!others.has(row)) cells.push({ result: engine.result(active, row, col), cell: tab().cells[addr(row, col)] });
+    const name = colName(col);
+    openFilterMenu({
+      at, heading: displayOf(engine.result(active, rect.r1, col), tab().cells[addr(rect.r1, col)]?.s).text || `column ${name}`,
+      now: filter!.cols?.[name] ?? {}, values: valuesIn(cells),
+      typed: (text) => withDate(text, undefined, dateOrder()).v,
+      sort: (ascending) => { if (tab().id === id && tab().filter) sortRows({ ...rect, r1: rect.r1 + 1 }, col, ascending); },
+      apply: (column) => {
+        const now = tab().id === id ? tab().filter : undefined;
+        if (!now) return;
+        const { [name]: _was, ...rest } = now.cols ?? {};
+        setFilter(now.cells, column ? { ...rest, [name]: column } : rest);
+      },
+      closed: () => grid.container.focus({ preventScroll: true }),
+    });
+  };
+  // By the keyboard, from anywhere in the filter.
+  const filterHere = (): boolean => {
+    const rect = tab().filter && parseRange(tab().filter!.cells);
+    const { row, col } = grid.active;
+    if (!rect || row !== rect.r1 || col < rect.c1 || col > rect.c2) return false;
+    const at = grid.cellElement({ row, col })?.getBoundingClientRect();
+    if (at) filterColumn(col, at);
+    return true;
+  };
+
+  const sortRows = (range: Range, col: number, ascending: boolean) => {
+    const blocked = sortBlocker(tab(), range);
+    if (blocked) { setStatus(blocked); return; }
+    const rows = sortOrder(active, range, col, ascending, engine);
+    const { c1, c2 } = normalize(range);
+    if (!change(() => moveRows(tab(), rows, c1, c2), [{ t: 'sort', tab: tab().id, rows, c1, c2 }]) && workbook.tabs.some((t) => t.locked || t.locks)) return;
+    setStatus(`Sorted ${range.r2 - range.r1 + 1} rows by column ${colName(col)}.`);
+  };
   const sort = (ascending: boolean, skipHeader = false) => {
     const r = grid.range();
     const used = usedExtent(tab());
     if (used.rows < 0) return;
+    // Inside a filter it's the rows under its headings, hidden ones too.
+    const filter = tab().filter && parseRange(tab().filter!.cells);
+    if (filter && rectsOverlap(filter, r) && grid.active.col >= filter.c1 && grid.active.col <= filter.c2) {
+      if (filter.r2 > filter.r1 + 1) sortRows({ ...filter, r1: filter.r1 + 1 }, grid.active.col, ascending);
+      return;
+    }
     // One cell (or one row) selected, or a column by its heading: sort the whole
     // sheet by that column, so its rows stay together.
     const single = r.r1 === r.r2 || wholeColumns(r);
     const range = single ? { r1: skipHeader || tab().frozenRows ? Math.max(tab().frozenRows || 0, skipHeader ? 1 : 0) : 0, c1: 0, r2: used.rows, c2: used.cols }
       : { ...r, r1: r.r1 + (skipHeader ? 1 : 0), r2: Math.min(r.r2, used.rows), c2: Math.min(r.c2, Math.max(r.c1, used.cols)) };
     if (range.r2 <= range.r1) return;
-    const blocked = sortBlocker(tab(), range);
-    if (blocked) { setStatus(blocked); return; }
-    const rows = sortOrder(active, range, grid.active.col, ascending, engine);
-    const { c1, c2 } = normalize(range);
-    if (!change(() => moveRows(tab(), rows, c1, c2), [{ t: 'sort', tab: tab().id, rows, c1, c2 }]) && workbook.tabs.some((t) => t.locked || t.locks)) return;
-    setStatus(`Sorted ${range.r2 - range.r1 + 1} rows by column ${colName(grid.active.col)}.`);
+    sortRows(range, grid.active.col, ascending);
   };
   const structuralChange = (kind: string) => {
     const r = grid.range();
     const axis = kind === 'rowAbove' || kind === 'rowBelow' || kind === 'deleteRows' ? 'row' : 'col';
     const at = kind === 'rowBelow' ? r.r2 + 1 : kind === 'colRight' ? r.c2 + 1 : axis === 'row' ? r.r1 : r.c1;
-    const count = (axis === 'row' ? r.r2 - r.r1 + 1 : r.c2 - r.c1 + 1) * (kind.startsWith('delete') ? -1 : 1);
+    const rows = seenIn(r);
+    if (kind === 'deleteRows' && rows.length < r.r2 - r.r1 + 1) {
+      // Only those that show, from the last up so the others keep their place.
+      const ops: Extract<Op, { t: 'shift' }>[] = [];
+      for (let i = rows.length - 1; i >= 0; i -= 1) { let first = i; while (first > 0 && rows[first - 1] === rows[first] - 1) first -= 1; ops.push({ t: 'shift', tab: tab().id, name: tab().name, axis, at: rows[first], count: first - i - 1 }); i = first; }
+      if (change(() => { for (const op of ops) structural(workbook, active, axis, op.at, op.count); }, ops)) setStatus(`Deleted ${rows.length} row${rows.length === 1 ? '' : 's'}. Those the filter hides are still there.`);
+      return;
+    }
+    const count = (axis === 'row' ? rows.length : r.c2 - r.c1 + 1) * (kind.startsWith('delete') ? -1 : 1);
     if (!change(() => structural(workbook, active, axis, at, count), [{ t: 'shift', tab: tab().id, name: tab().name, axis, at, count }])) return;
     if (kind === 'rowBelow') grid.select({ row: r.r2 + 1, col: r.c1 });
     if (kind === 'colRight') grid.select({ row: r.r1, col: r.c2 + 1 });
@@ -2232,6 +2371,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         case 'alignLeft': return checked(style?.align === 'left');
         case 'alignCenter': return checked(style?.align === 'center');
         case 'alignRight': return checked(style?.align === 'right');
+        case 'filter': return checked(Boolean(tab().filter));
+        case 'filterAgain': case 'filterClear': return { enabled: Boolean(tab().filter?.cols) };
         case 'fmtAuto': return checked(!style?.fmt);
         case 'fmtNumber': return checked(style?.fmt === 'number');
         case 'fmtCurrency': return checked(style?.fmt === 'currency' && !style.cur);
@@ -2268,12 +2409,13 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'undo': undo(); break;
       case 'redo': redo(); break;
       case 'cut': case 'copy': case 'paste': case 'pasteValues': void clipboardAction(id); break;
-      case 'fillDown': change(() => fill(tab(), r.r1 === r.r2 ? { ...r, r1: Math.max(0, r.r1 - 1) } : r, 'down')); break;
-      case 'fillRight': change(() => fill(tab(), r.c1 === r.c2 ? { ...r, c1: Math.max(0, r.c1 - 1) } : r, 'right')); break;
+      case 'fillDown': change(() => fill(tab(), r.r1 === r.r2 ? { ...r, r1: Math.max(0, grid.step({ row: r.r1, col: r.c1 }, -1, 0).row) } : r, 'down', hiddenRows())); break;
+      case 'fillRight': change(() => fill(tab(), r.c1 === r.c2 ? { ...r, c1: Math.max(0, r.c1 - 1) } : r, 'right', hiddenRows())); break;
       case 'clear': change(() => {
+        const hidden = hiddenRows();
         for (const key of Object.keys(tab().cells)) {
           const p = parseAddr(key)!;
-          if (p.row >= r.r1 && p.row <= r.r2 && p.col >= r.c1 && p.col <= r.c2) setCell(tab(), p.row, p.col, { v: '', s: withoutIcon(tab().cells[key].s ?? {}) });
+          if (p.row >= r.r1 && p.row <= r.r2 && p.col >= r.c1 && p.col <= r.c2 && !hidden.has(p.row)) setCell(tab(), p.row, p.col, { v: '', s: withoutIcon(tab().cells[key].s ?? {}) });
         }
       }); break;
       case 'selectAll': grid.select({ row: 0, col: 0 }, { row: Math.max(grid.rowCount - 1, usedExtent(tab()).rows), col: grid.colCount - 1 }, false); break;
@@ -2366,6 +2508,9 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'sortDesc': sort(false); break;
       case 'sortAscHeader': sort(true, true); break;
       case 'sortDescHeader': sort(false, true); break;
+      case 'filter': toggleFilter(); break;
+      case 'filterAgain': engine.kept.delete(tab().id); afterChange(); break;
+      case 'filterClear': if (tab().filter) setFilter(tab().filter!.cells); break;
       case 'protectCells': protectCells(); break;
       case 'protectTab': protectTab(tab().id); break;
       case 'share': share.open(); break;

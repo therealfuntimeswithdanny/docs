@@ -1,6 +1,7 @@
 import {
   addr, cleanCurrency, colIndex, colName, MAX_COLS, MAX_ROWS, parseAddr, usedExtent, type DateLook, type NumberFormat, type Tab, type Workbook,
 } from './model.ts';
+import { rowsHidden } from './filters.ts';
 import { moreFunctions } from './moreFunctions.ts';
 import { clean, DAY_MS, dateToSerial, EPOCH, formatDatePattern, formatPattern, formatTextPattern, sameNumber, serialToDate, settled } from './textFormat.ts';
 
@@ -968,7 +969,8 @@ export type Args = {
 };
 Object.assign(FUNCTIONS, moreFunctions({ num, whole: position, str, scalar: scalarOf, matrix: matrixOf, numbers, arity, conditional, compare, lookup: lookupIndex }));
 
-export const FUNCTION_NAMES = Object.keys(FUNCTIONS).sort();
+const SUBTOTALS = ['AVERAGE', 'COUNT', 'COUNTA', 'MAX', 'MIN', 'PRODUCT', 'STDEV', 'STDEV.P', 'SUM', 'VAR', 'VAR.P'];
+export const FUNCTION_NAMES = [...Object.keys(FUNCTIONS), 'SUBTOTAL'].sort();
 const morePlaces = (a: Hint, b: Hint): Hint => ((b.dp ?? 0) > (a.dp ?? 0) ? b : a);
 const DATE_FUNCTIONS = new Set(['TODAY', 'DATE', 'DATEVALUE', 'EDATE', 'EOMONTH', 'WORKDAY']);
 const TIME_FUNCTIONS = new Set(['TIME', 'TIMEVALUE']);
@@ -1000,7 +1002,50 @@ export class Engine {
   // Goes up with each reset, for whoever keeps something worked out from it.
   version = 0;
 
+  // Rows that show whatever a filter says, by the id of their tab: those written
+  // in since it was made, which would be gone while someone fills them in.
+  readonly kept = new Map<string, Set<number>>();
+  private readonly out = new Map<number, ReadonlySet<number>>();
+
   constructor(workbook: Workbook) { this.workbook = workbook; }
+
+  // The rows a tab's filter hides.
+  hidden(tab: number): ReadonlySet<number> {
+    let rows = this.out.get(tab);
+    if (!rows) {
+      const sheet = this.workbook.tabs[tab];
+      rows = sheet ? this.hiddenBut(tab) : new Set();
+      this.out.set(tab, rows);
+    }
+    return rows;
+  }
+  // The same, with nothing asked of one column.
+  hiddenBut(tab: number, without?: number): ReadonlySet<number> {
+    const sheet = this.workbook.tabs[tab];
+    return rowsHidden(sheet, (row, col) => this.result(tab, row, col), (row, col) => sheet.cells[addr(row, col)], without === undefined ? this.kept.get(sheet.id) : undefined, without);
+  }
+
+  // SUBTOTAL: like SUM and others, without what a filter hides or what's a
+  // subtotal itself, so a total under subtotals counts everything once.
+  private subtotal(args: Node[], ctx: Ctx): Value {
+    if (args.length < 2) throw ERR.value('It takes a number for what to do, then ranges');
+    const code = toNumber(scalarOf(this.evaluate(args[0], ctx)));
+    const name = SUBTOTALS[(code > 100 ? code - 100 : code) - 1];
+    if (!name) throw ERR.value('The first number is 1 to 11, such as 9 for SUM');
+    const found: Scalar[] = [];
+    for (const arg of args.slice(1)) {
+      if (arg.t !== 'ref') throw ERR.value('It takes ranges of cells');
+      const { ref } = arg;
+      const tab = ref.sheet !== undefined ? this.tabIndex(ref.sheet) : ctx.tab;
+      const values = matrixOf(this.refValue(ref, ctx));
+      const hidden = this.hidden(tab);
+      const [top, left] = [ref.kind === 'cols' ? 0 : Math.min(ref.a.row, ref.b.row), ref.kind === 'rows' ? 0 : Math.min(ref.a.col, ref.b.col)];
+      const { cells } = this.workbook.tabs[tab];
+      values.rows.forEach((row, i) => { if (!hidden.has(top + i)) row.forEach((v, j) => { if (v !== null && !/^=\s*SUBTOTAL\s*\(/i.test(cells[addr(top + i, left + j)]?.v ?? '')) found.push(v); }); });
+    }
+    return FUNCTIONS[name]([args[1]], () => new Matrix([found]), ctx);
+  }
+
 
   // Call after any change to the workbook.
   reset(workbook = this.workbook) {
@@ -1010,6 +1055,7 @@ export class Engine {
     this.ranges.clear();
     this.rangeCells = 0;
     this.extents.clear();
+    this.out.clear();
   }
 
   tabIndex(name: string): number {
@@ -1114,6 +1160,7 @@ export class Engine {
       if (TIME_FUNCTIONS.has(name)) return { fmt: 'time' };
       if (name === 'NOW') return { fmt: 'datetime' };
       if (name === 'IF') return this.hintFor(toBool(scalarOf(this.evaluate(args[0], ctx))) ? args[1] : args[2], ctx);
+      if (name === 'SUBTOTAL' && args.length === 2 && args[0].t === 'num' && [4, 5, 9].includes(args[0].v % 100)) return this.hintFor({ t: 'call', name: args[0].v % 100 === 9 ? 'SUM' : 'MAX', args: [args[1]] }, ctx);
       if ((name === 'SUM' || name === 'MIN' || name === 'MAX' || name === 'AVERAGE') && args.length === 1 && args[0].t === 'ref') {
         const hint = this.hintFor(args[0], ctx);
         if (isDate(hint) && (name === 'SUM' || name === 'AVERAGE')) return undefined;
@@ -1225,6 +1272,7 @@ export class Engine {
         throw ERR.error();
       }
       case 'call': {
+        if (node.name === 'SUBTOTAL') return this.subtotal(node.args, ctx);
         const fn = FUNCTIONS[node.name];
         if (!fn) throw ERR.name(`Unknown function ${node.name}`);
         const v = fn(node.args, ev, ctx);

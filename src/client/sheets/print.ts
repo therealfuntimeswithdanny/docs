@@ -25,6 +25,8 @@ const esc = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').
 export function printHtml({ title, workbook, tab: index, engine }: Printed): { html: string; wide: boolean; cut: number | undefined } {
   const tab = workbook.tabs[index];
   const used = usedExtent(tab);
+  const hidden = engine.hidden(index);
+  const seen = (from: number, to: number) => { const list: number[] = []; for (let r = from; r <= to; r += 1) if (!hidden.has(r)) list.push(r); return list; };
   const merges = mergeRects(tab);
   // What's only formatted counts if it has a fill.
   let [lastRow, lastCol] = [-1, -1];
@@ -65,9 +67,9 @@ export function printHtml({ title, workbook, tab: index, engine }: Printed): { h
         const at = cols.indexOf(c);
         // Drawn once in each part of the table it's in: the rows at the top of
         // each page are one, and each set of columns another.
-        const from = Math.max(merge.r1, r < fr ? 0 : fr);
+        const [from] = seen(Math.max(merge.r1, r < fr ? 0 : fr), merge.r2);
         if (r !== from || (at > 0 && cols[at - 1] >= merge.c1)) return '';
-        const [down, across] = [Math.min(merge.r2, to) - r + 1, cols.filter((other) => other >= merge.c1 && other <= merge.c2).length];
+        const [down, across] = [seen(r, Math.min(merge.r2, to)).length, cols.filter((other) => other >= merge.c1 && other <= merge.c2).length];
         span = `${down > 1 ? ` rowspan="${down}"` : ''}${across > 1 ? ` colspan="${across}"` : ''}`;
         [top, left] = [merge.r1, merge.c1];
       }
@@ -78,7 +80,7 @@ export function printHtml({ title, workbook, tab: index, engine }: Printed): { h
       const css = styleCss(styleIn(tab, stored.s), shown.align).replace(/line-height:[^;]+;?/, '') + (stored.s?.fill && !stored.s.color ? `;color:${readableOn(stored.s.fill)}` : '');
       return `<td${span}${css ? ` style="${esc(css)}"` : ''}>${icon ? iconHtml(icon) : ''}${esc(shown.text)}</td>`;
     };
-    const lines = (from: number, to: number) => { let html = ''; for (let r = from; r <= to; r += 1) html += `<tr>${cols.map((c) => cell(r, c, to)).join('')}</tr>`; return html; };
+    const lines = (from: number, to: number) => { let html = ''; for (const r of seen(from, to)) html += `<tr>${cols.map((c) => cell(r, c, to)).join('')}</tr>`; return html; };
     const label = parts.length > 1 ? `<p class="sheet-print__part">Columns ${colName(cols[fc] ?? cols[0])} to ${colName(cols[cols.length - 1])}</p>` : '';
     return `<section${first ? '' : ' class="is-next"'}>${label}<table style="width:${size}px;zoom:${Math.min(1, room / size).toFixed(3)}"><colgroup>${cols.map((c) => `<col style="width:${widths[c]}px">`).join('')}</colgroup>${fr ? `<thead>${lines(0, fr - 1)}</thead>` : ''}<tbody>${lines(fr, rows)}</tbody></table></section>`;
   };

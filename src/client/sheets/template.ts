@@ -21,6 +21,8 @@ export function withoutResponses(workbook: Workbook, linkedTab?: string): Workbo
     tab.cells = Object.fromEntries(Object.entries(tab.cells).filter(([key]) => parseAddr(key)?.row === 0));
     delete tab.rowKeys;
     delete tab.colKeys;
+    // Its values are answers.
+    delete tab.filter;
     const merges = tab.merges?.filter((range) => parseRect(range)?.r2 === 0);
     if (merges?.length) tab.merges = merges; else delete tab.merges;
   }
@@ -33,6 +35,8 @@ export function withoutResponses(workbook: Workbook, linkedTab?: string): Workbo
 export function withoutNumbers(workbook: Workbook): Workbook {
   const copy = cloneWorkbook(workbook);
   for (const tab of copy.tabs) {
+    // What it asks for can be those numbers.
+    if (tab.filter) tab.filter = { cells: tab.filter.cells };
     for (const [key, cell] of Object.entries(tab.cells)) {
       if (isFormula(cell.v)) continue;
       const { value, hint } = parseLiteral(cell.v, cell.s?.fmt);

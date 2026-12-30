@@ -1,9 +1,9 @@
 import { adjustFormula, dropSheetInFormula, isFormula, renameSheetInFormula, shiftFormula } from './engine.ts';
 import {
-  addr, cleanChart, cleanChartParts, cleanLocks, cleanMerges, cleanStyle, cleanTabName, clearHiddenCells, colIndex, colName, isChartId, isLocked, lockRects, MAX_CHARTS, MAX_COL_WIDTH, MAX_COLS, MAX_ROWS, mergeRects,
+  addr, cleanFilter, type Filter, cleanChart, cleanChartParts, cleanLocks, cleanMerges, cleanStyle, cleanTabName, clearHiddenCells, colIndex, colName, isChartId, isLocked, lockRects, MAX_CHARTS, MAX_COL_WIDTH, MAX_COLS, MAX_ROWS, mergeRects,
   MIN_COL_WIDTH, parseAddr, parseRect, rectAddr, rectsOverlap, workbookFrom, type Cell, type CellStyle, type Chart, type Rect, type Tab, type Workbook,
 } from './model.ts';
-import { deleteTab, moveChart, moveLine, moveRect, moveRows, moveTab, renameTab, setCell, sortBlocker, structural, uniqueTabName } from './ops.ts';
+import { deleteTab, moveChart, moveFilter, moveLine, moveRect, moveRows, moveTab, renameTab, setCell, sortBlocker, structural, uniqueTabName } from './ops.ts';
 
 // Changes to a spreadsheet as data, for editing it together (live.ts). Everyone
 // applies the same changes in the same order, so what applying one does may
@@ -26,6 +26,8 @@ export type TabPatch = {
   unmerge?: string[]; merge?: string[];
   locked?: boolean; locks?: string[];
   charts?: Patch<ChartPatch>;
+  // All of it, or null for none.
+  filter?: Filter | null;
 };
 // `name` is what the tab is called at that point, which formulas know it by.
 type Shift = { t: 'shift'; tab: string; name: string; axis: 'row' | 'col'; at: number; count: number };
@@ -184,7 +186,7 @@ function applyOne(sheet: Sheet, op: Op, owner: boolean, applied: Applied): Op | 
       return empty(cells) ? undefined : { ...op, cells };
     }
     case 'tab': {
-      const { locked, locks: blocks, charts: parts, ...rest } = op;
+      const { locked, locks: blocks, charts: parts, filter, ...rest } = op;
       if (shut) return deny();
       if (!owner && (locked !== undefined || blocks !== undefined)) deny();
       const free = (text: string) => { const rect = parseRect(text)!; if (!locks.some((r) => rectsOverlap(r, rect))) return true; deny(); return false; };
@@ -205,7 +207,8 @@ function applyOne(sheet: Sheet, op: Op, owner: boolean, applied: Applied): Op | 
       const charts = patchCharts(tab, parts);
       if (done.locked !== undefined) { if (done.locked) tab.locked = true; else delete tab.locked; }
       if (done.locks) { const kept = cleanLocks(done.locks); if (kept) tab.locks = kept; else delete tab.locks; }
-      return { ...done, ...(charts ? { charts } : {}) };
+      if (filter === null) delete tab.filter; else if (filter) tab.filter = filter;
+      return { ...done, ...(charts ? { charts } : {}), ...(filter === undefined ? {} : { filter }) };
     }
     default: return undefined;
   }
@@ -276,6 +279,7 @@ export function diff(before: Sheet, after: Sheet): Op[] {
     if ((was.locks ?? []).join() !== (tab.locks ?? []).join()) patch.locks = tab.locks ?? [];
     const charts = chartsPatch(was.charts, tab.charts);
     if (charts) patch.charts = charts;
+    if (was.filter !== tab.filter && JSON.stringify(cleanFilter(was.filter)) !== JSON.stringify(cleanFilter(tab.filter))) patch.filter = cleanFilter(tab.filter) ?? null;
     if (!empty(patch)) add({ t: 'tab', tab: tab.id, ...patch });
     const { cells: from } = old();
     const cells: Record<string, CellPatch> = {};
@@ -389,6 +393,7 @@ function overShift(op: Op, by: Shift, first: boolean): Op[] {
         ...next,
         ...(axis === 'row' ? { rowKeys: keyed(next.rowKeys, number) } : { colKeys: keyed(next.colKeys, number), cols: keyed(next.cols, (key) => { const to = line(colIndex(key)); return to === undefined ? undefined : colName(to); }) }),
         merge: rects(next.merge, block), unmerge: rects(next.unmerge, block), locks: rects(next.locks, block, true),
+        ...(next.filter ? { filter: moveFilter(next.filter, axis, at, count) ?? null } : {}),
       })];
     }
     case 'sort': {
@@ -593,6 +598,7 @@ export function opsFrom(value: unknown): Op[] {
           locked: typeof raw.locked === 'boolean' ? raw.locked : undefined,
           locks: Array.isArray(raw.locks) ? cleanLocks(raw.locks) ?? [] : undefined,
           charts: cleanCharts(raw.charts),
+          filter: raw.filter === null ? null : cleanFilter(raw.filter),
         })];
       }
       default: return [];

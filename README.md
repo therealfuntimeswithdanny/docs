@@ -100,6 +100,13 @@ in `src/shared/features.ts`.
   first"; at first, what's usual where they are) and are kept as `2026-03-05`, with
   how they were written in the cell's formatting (`src/client/sheets/dates.ts`). A
   column in a CSV file goes by those of its dates that can only be one way around.
+- Filters (Data, Filter): a button on each heading sorts, and picks rows by their
+  values or a condition. One for each sheet, the same for everyone in it, stored as
+  the sheet's `filter` (`src/client/sheets/filters.ts`). Hidden rows are left alone:
+  copying, pasting, filling, formatting and deleting only take those that show, and
+  charts, printing and `SUBTOTAL` leave them out. A row written in stays until the
+  filter is applied again, and rows added right under it become part of it. Goes to
+  Excel files and back.
 - Print, or save as PDF, the sheet that's open (`src/client/sheets/print.ts`):
   frozen rows on every page, wide sheets over several, and charts after the cells.
 - Share by link, for reading or commenting, like documents (below). Comments are

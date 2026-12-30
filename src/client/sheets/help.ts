@@ -125,6 +125,7 @@ export const FUNCTION_HELP: Record<string, [string, string]> = {
   'STDEV.S': ['STDEV.S(value, …)', 'The standard deviation of a sample'],
   STDEVP: ['STDEVP(value, …)', 'The standard deviation of everything there is'],
   SUBSTITUTE: ['SUBSTITUTE(text, old, new, [which])', 'Replaces some text with other text'],
+  SUBTOTAL: ['SUBTOTAL(what, range, …)', 'Adds (9), counts (3) or averages (1) only the rows a filter shows'],
   SUM: ['SUM(value, …)', 'Adds numbers together'],
   SUMIF: ['SUMIF(range, criterion, [sum_range])', 'Adds the cells that match'],
   SUMIFS: ['SUMIFS(sum_range, range1, criterion1, …)', 'Adds the cells that match every criterion'],

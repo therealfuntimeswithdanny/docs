@@ -107,6 +107,17 @@ await step('letters that take more than one key', async () => {
   ok(!await editor.isVisible() && await shows('A1') === 'にほん', 'the next one closes it', await shows('A1'));
 });
 
+await step('a double-click', async () => {
+  await book({ A1: 'one', B2: 'two' });
+  const editor = p.locator('.sheet-cell-editor');
+  await cell('B2').dblclick();
+  ok(await editor.isVisible() && await editor.inputValue() === 'two', 'opens a cell');
+  await p.keyboard.type('!'); await press('Enter');
+  ok(await shows('B2') === 'two!', 'to go on with what’s there', await shows('B2'));
+  await cell('A1').click(); await p.waitForTimeout(700); await cell('A1').click();
+  ok(!await editor.isVisible(), 'and two clicks apart don’t');
+});
+
 await step('percents, and text on a fill', async () => {
   await book({ A1: { v: '', s: { fmt: 'percent', dp: 0 } }, B1: { v: '0.05', s: { fmt: 'percent', dp: 0 } }, C1: { v: 'x', s: { fill: '#fff2a8' } } });
   await type('A1', '5'); await type('B1', '0.2');

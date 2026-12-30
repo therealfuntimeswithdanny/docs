@@ -84,7 +84,18 @@ export type Tab = {
   locks?: string[];
   // Charts over the cells, by id. Those made later sort last, and are on top.
   charts?: Record<string, Chart>;
+  // Which rows show (filters.ts).
+  filter?: Filter;
 };
+
+export const FILTER_OPS = ['has', 'hasnt', 'starts', 'ends', 'is', 'isnt', 'gt', 'gte', 'lt', 'lte', 'between', 'empty', 'filled'] as const;
+export type FilterOp = typeof FILTER_OPS[number];
+// What a row has to have in a column: none of the texts in `hide`, one of those
+// in `show`, and what the condition says, whichever of them there are.
+export type ColumnFilter = { hide?: string[]; show?: string[]; op?: FilterOp; a?: string; b?: string };
+// `cells` start with the row of headings. `cols` go by letter.
+export type Filter = { cells: string; cols?: Record<string, ColumnFilter> };
+export const MAX_FILTER_VALUES = 5000;
 
 export const CHART_KINDS = ['column', 'bar', 'line', 'area', 'pie', 'donut', 'scatter'] as const;
 export type ChartKind = typeof CHART_KINDS[number];
@@ -267,6 +278,32 @@ function cleanCharts(value: unknown): Record<string, Chart> | undefined {
   return kept.length ? Object.fromEntries(kept.slice(0, MAX_CHARTS)) : undefined;
 }
 
+// Read from storage or from someone else. The columns are in order, so the same
+// filter is always written the same way.
+export function cleanFilter(value: unknown): Filter | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  const rect = typeof raw.cells === 'string' ? parseRange(raw.cells) : undefined;
+  if (!rect) return undefined;
+  const texts = (list: unknown) => (Array.isArray(list) ? [...new Set(list.filter((text): text is string => typeof text === 'string'))].slice(0, MAX_FILTER_VALUES) : undefined);
+  const cols: Record<string, ColumnFilter> = {};
+  const given = raw.cols && typeof raw.cols === 'object' ? raw.cols as Record<string, unknown> : {};
+  for (let col = rect.c1; col <= rect.c2; col += 1) {
+    const name = colName(col);
+    const one = Object.hasOwn(given, name) ? given[name] as Record<string, unknown> | null : undefined;
+    if (!one || typeof one !== 'object') continue;
+    const [hide, show] = [texts(one.hide), texts(one.show)];
+    const op = FILTER_OPS.find((known) => known === one.op);
+    const text = (part: unknown) => (typeof part === 'string' ? part.slice(0, 500) : '');
+    const next: ColumnFilter = {
+      ...(hide?.length ? { hide } : {}), ...(show ? { show } : {}),
+      ...(op ? { op, ...(op === 'empty' || op === 'filled' ? {} : { a: text(one.a) }), ...(op === 'between' ? { b: text(one.b) } : {}) } : {}),
+    };
+    if (Object.keys(next).length) cols[name] = next;
+  }
+  return { cells: rectAddr(rect), ...(Object.keys(cols).length ? { cols } : {}) };
+}
+
 // The merge a cell belongs to, if any.
 export function mergeAt(tab: Tab, row: number, col: number): Rect | undefined {
   if (!tab.merges?.length) return undefined;
@@ -333,7 +370,8 @@ export type RowLayout = {
   at: (y: number) => number;
 };
 
-export function rowLayout(tab: Tab): RowLayout {
+// `hidden`: rows a filter leaves out, which take no room.
+export function rowLayout(tab: Tab, hidden?: ReadonlySet<number>): RowLayout {
   const merges = mergeRects(tab);
   const heights = new Map<number, number>();
   const height = (row: number) => heights.get(row) ?? ROW_HEIGHT;
@@ -353,6 +391,7 @@ export function rowLayout(tab: Tab): RowLayout {
     for (let r = rect.r1; r <= rect.r2 && have < need; r += 1) have += height(r);
     if (have < need) heights.set(rect.r1, height(rect.r1) + need - have);
   }
+  if (hidden) for (const row of hidden) heights.set(row, 0);
   const tall = [...heights.keys()].sort((a, b) => a - b);
   // extra[i]: how much taller than usual the first i tall rows are together.
   const extra = [0];
@@ -505,6 +544,8 @@ export function workbookFrom(value: unknown): Workbook {
     if (locks) tab.locks = locks;
     const charts = cleanCharts(t.charts);
     if (charts) tab.charts = charts;
+    const filter = cleanFilter(t.filter);
+    if (filter) tab.filter = filter;
     tabs.push(tab);
   }
   return tabs.length ? { tabs } : emptyWorkbook();

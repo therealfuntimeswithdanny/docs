@@ -49,6 +49,7 @@ export const sheetMarkup = `
         <option value="percent">Percent</option>
         <option value="date">Date</option>
         <option value="datetime">Date and time</option>
+        <option value="time">Time</option>
         <option value="text">Plain text</option>
       </select>
       <span class="doc-toolbar__sep" aria-hidden="true"></span>
@@ -73,11 +74,14 @@ export const sheetMarkup = `
       ${button('alignLeft', 'fa-solid fa-align-left', 'Align left', ' aria-pressed="false"')}
       ${button('alignCenter', 'fa-solid fa-align-center', 'Align center', ' aria-pressed="false"')}
       ${button('alignRight', 'fa-solid fa-align-right', 'Align right', ' aria-pressed="false"')}
+      ${button('wrap', 'fa-solid fa-arrow-turn-down', 'Wrap text to the width of its column', ' aria-pressed="false"')}
+      ${button('borders', 'fa-solid fa-border-all', 'Borders', ' aria-haspopup="dialog"')}
       ${button('toggleMerge', 'fa-solid fa-arrows-left-right-to-line', 'Merge or unmerge cells', ' aria-pressed="false" hidden data-shortcut="Mod+Alt+Shift+M"')}
       <span class="doc-toolbar__sep" aria-hidden="true"></span>
       ${button('freezeRow', 'fa-solid fa-snowflake', 'Freeze rows up to the selected row (again to unfreeze)', ' aria-pressed="false"')}
       ${button('sortAsc', 'fa-solid fa-arrow-down-a-z', 'Sort by this column, A to Z')}
       ${button('sortDesc', 'fa-solid fa-arrow-down-z-a', 'Sort by this column, Z to A')}
+      ${button('filter', 'fa-solid fa-filter', 'Filter rows by their columns', ' aria-pressed="false" data-shortcut="Mod+Shift+L"')}
       ${button('icon', 'fa-brands fa-font-awesome', 'Put an icon in the cell')}
       ${button('insertChart', 'fa-solid fa-chart-column', 'Insert a chart')}
       ${button('functions', 'fa-solid fa-square-root-variable', 'Insert a function')}

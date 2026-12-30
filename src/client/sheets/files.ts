@@ -1,4 +1,5 @@
 import { inertText, parseCsv, tabFromRows } from './csv.ts';
+import { dateOrder } from '../dateOrder.ts';
 import type { Engine } from './engine.ts';
 import { displayOf } from './format.ts';
 import { addr, emptyTab, usedExtent, type Tab, type Workbook } from './model.ts';
@@ -30,7 +31,7 @@ export async function tabsFromFile(file: File): Promise<{ tabs: Tab[]; truncated
   const text = await file.text();
   const rows = parseCsv(text, /\.tsv$/i.test(file.name) ? '\t' : undefined);
   const name = file.name.replace(/\.[^.]+$/, '') || 'Imported';
-  const { tab, truncated } = tabFromRows(rows, emptyTab(name.slice(0, 31)));
+  const { tab, truncated } = tabFromRows(rows, emptyTab(name.slice(0, 31)), dateOrder());
   return { tabs: [tab], truncated };
 }
 

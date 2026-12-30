@@ -1,6 +1,8 @@
 import {
-  addr, cleanCurrency, colIndex, colName, MAX_COLS, MAX_ROWS, parseAddr, usedExtent, type NumberFormat, type Tab, type Workbook,
+  addr, cleanCurrency, colIndex, colName, MAX_COLS, MAX_ROWS, parseAddr, usedExtent, type DateLook, type NumberFormat, type Tab, type Workbook,
 } from './model.ts';
+import { rowsHidden } from './filters.ts';
+import { moreFunctions } from './moreFunctions.ts';
 import { clean, DAY_MS, dateToSerial, EPOCH, formatDatePattern, formatPattern, formatTextPattern, sameNumber, serialToDate, settled } from './textFormat.ts';
 
 // The formula engine: a tokenizer that keeps source positions (so references
@@ -21,6 +23,13 @@ export class Matrix {
   constructor(rows: Scalar[][]) { this.rows = rows; }
   get height() { return this.rows.length; }
   get width() { return this.rows[0]?.length ?? 0; }
+  private readonly columns = new Map<number, Scalar[]>();
+  // The same list each time, so what's been found in it can be kept (listAt).
+  column(at: number): Scalar[] {
+    let list = this.columns.get(at);
+    if (!list) this.columns.set(at, list = this.rows.map((row) => row[at]));
+    return list;
+  }
 }
 type Value = Scalar | Matrix;
 
@@ -43,7 +52,7 @@ const nowSerial = () => {
 };
 
 // --- Literals: what a typed value means ---
-export type Hint = { fmt: NumberFormat; dp?: number; cur?: string };
+export type Hint = { fmt: NumberFormat; dp?: number; cur?: string; date?: DateLook };
 export type Literal = { value: Scalar; hint?: Hint };
 
 const NUMBER_RE = /^[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?(?:[eE][-+]?\d+)?$/;
@@ -68,6 +77,25 @@ export function parseNumberText(raw: string): Literal | undefined {
   return { value, hint: fmt ? { fmt, dp: decimals(text), ...(cur ? { cur } : {}) } : undefined };
 }
 
+// A time of day, or how long something took: 14:30, 9:05:30, 2:30 PM, 9am, 42:15.
+// As part of a day, like the time after a date.
+export function readTime(raw: string): number | undefined {
+  const m = /^(-?)(\d{1,4})(?::([0-5]\d)(?::([0-5]\d))?)?\s*(?:([ap])\.?m\.?)?$/i.exec(raw.trim());
+  if (!m || (!m[3] && !m[5])) return undefined;
+  let hours = Number(m[2]);
+  if (m[5]) {
+    if (hours < 1 || hours > 12 || m[1]) return undefined;
+    hours = hours % 12 + (m[5].toLowerCase() === 'p' ? 12 : 0);
+  }
+  return (m[1] ? -1 : 1) * (hours * 3600 + Number(m[3] ?? 0) * 60 + Number(m[4] ?? 0)) / 86_400;
+}
+// Past a day it goes on counting hours, so a week's work adds up to 42:30.
+export function timeText(n: number): string {
+  const seconds = Math.round(Math.abs(n) * 86_400);
+  const pad = (x: number) => String(x).padStart(2, '0');
+  return `${n < 0 && seconds ? '-' : ''}${Math.floor(seconds / 3600)}:${pad(Math.floor(seconds / 60) % 60)}${seconds % 60 ? `:${pad(seconds % 60)}` : ''}`;
+}
+
 const ISO_DATE = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/;
 const US_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
 export function parseDateText(raw: string): Literal | undefined {
@@ -84,7 +112,10 @@ export function parseDateText(raw: string): Literal | undefined {
     }
   } else if ((m = US_DATE.exec(text))) {
     [month, day, year] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  } else return undefined;
+  } else {
+    const clock = readTime(text);
+    return clock === undefined ? undefined : { value: clock, hint: { fmt: 'time' } };
+  }
   if (month < 1 || month > 12 || day < 1 || day > 31) return undefined;
   const date = new Date(Date.UTC(year, month - 1, day));
   if (date.getUTCMonth() !== month - 1) return undefined;
@@ -131,7 +162,7 @@ type Token =
 const CELL_AT = /^(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})(?![A-Za-z0-9_(.])/;
 const COLS_AT = /^(\$?)([A-Za-z]{1,3}):(\$?)([A-Za-z]{1,3})(?![A-Za-z0-9_(])/;
 const ROWS_AT = /^(\$?)(\d{1,7}):(\$?)(\d{1,7})(?![A-Za-z0-9_(.])/;
-const SHEET_AT = /^(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_.]*))!/;
+const SHEET_AT = /^(?:'((?:[^']|'')+)'|([\p{L}_][\p{L}\p{N}_.]*))!/u;
 
 function readRef(src: string, pos: number, sheet: string | undefined, start: number): RefToken | undefined {
   const rest = src.slice(pos);
@@ -430,6 +461,14 @@ export function renameSheetInFormula(formula: string, from: string, to: string):
     ? refText({ ...ref, sheet: to }) : undefined));
 }
 
+// Several at once, by their old names in lower case, so two can trade theirs.
+export function renameSheetsInFormula(formula: string, names: Map<string, string>): string {
+  return rewriteRefs(formula, (ref) => {
+    const to = ref.sheet === undefined ? undefined : names.get(ref.sheet.toLowerCase());
+    return to === undefined || to === ref.sheet ? undefined : refText({ ...ref, sheet: to });
+  });
+}
+
 export function dropSheetInFormula(formula: string, name: string): string {
   return rewriteRefs(formula, (ref) => (ref.sheet !== undefined && ref.sheet.toLowerCase() === name.toLowerCase() ? '#REF!' : undefined));
 }
@@ -451,6 +490,8 @@ export function numberText(n: number): string {
   if (abs !== 0 && (abs < 1e-9 || abs >= 1e15)) return n.toExponential(5).replace(/\.?0+e/, 'e');
   return String(Number(n.toPrecision(15)));
 }
+// All of its digits, for keeping it rather than showing it.
+export const exactText = (n: number): string => String(clean(n));
 function toText(v: Scalar): string {
   if (v instanceof CellError) throw v;
   if (v === null) return '';
@@ -467,6 +508,13 @@ function toBool(v: Scalar): boolean {
   if (upper === 'TRUE') return true;
   if (upper === 'FALSE') return false;
   throw ERR.value(`“${v}” is not TRUE or FALSE`);
+}
+// A few cells that each repeat the one before would fill the memory of whoever
+// opens the spreadsheet, which can be someone it was shared with.
+const MAX_TEXT = 100_000;
+function shortEnough(text: string): string {
+  if (text.length > MAX_TEXT) throw ERR.value('The text is too long');
+  return text;
 }
 const typeRank = (v: Scalar) => (typeof v === 'number' || v === null ? 0 : typeof v === 'string' ? 1 : 2);
 function compare(a: Scalar, b: Scalar): number {
@@ -490,6 +538,7 @@ function criterion(spec: Scalar): (v: Scalar) => boolean {
   const op = m[1] || '=';
   const operand = m[2];
   const numeric = parseNumberText(operand) || parseDateText(operand);
+  const same = operand.toLowerCase().normalize();
   const target: Scalar = numeric ? numeric.value : /^(TRUE|FALSE)$/i.test(operand) ? operand.toUpperCase() === 'TRUE' : operand;
   const wildcard = typeof target === 'string' && /[*?]/.test(target)
     ? new RegExp(`^${target.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/~\*/g, '\u0001').replace(/~\?/g, '\u0002').replace(/\*/g, '.*').replace(/\?/g, '.').replace(/\u0001/g, '\\*').replace(/\u0002/g, '\\?')}$`, 'is')
@@ -501,6 +550,7 @@ function criterion(spec: Scalar): (v: Scalar) => boolean {
       if (target === '') equal = isBlank(v);
       else if (wildcard) equal = typeof v === 'string' && wildcard.test(v);
       else if (typeof target === 'number') equal = typeof v === 'number' ? sameNumber(v, target) : typeof v === 'string' && (parseNumberText(v)?.value === target);
+      else if (typeof target === 'string') equal = typeof v === 'string' && v !== '' && (v === target || v.toLowerCase().normalize() === same);
       else equal = !isBlank(v) && typeRank(v) === typeRank(target) && compare(v, target) === 0;
       return op === '=' ? equal : !equal;
     }
@@ -525,7 +575,7 @@ function textFunction(value: Scalar, pattern: string): string {
 
 // --- Functions ---
 type Ctx = { tab: number; row: number; col: number };
-type Fn = (args: Node[], ev: (node: Node) => Value, ctx: Ctx) => Value;
+export type Fn = (args: Node[], ev: (node: Node) => Value, ctx: Ctx) => Value;
 
 const scalarOf = (v: Value): Scalar => {
   if (!(v instanceof Matrix)) return v;
@@ -609,8 +659,32 @@ function conditional(pairs: Array<[Matrix, Scalar]>, target?: Matrix): Scalar[] 
   return out;
 }
 
+// Where each value first is in a list that's looked through more than once, as
+// by a column of lookups. The first time isn't worth it.
+const listed = new WeakMap<Scalar[], Map<string, number> | null>();
+const listKey = (v: Scalar) => (typeof v === 'number' ? `n${v.toPrecision(15)}` : `s${String(v).toLowerCase().normalize()}`);
+function listAt(needle: number | string, list: Scalar[]): number | undefined {
+  let at = listed.get(list);
+  if (at === undefined) { listed.set(list, null); return undefined; }
+  if (!at) {
+    at = new Map();
+    for (let i = 0; i < list.length; i += 1) {
+      const v = list[i];
+      if ((typeof v !== 'number' && typeof v !== 'string') || v === '') continue;
+      const key = listKey(v === 0 ? 0 : v);
+      if (!at.has(key)) at.set(key, i);
+    }
+    listed.set(list, at);
+  }
+  return at.get(listKey(needle === 0 ? 0 : needle)) ?? -1;
+}
+
 function lookupIndex(needle: Scalar, list: Scalar[], mode: number): number {
   if (mode === 0) {
+    if (typeof needle === 'number' || (typeof needle === 'string' && needle && !/[*?~]/.test(needle))) {
+      const at = listAt(needle, list);
+      if (at !== undefined) return at;
+    }
     const test = typeof needle === 'string' && /[*?]/.test(needle) ? criterion(needle) : (v: Scalar) => !isBlank(v) && !(v instanceof CellError) && compare(v, needle) === 0;
     return list.findIndex(test);
   }
@@ -623,6 +697,20 @@ function lookupIndex(needle: Scalar, list: Scalar[], mode: number): number {
     if (mode > 0 ? c <= 0 : c >= 0) found = i; else break;
   }
   return found;
+}
+
+// XLOOKUP's ways to match: 0 the same, -1 or the next smaller, 1 or the next
+// larger, 2 with wildcards. `way` below 0 starts from the last.
+function nearest(needle: Scalar, list: Scalar[], mode: number, way: number): number {
+  const at = way < 0 ? list.length - 1 - lookupIndex(needle, [...list].reverse(), 0) : lookupIndex(needle, list, 0);
+  if (mode === 0 || mode === 2 || (at >= 0 && at < list.length)) return at < list.length ? at : -1;
+  let best = -1;
+  list.forEach((v, i) => {
+    if (isBlank(v) || v instanceof CellError || typeRank(v) !== typeRank(needle)) return;
+    const c = compare(v, needle);
+    if ((mode < 0 ? c < 0 : c > 0) && (best < 0 || (mode < 0 ? compare(v, list[best]) > 0 : compare(v, list[best]) < 0))) best = i;
+  });
+  return best;
 }
 
 // An error isn't any of these. Anything else thrown isn't about the value.
@@ -735,12 +823,13 @@ const FUNCTIONS: Record<string, Fn> = {
     const to = str(a[2], ev);
     if (!from) return text;
     if (a[3] === undefined) return text.split(from).join(to);
-    const which = num(a[3], ev);
+    const which = position(a[3], ev);
+    if (which < 1) throw ERR.value();
     let index = -1;
     for (let i = 0; i < which; i += 1) { index = text.indexOf(from, index + 1); if (index < 0) return text; }
     return text.slice(0, index) + to + text.slice(index + from.length);
   },
-  REPLACE: (a, ev) => { arity(a, 4); const text = str(a[0], ev); const start = num(a[1], ev) - 1; const n = num(a[2], ev); return text.slice(0, start) + str(a[3], ev) + text.slice(start + n); },
+  REPLACE: (a, ev) => { arity(a, 4); const text = str(a[0], ev); const start = position(a[1], ev) - 1; const n = position(a[2], ev); if (start < 0 || n < 0) throw ERR.value(); return text.slice(0, start) + str(a[3], ev) + text.slice(start + n); },
   FIND: (a, ev) => { arity(a, 2, 3); const i = str(a[1], ev).indexOf(str(a[0], ev), num(a[2], ev, 1) - 1); if (i < 0) throw ERR.value('Not found'); return i + 1; },
   SEARCH: (a, ev) => { arity(a, 2, 3); const i = str(a[1], ev).toLowerCase().indexOf(str(a[0], ev).toLowerCase(), num(a[2], ev, 1) - 1); if (i < 0) throw ERR.value('Not found'); return i + 1; },
   REPT: (a, ev) => { arity(a, 2); const n = num(a[1], ev); if (n < 0 || n > 10000) throw ERR.value(); return str(a[0], ev).repeat(Math.floor(n)); },
@@ -797,7 +886,7 @@ const FUNCTIONS: Record<string, Fn> = {
     const column = position(a[2], ev);
     const sorted = a[3] ? bool(a[3], ev) : true;
     if (column < 1 || column > table.width) throw ERR.ref('The column number is outside the range');
-    const i = lookupIndex(needle, table.rows.map((row) => row[0]), sorted ? 1 : 0);
+    const i = lookupIndex(needle, table.column(0), sorted ? 1 : 0);
     if (i < 0) throw ERR.na(`“${toText(needle)}” was not found`);
     return table.rows[i][column - 1];
   },
@@ -816,7 +905,7 @@ const FUNCTIONS: Record<string, Fn> = {
     arity(a, 2, 3);
     const needle = scalarOf(ev(a[0]));
     const m = matrixOf(ev(a[1]));
-    const list = m.height === 1 ? m.rows[0] : m.rows.map((row) => row[0]);
+    const list = m.height === 1 ? m.rows[0] : m.column(0);
     const i = lookupIndex(needle, list, Math.sign(num(a[2], ev, 1)));
     if (i < 0) throw ERR.na(`“${toText(needle)}” was not found`);
     return i + 1;
@@ -835,14 +924,14 @@ const FUNCTIONS: Record<string, Fn> = {
     return m.rows[r - 1][c - 1];
   },
   XLOOKUP: (a, ev) => {
-    arity(a, 3, 4);
+    arity(a, 3, 6);
     const needle = scalarOf(ev(a[0]));
     const look = matrixOf(ev(a[1]));
     const result = matrixOf(ev(a[2]));
     const vertical = look.width === 1;
-    const list = vertical ? look.rows.map((row) => row[0]) : look.rows[0];
-    const i = lookupIndex(needle, list, 0);
-    if (i < 0) { if (a[3]) return ev(a[3]); throw ERR.na(`“${toText(needle)}” was not found`); }
+    const list = vertical ? look.column(0) : look.rows[0];
+    const i = a[4] ? nearest(needle, list, position(a[4], ev), position(a[5], ev, 1)) : lookupIndex(needle, list, 0);
+    if (i < 0) { if (a[3] && !(a[3].t === 'str' && a[3].v === '' && a[4])) return ev(a[3]); throw ERR.na(`“${toText(needle)}” was not found`); }
     if (vertical) return result.width === 1 ? result.rows[i]?.[0] ?? null : new Matrix([result.rows[i] || []]);
     return result.height === 1 ? result.rows[0][i] ?? null : new Matrix(result.rows.map((row) => [row[i] ?? null]));
   },
@@ -850,7 +939,7 @@ const FUNCTIONS: Record<string, Fn> = {
   TODAY: (a) => { arity(a, 0); return Math.floor(nowSerial()); },
   NOW: (a) => { arity(a, 0); return nowSerial(); },
   DATE: (a, ev) => { arity(a, 3); return dateToSerial(Math.floor(num(a[0], ev)), Math.floor(num(a[1], ev)), Math.floor(num(a[2], ev))); },
-  DATEVALUE: (a, ev) => { arity(a, 1); const lit = parseDateText(str(a[0], ev)); if (!lit) throw ERR.value('Not a date'); return Math.floor(lit.value as number); },
+  DATEVALUE: (a, ev) => { arity(a, 1); const lit = parseDateText(str(a[0], ev)); if (!lit || lit.hint?.fmt === 'time') throw ERR.value('Not a date'); return Math.floor(lit.value as number); },
   YEAR: (a, ev) => { arity(a, 1); return serialToDate(num(a[0], ev)).getUTCFullYear(); },
   MONTH: (a, ev) => { arity(a, 1); return serialToDate(num(a[0], ev)).getUTCMonth() + 1; },
   DAY: (a, ev) => { arity(a, 1); return serialToDate(num(a[0], ev)).getUTCDate(); },
@@ -873,8 +962,18 @@ const FUNCTIONS: Record<string, Fn> = {
   },
 };
 
-export const FUNCTION_NAMES = Object.keys(FUNCTIONS).sort();
-const DATE_FUNCTIONS = new Set(['TODAY', 'DATE', 'DATEVALUE', 'EDATE']);
+// What those in moreFunctions.ts are made with.
+export type Args = {
+  num: typeof num; whole: typeof position; str: typeof str; scalar: typeof scalarOf; matrix: typeof matrixOf; numbers: typeof numbers;
+  arity: typeof arity; conditional: typeof conditional; compare: typeof compare; lookup: typeof lookupIndex;
+};
+Object.assign(FUNCTIONS, moreFunctions({ num, whole: position, str, scalar: scalarOf, matrix: matrixOf, numbers, arity, conditional, compare, lookup: lookupIndex }));
+
+const SUBTOTALS = ['AVERAGE', 'COUNT', 'COUNTA', 'MAX', 'MIN', 'PRODUCT', 'STDEV', 'STDEV.P', 'SUM', 'VAR', 'VAR.P'];
+export const FUNCTION_NAMES = [...Object.keys(FUNCTIONS), 'SUBTOTAL'].sort();
+const morePlaces = (a: Hint, b: Hint): Hint => ((b.dp ?? 0) > (a.dp ?? 0) ? b : a);
+const DATE_FUNCTIONS = new Set(['TODAY', 'DATE', 'DATEVALUE', 'EDATE', 'EOMONTH', 'WORKDAY']);
+const TIME_FUNCTIONS = new Set(['TIME', 'TIMEVALUE']);
 
 // --- The engine ---
 export type Result = { value: Scalar; hint?: Hint };
@@ -883,6 +982,7 @@ export type Result = { value: Scalar; hint?: Hint };
 // would run out of stack, so past this many the cell reached is worked out on
 // its own first, and the ones waiting for it start over.
 const DEEPEST = 100;
+const MAX_RANGE_CELLS = 1_000_000;
 class TooDeep {
   readonly at: [number, number, number];
   constructor(at: [number, number, number]) { this.at = at; }
@@ -893,18 +993,69 @@ export class Engine {
   private computing = new Set<string>();
   private parsed = new Map<string, Node | CellError>();
   private extents = new Map<number, { rows: number; cols: number }>();
+  // Ranges that have been read: a column of formulas mostly reads the same ones.
+  // Up to so many cells in all, or they'd take more room than the spreadsheet.
+  // The first time only that it was: a running total reads each just once.
+  private ranges = new Map<string, Matrix | null>();
+  private rangeCells = 0;
   private workbook: Workbook;
   // Goes up with each reset, for whoever keeps something worked out from it.
   version = 0;
 
+  // Rows that show whatever a filter says, by the id of their tab: those written
+  // in since it was made, which would be gone while someone fills them in.
+  readonly kept = new Map<string, Set<number>>();
+  private readonly out = new Map<number, ReadonlySet<number>>();
+
   constructor(workbook: Workbook) { this.workbook = workbook; }
+
+  // The rows a tab's filter hides.
+  hidden(tab: number): ReadonlySet<number> {
+    let rows = this.out.get(tab);
+    if (!rows) {
+      const sheet = this.workbook.tabs[tab];
+      rows = sheet ? this.hiddenBut(tab) : new Set();
+      this.out.set(tab, rows);
+    }
+    return rows;
+  }
+  // The same, with nothing asked of one column.
+  hiddenBut(tab: number, without?: number): ReadonlySet<number> {
+    const sheet = this.workbook.tabs[tab];
+    return rowsHidden(sheet, (row, col) => this.result(tab, row, col), (row, col) => sheet.cells[addr(row, col)], without === undefined ? this.kept.get(sheet.id) : undefined, without);
+  }
+
+  // SUBTOTAL: like SUM and others, without what a filter hides or what's a
+  // subtotal itself, so a total under subtotals counts everything once.
+  private subtotal(args: Node[], ctx: Ctx): Value {
+    if (args.length < 2) throw ERR.value('It takes a number for what to do, then ranges');
+    const code = toNumber(scalarOf(this.evaluate(args[0], ctx)));
+    const name = SUBTOTALS[(code > 100 ? code - 100 : code) - 1];
+    if (!name) throw ERR.value('The first number is 1 to 11, such as 9 for SUM');
+    const found: Scalar[] = [];
+    for (const arg of args.slice(1)) {
+      if (arg.t !== 'ref') throw ERR.value('It takes ranges of cells');
+      const { ref } = arg;
+      const tab = ref.sheet !== undefined ? this.tabIndex(ref.sheet) : ctx.tab;
+      const values = matrixOf(this.refValue(ref, ctx));
+      const hidden = this.hidden(tab);
+      const [top, left] = [ref.kind === 'cols' ? 0 : Math.min(ref.a.row, ref.b.row), ref.kind === 'rows' ? 0 : Math.min(ref.a.col, ref.b.col)];
+      const { cells } = this.workbook.tabs[tab];
+      values.rows.forEach((row, i) => { if (!hidden.has(top + i)) row.forEach((v, j) => { if (v !== null && !/^=\s*SUBTOTAL\s*\(/i.test(cells[addr(top + i, left + j)]?.v ?? '')) found.push(v); }); });
+    }
+    return FUNCTIONS[name]([args[1]], () => new Matrix([found]), ctx);
+  }
+
 
   // Call after any change to the workbook.
   reset(workbook = this.workbook) {
     this.workbook = workbook;
     this.version += 1;
     this.cache.clear();
+    this.ranges.clear();
+    this.rangeCells = 0;
     this.extents.clear();
+    this.out.clear();
   }
 
   tabIndex(name: string): number {
@@ -954,6 +1105,7 @@ export class Engine {
     let result: Result;
     if (!cell || !isFormula(cell.v) || cell.s?.fmt === 'text') {
       result = cell ? parseLiteral(cell.v, cell.s?.fmt) : { value: null };
+      if (cell?.s?.date && result.hint) result = { ...result, hint: { ...result.hint, date: cell.s.date } };
     } else {
       if (this.computing.size >= DEEPEST) throw new TooDeep([tab, row, col]);
       this.computing.add(key);
@@ -964,7 +1116,7 @@ export class Engine {
           let value: Value = this.evaluate(node, { tab, row, col });
           if (value instanceof Matrix) value = value.height && value.width ? value.rows[0][0] : null;
           if (value === undefined) throw new TypeError('A formula came to nothing');
-          result = { value, hint: this.hintFor(node, tab) };
+          result = { value, ...(typeof value === 'number' ? { hint: this.hintFor(node, { tab, row, col }) } : {}) };
         }
       } catch (error) {
         if (error instanceof CellError) result = { value: error };
@@ -987,18 +1139,56 @@ export class Engine {
     return this.result(tab, row, col).value;
   }
 
-  private hintFor(node: Node, tab: number): Hint | undefined {
-    if (node.t === 'call') {
-      if (DATE_FUNCTIONS.has(node.name)) return { fmt: 'date' };
-      if (node.name === 'NOW') return { fmt: 'datetime' };
+  // How a result is written when its cell doesn't say: like the cells it comes
+  // from, so a week after a date is a date, and a sum of pounds is in pounds.
+  // Only looks at what's been worked out: anything more could go in a circle.
+  private hintFor(node: Node | undefined, ctx: Ctx): Hint | undefined {
+    const isDate = (hint: Hint | undefined) => hint?.fmt === 'date' || hint?.fmt === 'datetime';
+    if (node?.t === 'bin' && (node.op === '+' || node.op === '-')) {
+      const [l, r] = [this.hintFor(node.l, ctx), this.hintFor(node.r, ctx)];
+      const isTime = (hint: Hint | undefined) => hint?.fmt === 'time';
+      // Between two dates there are days, and between two times hours.
+      if (isDate(l) && isDate(r)) return l!.fmt === 'datetime' && r!.fmt === 'datetime' && node.op === '-' ? { fmt: 'time' } : undefined;
+      if (isDate(l)) return isTime(r) ? { ...l!, fmt: 'datetime' } : l;
+      if (isDate(r)) return node.op !== '+' ? undefined : isTime(l) ? { ...r!, fmt: 'datetime' } : r;
+      if (isTime(l) && isTime(r)) return l;
+      return l?.fmt === 'currency' && r?.fmt === 'currency' && l.cur === r.cur ? morePlaces(l, r) : undefined;
+    }
+    if (node?.t === 'call') {
+      const { name, args } = node;
+      if (DATE_FUNCTIONS.has(name)) return { fmt: 'date' };
+      if (TIME_FUNCTIONS.has(name)) return { fmt: 'time' };
+      if (name === 'NOW') return { fmt: 'datetime' };
+      if (name === 'IF') return this.hintFor(toBool(scalarOf(this.evaluate(args[0], ctx))) ? args[1] : args[2], ctx);
+      if (name === 'SUBTOTAL' && args.length === 2 && args[0].t === 'num' && [4, 5, 9].includes(args[0].v % 100)) return this.hintFor({ t: 'call', name: args[0].v % 100 === 9 ? 'SUM' : 'MAX', args: [args[1]] }, ctx);
+      if ((name === 'SUM' || name === 'MIN' || name === 'MAX' || name === 'AVERAGE') && args.length === 1 && args[0].t === 'ref') {
+        const hint = this.hintFor(args[0], ctx);
+        if (isDate(hint) && (name === 'SUM' || name === 'AVERAGE')) return undefined;
+        // A mean can have more decimals than any of them.
+        return name === 'AVERAGE' && hint?.fmt === 'currency' ? { ...hint, dp: Math.max(2, hint.dp ?? 2) } : name === 'AVERAGE' && hint?.fmt !== 'time' ? undefined : hint;
+      }
       return undefined;
     }
-    if (node.t === 'ref' && node.ref.kind === 'cell') {
-      const t = node.ref.sheet !== undefined ? this.tabIndex(node.ref.sheet) : tab;
-      if (t < 0) return undefined;
-      try { return this.result(t, node.ref.a.row, node.ref.a.col).hint; } catch (error) { if (error instanceof CellError) return undefined; throw error; }
+    if (node?.t !== 'ref') return undefined;
+    const { ref } = node;
+    const tab = ref.sheet !== undefined ? this.tabIndex(ref.sheet) : ctx.tab;
+    if (tab < 0) return undefined;
+    // The first numbers of a range say how the rest are written, if they agree.
+    const e = this.extent(tab);
+    let found: Hint | undefined;
+    let left = 200;
+    for (let row = Math.min(ref.a.row, ref.b.row); row <= Math.min(e.rows, Math.max(ref.a.row, ref.b.row)); row += 1) {
+      for (let col = Math.min(ref.a.col, ref.b.col); col <= Math.min(e.cols, Math.max(ref.a.col, ref.b.col)); col += 1) {
+        left -= 1;
+        if (left < 0) return found;
+        const result = this.cache.get(`${tab}:${row}:${col}`);
+        if (typeof result?.value !== 'number') continue;
+        const { hint } = result;
+        if (!hint || (found && (found.fmt !== hint.fmt || found.cur !== hint.cur))) return undefined;
+        found = found ? morePlaces(found, hint) : hint;
+      }
     }
-    return undefined;
+    return found;
   }
 
   // The last row and column with anything in them.
@@ -1026,13 +1216,20 @@ export class Engine {
     r2 = Math.min(r2, MAX_ROWS - 1);
     c2 = Math.min(c2, MAX_COLS - 1);
     if ((r2 - r1 + 1) * (c2 - c1 + 1) > 2_000_000) throw ERR.num('That range is too large');
+    const key = `${tab}:${r1}:${c1}:${r2}:${c2}`;
+    const known = this.ranges.get(key);
+    if (known) return known;
     const rows: Scalar[][] = [];
     for (let r = r1; r <= r2; r += 1) {
       const row: Scalar[] = [];
       for (let c = c1; c <= c2; c += 1) row.push(r > e.rows || c > e.cols ? null : this.result(tab, r, c).value);
       rows.push(row);
     }
-    return new Matrix(rows);
+    const matrix = new Matrix(rows);
+    if (known === undefined) { this.ranges.set(key, null); return matrix; }
+    this.rangeCells += (r2 - r1 + 1) * (c2 - c1 + 1);
+    if (this.rangeCells > MAX_RANGE_CELLS) { this.ranges.clear(); this.rangeCells = 0; } else this.ranges.set(key, matrix);
+    return matrix;
   }
 
   private evaluate(node: Node, ctx: Ctx): Value {
@@ -1064,7 +1261,7 @@ export class Engine {
           case '*': return toNumber(l) * toNumber(r);
           case '/': { const d = toNumber(r); if (d === 0) throw ERR.div0(); return toNumber(l) / d; }
           case '^': { const [x, y] = [toNumber(l), toNumber(r)]; if (x === 0 && y < 0) throw ERR.div0(); const v = x ** y; if (!Number.isFinite(v)) throw ERR.num(); return v; }
-          case '&': return toText(l) + toText(r);
+          case '&': return shortEnough(toText(l) + toText(r));
           case '=': return compare(l, r) === 0;
           case '<>': return compare(l, r) !== 0;
           case '<': return compare(l, r) < 0;
@@ -1075,12 +1272,13 @@ export class Engine {
         throw ERR.error();
       }
       case 'call': {
+        if (node.name === 'SUBTOTAL') return this.subtotal(node.args, ctx);
         const fn = FUNCTIONS[node.name];
         if (!fn) throw ERR.name(`Unknown function ${node.name}`);
         const v = fn(node.args, ev, ctx);
         if (typeof v === 'number' && !Number.isFinite(v)) throw ERR.num();
         if (v instanceof CellError) throw v;
-        return v;
+        return typeof v === 'string' ? shortEnough(v) : v;
       }
     }
   }

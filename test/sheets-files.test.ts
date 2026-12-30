@@ -37,7 +37,7 @@ test('Excel number format codes map to formats', () => {
   assert.deepEqual(formatFromCode('"$"#,##0.00'), { fmt: 'currency', dp: 2 });
   assert.deepEqual(formatFromCode('[$€-2] #,##0'), { fmt: 'currency', dp: 0, cur: '€' });
   assert.deepEqual(formatFromCode('0.0%'), { fmt: 'percent', dp: 1 });
-  assert.deepEqual(formatFromCode('m/d/yyyy'), { fmt: 'date' });
+  assert.deepEqual(formatFromCode('m/d/yyyy'), { fmt: 'date', date: 'mdy' });
   assert.deepEqual(formatFromCode('yyyy-mm-dd hh:mm'), { fmt: 'datetime' });
   assert.deepEqual(formatFromCode('#,##0'), { fmt: 'number', dp: 0 });
   assert.deepEqual(formatFromCode('0.000'), { dp: 3 });

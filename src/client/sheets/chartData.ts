@@ -26,7 +26,8 @@ const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFra
 const plain = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const short = (value: number) => (Math.abs(value) >= 10_000 ? compact.format(value) : Math.abs(value) < 0.1 && value ? String(Number(value.toPrecision(3))) : plain.format(value));
 
-export function chartData(workbook: Workbook, engine: Engine, chart: Chart): ChartData {
+// `whole`: with the rows a filter hides, which otherwise aren't on it.
+export function chartData(workbook: Workbook, engine: Engine, chart: Chart, whole = false): ChartData {
   const { kind, title } = chart;
   const none = (empty?: string): ChartData => ({
     kind, title, cats: [], series: [], key: false, labels: false, stacked: false, smooth: false, write: short, empty, written: () => '', shown: { tab, series: [] }, more: false,
@@ -44,7 +45,14 @@ export function chartData(workbook: Workbook, engine: Engine, chart: Chart): Cha
   const [firstRow, firstCol] = [rect.r1 + (chart.heads ? 1 : 0), rect.c1 + (chart.names ? 1 : 0)];
   const [firstLine, lastLine, firstItem] = byRow ? [firstRow, r2, firstCol] : [firstCol, c2, firstRow];
   const end = byRow ? c2 : r2;
-  let lastItem = Math.min(end, firstItem + MAX_POINTS - 1);
+  const hidden = whole ? undefined : engine.hidden(tab);
+  const items: number[] = [];
+  let more = false;
+  for (let item = firstItem; item <= end; item += 1) {
+    if (!byRow && hidden?.has(item)) continue;
+    if (items.length === MAX_POINTS) { more = true; break; }
+    items.push(item);
+  }
   const hasCats = byRow ? chart.heads : chart.names;
   const hasNames = byRow ? chart.names : chart.heads;
   const catAt = (item: number) => place(byRow ? rect.r1 : rect.c1, item);
@@ -54,18 +62,16 @@ export function chartData(workbook: Workbook, engine: Engine, chart: Chart): Cha
   const text = ({ row, col }: At) => displayOf(engine.result(tab, row, col), cells[addr(row, col)]?.s).text;
 
   const lines: number[] = [];
-  let more = end > lastItem;
   for (let line = firstLine; line <= Math.min(lastLine, firstLine + MAX_LINES - 1); line += 1) {
-    let any = false;
-    for (let item = firstItem; item <= lastItem && !any; item += 1) any = number(place(line, item)) !== undefined;
-    if (!any) continue;
+    if (byRow && hidden?.has(line)) continue;
+    if (!items.some((item) => number(place(line, item)) !== undefined)) continue;
     if (lines.length === MAX_SERIES) { more = true; break; }
     lines.push(line);
   }
   if (!lines.length) return none();
   // What's still empty at the end, such as rows for later, doesn't count.
-  while (lastItem > firstItem && value(place(lines[0], lastItem)) === null && (!hasCats || value(catAt(lastItem)) === null) && lines.every((line) => value(place(line, lastItem)) === null)) lastItem -= 1;
-  const items = Array.from({ length: lastItem - firstItem + 1 }, (_, i) => firstItem + i);
+  const nothingAt = (item: number) => (!hasCats || value(catAt(item)) === null) && lines.every((line) => value(place(line, item)) === null);
+  while (items.length > 1 && nothingAt(items[items.length - 1])) items.pop();
 
   // Numbers are written the way the first of them is.
   const writer = (at: At | undefined): (value: number) => string => {
@@ -74,7 +80,8 @@ export function chartData(workbook: Workbook, engine: Engine, chart: Chart): Cha
     const fmt = style?.fmt ?? hint?.fmt;
     if (fmt === 'percent') return (v) => `${short(v * 100)}%`;
     if (fmt === 'currency') return (v) => `${v < 0 ? '-' : ''}${style?.cur ?? hint?.cur ?? '$'}${short(Math.abs(v))}`;
-    if (fmt === 'date' || fmt === 'datetime') return (v) => formatNumber(v, 'date');
+    if (fmt === 'date' || fmt === 'datetime') return (v) => formatNumber(v, 'date', undefined, undefined, style?.date ?? (at && engine.result(tab, at.row, at.col).hint?.date));
+    if (fmt === 'time') return (v) => formatNumber(v, 'time');
     return short;
   };
   const firstOf = (list: At[]) => list.find((at) => number(at) !== undefined);
@@ -135,7 +142,7 @@ export function readingOf(tab: number, engine: Engine, rect: Rect): Pick<Chart, 
   const used = engine.extent(tab);
   const [r1, c1] = [rect.r1, rect.c1];
   const [r2, c2] = [Math.max(r1, Math.min(rect.r2, used.rows)), Math.max(c1, Math.min(rect.c2, used.cols))];
-  const isDate = (row: number, col: number) => /^date/.test(engine.result(tab, row, col).hint?.fmt ?? '');
+  const isDate = (row: number, col: number) => /^(date|time)/.test(engine.result(tab, row, col).hint?.fmt ?? '');
   // Only the first few say what the rest are.
   const cells = (from: At, to: At) => { const list: At[] = []; for (let row = from.row; row <= Math.min(to.row, from.row + 50); row += 1) for (let col = from.col; col <= Math.min(to.col, from.col + 50); col += 1) if (engine.value(tab, row, col) !== null) list.push({ row, col }); return list; };
   const words = (list: At[]) => list.some(({ row, col }) => typeof engine.value(tab, row, col) !== 'number' || isDate(row, col));

@@ -80,7 +80,7 @@ export function chartFiles(workbook: Workbook, tabIndex: number, engine: Engine,
   const anchors: string[] = [];
   const rels: string[] = [];
   for (const [, chart] of chartsOf(workbook.tabs[tabIndex])) {
-    const data = chartData(workbook, engine, chart);
+    const data = chartData(workbook, engine, chart, true);
     if (!data.series.length) continue;
     const n = rels.length + 1;
     const file = `chart${next + n - 1}.xml`;

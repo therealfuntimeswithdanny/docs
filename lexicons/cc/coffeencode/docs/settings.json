@@ -45,6 +45,11 @@
             "type": "boolean",
             "description": "Whether this person's own mouse pointer is hidden from everyone else."
           },
+          "dateOrder": {
+            "type": "string",
+            "knownValues": ["dmy", "mdy"],
+            "description": "Whether 5/3/2026, when this person types it, is the 5th of March (dmy) or the 3rd of May (mdy). Missing means what is usual where they are."
+          },
           "liveKeys": {
             "type": "array",
             "maxLength": 5,

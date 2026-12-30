@@ -128,8 +128,9 @@ async function responsesTo(store: DocsStore, sheetRkey: string, formRkey: string
   const link = sheetLinkFrom(own?.sheet);
   if (!own?.published || link?.rkey !== sheetRkey) return undefined;
   // One that's shared with people was answered as it's live, whatever they've
-  // changed since. The link and what was removed are only here.
-  const form: Record<string, unknown> = placeOf(own) ? { ...await store.formSpaces().getQuestions(store.did, formRkey), published: true, sheet: own.sheet, hiddenResponses: own.hiddenResponses } : own;
+  // changed since, and so was one that's held (versions.ts). The link and what
+  // was removed are only here.
+  const form: Record<string, unknown> = placeOf(own) || own.held === true ? { ...await store.formSpaces().getQuestions(store.did, formRkey), published: true, sheet: own.sheet, hiddenResponses: own.hiddenResponses } : own;
   const { responses, failed, unchecked, unsafe } = await checkedResponses(store.formSpaces(), formRkey, form);
   // Never filled with answers that might have been changed.
   if (unsafe) { warnOnce(unchecked!); return undefined; }

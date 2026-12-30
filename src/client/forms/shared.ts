@@ -3,7 +3,7 @@ import { serverNow } from './formLogClient.ts';
 import { type FormItem, type FormSettings, questionsRecord, settingsFrom } from './model.ts';
 import { leftOf, logSettings, type Place, placeOf } from './place.ts';
 import { FormNotFoundError } from './spaces.ts';
-import { whatChanges } from './updates.ts';
+import { openedOrClosed, whatChanges } from './updates.ts';
 
 // A form that's shared with people: in a group, or one by one. Everyone it's
 // shared with has its questions, in the space they share. Its link and its
@@ -128,14 +128,7 @@ export class SharedForm {
     return this.inTurn(async () => {
       await this.latest();
       if (!this.live) return;
-      const settings = settingsFrom(this.live.settings);
-      settings.accepting = accepting;
-      if (accepting) {
-        delete settings.closedAt;
-        // Opening again after the closing time means taking that off.
-        if (!isBefore(settings.closesAt)) delete settings.closesAt;
-      } else settings.closedAt = new Date((await serverNow() ?? Date.now()) + 999).toISOString();
-      const questions = { ...this.live, settings, updatedAt: new Date().toISOString() };
+      const questions = openedOrClosed(this.live, accepting, await serverNow() ?? Date.now());
       await this.personal.formSpaces().putQuestions(this.rkey, questions);
       this.live = questions;
     });
@@ -224,5 +217,3 @@ export async function takeBack(personal: DocsStore, rkey: string, { owner, key }
   await personal.putForm(rkey, { ...kept, title, description, items, settings: { ...logSettings(kept.settings), ...(settings as Stored) }, updatedAt: new Date().toISOString() });
   return true;
 }
-
-const isBefore = (iso: string | undefined) => iso === undefined || !(Date.parse(iso) <= Date.now());

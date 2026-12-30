@@ -37,11 +37,16 @@ export async function updateForm(store: DocsStore, rkey: string, kit: BrandKit) 
   // What people read goes first: if either fails, the form itself still differs
   // from the kit, so it's offered again.
   if (form.published === true) {
+    // One that's held (versions.ts) changes here in its look and nothing else.
+    const from = form.held === true ? await store.formSpaces().getQuestions(store.did, rkey) : form;
+    const live = settingsFrom(from.settings);
+    const liveLook = applyKit(live.look, kit);
+    if (liveLook) live.look = liveLook; else delete live.look;
     await store.formSpaces().putQuestions(rkey, questionsRecord({
-      title: typeof form.title === 'string' ? form.title : '',
-      description: typeof form.description === 'string' ? form.description : '',
-      items: itemsFrom(form.items),
-      settings,
+      title: typeof from.title === 'string' ? from.title : '',
+      description: typeof from.description === 'string' ? from.description : '',
+      items: itemsFrom(from.items),
+      settings: live,
     }, new Date().toISOString()));
   }
   // updatedAt stays as it is: the editor compares it with a copy it keeps of

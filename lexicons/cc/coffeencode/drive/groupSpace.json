@@ -17,6 +17,7 @@
         "cc.coffeencode.docs.sheet",
         "cc.coffeencode.docs.sheetVersion",
         "cc.coffeencode.drive.form",
+        "cc.coffeencode.drive.formVersion",
         "cc.coffeencode.docs.template",
         "cc.coffeencode.docs.sheetTemplate",
         "cc.coffeencode.drive.formTemplate",

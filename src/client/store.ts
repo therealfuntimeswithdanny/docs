@@ -34,6 +34,7 @@ export const SHEET_VERSION_COLLECTION = 'cc.coffeencode.docs.sheetVersion';
 // Forms (AT Forms): the owner's working copy. Published forms also have two
 // spaces of their own (see forms/spaces.ts).
 export const FORM_COLLECTION = 'cc.coffeencode.drive.form';
+export const FORM_VERSION_COLLECTION = 'cc.coffeencode.drive.formVersion';
 // Presentations (AT Deck) and their saved versions.
 export { DECK_COLLECTION, DECK_VERSION_COLLECTION };
 // Brand kits: a saved name, logo, colors and fonts to use on forms (forms/kits.ts).
@@ -357,7 +358,21 @@ export class DocsStore {
     await this.eraseForm(rkey, await this.getForm(rkey));
     await this.removeOwnForm(rkey);
   }
-  removeOwnForm(rkey: string) { return this.remove(FORM_COLLECTION, rkey); }
+  async removeOwnForm(rkey: string) {
+    await this.remove(FORM_COLLECTION, rkey);
+    await this.removeFormVersions(rkey);
+  }
+  // With the form, or once it and they have moved (groups/shareDocument.ts).
+  async removeFormVersions(rkey: string) {
+    try {
+      await eachOf(await this.formVersionsOf(rkey), (version) => this.remove(FORM_VERSION_COLLECTION, version.rkey));
+    } catch { /* orphaned versions are harmless */ }
+  }
+  async formVersionsOf(form: string) { return (await this.listAll(FORM_VERSION_COLLECTION)).filter(({ value }) => value.form === form); }
+  listFormVersions(cursor?: string) { return this.list(FORM_VERSION_COLLECTION, cursor); }
+  putFormVersion(rkey: string, record: Record<string, unknown>) {
+    return this.put({ ...record, $type: FORM_VERSION_COLLECTION }, rkey);
+  }
   // Its link and its answers, and not yet the form.
   async eraseForm(rkey: string, record: Record<string, unknown> | undefined) {
     if (record?.published) {

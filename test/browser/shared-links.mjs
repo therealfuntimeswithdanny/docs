@@ -42,7 +42,7 @@ const links = async () => {
   const v = await open('');
   await v.goto(url);
   await v.waitForSelector('.sheet-grid td');
-  ok(await v.locator('[data-template-app-note="alpha"]').isVisible(), 'visitor is told it turns on an alpha app');
+  ok(await v.locator('[data-template-app-note="beta"]').isVisible(), 'visitor is told it turns on a beta app');
   await shot(v, 'h1-visitor');
   await v.click('[data-shared-signin]');
   await v.waitForURL('**/app/login**');

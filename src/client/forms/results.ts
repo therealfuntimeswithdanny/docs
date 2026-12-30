@@ -127,7 +127,7 @@ export function mountResults(panel: HTMLElement, ctx: ResultsContext): ResultsHa
   const renderSheetButton = () => {
     const link = sheetLinkFrom(ctx.state().sheet);
     sheetBox.replaceChildren();
-    // Linking needs AT Sheets, an alpha feature that may be switched off.
+    // Linking needs AT Sheets, a beta feature that may be switched off.
     if (!ctx.state().published || !featureOn('sheets') || reviewing) return;
     const button = document.createElement(link ? 'a' : 'button');
     button.className = 'button';

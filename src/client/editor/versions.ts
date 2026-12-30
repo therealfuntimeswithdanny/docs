@@ -30,7 +30,10 @@ export type VersionDeps = {
   store: DocsStore;
   documentRkey: string;
   currentDocument: () => Record<string, unknown>;
-  restore: (document: Record<string, unknown>) => void;
+  restore: (document: Record<string, unknown>) => void | Promise<void>;
+  // Without undo, the version saved first is the only way back: nothing is
+  // restored unless it was, and `restore` says itself what it did.
+  noUndo?: boolean;
   blobUrl: (cid: string, element?: Element) => Promise<string | undefined>;
   setStatus: (text: string) => void;
   panel: HTMLElement;
@@ -212,11 +215,12 @@ export function createVersionHistory(deps: VersionDeps) {
     try {
       // Keep what's on screen now as its own version so the restore can be
       // rolled back from history too, not just with undo.
-      await save('restore', `Before restoring ${formatTime(target.createdAt)} version`);
-      deps.restore(target.document);
+      const kept = await save('restore', `Before restoring ${formatTime(target.createdAt)} version`);
+      if (!kept && deps.noUndo) throw new Error('Nothing was restored, because a version of what you have now couldn\'t be saved first. Sign out and in again, then try once more.');
+      await deps.restore(target.document);
       lastSavedJson = '';
       closeViewer();
-      deps.setStatus(`Restored the ${formatDay(target.createdAt).toLowerCase()} ${formatTime(target.createdAt)} version. Undo brings back what you had.`);
+      if (!deps.noUndo) deps.setStatus(`Restored the ${formatDay(target.createdAt).toLowerCase()} ${formatTime(target.createdAt)} version. Undo brings back what you had.`);
     } catch (error) {
       deps.setStatus(error instanceof Error ? error.message : 'Could not restore that version.');
     } finally {

@@ -11,14 +11,15 @@ import * as DocsSheetVersion from "./sheetVersion.defs.ts";
 import * as DocsSheetTemplate from "./sheetTemplate.defs.ts";
 import * as DocsSettings from "./settings.defs.ts";
 import * as DocsTemplate from "./template.defs.ts";
+import * as DriveDeck from "../drive/deck.defs.ts";
+import * as DriveDeckTemplate from "../drive/deckTemplate.defs.ts";
 import * as DocsTag from "./tag.defs.ts";
 import * as DocsVersion from "./version.defs.ts";
 import * as DriveBrandKit from "../drive/brandKit.defs.ts";
-import * as DriveDeck from "../drive/deck.defs.ts";
-import * as DriveDeckTemplate from "../drive/deckTemplate.defs.ts";
 import * as DriveDeckVersion from "../drive/deckVersion.defs.ts";
 import * as DriveForm from "../drive/form.defs.ts";
 import * as DriveFormTemplate from "../drive/formTemplate.defs.ts";
+import * as DriveFormVersion from "../drive/formVersion.defs.ts";
 import * as DriveGroupRef from "../drive/groupRef.defs.ts";
 import * as DriveImage from "../drive/image.defs.ts";
 
@@ -29,7 +30,7 @@ type $nsid = typeof $nsid;
 export { $nsid };
 
 /** A person's private AT Drive workspace. Each account has one, governed by a personalspace policy, so only that account can read it. It holds their documents, spreadsheets, presentations, forms and images, templates, brand kits, saved versions, spelling dictionary, folders, tags and settings. */
-const main = /*#__PURE__*/ l.space("literal:self", $nsid, [/*#__PURE__*/ l.typedRef(() => DocsDocument.main),/*#__PURE__*/ l.typedRef(() => DocsVersion.main),/*#__PURE__*/ l.typedRef(() => DocsTemplate.main),/*#__PURE__*/ l.typedRef(() => DocsDictionary.main),/*#__PURE__*/ l.typedRef(() => DocsFolder.main),/*#__PURE__*/ l.typedRef(() => DocsTag.main),/*#__PURE__*/ l.typedRef(() => DocsSheet.main),/*#__PURE__*/ l.typedRef(() => DocsSheetVersion.main),/*#__PURE__*/ l.typedRef(() => DocsSheetTemplate.main),/*#__PURE__*/ l.typedRef(() => DriveForm.main),/*#__PURE__*/ l.typedRef(() => DriveFormTemplate.main),/*#__PURE__*/ l.typedRef(() => DriveDeck.main),/*#__PURE__*/ l.typedRef(() => DriveDeckVersion.main),/*#__PURE__*/ l.typedRef(() => DriveDeckTemplate.main),/*#__PURE__*/ l.typedRef(() => DriveBrandKit.main),/*#__PURE__*/ l.typedRef(() => DriveImage.main),/*#__PURE__*/ l.typedRef(() => DocsSettings.main),/*#__PURE__*/ l.typedRef(() => DriveGroupRef.main)]);
+const main = /*#__PURE__*/ l.space("literal:self", $nsid, [/*#__PURE__*/ l.typedRef(() => DocsDocument.main),/*#__PURE__*/ l.typedRef(() => DocsVersion.main),/*#__PURE__*/ l.typedRef(() => DocsTemplate.main),/*#__PURE__*/ l.typedRef(() => DocsDictionary.main),/*#__PURE__*/ l.typedRef(() => DocsFolder.main),/*#__PURE__*/ l.typedRef(() => DocsTag.main),/*#__PURE__*/ l.typedRef(() => DocsSheet.main),/*#__PURE__*/ l.typedRef(() => DocsSheetVersion.main),/*#__PURE__*/ l.typedRef(() => DocsSheetTemplate.main),/*#__PURE__*/ l.typedRef(() => DriveForm.main),/*#__PURE__*/ l.typedRef(() => DriveFormVersion.main),/*#__PURE__*/ l.typedRef(() => DriveFormTemplate.main),/*#__PURE__*/ l.typedRef(() => DriveDeck.main),/*#__PURE__*/ l.typedRef(() => DriveDeckVersion.main),/*#__PURE__*/ l.typedRef(() => DriveDeckTemplate.main),/*#__PURE__*/ l.typedRef(() => DriveBrandKit.main),/*#__PURE__*/ l.typedRef(() => DriveImage.main),/*#__PURE__*/ l.typedRef(() => DocsSettings.main),/*#__PURE__*/ l.typedRef(() => DriveGroupRef.main)]);
 
 export { main };
 

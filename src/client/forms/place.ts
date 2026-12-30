@@ -3,12 +3,13 @@ import { groupFilePath, sharedDocumentPath } from '../../shared/groups.ts';
 // A form shared with people is in the space they share (groups/), for all of
 // them. Some of it is only for whoever made it: which responses they removed,
 // the linked spreadsheet, who reviews the answers. That stays in their own
-// space, in what's left of the form there, which also says where it went.
+// space, in what's left of the form there, which also says where it went. `held`
+// only means something for a form of your own: see versions.ts.
 
 export type Place = { owner: string; key: string; shared?: boolean };
 type Form = Record<string, unknown>;
 
-const PRIVATE = ['hiddenResponses', 'sheet', 'folder', 'tags', 'reviewers', 'group'] as const;
+const PRIVATE = ['hiddenResponses', 'sheet', 'folder', 'tags', 'reviewers', 'group', 'held'] as const;
 export const isPrivateField = (field: string) => (PRIVATE as readonly string[]).includes(field);
 
 // Where a form went, if this is only what's left of it.

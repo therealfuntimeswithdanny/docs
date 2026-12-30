@@ -869,8 +869,10 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       // A published form's questions carry the title too.
       if (record.published) {
         try {
+          // One that's held (forms/versions.ts) keeps everything else it has.
+          const live = record.held === true ? await store.formSpaces().getQuestions(store.did, row.rkey) : record;
           await store.formSpaces().putQuestions(row.rkey, {
-            updatedAt, title, description: record.description ?? '', items: record.items ?? [], settings: record.settings ?? {},
+            updatedAt, title, description: live.description ?? '', items: live.items ?? [], settings: live.settings ?? {},
           });
         } catch (error) {
           notice = `Renamed, but people answering the form still see the old title: ${errorMessage(error)}`;
@@ -948,8 +950,8 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       await store.deleteGroupRef(row.rkey).then(() => { rows = rows.filter((other) => other !== row); render(); }, showError);
       return;
     }
-    const question = row.ref ? `This deletes it, ${row.kind === 'form' ? 'its link and its responses' : 'with its version history'}, for everyone it's shared with. This cannot be undone.` : row.kind === 'form'
-      ? `${row.record.published ? 'Its link stops working and its responses can no longer be read here. A linked spreadsheet is kept. ' : ''}This cannot be undone.`
+    const question = row.ref ? `This deletes it, ${row.kind === 'form' ? 'its link, its responses and its version history' : 'with its version history'}, for everyone it's shared with. This cannot be undone.` : row.kind === 'form'
+      ? `${row.record.published ? 'Its link stops working and its responses can no longer be read here. A linked spreadsheet is kept. ' : ''}This also deletes its version history. This cannot be undone.`
       : row.kind === 'image' ? 'This cannot be undone.' : 'This also deletes its version history. This cannot be undone.';
     if (!await confirmDialog(question, { title: `Delete “${row.title}”?`, confirmLabel: 'Delete', danger: true })) return;
     item.querySelectorAll('button').forEach((button) => { button.disabled = true; });

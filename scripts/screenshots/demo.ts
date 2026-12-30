@@ -264,6 +264,8 @@ const store = {
   },
   async listDeckVersions(): Promise<ListPage> { return { records: [] }; },
   async putDeckVersion() { /* demo */ },
+  async listFormVersions(): Promise<ListPage> { return { records: [] }; },
+  async putFormVersion() { /* demo */ },
   async listForms() { return home === '/app/forms' ? forms : []; },
   async getForm(rkey: string) { return forms.find((form) => form.rkey === rkey)?.value; },
   async putForm() { /* demo */ },

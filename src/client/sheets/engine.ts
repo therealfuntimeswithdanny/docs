@@ -538,6 +538,8 @@ const num = (node: Node | undefined, ev: (node: Node) => Value, fallback?: numbe
   if (!node) { if (fallback === undefined) throw ERR.value('A value is missing'); return fallback; }
   return toNumber(scalarOf(ev(node)));
 };
+// Which row or column of a range: 1.5 is the first, as in other spreadsheets.
+const position = (node: Node | undefined, ev: (node: Node) => Value, fallback?: number) => Math.trunc(clean(num(node, ev, fallback)));
 const str = (node: Node | undefined, ev: (node: Node) => Value, fallback = '') => (node ? toText(scalarOf(ev(node))) : fallback);
 const bool = (node: Node, ev: (node: Node) => Value) => toBool(scalarOf(ev(node)));
 // Adding up what should cancel out leaves nothing, not 5.55e-17.
@@ -766,7 +768,7 @@ const FUNCTIONS: Record<string, Fn> = {
     arity(a, 3, 4);
     const needle = scalarOf(ev(a[0]));
     const table = matrixOf(ev(a[1]));
-    const column = num(a[2], ev);
+    const column = position(a[2], ev);
     const sorted = a[3] ? bool(a[3], ev) : true;
     if (column < 1 || column > table.width) throw ERR.ref('The column number is outside the range');
     const i = lookupIndex(needle, table.rows.map((row) => row[0]), sorted ? 1 : 0);
@@ -777,7 +779,7 @@ const FUNCTIONS: Record<string, Fn> = {
     arity(a, 3, 4);
     const needle = scalarOf(ev(a[0]));
     const table = matrixOf(ev(a[1]));
-    const row = num(a[2], ev);
+    const row = position(a[2], ev);
     const sorted = a[3] ? bool(a[3], ev) : true;
     if (row < 1 || row > table.height) throw ERR.ref('The row number is outside the range');
     const i = lookupIndex(needle, table.rows[0], sorted ? 1 : 0);
@@ -796,10 +798,12 @@ const FUNCTIONS: Record<string, Fn> = {
   INDEX: (a, ev) => {
     arity(a, 2, 3);
     const m = matrixOf(ev(a[0]));
-    let r = num(a[1], ev);
-    let c = num(a[2], ev, 0);
+    let r = position(a[1], ev);
+    let c = position(a[2], ev, 0);
     if (m.height === 1 && a[2] === undefined) { c = r; r = 1; }
     if (r < 0 || c < 0 || r > m.height || c > m.width) throw ERR.ref('The index is outside the range');
+    // 0 is all of them.
+    if (r === 0 && c === 0) return m;
     if (r === 0) return new Matrix(m.rows.map((row) => [row[c - 1]]));
     if (c === 0) return m.width === 1 ? m.rows[r - 1][0] : new Matrix([m.rows[r - 1]]);
     return m.rows[r - 1][c - 1];
@@ -814,7 +818,7 @@ const FUNCTIONS: Record<string, Fn> = {
     const i = lookupIndex(needle, list, 0);
     if (i < 0) { if (a[3]) return ev(a[3]); throw ERR.na(`“${toText(needle)}” was not found`); }
     if (vertical) return result.width === 1 ? result.rows[i]?.[0] ?? null : new Matrix([result.rows[i] || []]);
-    return result.height === 1 ? result.rows[0][i] ?? null : new Matrix(result.rows.map((row) => [row[i]]));
+    return result.height === 1 ? result.rows[0][i] ?? null : new Matrix(result.rows.map((row) => [row[i] ?? null]));
   },
   // Dates
   TODAY: (a) => { arity(a, 0); return Math.floor(nowSerial()); },
@@ -933,6 +937,7 @@ export class Engine {
         else {
           let value: Value = this.evaluate(node, { tab, row, col });
           if (value instanceof Matrix) value = value.height && value.width ? value.rows[0][0] : null;
+          if (value === undefined) throw new TypeError('A formula came to nothing');
           result = { value, hint: this.hintFor(node, tab) };
         }
       } catch (error) {
@@ -940,7 +945,10 @@ export class Engine {
         // Long formulas can use it up sooner.
         else if (error instanceof RangeError && this.computing.size > 1) throw new TooDeep([tab, row, col]);
         else if (error instanceof RangeError) result = { value: ERR.error('The formula is too deeply nested to work out') };
-        else throw error;
+        else if (error instanceof TooDeep) throw error;
+        // A mistake in a function here. It's this cell's problem, not a reason
+        // for the rest of the spreadsheet not to open.
+        else result = { value: ERR.error('Something went wrong working out this formula') };
       } finally {
         this.computing.delete(key);
       }

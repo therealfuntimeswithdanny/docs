@@ -19,7 +19,7 @@ const shot = async (name) => `data:image/png;base64,${(await readFile(join(root,
 const cards = [
   { file: 'home', title: 'The productivity suite for the open web', line: 'Docs, sheets, slides and forms. Free, with no ads.', url: 'docs.coffeencode.cc', shots: ['editor', 'sheets-editor', 'forms-editor'] },
   { file: 'docs', title: 'AT Docs', line: 'The advanced word processor with all the tools.', url: 'docs.coffeencode.cc/docs', shots: ['editor'] },
-  { file: 'sheets', title: 'AT Sheets', stage: 'Alpha', line: 'Build data sets and design beautiful graphs.', url: 'docs.coffeencode.cc/sheets', shots: ['sheets-editor'] },
+  { file: 'sheets', title: 'AT Sheets', stage: 'Beta', line: 'Build data sets and design beautiful graphs.', url: 'docs.coffeencode.cc/sheets', shots: ['sheets-editor'] },
   { file: 'forms', title: 'AT Forms', stage: 'Beta', line: 'Design forms with advanced logic and functionality.', url: 'docs.coffeencode.cc/forms', shots: ['forms-editor'] },
   { file: 'decks', title: 'AT Deck', stage: 'Alpha', line: 'Build presentations with advanced transitions.', url: 'docs.coffeencode.cc/decks', shots: ['decks-editor'] },
 ];

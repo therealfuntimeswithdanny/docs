@@ -1,8 +1,9 @@
-import { alertDialog, confirmDialog, confirmSignOut, toast } from '../dialog.ts';
+import { alertDialog, confirmDialog, confirmSignOut, promptDialog, toast } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
 import { loadProfile } from '../auth.ts';
 import { APP_NAME } from '../config.ts';
 import { buildMenubar, type Menu, templateMenus, withoutMenuItem } from '../editor/chrome.ts';
+import { createVersionHistory, VERSION_INTERVAL_MS } from '../editor/versions.ts';
 import { featureOn, stageTag } from '../features.ts';
 import { formSharing, groupReviewers, reviewerSharing } from '../groups/formFile.ts';
 import { type GroupFile, groupChrome, type Hold } from '../groups/chrome.ts';
@@ -56,12 +57,16 @@ import { createDomainPicker } from '../domains/picker.ts';
 import { mountResults, type ResultsHandle } from './results.ts';
 import { FormPermissionError } from './spaces.ts';
 import { ownerSpelling } from './spelling.ts';
+import { openedOrClosed, whatChanges } from './updates.ts';
+import { restoredForm, versionOf } from './versions.ts';
+import { mountFormViewer } from './viewer.ts';
 import { endingName, itemName, logicPages, pageName, type Plan, planOf, questionsAsked, ruleText, scoreName } from './walk.ts';
 
 // The form editor at /app/forms/{rkey}: Questions, Responses and Settings
 // tabs beside the File menu. The form lives in a cc.coffeencode.drive.form record
 // in the owner's private space and saves a moment after each change. Once
-// published (Send), every save also updates the questions people see. The
+// published (Send), every save also updates the questions people see, except
+// after an earlier version was restored, until its owner says so (versions.ts). The
 // Design panel (design.ts), opened by Theme, sits beside the Questions tab, which shows the look,
 // and so does the Logic panel (logicPanel.ts). Logic has a feature flag: turned
 // off, its controls are gone, except on a form that already has some.
@@ -128,6 +133,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
           </div>
         </div>
         <div class="doc-bar__actions">
+          <button type="button" class="doc-bar__icon" data-action="versionHistory" aria-pressed="false" title="Version history" aria-label="Version history"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i></button>
           <button type="button" class="doc-bar__icon" data-form-preview title="Preview" aria-label="Preview"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
           <button type="button" class="doc-bar__share" data-form-template-done title="Save and go back to the template" hidden><i class="fa-solid fa-check" aria-hidden="true"></i> Done</button>
           <button type="button" class="doc-bar__icon" data-form-people title="Share with people" aria-label="Share with people" aria-haspopup="dialog" hidden><i class="fa-solid fa-user-plus" aria-hidden="true"></i></button>
@@ -199,6 +205,21 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
           </div>
         </section>
       </main>
+      <div class="doc-version-viewer form-version-viewer" data-version-viewer hidden>
+        <div class="doc-version-viewer__bar">
+          <span class="doc-version-viewer__title" data-version-viewer-title></span>
+          <button type="button" class="doc-bar__primary" data-version-restore><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Restore this version</button>
+          <button type="button" class="doc-bar__icon" data-version-viewer-close title="Back to editing" aria-label="Back to editing"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+        <div data-version-viewer-body></div>
+      </div>
+      <aside class="doc-side doc-versions" data-form-versions hidden aria-labelledby="form-versions-title">
+        <div class="doc-side__header"><h2 id="form-versions-title">Version history</h2><button type="button" class="doc-bar__icon" data-version-close title="Close" aria-label="Close version history"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
+        <button type="button" class="button doc-versions__save" data-version-save><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save a named version</button>
+        <p class="doc-side__hint">A version is saved about every minute while you work. ${group ? `Everyone ${group.document ? 'the form is shared with' : 'in the group'} can see them.` : 'Only you can see them.'} Answers are never part of one.</p>
+        <p class="doc-side__hint" data-version-status role="status" aria-live="polite"></p>
+        <div class="doc-versions__list" data-version-list></div>
+      </aside>
       <aside class="doc-side form-design" id="form-design" data-form-design-panel hidden></aside>
       <aside class="doc-side form-design form-logic" id="form-logic" data-form-logic-panel hidden></aside>
       <dialog class="doc-dialog form-send" data-form-send-dialog aria-labelledby="form-send-title">
@@ -266,6 +287,9 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     items: [] as FormItem[],
     settings: { ...DEFAULT_SETTINGS } as FormSettings,
     published: false,
+    // Saves stay out of the live form until its owner updates it (versions.ts).
+    // Only for one of your own: one that's shared always waits.
+    held: false,
     hiddenResponses: [] as string[],
     sheet: undefined as unknown,
     folder: undefined as string | undefined,
@@ -289,16 +313,16 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   let focusIndex = -1;
 
   // --- Saving ---
-  const contentsNow = (): LiveContents => ({ title: state.title, description: state.description, items: state.items, settings: state.settings, brandKit: state.brandKit, published: state.published });
+  const contentsNow = (): LiveContents => ({ title: state.title, description: state.description, items: state.items, settings: state.settings, brandKit: state.brandKit, published: state.published, held: state.held });
   const sharedRecord = (now: string, { title, description, items, settings, brandKit, published }: LiveContents): Record<string, unknown> => ({
     createdAt: state.createdAt || now, updatedAt: now, title, description, items: storedItems(items), settings: settingsFrom(settings),
     ...(brandKit ? { brandKit } : {}), ...(published ? { published } : {}), owner: form!.maker,
   });
   const contents = () => ({ description: state.description, items: storedItems(state.items), settings: settingsFrom(state.settings) });
   // As everyone in it has it: `contents` is what's being typed here, or that.
-  const ownRecord = (now: string, { title, description, items, settings, brandKit, published }: LiveContents): Record<string, unknown> => {
-    const { brandKit: _kit, published: _published, ...rest } = record(now);
-    return { ...rest, title, description, items: storedItems(items), settings: settingsFrom(settings), ...(brandKit ? { brandKit } : {}), ...(published ? { published } : {}) };
+  const ownRecord = (now: string, { title, description, items, settings, brandKit, published, held }: LiveContents): Record<string, unknown> => {
+    const { brandKit: _kit, published: _published, held: _held, ...rest } = record(now);
+    return { ...rest, title, description, items: storedItems(items), settings: settingsFrom(settings), ...(brandKit ? { brandKit } : {}), ...(published ? { published } : {}), ...(published && held ? { held } : {}) };
   };
   const record = (now: string): Record<string, unknown> => {
     if (state.template) return editedTemplateRecord('form', state.template, { title: state.title, body: contents() }, store.did, now);
@@ -310,6 +334,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       ...contents(),
     };
     if (state.published) r.published = true;
+    if (state.published && state.held) r.held = true;
     if (state.hiddenResponses.length) r.hiddenResponses = state.hiddenResponses;
     if (state.sheet) r.sheet = state.sheet;
     if (state.folder) r.folder = state.folder;
@@ -426,6 +451,10 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     setStatus('This form is too large to save. Remove some questions or options.');
     return true;
   };
+  // What people answering get with this save, if anything. Decided along with the
+  // record: what's restored while it's on its way isn't for them.
+  const questionsOf = (next: Record<string, unknown>, form: LiveContents, now: string) =>
+    (!isTemplate && next.published === true && next.held !== true ? JSON.parse(JSON.stringify(questionsRecord(form, now))) as Record<string, unknown> : undefined);
   // One that's shared is saved for everyone, by one of the people editing it.
   // `asked`: someone wants to know that it's saved.
   const saveShared = async (asked: boolean) => {
@@ -444,6 +473,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       const now = new Date().toISOString();
       if (own) await checkElsewhere();
       const next = own ? ownRecord(now, side!.contents) : sharedRecord(now, side ? side.contents : contentsNow());
+      const questions = own ? questionsOf(next, side!.contents, now) : undefined;
       if (tooLarge(next)) { live?.saveFailed(); return; }
       setStatus('Saving…');
       if (own) await live!.beforeSave(writtenAt(next));
@@ -453,7 +483,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         base = next;
         basedOn = now;
         await live!.afterSave(writtenAt(next));
-        if (next.published) await store.formSpaces().putQuestions(rkey, questionsRecord({ ...state, ...side!.contents }, now));
+        if (questions) await store.formSpaces().putQuestions(rkey, questions);
       }
       state.exists = true;
       state.createdAt ||= now;
@@ -478,7 +508,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     }
   };
   const OFFLINE = 'Not connected. Your changes are sent once you\'re back online.';
-  const savedText = () => (state.published && !group ? 'Saved · Live' : 'Saved');
+  const savedText = () => (state.published && !group && !state.held ? 'Saved · Live' : 'Saved');
   const savedNow = () => {
     if (unsaved()) { setStatus('Unsaved changes'); return; }
     savedVersion = version;
@@ -501,6 +531,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       const target = version;
       const now = new Date().toISOString();
       const next = record(now);
+      const questions = questionsOf(next, contentsNow(), now);
       if (tooLarge(next)) return;
       setStatus('Saving…');
       try {
@@ -511,7 +542,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         basedOn = now;
         state.exists = true;
         state.createdAt ||= now;
-        if (state.published) await store.formSpaces().putQuestions(rkey, questionsRecord(state, now));
+        if (questions) await store.formSpaces().putQuestions(rkey, questions);
         savedVersion = Math.max(savedVersion, target);
         failures = 0;
         dropBackup();
@@ -611,6 +642,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       base = remote;
       basedOn = String(remote.updatedAt);
       conflict = false;
+      // An earlier version was restored there, and what's live left alone.
+      if (remote.held === true && state.published) { state.held = true; void loadHeld(); }
       // Count it as unsaved, so there is something to write.
       version += 1;
       $('[data-form-conflict]').hidden = true;
@@ -697,7 +730,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     const changed = new Set<string>();
     if (state.brandKit !== next.brandKit) changed.add('look');
     Object.assign(state, {
-      title: next.title, description: next.description, brandKit: next.brandKit, published: next.published === true,
+      title: next.title, description: next.description, brandKit: next.brandKit, published: next.published === true, held: next.held === true,
       items: next.items.map((item) => (had.has(item.id) ? takeItem(had.get(item.id)!, item) : item)),
     });
     focusIndex = near ? state.items.findIndex((item) => item.id === near) : -1;
@@ -722,9 +755,25 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     }));
     showPageTitle();
     renderVisibility();
+    if (state.held) { if (!heldLive) void loadHeld(); } else if (heldLive) { heldLive = undefined; renderUpdate(); }
     results?.refreshHeader();
     updateSoon();
     pointers?.place();
+  };
+
+  // What people answering have, while the draft is held back from them.
+  let heldLive: Record<string, unknown> | undefined;
+  const liveQuestions = () => personal.formSpaces().getQuestions(store.did, rkey);
+  const loadHeld = async () => {
+    if (form || !state.held) return;
+    try {
+      const live = await liveQuestions();
+      if (!state.held) return;
+      const first = !heldLive;
+      heldLive = live;
+      shareChanged();
+      if (first && shownTab === 'responses') results?.reload();
+    } catch { /* asked for again when it's needed */ }
   };
 
   // What everyone has, with pictures that are there for all of them.
@@ -1217,6 +1266,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const openLogic = async (then?: (panel: LogicPanel) => void) => {
     showTab('questions');
     closeDesign(false);
+    closeVersions(false);
     logicPanel.hidden = false;
     logicButton.setAttribute('aria-pressed', 'true');
     try {
@@ -1268,6 +1318,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const openDesign = async () => {
     showTab('questions');
     closeLogic(false);
+    closeVersions(false);
     designPanel.hidden = false;
     designButton.setAttribute('aria-pressed', 'true');
     try {
@@ -1303,6 +1354,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       state.settings.look = applyKit(state.settings.look, kit);
       state.brandKit = kit.rkey;
       renderLook();
+      void loadHeld();
       void design?.then((panel) => { panel.sync(); void panel.loadKits(); }, () => {});
     });
   }
@@ -1311,6 +1363,78 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   });
   designButton.addEventListener('click', () => { if (designPanel.hidden) void openDesign(); else closeDesign(); });
   $('[data-open-design]').addEventListener('click', () => void openDesign());
+
+  // --- Version history ---
+  const versionsPanel = $('[data-form-versions]');
+  const versionsButton = $<HTMLButtonElement>('[data-action="versionHistory"]');
+  // What's live stays as it is (versions.ts), whoever made the form.
+  const restoreVersion = async (content: Record<string, unknown>) => {
+    if (shut()) throw new Error('Editing has stopped here, so nothing was restored.');
+    await uploading;
+    const holds = !form && state.published;
+    let live: Record<string, unknown> | undefined;
+    if (holds) {
+      // Changes from before this were on their way to people, and still go.
+      if (unsaved()) await saveAll();
+      live = await liveQuestions();
+    }
+    const next = restoredForm(content, contentsNow());
+    if (holds) {
+      heldLive = live;
+      next.held = state.held || whatChanges(live!, next).length > 0;
+    }
+    takeOn(contentsOf(treeOf(next)));
+    markDirty();
+    renderUpdate();
+    const waits = holds ? state.held : Boolean(form?.live && form.waiting(contentsNow()).length);
+    toast(`Version restored. What you had before is in the version history.${waits ? ' People answering still have the form as it was, until it\'s updated.' : ''}`);
+  };
+  const versions = isTemplate ? undefined : createVersionHistory({
+    store, documentRkey: rkey, currentDocument: () => versionOf(contentsNow()),
+    restore: restoreVersion, noUndo: true,
+    blobUrl: () => Promise.resolve(undefined), setStatus, panel: versionsPanel, viewer: $('[data-version-viewer]'),
+    // Behind it, the form can't be reached with the keyboard either.
+    onViewerToggle: (open) => { $('.form-main').inert = open || page.classList.contains('is-ended'); },
+    versions: {
+      put: (key, value) => store.putFormVersion(key, value), list: (cursor) => store.listFormVersions(cursor),
+      owner: 'form', title: () => state.title.trim() || 'Untitled form',
+      render: (body, content) => mountFormViewer(body, blobUrl).update(restoredForm(content, contentsNow())),
+    },
+    empty: 'No versions yet. One is saved every minute while you work.',
+  });
+  function closeVersions(focus = true) {
+    if (versionsPanel.hidden) return;
+    versions?.closePanel();
+    versionsButton.setAttribute('aria-pressed', 'false');
+    if (focus) versionsButton.focus();
+  }
+  const openVersions = () => {
+    if (!versions) return;
+    showTab('questions');
+    closeDesign(false);
+    closeLogic(false);
+    versions.openPanel();
+    versionsButton.setAttribute('aria-pressed', 'true');
+  };
+  const toggleVersions = () => { if (versionsPanel.hidden) openVersions(); else closeVersions(); };
+  versionsButton.hidden = isTemplate;
+  versionsButton.addEventListener('click', toggleVersions);
+  versionsPanel.querySelector('[data-version-close]')!.addEventListener('click', () => { versionsButton.setAttribute('aria-pressed', 'false'); versionsButton.focus(); });
+  const saveVersion = async () => {
+    const name = await promptDialog('Leave it empty to save it without a name.', '', { title: 'Name this version', confirmLabel: 'Save version' });
+    if (name === null || !versions || shut()) return;
+    try {
+      if (!state.exists) version += 1;
+      if (unsaved()) await saveAll();
+      if (!await versions.save('manual', name.trim() || undefined)) throw new Error('version history needs permission. Sign out and in again to turn it on.');
+      setStatus(`Saved the version${name.trim() ? ` “${name.trim()}”` : ''}.`);
+      if (versionsPanel.hidden) openVersions();
+    } catch (error) { setStatus(`Could not save the version: ${errorMessage(error)}`); }
+  };
+  versionsPanel.querySelector('[data-version-save]')!.addEventListener('click', () => void saveVersion());
+  window.setInterval(() => {
+    if (loaded && state.exists && !state.deleted && !state.moving && !conflict && !shut() && versions && !versions.saving && (!live || (live.leading && live.connected))) void versions.save('auto');
+  }, VERSION_INTERVAL_MS);
 
   // --- Endings ---
   endings = mountEndings({
@@ -1401,6 +1525,24 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       if (form.mine && form.live) void form.setAccepting(accepting).then(shareChanged, (error) => { state.settings.accepting = !accepting; renderSettings(); results?.refreshHeader(); markDirty(); setStatus(`Not ${accepting ? 'opened' : 'closed'}: ${errorMessage(error)}`); });
       return;
     }
+    if (state.held) {
+      // The rest of the draft waits, but this is for everyone at once.
+      const { closedAt } = state.settings;
+      saving = saving.catch(() => {}).then(async () => {
+        if (!state.held) return;
+        const next = openedOrClosed(await liveQuestions(), accepting, await serverNow() ?? Date.now());
+        await store.formSpaces().putQuestions(rkey, next);
+        heldLive = next;
+        shareChanged();
+      }).catch((error) => {
+        state.settings.accepting = !accepting;
+        if (closedAt) state.settings.closedAt = closedAt; else delete state.settings.closedAt;
+        renderSettings();
+        results?.refreshHeader();
+        markDirty();
+        setStatus(`Not ${accepting ? 'opened' : 'closed'}: ${errorMessage(error)}`);
+      });
+    }
     if (accepting) {
       if ((state.settings.closedAt || hasClosed(state.settings)) && hidesScores(state.settings)) toast('People may already have seen their scores.');
       delete state.settings.closedAt;
@@ -1458,7 +1600,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     live?.moved();
     root.querySelectorAll<HTMLElement>('[data-form-tab]').forEach((button) => button.setAttribute('aria-selected', String(button.dataset.formTab === next)));
     root.querySelectorAll<HTMLElement>('[data-form-panel]').forEach((panel) => { panel.hidden = panel.dataset.formPanel !== next; });
-    if (next !== 'questions') { closeDesign(false); closeLogic(false); }
+    if (next !== 'questions') { closeDesign(false); closeLogic(false); closeVersions(false); }
     if (next === 'responses') {
       if (form && !form.canRead) { showNoAnswers(); return; }
       if (!results && form) {
@@ -1487,8 +1629,19 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       } else if (!results) {
         results = mountResults($('[data-form-panel="responses"]'), {
           store, rkey,
-          state: () => ({ items: state.items, published: state.published, hidden: state.hiddenResponses, sheet: state.sheet, settings: state.settings, title: state.title, folder: state.folder }),
-          record: () => record(new Date().toISOString()),
+          // Answers belong to the form people had, which a held draft isn't.
+          state: () => ({
+            published: state.published, hidden: state.hiddenResponses, sheet: state.sheet, folder: state.folder,
+            ...(heldLive ? { items: itemsFrom(heldLive.items), settings: settingsFrom(heldLive.settings), title: String(heldLive.title ?? '') }
+              : { items: state.items, settings: state.settings, title: state.title }),
+          }),
+          record: () => {
+            const now = record(new Date().toISOString());
+            if (!state.held) return now;
+            if (!heldLive) { void loadHeld(); throw new Error('the form people are answering couldn\'t be read. Try again in a moment.'); }
+            const { title, description, items, settings } = heldLive;
+            return { ...now, title, description, items, settings };
+          },
           setHidden: (hidden) => { state.hiddenResponses = hidden; markDirty(); },
           setSheet: (sheet) => { state.sheet = sheet; markDirty(); },
           setAccepting: (accepting) => {
@@ -1589,18 +1742,19 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const shareChanged = () => { renderVisibility(); renderUpdate(); results?.refreshHeader(); };
   let updateTimer: number | undefined;
   function updateSoon() {
-    if (!form || updateTimer) return;
+    if (!(form || state.held) || updateTimer) return;
     updateTimer = window.setTimeout(() => { updateTimer = undefined; renderUpdate(); }, 400);
   }
   const updateButton = $<HTMLButtonElement>('[data-update-now]');
+  const waitingNow = () => (form ? form.live ? form.waiting(contentsNow()) : [] : state.held && heldLive ? whatChanges(heldLive, contentsNow()) : []);
   const renderUpdate = () => {
     const box = $('[data-form-update]');
-    const waiting = form?.live && !shut() ? form.waiting(contentsNow()) : [];
+    const waiting = shut() ? [] : waitingNow();
     if (box.hidden !== !waiting.length) holdStill(() => { box.hidden = !waiting.length; });
     if (!waiting.length) return;
     const listed = new Intl.ListFormat('en').format(waiting.map((text) => text[0].toLowerCase() + text.slice(1)));
-    box.querySelector('[data-update-text]')!.textContent = `Not live yet: ${listed}.${form!.mine ? '' : ` Only ${makerName} can put this live.`}`;
-    updateButton.hidden = !form!.mine;
+    box.querySelector('[data-update-text]')!.textContent = `Not live yet: ${listed}.${!form || form.mine ? '' : ` Only ${makerName} can put this live.`}`;
+    updateButton.hidden = Boolean(form && !form.mine);
   };
   // The form as everyone has it, saved, with every picture on your own account:
   // that's where the people answering get it from.
@@ -1610,13 +1764,26 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     await (store as GroupStore).keepFiles({ items: storedItems(ready.items), settings: ready.settings });
     return ready;
   };
+  // For one of your own: from here every save goes out again, and this one first.
+  const letGo = async () => {
+    const was = heldLive;
+    state.held = false;
+    heldLive = undefined;
+    markDirty();
+    try { await saveAll(); } catch (error) {
+      state.held = true;
+      heldLive = was;
+      markDirty();
+      throw error;
+    }
+  };
   updateButton.addEventListener('click', async () => {
-    const gone = form!.waiting(contentsNow()).find((text) => / deleted$/.test(text) && text.includes('question'));
+    const gone = waitingNow().find((text) => / deleted$/.test(text) && text.includes('question'));
     if (gone && !await confirmDialog(`${gone}: people will stop seeing ${gone.startsWith('1 ') ? 'it' : 'them'}, and the answers to ${gone.startsWith('1 ') ? 'it' : 'them'} will no longer show in Responses.`, { title: 'Update the live form?', confirmLabel: 'Update' })) return;
     updateButton.disabled = true;
     updateButton.textContent = 'Updating…';
     try {
-      await form!.update(await readyToSend());
+      if (form) await form.update(await readyToSend()); else await letGo();
       toast('The live form is up to date.');
       if (results && shownTab === 'responses') results.reload();
     } catch (error) { setStatus(`The live form wasn't updated: ${errorMessage(error)}`); } finally {
@@ -1634,6 +1801,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       await saveAll();
       state.moving = true;
       await saving.catch(() => {});
+      while (versions?.saving) await new Promise((resolve) => { window.setTimeout(resolve, 50); });
       const path = await shareDocument(store, rkey, { did, role }, say, 'form');
       live?.deleted();
       leaving = true;
@@ -1691,7 +1859,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     save: saveAll,
     body: async () => contents(),
     setStatus,
-    saved: () => (state.published ? 'Saved · Live' : 'Saved'),
+    saved: savedText,
   });
 
   // Filling in the blanks of a template, in any title, description or option.
@@ -1781,6 +1949,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       'separator',
       { id: 'spellcheck', label: 'Spelling and grammar check', icon: 'fa-solid fa-spell-check' },
       'separator',
+      { id: 'saveVersion', label: 'Name this version…', icon: 'fa-solid fa-bookmark' },
+      { id: 'versionHistory', label: 'Version history', shortcut: 'Mod+Alt+Shift+H', icon: 'fa-solid fa-clock-rotate-left' },
       { id: 'save', label: 'Save now', shortcut: 'Mod+S', icon: 'fa-solid fa-floppy-disk' },
       { id: 'saveAsTemplate', label: 'Save as template…', icon: 'fa-solid fa-shapes' },
       ...(group ? [{ id: 'makeCopy', label: 'Make a copy of your own', icon: 'fa-solid fa-copy' }] : []),
@@ -1795,6 +1965,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       else if (id === 'spellcheck') spelling.setEnabled(!spelling.enabled());
       else if (id === 'moveToFolder') folderButton.click();
       else if (id === 'tags') tagButton.click();
+      else if (id === 'saveVersion') void saveVersion();
+      else if (id === 'versionHistory') toggleVersions();
       else if (id === 'save') void save().catch(() => {});
       else if (id === 'saveAsTemplate') void saveFormAsTemplate();
       else if (id === 'people') openPeople();
@@ -1807,6 +1979,10 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
       event.preventDefault();
       void save().catch(() => {});
+    }
+    if ((event.metaKey || event.ctrlKey) && event.altKey && event.shiftKey && event.code === 'KeyH' && versions && !shut()) {
+      event.preventDefault();
+      toggleVersions();
     }
   });
 
@@ -1986,6 +2162,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     state.items = itemsFrom(value.items);
     state.settings = settingsFrom(value.settings);
     state.published = value.published === true;
+    state.held = state.published && value.held === true;
     state.hiddenResponses = Array.isArray(value.hiddenResponses) ? value.hiddenResponses.filter((k): k is string => typeof k === 'string') : [];
     state.sheet = value.sheet && typeof value.sheet === 'object' ? value.sheet : undefined;
     state.folder = docFolder(value);
@@ -2127,7 +2304,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     const kept = backup.record;
     const mine: LiveContents = {
       title: String(kept.title ?? ''), description: String(kept.description ?? ''), items: itemsFrom(kept.items), settings: settingsFrom(kept.settings),
-      ...(typeof kept.brandKit === 'string' ? { brandKit: kept.brandKit } : {}), published: state.published,
+      ...(typeof kept.brandKit === 'string' ? { brandKit: kept.brandKit } : {}), published: state.published, held: state.held || kept.held === true,
     };
     if (alike(contentsOf(treeOf(mine)), side!.contents)) { dropBackup(); return; }
     const fits = backup.epoch === session.info!.epoch ? backup.seq === session.seq : session.seq === 0 && Boolean(together!.record) && fitsOn(backup, together!.record!);
@@ -2143,7 +2320,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   // Nothing changes from here on, but it can still be read.
   const stopEditing = () => {
     page.classList.add('is-ended');
-    for (const part of [$('.form-main'), designPanel, logicPanel, $('.doc-bar__title-row'), $('[data-form-send]'), peopleButton]) part.inert = true;
+    closeVersions(false);
+    for (const part of [$('.form-main'), designPanel, logicPanel, versionsPanel, $('[data-version-viewer]'), versionsButton, $('.doc-bar__title-row'), $('[data-form-send]'), peopleButton]) part.inert = true;
     renderUpdate();
   };
   try {
@@ -2165,7 +2343,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       if (own?.live) outside = JSON.stringify(outsideNow());
       else if (remote) hydrate(remote); else state.items = [newItem('choice')];
       // What's in this browser is looked at once the form is on screen.
-      if (side) { const { items, settings, ...rest } = side.contents; Object.assign(state, { items, settings, title: rest.title, description: rest.description, brandKit: rest.brandKit, published: rest.published === true }); }
+      if (side) { const { items, settings, ...rest } = side.contents; Object.assign(state, { items, settings, title: rest.title, description: rest.description, brandKit: rest.brandKit, published: rest.published === true, held: rest.held === true }); }
       else if (backup) {
         restored = remote ? fitsOn(backup, remote) : true;
         if (restored) hydrate({ ...backup.record, published: remote?.published }); else setAside = backup.record;
@@ -2186,7 +2364,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       // Changed by someone else since: both are kept until the owner chooses.
       // (A backup from before this was noted is only asked about if it's newer.)
       clash = Boolean(backup && !known && !isTemplate && (backup.from || backup.tried?.length || backup.savedAt > remoteAt));
-      if (backup && (clash || backup.savedAt > remoteAt)) hydrate({ ...backup.record, published: remote.published, hiddenResponses: remote.hiddenResponses, sheet: remote.sheet });
+      if (backup && (clash || backup.savedAt > remoteAt)) hydrate({ ...backup.record, published: remote.published, held: remote.held === true || backup.record.held === true, hiddenResponses: remote.hiddenResponses, sheet: remote.sheet });
       else hydrate(remote);
       if (clash) basedOn = backup!.from;
       restored = Boolean(known);
@@ -2226,6 +2404,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   // words the way people type them, so the Logic panel isn't checked.
   for (const part of [questionsPanel, $('[data-form-panel="settings"]'), designPanel, $('[data-preview-body]')]) spelling.watch(part);
   loaded = true;
+  versions?.markSaved(versionOf(contentsNow()));
   setStatus(state.exists ? savedText() : 'New form');
   if (form) startShared(form);
   if (live) goLive();
@@ -2241,7 +2420,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   else if (restored) { version += 1; setStatus('Saving the changes from last time…'); saveQuietly(); }
   if (form ? form.live && form.canRead : state.published) {
     // The response count, in the background.
-    void checkedResponses(personal.formSpaces(), rkey, form ? form.answered() : { items: storedItems(state.items), settings: state.settings }, form?.maker).then(({ responses }) => {
+    void loadHeld().then(() => checkedResponses(personal.formSpaces(), rkey, form ? form.answered() : heldLive ?? { items: storedItems(state.items), settings: state.settings }, form?.maker)).then(({ responses }) => {
       const hidden = new Set(form ? form.hidden : state.hiddenResponses);
       showCount(responses.filter((r) => !isHidden(hidden, r)).length);
     }, () => {});

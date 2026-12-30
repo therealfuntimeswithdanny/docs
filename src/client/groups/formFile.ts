@@ -31,7 +31,7 @@ export const contentsFrom = (value: Stored | undefined): LiveContents => ({
   items: value ? itemsFrom(value.items) : [newItem('choice')],
   settings: settingsFrom(value?.settings),
   ...(typeof value?.brandKit === 'string' ? { brandKit: value.brandKit } : {}),
-  ...(value?.published === true ? { published: true } : {}),
+  ...(value?.published === true ? { published: true, ...(value.held === true ? { held: true } : {}) } : {}),
 });
 export const formToEdit = (maker: string) => (value: Stored | undefined) => liveDoc(maker, contentsFrom(value));
 
@@ -75,7 +75,7 @@ const WHO = 'Editors change the form, and can\'t read its answers. Reviewers can
 export const formSharing = (sent: () => boolean): Sharing => ({
   noun: 'form',
   roles: ['editor', 'reviewer', 'viewer'],
-  hint: () => `${WHO}Viewers only see the questions.`,
+  hint: () => `${WHO}Viewers only see the questions. Everyone you add can see its version history, which never has answers in it.`,
   warning: (role) => (role === 'reviewer' && sent() ? 'They\'ll see every answer so far, and who sent it. Whoever has answered already was told who could read their answers, and this person wasn\'t one of them.' : ''),
 });
 export const reviewerSharing = (sent: () => boolean): Sharing => ({

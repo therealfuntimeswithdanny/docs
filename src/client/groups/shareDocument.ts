@@ -69,8 +69,12 @@ const KINDS: Record<SharedFileKind, Kind> = {
     noun: 'form', versionOf: 'form',
     get: async (store, rkey) => { const form = await store.getOwnForm(rkey); return placeOf(form) ? undefined : form; },
     put: (store, rkey, record) => store.putForm(rkey, record),
-    versions: () => Promise.resolve([]), putVersion: () => Promise.resolve(),
-    removeMoved: (store, rkey, saved, place) => store.putForm(rkey, leftOf(saved, place)),
+    versions: (store, rkey) => store.formVersionsOf(rkey),
+    putVersion: (store, rkey, record) => store.putFormVersion(rkey, record),
+    removeMoved: async (store, rkey, saved, place) => {
+      await store.putForm(rkey, leftOf(saved, place));
+      await store.removeFormVersions(rkey);
+    },
     left: (record) => copyOfForm(record, new Date().toISOString(), String(record.title ?? '')),
   },
 };

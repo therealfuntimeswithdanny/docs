@@ -578,7 +578,7 @@ export const questionsRecord = (form: { title: string; description: string; item
 // A copy of a form: its questions and settings only, never its link,
 // responses or linked spreadsheet.
 export function copyOfForm(record: Record<string, unknown>, now: string, title: string): Record<string, unknown> {
-  const { published: _p, hiddenResponses: _h, sheet: _s, owner: _o, group: _g, reviewers: _r, ...rest } = record;
+  const { published: _p, hiddenResponses: _h, sheet: _s, owner: _o, group: _g, reviewers: _r, held: _w, ...rest } = record;
   // A copy starts open, whether or not the original is closed. Nobody has
   // answered it yet, signed in or not, so the server has nothing of it.
   if (rest.settings && typeof rest.settings === 'object') {

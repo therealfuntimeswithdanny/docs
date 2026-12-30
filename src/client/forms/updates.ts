@@ -46,3 +46,17 @@ export function whatChanges(live: Form, draft: Form): string[] {
   if (!same(pick(was.settings, (key) => !APART.has(key)), pick(now.settings, (key) => !APART.has(key)))) out.push('Other settings');
   return out;
 }
+
+// What people answering have, open, or closed at `now`, and otherwise as it was.
+export function openedOrClosed(live: Record<string, unknown>, accepting: boolean, now: number): Record<string, unknown> {
+  const settings = settingsFrom(live.settings);
+  settings.accepting = accepting;
+  if (accepting) {
+    delete settings.closedAt;
+    // Opening again after the closing time means taking that off.
+    if (!isBefore(settings.closesAt)) delete settings.closesAt;
+  } else settings.closedAt = new Date(now + 999).toISOString();
+  return { ...live, settings, updatedAt: new Date().toISOString() };
+}
+
+const isBefore = (iso: string | undefined) => iso === undefined || !(Date.parse(iso) <= Date.now());

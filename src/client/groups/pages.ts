@@ -132,7 +132,7 @@ export async function mountGroup(options: GroupPageOptions) {
   async function moveIn(kind: GroupFileKind) {
     const mine = kind === 'sheet' ? await store.listSheets() : kind === 'form' ? await store.listForms() : kind === 'deck' ? await store.listDecks() : await store.listDocuments();
     if (!mine.length) { toast(`You have no ${KIND_NOUNS[kind]}s to move.`); return; }
-    const what = kind === 'form' ? 'Editors here can change it. Its link and its answers stay yours: nobody here can read the answers unless you make them a reviewer, and only you can send it.'
+    const what = kind === 'form' ? 'Editors here can change it, and everyone here can see its version history. Its link and its answers stay yours: nobody here can read the answers unless you make them a reviewer, and only you can send it.'
       : 'It moves out of your own files, and its public link stops working if it has one. It can\'t be moved back yet.';
     const rkey = await choiceDialog(`${what}${cut(mine)}`,
       recent(mine).map((file) => ({ value: file.rkey, label: titleOf(file.value) })), { title: `Move a ${KIND_NOUNS[kind]} to ${group.name}` });
@@ -147,9 +147,11 @@ export async function mountGroup(options: GroupPageOptions) {
         // from another tab in the meantime are kept, as a form of their own.
         shared.own(moved);
         await shared.putForm(rkey, { ...moved, owner: store.did });
+        for (const version of await store.formVersionsOf(rkey)) await shared.putFormVersion(version.rkey, version.value);
         const latest = await store.getForm(rkey) ?? value;
         if (latest.updatedAt !== value.updatedAt) await store.putForm(createTid(), copyOfForm(latest, new Date().toISOString(), titleOf(latest)));
         await store.putForm(rkey, leftOf(latest, { owner, key }));
+        await store.removeFormVersions(rkey);
       } else if (kind === 'sheet') {
         await shared.putSheet(rkey, moved);
         for (const version of await store.sheetVersionsOf(rkey)) await shared.putSheetVersion(version.rkey, version.value);

@@ -208,6 +208,10 @@ Phones can view and present, but not edit. Not yet: comments.
   you delete stay deleted.
   A form with logic also shows the ending and pages each person reached, and
   tells a question that was skipped from one that was never shown.
+- Version history: a version every minute while you work, plus named versions,
+  to look at and restore. Restoring only changes the draft: a live form stays as
+  it is until you press **Update the live form**. See
+  [Version history of a form](#version-history-of-a-form).
 - Not losing work: answers typed and not sent are kept in the respondent's
   browser for 30 days, and come back after a reload or signing in again (chosen
   files have to be added again). Sending checks the form again, so one that
@@ -236,8 +240,9 @@ on your PDS. Its records:
 | `cc.coffeencode.drive.deck` | TID | A presentation: title, `folder`, `tags` and the `deck` (its size, theme, master, layouts and slides), which is packed once it's over 90 KB, beside the `files` it uses |
 | `cc.coffeencode.drive.deckVersion` | TID | A saved version of one presentation |
 | `cc.coffeencode.drive.deckTemplate` | TID | A presentation template: title, description, `deck`, and `source` |
+| `cc.coffeencode.drive.formVersion` | TID | A saved version of one form: its questions, settings and design, and never anything about its answers |
 | `cc.coffeencode.docs.settings` | `self` | Settings: `theme`, the alpha and beta `features` turned on, and which Templates rows are closed (`hideTemplates` for documents, `hideSheetTemplates`, `hideFormTemplates`) |
-| `cc.coffeencode.drive.form` | TID | A form's draft: title, description, items (questions, text, images, sections), settings, `folder`, `tags`, whether it's published, hidden responses, the linked sheet and the `brandKit` used last |
+| `cc.coffeencode.drive.form` | TID | A form's draft: title, description, items (questions, text, images, sections), settings, `folder`, `tags`, whether it's published, hidden responses, the linked sheet, the `brandKit` used last, and `held` while a restored version waits to go live |
 
 Records can't hold floating-point numbers, so each cell keeps what was typed
 as a string (`{ "v": "12.5" }` or `{ "v": "=SUM(A1:A9)" }`), with an optional
@@ -340,6 +345,30 @@ What to know before changing it:
 - The rules, points and link values are in the form's questions, which anyone
   with the link can read. They shape the form; they don't keep a secret or
   enforce anything.
+
+### Version history of a form
+
+It works as it does for documents (`src/client/editor/versions.ts` has the list
+and the panel), with what's different about forms in
+`src/client/forms/versions.ts`:
+
+- A version is made from named fields: title, description, items, settings and
+  brand kit. Answers, removed responses, reviewers, the linked spreadsheet, the
+  folder and the tags are never in one.
+- Whether the form is open, and when it closes, aren't in one either. Restoring
+  never opens, closes, sends or unsends a form.
+- A form of your own normally goes out with every save. Restoring a version of a
+  live one sets `held` on its record: from then on saves change the draft only,
+  and **Update the live form** shows what's waiting. Pressing it clears `held`,
+  and saves go out again. Closing the form is immediate, held or not.
+- While it's held, Responses and the linked spreadsheet go by the questions
+  people were asked, so answers to a question the draft lost still show.
+- There's no undo in the form editor, so what a restore takes the place of is
+  saved as a version first. If that fails, nothing is restored.
+- A form shared with people, or moved into a group, takes its versions along.
+  Everyone who can open it can read them, any editor can restore one, and only
+  its maker can put it live, as with every other change.
+- Deleting a form deletes its versions. Templates and copies don't have any.
 
 ### Where forms keep questions and answers
 
@@ -509,8 +538,8 @@ account (`src/client/forms/shared.ts`):
   responses, the linked spreadsheet and the reviewers. None of that is ever in
   the copy others can read.
 - Changes reach people answering when the maker presses **Update the live
-  form**. A form edited alone still goes out with every save. Closing it is
-  immediate.
+  form**. A form edited alone still goes out with every save, except after an
+  earlier version was restored (above). Closing it is immediate.
 - An **editor** changes the form and can't read its answers. A **reviewer** is an
   editor who is also a member of the form's response space, so their own host
   lets them in, and the maker's host turns everyone else away. They can read
@@ -1065,6 +1094,11 @@ AT Drive: Docs deploys as its own Cloudflare Worker with static assets.
    `deckShare` and `deckTemplateShare` to the spaces and the scopes: publish the
    lexicons, then deploy. People who are already signed in are asked once to
    sign in again, and can say not now (`src/client/deckAccess.ts`).
+   Version history in forms adds `cc.coffeencode.drive.formVersion` to both
+   spaces and an optional `held` to `cc.coffeencode.drive.form`, with no new
+   scope: publish the lexicons, then deploy. People who are already signed in
+   have to sign out and in again before versions of their forms are saved, and
+   the form editor says so. Everything else keeps working until they do.
 
 The OAuth `client_id` is `https://<origin>/oauth-client-metadata.json`,
 served by the Worker from the same config. A preview deployment
@@ -1100,7 +1134,7 @@ src/client/        browser app (every page starts in boot.ts)
                    (the question and response spaces), editor.ts, fill.ts
                    (renders a form to answer), respond.ts (the respondent
                    page), logic.ts and walk.ts (rules and endings), results.ts, linked.ts and sheetLink.ts (the linked
-                   sheet)
+                   sheet), versions.ts (what a saved version holds)
   groups/          groups: spaces.ts (a group's records), store.ts, lock.ts,
                    pages.ts and file.ts (opening a file); shareDocument.ts,
                    people.ts, peopleList.ts and refs.ts (sharing one document

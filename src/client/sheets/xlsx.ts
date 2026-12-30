@@ -3,8 +3,9 @@ import { asText, CellError, Engine, exactText, isFormula, parseFormula, parseLit
 import { formatDatePattern } from './engine.ts';
 import {
   addr, cleanCurrency, cleanFont, cleanFontSize, cleanMerges, cleanTabName, clearHiddenCells, colIndex, colName, currencyPlaces, datePattern, DEFAULT_COL_WIDTH, DEFAULT_FONT, DEFAULT_FONT_SIZE, MAX_COLS, MAX_ROWS, newTabId, parseAddr, styleIn,
-  cleanFilter, type ColumnFilter, type FilterOp, parseRange, type CellStyle, type DateLook, type NumberFormat, type Tab, type Workbook,
+  BORDER_KINDS, type BorderKind, mergeRects, cleanFilter, type ColumnFilter, type FilterOp, parseRange, type CellStyle, type DateLook, type NumberFormat, type Tab, type Workbook,
 } from './model.ts';
+import { hasBorder, lineFrom, type Side } from './borders.ts';
 import { testOf, shownText } from './filters.ts';
 import { filterBlocker, renameSheets, uniqueTabName } from './ops.ts';
 import { chartFiles } from './xlsxCharts.ts';
@@ -113,6 +114,7 @@ class StyleTable {
   fonts: string[];
   fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'];
   numFmts: string[] = [];
+  borders = ['<border><left/><right/><top/><bottom/><diagonal/></border>'];
   xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'];
   private index = new Map<string, number>();
   // The file's default font and size: those of its first tab.
@@ -150,8 +152,15 @@ class StyleTable {
       if (i < 0) i = this.numFmts.push(code) - 1;
       numFmtId = 164 + i;
     }
-    const align = style.align ? `<alignment horizontal="${style.align}"/>` : '';
-    const xf = `<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="0" xfId="0"${numFmtId ? ' applyNumberFormat="1"' : ''}${fontId ? ' applyFont="1"' : ''}${fillId ? ' applyFill="1"' : ''}${align ? ' applyAlignment="1">' + align + '</xf>' : '/>'}`;
+    const align = style.align || style.va || style.wrap ? `<alignment${style.align ? ` horizontal="${style.align}"` : ''}${style.va ? ` vertical="${style.va === 'top' ? 'top' : 'center'}"` : ''}${style.wrap ? ' wrapText="1"' : ''}/>` : '';
+    let borderId = 0;
+    if (hasBorder(style)) {
+      const side = (name: string, line: string | undefined) => { if (!line) return `<${name}/>`; const { kind, color } = lineFrom(line); return `<${name} style="${kind}"><color ${color ? `rgb="${colorAttr(color)}"` : 'auto="1"'}/></${name}>`; };
+      const border = `<border>${side('left', style.bl)}${side('right', style.br)}${side('top', style.bt)}${side('bottom', style.bb)}<diagonal/></border>`;
+      borderId = this.borders.indexOf(border);
+      if (borderId < 0) borderId = this.borders.push(border) - 1;
+    }
+    const xf = `<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" xfId="0"${borderId ? ' applyBorder="1"' : ''}${numFmtId ? ' applyNumberFormat="1"' : ''}${fontId ? ' applyFont="1"' : ''}${fillId ? ' applyFill="1"' : ''}${align ? ' applyAlignment="1">' + align + '</xf>' : '/>'}`;
     const id = this.xfs.push(xf) - 1;
     this.index.set(key, id);
     return id;
@@ -161,7 +170,7 @@ class StyleTable {
     const numFmts = this.numFmts.length
       ? `<numFmts count="${this.numFmts.length}">${this.numFmts.map((code, i) => `<numFmt numFmtId="${164 + i}" formatCode="${escapeXml(code)}"/>`).join('')}</numFmts>` : '';
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${numFmts}<fonts count="${this.fonts.length}">${this.fonts.join('')}</fonts><fills count="${this.fills.length}">${this.fills.join('')}</fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${this.xfs.length}">${this.xfs.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${numFmts}<fonts count="${this.fonts.length}">${this.fonts.join('')}</fonts><fills count="${this.fills.length}">${this.fills.join('')}</fills><borders count="${this.borders.length}">${this.borders.join('')}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${this.xfs.length}">${this.xfs.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
   }
 }
 
@@ -251,8 +260,26 @@ function columnFrom(node: XmlNode, texts: Array<{ text: string; hidden: boolean 
   return hide.length ? { hide } : undefined;
 }
 
+// The lines around merged cells are on each of them in Excel, and here on the
+// one that holds them all.
+function withMergedBorders(tab: Tab): Tab {
+  const bordered = mergeRects(tab).filter((m) => hasBorder(tab.cells[addr(m.r1, m.c1)]?.s));
+  if (!bordered.length) return tab;
+  const cells = { ...tab.cells };
+  for (const m of bordered) {
+    const { bt, br, bb, bl, ...style } = cells[addr(m.r1, m.c1)].s!;
+    for (let r = m.r1; r <= m.r2; r += 1) for (let c = m.c1; c <= m.c2; c += 1) {
+      const lines = { ...(bt && r === m.r1 ? { bt } : {}), ...(br && c === m.c2 ? { br } : {}), ...(bb && r === m.r2 ? { bb } : {}), ...(bl && c === m.c1 ? { bl } : {}) };
+      const first = r === m.r1 && c === m.c1;
+      if (first || Object.keys(lines).length) cells[addr(r, c)] = { v: first ? cells[addr(r, c)].v : '', s: { ...style, ...lines } };
+    }
+  }
+  return { ...tab, cells };
+}
+
 function sheetXml(tab: Tab, tabIndex: number, engine: Engine, styles: StyleTable, drawn: boolean): string {
   const rows = new Map<number, string[]>();
+  tab = withMergedBorders(tab);
   const keys = Object.keys(tab.cells)
     .map((key) => ({ key, at: parseAddr(key)! }))
     .filter((entry) => entry.at)
@@ -262,6 +289,8 @@ function sheetXml(tab: Tab, tabIndex: number, engine: Engine, styles: StyleTable
     const formula = isFormula(cell.v) && cell.s?.fmt !== 'text';
     const result = engine.result(tabIndex, at.row, at.col);
     let style = withHint(cell.s, result.hint);
+    // Excel shows new lines only in cells that wrap.
+    if (typeof result.value === 'string' && result.value.includes('\n')) style = { ...style, wrap: true };
     if (style?.fmt === 'time') style = { ...style, dp: typeof result.value === 'number' && Math.round(result.value * 86_400) % 60 ? 1 : undefined };
     const written = formula ? formulaToExcel(cell.v) : undefined;
     // One that can't be read goes as what was typed.
@@ -374,6 +403,14 @@ function readStyles(xml: string | undefined, theme: string[]): FileStyles {
     const pattern = child(fill, 'patternFill');
     return pattern?.attrs.patternType === 'solid' ? colorFrom(child(pattern, 'fgColor'), theme) : undefined;
   });
+  const kinds: Record<string, BorderKind> = { hair: 'dotted', mediumDashed: 'dashed', dashDot: 'dashed', mediumDashDot: 'dashed', dashDotDot: 'dashed', mediumDashDotDot: 'dashed', slantDashDot: 'dashed' };
+  const borders = children(child(root, 'borders'), 'border').map((border) => Object.fromEntries(([['left', 'bl'], ['right', 'br'], ['top', 'bt'], ['bottom', 'bb'], ['start', 'bl'], ['end', 'br']] as Array<[string, Side]>).flatMap(([name, side]) => {
+    const line = child(border, name);
+    const kind = line?.attrs.style;
+    if (!kind || kind === 'none') return [];
+    const color = colorFrom(child(line, 'color'), theme);
+    return [[side, `${kinds[kind] ?? BORDER_KINDS.find((known) => known === kind) ?? 'thin'}${color && color !== '#000000' ? ` ${color}` : ''}`]];
+  })) as Pick<CellStyle, Side>);
   const cells = xfs.map((xf) => {
     const font = fonts[Number(xf.attrs.fontId)];
     const style: CellStyle = { ...(font?.style || {}) };
@@ -389,7 +426,12 @@ function readStyles(xml: string | undefined, theme: string[]): FileStyles {
       if (cur) style.cur = cur;
       if (dp !== undefined && fmt !== 'date' && fmt !== 'datetime' && fmt !== 'time') style.dp = dp;
     }
-    const horizontal = child(xf, 'alignment')?.attrs.horizontal;
+    const alignment = child(xf, 'alignment')?.attrs;
+    if (alignment?.vertical === 'top') style.va = 'top';
+    if (alignment?.vertical === 'center') style.va = 'middle';
+    if (['1', 'true'].includes(alignment?.wrapText ?? '')) style.wrap = true;
+    Object.assign(style, borders[Number(xf.attrs.borderId)]);
+    const horizontal = alignment?.horizontal;
     if (horizontal === 'left' || horizontal === 'center' || horizontal === 'right') style.align = horizontal;
     return Object.keys(style).length ? style : undefined;
   });
@@ -516,7 +558,15 @@ export function xlsxToTabs(bytes: Uint8Array): ImportResult {
     }
     // Merged ranges past the rows and columns that were kept are dropped.
     const merges = cleanMerges(children(child(ws, 'mergeCells'), 'mergeCell').map((m) => m.attrs.ref || ''));
-    if (merges) { tab.merges = merges; clearHiddenCells(tab); }
+    if (merges) {
+      tab.merges = merges;
+      for (const m of mergeRects(tab)) {
+        const [first, right, under] = [tab.cells[addr(m.r1, m.c1)], tab.cells[addr(m.r1, m.c2)]?.s?.br, tab.cells[addr(m.r2, m.c1)]?.s?.bb];
+        const { br: _r, bb: _b, ...style } = first?.s ?? {};
+        if (first || right || under) tab.cells[addr(m.r1, m.c1)] = { v: first?.v ?? '', s: { ...style, ...(right ? { br: right } : {}), ...(under ? { bb: under } : {}) } };
+      }
+      clearHiddenCells(tab);
+    }
     tabs.push(tab);
     const node = child(ws, 'autoFilter');
     if (node) filters.push({ tab, node, hidden });

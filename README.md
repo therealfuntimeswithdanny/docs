@@ -100,6 +100,13 @@ in `src/shared/features.ts`.
   first"; at first, what's usual where they are) and are kept as `2026-03-05`, with
   how they were written in the cell's formatting (`src/client/sheets/dates.ts`). A
   column in a CSV file goes by those of its dates that can only be one way around.
+- Borders (Format, Borders, or the toolbar): six kinds of line in any color, each
+  kept on one of the two cells beside it, so the last one put there counts
+  (`src/client/sheets/borders.ts`). A sheet with borders prints without the grid's
+  own lines. Text wraps to its column and can have new lines in it, and is at the
+  top, middle or bottom of its row. Rows are as tall as their text, which the
+  browser lays out once to tell (`src/client/sheets/lines.ts`); they aren't resized
+  by hand. All of it goes to Excel files and back.
 - Filters (Data, Filter): a button on each heading sorts, and picks rows by their
   values or a condition. One for each sheet, the same for everyone in it, stored as
   the sheet's `filter` (`src/client/sheets/filters.ts`). Hidden rows are left alone:

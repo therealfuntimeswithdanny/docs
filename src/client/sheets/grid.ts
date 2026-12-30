@@ -1,8 +1,10 @@
 import { fontStack } from '../../shared/fonts.ts';
 import { readableOn } from '../charts/draw.ts';
 import { iconHtml, iconsReady, loadKit } from '../icons/kit.ts';
+import { lineCss, linesAround, lineWidth, type Side, stylesOf } from './borders.ts';
 import type { Engine } from './engine.ts';
 import { displayOf } from './format.ts';
+import { forgetHeights, heightsNeeded, isWrapped, linesCss } from './lines.ts';
 import {
   addr, cellIcon, chartsOf, colName, colWidth, emptyTab, heightForSize, MAX_COLS, MAX_ROWS, mergeRects, parseRange, MIN_COL_WIDTH, MAX_COL_WIDTH, ROW_HEIGHT, rowLayout, styleIn, usedExtent,
   type CellStyle, type Rect, type RowLayout, type Tab,
@@ -96,6 +98,8 @@ export class Grid {
     container.replaceChildren(this.table);
     container.addEventListener('scroll', () => this.queueRender(), { passive: true });
     window.addEventListener('resize', () => this.queueRender());
+    // A font that has come takes another amount of room.
+    document.fonts?.addEventListener('loadingdone', () => { forgetHeights(); if (container.isConnected && Object.values(this.model.tab()?.cells ?? {}).some(isWrapped)) this.render(); });
     this.table.addEventListener('pointerdown', (event) => { this.lastPointer = event.pointerType; });
     this.table.addEventListener('mousedown', (event) => this.onMouseDown(event));
     this.table.addEventListener('contextmenu', (event) => {
@@ -341,7 +345,9 @@ export class Grid {
     const engine = this.model.engine();
     const showFormulas = this.model.showFormulas?.() ?? false;
     const hidden = engine.hidden(tabIndex);
-    const rows = this.rows = same ? this.rows : rowLayout(tab, hidden);
+    const rows = this.rows = same ? this.rows : rowLayout(tab, hidden, showFormulas ? undefined : heightsNeeded(tab, (r, c) => { const result = engine.result(tabIndex, r, c); return typeof result.value === 'string' ? displayOf(result, tab.cells[addr(r, c)]?.s).text : undefined; }));
+    const styleAt = stylesOf(tab);
+    const nextShown = (r: number, by: number) => { let next = r + by; while (hidden.has(next)) next += by; return next; };
     const filter = tab.filter && parseRange(tab.filter.cells);
     // How many of some rows show, and the first that does.
     const showing = (a: number, b: number) => { let [first, count] = [-1, 0]; for (let r = a; r <= b; r += 1) if (!hidden.has(r)) { if (first < 0) first = r; count += 1; } return { first, count }; };
@@ -425,6 +431,16 @@ export class Grid {
           if (shown.error) { classes.push('is-error'); title = shown.error; }
         }
       }
+      const lines = linesAround(styleAt, { r1: span?.merge.r1 ?? row, r2: span?.merge.r2 ?? row, c1: c, c2: span?.merge.c2 ?? col }, nextShown(span?.merge.r1 ?? row, -1), nextShown(span?.merge.r2 ?? row, 1));
+      // The cell above or to the left draws the line between them.
+      const drawn: Array<[Side, string]> = [['br', 'right'], ['bb', 'bottom'], ...(nextShown(row, -1) < 0 ? [['bt', 'top'] as [Side, string]] : []), ...(col === 0 ? [['bl', 'left'] as [Side, string]] : [])];
+      // What lines take of its height, the thicker one under frozen rows too.
+      const taken = Math.max(lastRow === fr - 1 ? 2 : 1, lineWidth(lines.bb)) + (nextShown(row, -1) < 0 ? lineWidth(lines.bt) : 0);
+      for (const [side, name] of drawn) if (lines[side]) css += `${css ? ';' : ''}border-${name}:${lineCss(lines[side]!)}`;
+      const several = isWrapped(stored) && !(showFormulas && stored!.v.startsWith('=')) && typeof engine.value(tabIndex, r, c) === 'string';
+      if (several) css += `${css ? ';' : ''}line-height:1`;
+      else if (taken > 1) css += `;line-height:${Math.min(heightForSize(styleIn(tab, stored?.s).size), height) - taken}px`;
+      if (stored?.s?.va) css += `${css ? ';' : ''}vertical-align:${stored.s.va}`;
       let button = '';
       if (filter && row === filter.r1 && col >= filter.c1 && col <= filter.c2) {
         const on = Boolean(tab.filter!.cols?.[colName(col)]);
@@ -436,7 +452,7 @@ export class Grid {
       const sticky = [col < fc ? `left:${lefts[col]}px` : '', top !== undefined ? `top:${top}px` : ''].filter(Boolean).join(';');
       const style = [css, sticky, mark?.css].filter(Boolean).join(';');
       const spanAttrs = `${span && span.rows > 1 ? ` rowspan="${span.rows}"` : ''}${span && span.cols > 1 ? ` colspan="${span.cols}"` : ''}`;
-      return `<td data-r="${r}" data-c="${c}"${spanAttrs}${classes.length ? ` class="${classes.join(' ')}"` : ''}${style ? ` style="${esc(style)}"` : ''}${title ? ` title="${esc(title)}"` : ''}>${icon}${esc(text)}${button}</td>`;
+      return `<td data-r="${r}" data-c="${c}"${spanAttrs}${classes.length ? ` class="${classes.join(' ')}"` : ''}${style ? ` style="${esc(style)}"` : ''}${title ? ` title="${esc(title)}"` : ''}>${several ? `<div class="cell-lines" style="${linesCss(styleIn(tab, stored!.s))};margin-bottom:${Math.max(0, 3 - taken)}px;max-height:${height - 2 - Math.max(3, taken)}px">${icon}${esc(text)}${text.endsWith('\n') ? '\u200b' : ''}</div>` : `${icon}${esc(text)}`}${button}</td>`;
     };
     const rowHtml = (r: number, top?: number) => {
       if (hidden.has(r)) return '';

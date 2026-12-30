@@ -1,4 +1,5 @@
 import { cloneSheet, type Op, type Sheet } from '../src/client/sheets/changes.ts';
+import { setBorders } from '../src/client/sheets/borders.ts';
 import { addr, CHART_KINDS, type Chart, cleanFilter, cleanLocks, type CellStyle, emptyTab, type Tab } from '../src/client/sheets/model.ts';
 import { deleteCols, deleteRows, deleteTab, duplicateTab, fill, insertCols, insertRows, mergeBlocker, mergeCells, moveBlock, moveRows, moveTab, renameTab, setCell, setStyle, sortBlocker, unmergeCells } from '../src/client/sheets/ops.ts';
 
@@ -46,7 +47,8 @@ export function act(r: Random, sheet: Sheet, owner = true): Op[] {
   const shift = (axis: 'row' | 'col', at: number, count: number): Op[] => [{ t: 'shift', tab: tab.id, name: tab.name, axis, at, count }];
   const known = pick<() => Op[] | void>([
     ...Array<() => void>(6).fill(() => { setCell(tab, r1, c1, { v: value(r, sheet), s: tab.cells[addr(r1, c1)]?.s }); }),
-    () => { const style = pick<CellStyle>([{ b: true }, { i: undefined, b: undefined }, { fill: '#ffee00' }, { size: 14 }]); setStyle(tab, range, (s) => ({ ...s, ...style })); },
+    () => { const style = pick<CellStyle>([{ b: true }, { i: undefined, b: undefined }, { fill: '#ffee00' }, { size: 14 }, { wrap: true }, { va: 'top' }]); setStyle(tab, range, (s) => ({ ...s, ...style })); },
+    () => { setBorders(tab, range, pick(['all', 'outer', 'inner', 'bt', 'none'] as const), pick(['thin', 'thick #ff0000'])); },
     () => { fill(tab, range, pick(['down', 'right'] as const)); },
     () => { moveBlock(sheet, index, range, int(sheet.tabs.length), int(ROWS), int(COLS)); },
     () => { const n = 1 + int(2); insertRows(sheet, index, r1, n); return shift('row', r1, n); },

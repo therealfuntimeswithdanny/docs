@@ -2,6 +2,7 @@ import { drawChart, readableOn } from '../charts/draw.ts';
 import { iconHtml } from '../icons/kit.ts';
 import { chartData } from './chartData.ts';
 import { LOOK } from './charts.ts';
+import { isBordered, hasBorder, lineCss, linesAround, stylesOf } from './borders.ts';
 import type { Engine } from './engine.ts';
 import { displayOf } from './format.ts';
 import { styleCss } from './grid.ts';
@@ -30,8 +31,9 @@ export function printHtml({ title, workbook, tab: index, engine }: Printed): { h
   const merges = mergeRects(tab);
   // What's only formatted counts if it has a fill.
   let [lastRow, lastCol] = [-1, -1];
-  for (let r = used.rows; r >= 0 && lastRow < 0; r -= 1) for (let c = 0; c <= used.cols; c += 1) { const cell = tab.cells[addr(r, c)]; if (cell && (cell.v || cell.s?.fill || cell.s?.icon)) { lastRow = r; break; } }
-  for (let c = used.cols; c >= 0 && lastCol < 0; c -= 1) for (let r = 0; r <= lastRow; r += 1) { const cell = tab.cells[addr(r, c)]; if (cell && (cell.v || cell.s?.fill || cell.s?.icon)) { lastCol = c; break; } }
+  const styleAt = stylesOf(tab);
+  for (let r = used.rows; r >= 0 && lastRow < 0; r -= 1) for (let c = 0; c <= used.cols; c += 1) { const cell = tab.cells[addr(r, c)]; if (cell && (cell.v || cell.s?.fill || cell.s?.icon || hasBorder(cell.s))) { lastRow = r; break; } }
+  for (let c = used.cols; c >= 0 && lastCol < 0; c -= 1) for (let r = 0; r <= lastRow; r += 1) { const cell = tab.cells[addr(r, c)]; if (cell && (cell.v || cell.s?.fill || cell.s?.icon || hasBorder(cell.s))) { lastCol = c; break; } }
   for (const m of merges) if (m.r1 <= lastRow && m.c1 <= lastCol) { lastRow = Math.max(lastRow, m.r2); lastCol = Math.max(lastCol, m.c2); }
   const rows = Math.min(lastRow, Math.floor(MOST_CELLS / (lastCol + 1)) - 1);
 
@@ -57,6 +59,8 @@ export function printHtml({ title, workbook, tab: index, engine }: Printed): { h
     parts.push(part);
   }
 
+  // With lines of its own, the grid's faint ones would only be in the way.
+  const ruled = isBordered(tab);
   const table = (cols: number[], first: boolean) => {
     const size = cols.reduce((sum, c) => sum + widths[c], 0);
     const cell = (r: number, c: number, to: number) => {
@@ -74,15 +78,18 @@ export function printHtml({ title, workbook, tab: index, engine }: Printed): { h
         [top, left] = [merge.r1, merge.c1];
       }
       const stored = tab.cells[addr(top, left)];
-      if (!stored) return `<td${span}></td>`;
+      const next = (row: number, by: number) => { let at = row + by; while (hidden.has(at)) at += by; return at; };
+      const lines = linesAround(styleAt, { r1: top, c1: left, r2: merge?.r2 ?? r, c2: merge?.c2 ?? c }, next(top, -1), next(merge?.r2 ?? r, 1));
+      const borders = ([['bt', 'top'], ['br', 'right'], ['bb', 'bottom'], ['bl', 'left']] as const).flatMap(([side, name]) => (lines[side] ? [`border-${name}:${lineCss(lines[side]!)}`] : [])).join(';');
+      if (!stored) return `<td${span}${borders ? ` style="${esc(borders)}"` : ''}></td>`;
       const shown = displayOf(engine.result(index, top, left), stored.s);
       const icon = cellIcon(stored.s);
-      const css = styleCss(styleIn(tab, stored.s), shown.align).replace(/line-height:[^;]+;?/, '') + (stored.s?.fill && !stored.s.color ? `;color:${readableOn(stored.s.fill)}` : '');
+      const css = styleCss(styleIn(tab, stored.s), shown.align).replace(/line-height:[^;]+;?/, '') + (stored.s?.fill && !stored.s.color ? `;color:${readableOn(stored.s.fill)}` : '') + (stored.s?.va ? `;vertical-align:${stored.s.va}` : '') + (borders ? `;${borders}` : '');
       return `<td${span}${css ? ` style="${esc(css)}"` : ''}>${icon ? iconHtml(icon) : ''}${esc(shown.text)}</td>`;
     };
     const lines = (from: number, to: number) => { let html = ''; for (const r of seen(from, to)) html += `<tr>${cols.map((c) => cell(r, c, to)).join('')}</tr>`; return html; };
     const label = parts.length > 1 ? `<p class="sheet-print__part">Columns ${colName(cols[fc] ?? cols[0])} to ${colName(cols[cols.length - 1])}</p>` : '';
-    return `<section${first ? '' : ' class="is-next"'}>${label}<table style="width:${size}px;zoom:${Math.min(1, room / size).toFixed(3)}"><colgroup>${cols.map((c) => `<col style="width:${widths[c]}px">`).join('')}</colgroup>${fr ? `<thead>${lines(0, fr - 1)}</thead>` : ''}<tbody>${lines(fr, rows)}</tbody></table></section>`;
+    return `<section${first ? '' : ' class="is-next"'}>${label}<table style="width:${size}px;zoom:${Math.min(1, room / size).toFixed(3)}"${ruled ? ' class="is-ruled"' : ''}><colgroup>${cols.map((c) => `<col style="width:${widths[c]}px">`).join('')}</colgroup>${fr ? `<thead>${lines(0, fr - 1)}</thead>` : ''}<tbody>${lines(fr, rows)}</tbody></table></section>`;
   };
   const charts = chartsOf(tab).map(([, chart]) => `<figure><svg viewBox="0 0 ${chart.w} ${chart.h}" style="width:${Math.min(chart.w, room)}px">${drawChart(chartData(workbook, engine, chart), chart.w, chart.h, LOOK)}</svg></figure>`).join('');
   const cut = rows < lastRow ? rows + 1 : undefined;

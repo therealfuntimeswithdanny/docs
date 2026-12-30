@@ -24,6 +24,8 @@ export type DateLook = keyof typeof DATE_LOOKS;
 export const datePattern = (look: DateLook | undefined) => (look ? DATE_LOOKS[look] : 'yyyy-mm-dd');
 export const NUMBER_FORMATS: NumberFormat[] = ['auto', 'number', 'currency', 'percent', 'date', 'datetime', 'time', 'text'];
 export type Align = 'left' | 'center' | 'right';
+export const BORDER_KINDS = ['thin', 'medium', 'thick', 'dashed', 'dotted', 'double'] as const;
+export type BorderKind = typeof BORDER_KINDS[number];
 
 export type CellStyle = {
   b?: boolean; // bold
@@ -33,6 +35,10 @@ export type CellStyle = {
   color?: string; // text color, #rrggbb
   fill?: string; // background color, #rrggbb
   align?: Align;
+  va?: 'top' | 'middle'; // where text is in a taller row, when it isn't at the bottom
+  wrap?: boolean; // goes on to more lines when it's wider than its column
+  // Lines on its top, right, bottom and left, like "thin" or "thick #ff0000" (borders.ts).
+  bt?: string; br?: string; bb?: string; bl?: string;
   fmt?: NumberFormat;
   dp?: number; // decimal places (0–10), for numbers
   date?: DateLook; // how a date is written
@@ -371,13 +377,14 @@ export type RowLayout = {
 };
 
 // `hidden`: rows a filter leaves out, which take no room.
-export function rowLayout(tab: Tab, hidden?: ReadonlySet<number>): RowLayout {
+// `needs`: how tall cells with several lines have to be (lines.ts).
+export function rowLayout(tab: Tab, hidden?: ReadonlySet<number>, needs?: ReadonlyMap<string, number>): RowLayout {
   const merges = mergeRects(tab);
   const heights = new Map<number, number>();
   const height = (row: number) => heights.get(row) ?? ROW_HEIGHT;
   const spanning: Array<{ rect: Rect; need: number }> = [];
   for (const key in tab.cells) {
-    const need = heightForSize(tab.cells[key].s?.size ?? tab.size);
+    const need = needs?.get(key) ?? heightForSize(tab.cells[key].s?.size ?? tab.size);
     if (need === ROW_HEIGHT) continue;
     const at = parseAddr(key);
     if (!at) continue;
@@ -442,6 +449,7 @@ export const cleanCurrency = (value: unknown): string | undefined => (typeof val
 export const currencyPlaces = (cur: string | undefined) => (cur === '¥' ? 0 : 2);
 
 const COLOR = /^#[0-9a-fA-F]{6}$/;
+const BORDER = new RegExp(`^(${BORDER_KINDS.join('|')})( #[0-9a-fA-F]{6})?$`);
 const int = (value: unknown, min: number, max: number) =>
   (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : undefined);
 
@@ -465,6 +473,9 @@ export function cleanStyle(value: unknown): CellStyle | undefined {
   if (typeof raw.color === 'string' && COLOR.test(raw.color)) style.color = raw.color.toLowerCase();
   if (typeof raw.fill === 'string' && COLOR.test(raw.fill)) style.fill = raw.fill.toLowerCase();
   if (raw.align === 'left' || raw.align === 'center' || raw.align === 'right') style.align = raw.align;
+  if (raw.va === 'top' || raw.va === 'middle') style.va = raw.va;
+  if (raw.wrap === true) style.wrap = true;
+  for (const side of ['bt', 'br', 'bb', 'bl'] as const) { const line = raw[side]; if (typeof line === 'string' && BORDER.test(line)) style[side] = line.toLowerCase(); }
   if (typeof raw.fmt === 'string' && (NUMBER_FORMATS as string[]).includes(raw.fmt) && raw.fmt !== 'auto') style.fmt = raw.fmt as NumberFormat;
   const dp = int(raw.dp, 0, 10);
   if (dp !== undefined) style.dp = dp;

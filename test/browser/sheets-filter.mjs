@@ -58,6 +58,13 @@ await step('making one', async () => {
   await p.keyboard.press('Control+Shift+L');
   ok(await heads() === '1,2,3,4,5,6,7' && !await p.locator('[data-filter]').count(), 'gone again');
 });
+await step('on a short screen', async () => {
+  await p.setViewportSize({ width: 1000, height: 440 });
+  await p.click('[data-action="filter"]'); await p.click('[data-filter="1"]');
+  ok(await p.locator('.filter-menu').evaluate((el) => { const box = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(box.left + 40, box.top + 12)); }), 'the menu is over the toolbar, not under it');
+  await p.keyboard.press('Escape');
+  await p.setViewportSize({ width: 1280, height: 860 });
+});
 await step('deleting leaves hidden rows', async () => {
   const tab = await book(YORK);
   await pick('A2:C5'); await p.keyboard.press('Delete');

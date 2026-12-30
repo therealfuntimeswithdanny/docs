@@ -29,6 +29,8 @@ import { findBlanks, nextBlank } from '../../shared/blanks.ts';
 import { bytesIn, isPacked, MAX_SHEET_BYTES, PACKED_SHEET_BYTES, packedWorkbook, PLAIN_SHEET_BYTES, SheetTooLarge, sizeText, storedSheetRecord, storedWorkbook } from '../../shared/packedSheet.ts';
 import { editedTemplateRecord, type Template, templateFrom, templatePath } from '../../shared/templates.ts';
 import { sheetLinkFrom } from '../forms/sheetLink.ts';
+import { closeBorderMenu, borderLine, openBorderMenu } from './borderMenu.ts';
+import { type BorderPlace, setBorders } from './borders.ts';
 import { blockAround, readingOf } from './chartData.ts';
 import { createChartPanel } from './chartPanel.ts';
 import { createSheetComments } from './comments.ts';
@@ -201,6 +203,11 @@ const MENUS: Menu[] = [
     { id: 'alignLeft', label: 'Align left', icon: 'fa-solid fa-align-left' },
     { id: 'alignCenter', label: 'Align center', icon: 'fa-solid fa-align-center' },
     { id: 'alignRight', label: 'Align right', icon: 'fa-solid fa-align-right' },
+    { id: 'alignTop', label: 'Align to the top' },
+    { id: 'alignMiddle', label: 'Align to the middle' },
+    { id: 'alignBottom', label: 'Align to the bottom' },
+    { id: 'wrap', label: 'Wrap text', icon: 'fa-solid fa-arrow-turn-down' },
+    { id: 'borders', label: 'Borders…', icon: 'fa-solid fa-border-all' },
     'separator',
     { id: 'mergeCells', label: 'Merge cells', shortcut: 'Mod+Alt+Shift+M', icon: 'fa-solid fa-arrows-left-right-to-line' },
     { id: 'unmergeCells', label: 'Unmerge cells' },
@@ -256,6 +263,7 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Number / date / currency / percent', 'Mod+Shift+1 / 3 / 4 / 5'],
   ['Filter on / off', 'Mod+Shift+L'],
   ['Filter the column of a heading', 'Alt+↓'],
+  ['Borders around / no borders', 'Mod+Shift+7 / Mod+Shift+6'],
   ['Clear formatting', 'Mod+\\'],
   ['Insert today’s date', 'Mod+;'],
   ['Move / resize a selected chart', '↑↓←→ / Shift+↑↓←→'],
@@ -714,6 +722,10 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     cellEditor.style.lineHeight = style?.size ? `${heightForSize(style.size) - 4}px` : '';
     cellEditor.style.fontWeight = style?.b ? '700' : '';
     cellEditor.style.fontStyle = style?.i ? 'italic' : '';
+    // As wide as the cell, going on below, for text that wraps.
+    const wraps = Boolean(style.wrap) && !cellEditor.value.startsWith('=');
+    cellEditor.style.whiteSpace = wraps ? 'pre-wrap' : '';
+    if (wraps) cellEditor.style.width = `${Math.max(60, rect.width)}px`;
     cellEditor.style.textAlign = style?.align && !cellEditor.value.startsWith('=') ? style.align : 'left';
   };
   grid.container.addEventListener('scroll', () => requestAnimationFrame(positionEditor), { passive: true });
@@ -1004,6 +1016,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
           : k === 'x' && event.shiftKey ? 'strike' : k === 'l' && event.shiftKey ? 'filter' : k === 'd' ? 'fillDown' : k === 'r' ? 'fillRight'
             : k === 'a' ? 'selectAll' : k === '\\' ? 'clearFormat' : k === '`' ? 'showFormulas'
               : k === ';' ? 'insertDate'
+                : event.shiftKey && (event.code === 'Digit7') ? 'borderOuter' : event.shiftKey && (event.code === 'Digit6') ? 'borderNone'
                 : event.shiftKey && (event.code === 'Digit1') ? 'fmtNumber'
                   : event.shiftKey && (event.code === 'Digit3') ? 'fmtDate'
                     : event.shiftKey && (event.code === 'Digit4') ? 'fmtCurrency'
@@ -1189,6 +1202,13 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
 
   // --- Formatting ---
   const applyStyle = (update: (style: CellStyle) => CellStyle) => change(() => setStyle(tab(), grid.range(), update, hiddenRows()));
+  const drawBorders = (place: BorderPlace, line: string) => {
+    if (editing) finishEdit(true);
+    const r = grid.range();
+    const used = usedExtent(tab());
+    // Down a whole column, to the last row with anything in it.
+    change(() => setBorders(tab(), { ...r, r2: wholeColumns(r) ? Math.max(r.r1, used.rows) : r.r2, c2: wholeRows(r) ? Math.max(r.c1, used.cols) : r.c2 }, place, line, hiddenRows()));
+  };
   const toggle = (key: 'b' | 'i' | 'u' | 's') => {
     const on = !styleAt(grid.active)?.[key];
     applyStyle((s) => ({ ...s, [key]: on }));
@@ -1272,6 +1292,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     pressed('alignLeft', style?.align === 'left');
     pressed('alignCenter', style?.align === 'center');
     pressed('alignRight', style?.align === 'right');
+    pressed('wrap', Boolean(style?.wrap));
     pressed('fmtCurrency', style?.fmt === 'currency' && !style.cur);
     pressed('fmtPercent', style?.fmt === 'percent');
     pressed('showFormulas', state.showFormulas);
@@ -1334,6 +1355,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   const switchTab = (index: number) => {
     if (editing) finishEdit(true);
     closeFilterMenu();
+    closeBorderMenu();
     if (index === active || index < 0 || index >= workbook.tabs.length) return;
     active = index;
     grid.resetSize();
@@ -2371,6 +2393,10 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         case 'alignLeft': return checked(style?.align === 'left');
         case 'alignCenter': return checked(style?.align === 'center');
         case 'alignRight': return checked(style?.align === 'right');
+        case 'alignTop': return checked(style?.va === 'top');
+        case 'alignMiddle': return checked(style?.va === 'middle');
+        case 'alignBottom': return checked(!style?.va);
+        case 'wrap': return checked(Boolean(style?.wrap));
         case 'filter': return checked(Boolean(tab().filter));
         case 'filterAgain': case 'filterClear': return { enabled: Boolean(tab().filter?.cols) };
         case 'fmtAuto': return checked(!style?.fmt);
@@ -2428,6 +2454,13 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'alignLeft': applyStyle((s) => ({ ...s, align: s.align === 'left' ? undefined : 'left' })); break;
       case 'alignCenter': applyStyle((s) => ({ ...s, align: s.align === 'center' ? undefined : 'center' })); break;
       case 'alignRight': applyStyle((s) => ({ ...s, align: s.align === 'right' ? undefined : 'right' })); break;
+      case 'alignTop': applyStyle((s) => ({ ...s, va: 'top' })); break;
+      case 'alignMiddle': applyStyle((s) => ({ ...s, va: 'middle' })); break;
+      case 'alignBottom': applyStyle((s) => ({ ...s, va: undefined })); break;
+      case 'wrap': { const wrap = !styleAt(grid.active)?.wrap; applyStyle((s) => ({ ...s, wrap })); break; }
+      case 'borders': openBorderMenu({ at: toolbar.querySelector('[data-action="borders"]')!.getBoundingClientRect(), apply: drawBorders, closed: () => { if (!editing) grid.container.focus({ preventScroll: true }); } }); break;
+      case 'borderOuter': drawBorders('outer', borderLine()); break;
+      case 'borderNone': drawBorders('none', ''); break;
       case 'fmtAuto': setFormat('auto'); break;
       case 'fmtNumber': setFormat('number'); break;
       case 'fmtCurrency': { const now = styleAt(grid.active); setFormat(now?.fmt === 'currency' && !now.cur ? 'auto' : 'currency'); break; }
@@ -2566,7 +2599,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'shortcuts': $<HTMLDialogElement>('[data-shortcuts-dialog]').showModal(); break;
       default: break;
     }
-    if (!editing && !['find', 'functions', 'rename', 'shortcuts', 'share', 'moveToFolder', 'tags', 'textColor', 'fillColor', 'googleFonts', 'saveAsTemplate', 'templateDone', 'insertChart', 'icon'].includes(id)) {
+    if (!editing && !['find', 'functions', 'rename', 'shortcuts', 'share', 'moveToFolder', 'tags', 'textColor', 'fillColor', 'googleFonts', 'saveAsTemplate', 'templateDone', 'insertChart', 'icon', 'borders'].includes(id)) {
       grid.container.focus({ preventScroll: true });
     }
   }

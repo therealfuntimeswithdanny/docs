@@ -1,3 +1,4 @@
+import { datesInRows, type DateOrder } from './dates.ts';
 import { addr, MAX_COLS, MAX_ROWS, type Tab } from './model.ts';
 
 // CSV (and TSV) in and out. Imported values are kept as typed text, so
@@ -41,13 +42,15 @@ function guessDelimiter(text: string): string {
   return counts[0][1] > 1 ? counts[0][0] : ',';
 }
 
-export function tabFromRows(rows: string[][], tab: Tab): { tab: Tab; truncated: boolean } {
+export function tabFromRows(rows: string[][], tab: Tab, order: DateOrder = 'mdy'): { tab: Tab; truncated: boolean } {
+  const dated = datesInRows(rows, order);
   let truncated = rows.length > MAX_ROWS;
   rows.slice(0, MAX_ROWS).forEach((cells, r) => {
     if (cells.length > MAX_COLS) truncated = true;
     cells.slice(0, MAX_COLS).forEach((value, c) => {
       if (value === '') return;
-      tab.cells[addr(r, c)] = { v: !wasInert(value) && (value.startsWith('=') || value.startsWith("'")) ? `'${value}` : value };
+      const text = !wasInert(value) && (value.startsWith('=') || value.startsWith("'"));
+      tab.cells[addr(r, c)] = text ? { v: `'${value}` } : dated(r, c);
     });
   });
   return { tab, truncated };

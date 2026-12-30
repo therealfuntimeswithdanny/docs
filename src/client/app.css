@@ -2348,3 +2348,26 @@ textarea.deck-text { resize: vertical; }
 .chart-panel__colors span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chart-panel__delete { justify-content: center; }
 @media (pointer: coarse) { .chart-panel input[type="text"] { font-size: 16px; } .sheet-chart__tools button { height: 38px; width: 42px; } }
+
+/* A spreadsheet on paper (sheets/print.ts): in the light theme's colors, whatever the screen's are. */
+.sheet-print { display: none; }
+@media print {
+  html:has(body.is-printing-sheet), body.is-printing-sheet { background: #fff; height: auto; overflow: visible; }
+  body.is-printing-sheet > *:not(.sheet-print) { display: none !important; }
+  /* By its id, over the rule above that leaves only the app. */
+  body.is-printing-sheet > #sheet-print {
+    --ink: #1f1f1f; --paper: #fff; --chart-muted: #5f6368; --chart-grid: #e8eaed; --chart-axis: #bdc1c6;
+    --chart-1: #257de0; --chart-2: #f47230; --chart-3: #00b894; --chart-4: #f2a600; --chart-5: #ee7fac; --chart-6: #008a17; --chart-7: #6a4ce2; --chart-8: #ec4647;
+    --chart-on-1: #fff; --chart-on-2: #111; --chart-on-3: #111; --chart-on-4: #111; --chart-on-5: #111; --chart-on-6: #fff; --chart-on-7: #fff; --chart-on-8: #111;
+    color: #1f1f1f; color-scheme: light; display: block !important; font: 13px/1.35 Arial, sans-serif; print-color-adjust: exact; -webkit-print-color-adjust: exact;
+  }
+  .sheet-print h1 { font: 700 18px/1.3 Arial, sans-serif; margin: 0 0 10px; }
+  .sheet-print h1 small { color: #5f6368; font-size: 13px; font-weight: 400; margin-left: 8px; }
+  .sheet-print section.is-next { break-before: page; }
+  .sheet-print__part { color: #5f6368; font-size: 11px; margin: 0 0 4px; }
+  .sheet-print table { border-collapse: collapse; table-layout: fixed; }
+  .sheet-print td { border: 1px solid #d5d8db; height: 22px; overflow-wrap: anywhere; padding: 2px 5px; vertical-align: top; white-space: pre-wrap; }
+  .sheet-print tr, .sheet-print figure { break-inside: avoid; }
+  .sheet-print figure { margin: 18px 0 0; }
+  .sheet-print figure svg { border: 1px solid #e1e3e1; display: block; height: auto; max-width: 100%; }
+}

@@ -5,6 +5,7 @@ import { buildMenubar, isMac, keyLabel, showContextMenu, templateMenus, withoutM
 import { createShare } from '../editor/share.ts';
 import { loadProfile } from '../auth.ts';
 import { openIconPicker } from '../icons/picker.ts';
+import { dateOrder, setDateOrder } from '../dateOrder.ts';
 import { hiddenActions, groupChrome, type GroupFile, type Hold } from '../groups/chrome.ts';
 import { fileRef, movedTo } from '../groups/refs.ts';
 import { FORM_WARNING, maySharePeople, shareDocument } from '../groups/shareDocument.ts';
@@ -34,17 +35,18 @@ import { createSheetComments } from './comments.ts';
 import { ChartLayer } from './charts.ts';
 import { applyOps, carry, carryCells, carryNear, changesBetween, cloneSheet, diff, type Op, over, sheetFrom, written } from './changes.ts';
 import { parseCsv, toCsv } from './csv.ts';
+import { datesInRows, withDate } from './dates.ts';
 import { Engine, FUNCTION_NAMES, isFormula, numberText, parseLiteral } from './engine.ts';
 import { downloadBlob, safeFileName, tabDisplayRows, tabsFromFile } from './files.ts';
 import { createFontPicker } from './fontPicker.ts';
-import { displayOf, valueOf } from './format.ts';
+import { formatNumber, displayOf, valueOf } from './format.ts';
 import { fontStack, Grid, type Point } from './grid.ts';
 import { FUNCTION_HELP } from './help.ts';
 import type { LiveSheet, SheetShape } from './live.ts';
 import { sheetMarkup } from './markup.ts';
 import {
   addr, cellIcon, chartRect, cleanChart, clearHiddenCells, cleanFontSize, colName, currencyPlaces, DEFAULT_FONT, DEFAULT_FONT_SIZE, cleanLocks, emptyTab, heightForSize, isLocked, lockRects, locksWithout, MAX_CHARTS, MAX_COLS, MAX_FONT_SIZE, MAX_ROWS, MIN_FONT_SIZE, newChartId, nextTabName, parseAddr, rectAddr, rectsOverlap, styleIn, usedExtent, withoutIcon, withoutLocks, workbookFrom,
-  type Cell, type CellStyle, type Chart, type NumberFormat, type Workbook,
+  type Cell, type CellStyle, type Chart, type DateLook, type NumberFormat, type Workbook,
 } from './model.ts';
 import {
   addTabs, copyClip, deleteTab, duplicateTab, fill, mergeBlocker, mergeCells, mergeLosesContent, moveBlock, moveRows, moveTab,
@@ -52,6 +54,7 @@ import {
 } from './ops.ts';
 import { cursorsButton } from '../live/cursors.ts';
 import { mountSheetPointers, sheetMouse } from './pointers.ts';
+import { mountPrinting } from './print.ts';
 import { SheetPeople } from './presence.ts';
 import { hasResponses, withoutNumbers, withoutResponses } from './template.ts';
 import { UndoHistory } from './undo.ts';
@@ -114,6 +117,7 @@ const MENUS: Menu[] = [
     { id: 'import', label: 'Import CSV or Excel as new sheets…', icon: 'fa-solid fa-file-import' },
     { id: 'downloadXlsx', label: 'Download as Excel (.xlsx)', icon: 'fa-solid fa-file-excel' },
     { id: 'downloadCsv', label: 'Download this sheet as CSV', icon: 'fa-solid fa-file-csv' },
+    { id: 'print', label: 'Print this sheet or save it as PDF', shortcut: 'Mod+P', icon: 'fa-solid fa-print' },
     'separator',
     { id: 'rename', label: 'Rename', icon: 'fa-solid fa-i-cursor' },
     { id: 'delete', label: 'Delete spreadsheet', icon: 'fa-solid fa-trash' },
@@ -175,10 +179,17 @@ const MENUS: Menu[] = [
     { id: 'fmtYen', label: 'Number: yen (¥)', icon: 'fa-solid fa-yen-sign' },
     { id: 'fmtPercent', label: 'Number: percent', shortcut: 'Mod+Shift+5', icon: 'fa-solid fa-percent' },
     { id: 'fmtDate', label: 'Number: date', shortcut: 'Mod+Shift+3', icon: 'fa-regular fa-calendar' },
+    { id: 'fmtDateDmy', label: 'Number: date, 31/01/2026' },
+    { id: 'fmtDateMdy', label: 'Number: date, 01/31/2026' },
+    { id: 'fmtDateLong', label: 'Number: date, 31 Jan 2026' },
     { id: 'fmtDatetime', label: 'Number: date and time' },
+    { id: 'fmtTime', label: 'Number: time or hours', icon: 'fa-regular fa-clock' },
     { id: 'fmtText', label: 'Plain text' },
     { id: 'decimalsMore', label: 'More decimal places' },
     { id: 'decimalsLess', label: 'Fewer decimal places' },
+    'separator',
+    { id: 'typeDmy', label: 'I type dates day first (5/3 is 5 March)' },
+    { id: 'typeMdy', label: 'I type dates month first (5/3 is May 3)' },
     'separator',
     { id: 'bold', label: 'Bold', shortcut: 'Mod+B', icon: 'fa-solid fa-bold' },
     { id: 'italic', label: 'Italic', shortcut: 'Mod+I', icon: 'fa-solid fa-italic' },
@@ -217,6 +228,7 @@ const MENUS: Menu[] = [
   ] },
 ];
 
+const DATE_ACTIONS = { fmtDateDmy: 'dmy', fmtDateMdy: 'mdy', fmtDateLong: 'long' } as const;
 const CURRENCIES = { fmtPound: '£', fmtEuro: '€', fmtYen: '¥' } as const;
 
 const SHORTCUTS: Array<[string, string]> = [
@@ -694,7 +706,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       if (active !== e.tab) active = e.tab;
       change(() => {
         const existing = workbook.tabs[e.tab].cells[addr(e.row, e.col)];
-        setCell(workbook.tabs[e.tab], e.row, e.col, { v: tidyInput(asPercent(value, existing)), s: typedStyle(value, existing?.s) });
+        setCell(workbook.tabs[e.tab], e.row, e.col, withDate(tidyInput(asPercent(value, existing)), typedStyle(value, existing?.s), dateOrder()));
       });
     }
     if (move) grid.select(grid.step({ row: e.row, col: e.col }, move[0], move[1]));
@@ -1071,18 +1083,19 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     }
     const rows = parseCsv(text.replace(/\r\n/g, '\n').replace(/\n$/, ''), '\t');
     if (!rows.length) return;
+    const dated = datesInRows(rows, dateOrder());
     change(() => {
       const fillAll = rows.length === 1 && rows[0].length === 1;
       if (fillAll) {
         for (let r = target.r1; r <= Math.min(target.r2, MAX_ROWS - 1); r += 1) for (let c = target.c1; c <= target.c2; c += 1) {
-          setCell(tab(), r, c, { v: rows[0][0], s: tab().cells[addr(r, c)]?.s });
+          setCell(tab(), r, c, dated(0, 0, tab().cells[addr(r, c)]?.s));
         }
         return;
       }
-      rows.forEach((row, i) => row.forEach((value, j) => {
+      rows.forEach((row, i) => row.forEach((_value, j) => {
         const r = target.r1 + i;
         const c = target.c1 + j;
-        if (r < MAX_ROWS && c < MAX_COLS) setCell(tab(), r, c, { v: value, s: tab().cells[addr(r, c)]?.s });
+        if (r < MAX_ROWS && c < MAX_COLS) setCell(tab(), r, c, dated(i, j, tab().cells[addr(r, c)]?.s));
       }));
       grid.selectRange({ r1: target.r1, c1: target.c1, r2: target.r1 + rows.length - 1, c2: target.c1 + Math.max(...rows.map((row) => row.length)) - 1 }, false);
     });
@@ -1120,7 +1133,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const on = !styleAt(grid.active)?.[key];
     applyStyle((s) => ({ ...s, [key]: on }));
   };
-  const setFormat = (fmt: NumberFormat, cur?: string) => applyStyle((s) => ({ ...s, fmt: fmt === 'auto' ? undefined : fmt, dp: undefined, cur }));
+  const setFormat = (fmt: NumberFormat, cur?: string, date?: DateLook) => applyStyle((s) => ({ ...s, fmt: fmt === 'auto' ? undefined : fmt, dp: undefined, cur, date: date ?? (fmt === 'datetime' ? s.date : undefined) }));
   // Goes in every cell selected, before what's written there.
   const pickIcon = () => {
     const now = cellIcon(styleAt(grid.active));
@@ -1234,15 +1247,18 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     let sum = 0;
     let count = 0;
     let filled = 0;
+    let times = 0;
     for (let row = r.r1; row <= Math.min(r.r2, used.rows); row += 1) {
       for (let col = r.c1; col <= Math.min(r.c2, used.cols); col += 1) {
         if (!tab().cells[addr(row, col)]) continue;
-        const v = engine.value(active, row, col);
+        const { value: v, hint } = engine.result(active, row, col);
         if (v !== null && v !== '') filled += 1;
-        if (typeof v === 'number') { sum += v; count += 1; }
+        const fmt = tab().cells[addr(row, col)].s?.fmt ?? hint?.fmt;
+        // Dates added up are nothing. Hours are hours, if that's all there is.
+        if (typeof v === 'number' && fmt !== 'date' && fmt !== 'datetime') { sum += v; count += 1; if (fmt === 'time') times += 1; }
       }
     }
-    const n = (x: number) => Number(x.toPrecision(12)).toLocaleString(undefined, { maximumFractionDigits: 10 });
+    const n = (x: number) => (times === count ? formatNumber(x, 'time') : Number(x.toPrecision(12)).toLocaleString(undefined, { maximumFractionDigits: 10 }));
     summary.textContent = count ? `Sum: ${n(sum)} · Average: ${n(sum / count)} · Count: ${count}` : filled ? `Count: ${filled}` : '';
   };
 
@@ -1904,6 +1920,8 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     downloadBlob(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }), safeFileName(name, 'csv'));
   };
 
+  mountPrinting(() => { if (editing) finishEdit(true); return loaded && !versionsOpen() ? { title: state.title || 'Untitled spreadsheet', workbook, tab: active, engine } : undefined; }, setStatus);
+
   // --- Dialogs ---
   page.querySelectorAll<HTMLButtonElement>('[data-dialog-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog')?.close()));
   page.querySelectorAll<HTMLDialogElement>('dialog').forEach((dialog) => {
@@ -2219,7 +2237,10 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         case 'fmtCurrency': return checked(style?.fmt === 'currency' && !style.cur);
         case 'fmtPound': case 'fmtEuro': case 'fmtYen': return checked(style?.fmt === 'currency' && style.cur === CURRENCIES[id]);
         case 'fmtPercent': return checked(style?.fmt === 'percent');
-        case 'fmtDate': return checked(style?.fmt === 'date');
+        case 'fmtDate': return checked(style?.fmt === 'date' && !style.date);
+        case 'fmtDateDmy': case 'fmtDateMdy': case 'fmtDateLong': return checked(style?.fmt === 'date' && style.date === DATE_ACTIONS[id]);
+        case 'fmtTime': return checked(style?.fmt === 'time');
+        case 'typeDmy': case 'typeMdy': return checked(dateOrder() === (id === 'typeDmy' ? 'dmy' : 'mdy'));
         case 'fmtDatetime': return checked(style?.fmt === 'datetime');
         case 'fmtText': return checked(style?.fmt === 'text');
         case 'showFormulas': return checked(state.showFormulas);
@@ -2271,6 +2292,13 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'fmtPound': case 'fmtEuro': case 'fmtYen': setFormat('currency', CURRENCIES[id]); break;
       case 'fmtPercent': setFormat(styleAt(grid.active)?.fmt === 'percent' ? 'auto' : 'percent'); break;
       case 'fmtDate': setFormat('date'); break;
+      case 'fmtDateDmy': case 'fmtDateMdy': case 'fmtDateLong': setFormat('date', undefined, DATE_ACTIONS[id]); break;
+      case 'fmtTime': setFormat('time'); break;
+      case 'typeDmy': case 'typeMdy': {
+        const order = id === 'typeDmy' ? 'dmy' : 'mdy';
+        void setDateOrder(personal, order).then(() => setStatus(`From now on, 5/3 is ${order === 'dmy' ? '5 March' : 'May 3'} when you type it. Dates already here stay as they are.`), (error) => setStatus(`That\u2019s only for now, as it couldn\u2019t be saved: ${errorMessage(error)}`));
+        break;
+      }
       case 'fmtDatetime': setFormat('datetime'); break;
       case 'fmtText': setFormat('text'); break;
       case 'decimalsMore': shiftDecimals(1); break;
@@ -2387,6 +2415,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'import': importInput.click(); break;
       case 'downloadXlsx': void downloadXlsx(); break;
       case 'downloadCsv': downloadCsv(); break;
+      case 'print': window.print(); break;
       case 'rename': titleInput.focus(); titleInput.select(); break;
       case 'delete': void deleteSheet(); break;
       case 'shortcuts': $<HTMLDialogElement>('[data-shortcuts-dialog]').showModal(); break;

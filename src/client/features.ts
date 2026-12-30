@@ -67,6 +67,7 @@ export function saveSettings(store: DocsStore, next: Settings): Promise<void> {
       await store.putSettings({
         theme: next.theme,
         features: next.features,
+        ...(next.dateOrder ? { dateOrder: next.dateOrder } : {}),
         ...Object.fromEntries([...HIDE_TEMPLATES, ...HIDE_CURSORS].filter((key) => next[key]).map((key) => [key, true])),
         updatedAt: new Date().toISOString(),
       });

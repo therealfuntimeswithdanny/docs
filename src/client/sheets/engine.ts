@@ -1,6 +1,7 @@
 import {
-  addr, cleanCurrency, colIndex, colName, MAX_COLS, MAX_ROWS, parseAddr, usedExtent, type NumberFormat, type Tab, type Workbook,
+  addr, cleanCurrency, colIndex, colName, MAX_COLS, MAX_ROWS, parseAddr, usedExtent, type DateLook, type NumberFormat, type Tab, type Workbook,
 } from './model.ts';
+import { moreFunctions } from './moreFunctions.ts';
 import { clean, DAY_MS, dateToSerial, EPOCH, formatDatePattern, formatPattern, formatTextPattern, sameNumber, serialToDate, settled } from './textFormat.ts';
 
 // The formula engine: a tokenizer that keeps source positions (so references
@@ -50,7 +51,7 @@ const nowSerial = () => {
 };
 
 // --- Literals: what a typed value means ---
-export type Hint = { fmt: NumberFormat; dp?: number; cur?: string };
+export type Hint = { fmt: NumberFormat; dp?: number; cur?: string; date?: DateLook };
 export type Literal = { value: Scalar; hint?: Hint };
 
 const NUMBER_RE = /^[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?(?:[eE][-+]?\d+)?$/;
@@ -75,6 +76,25 @@ export function parseNumberText(raw: string): Literal | undefined {
   return { value, hint: fmt ? { fmt, dp: decimals(text), ...(cur ? { cur } : {}) } : undefined };
 }
 
+// A time of day, or how long something took: 14:30, 9:05:30, 2:30 PM, 9am, 42:15.
+// As part of a day, like the time after a date.
+export function readTime(raw: string): number | undefined {
+  const m = /^(-?)(\d{1,4})(?::([0-5]\d)(?::([0-5]\d))?)?\s*(?:([ap])\.?m\.?)?$/i.exec(raw.trim());
+  if (!m || (!m[3] && !m[5])) return undefined;
+  let hours = Number(m[2]);
+  if (m[5]) {
+    if (hours < 1 || hours > 12 || m[1]) return undefined;
+    hours = hours % 12 + (m[5].toLowerCase() === 'p' ? 12 : 0);
+  }
+  return (m[1] ? -1 : 1) * (hours * 3600 + Number(m[3] ?? 0) * 60 + Number(m[4] ?? 0)) / 86_400;
+}
+// Past a day it goes on counting hours, so a week's work adds up to 42:30.
+export function timeText(n: number): string {
+  const seconds = Math.round(Math.abs(n) * 86_400);
+  const pad = (x: number) => String(x).padStart(2, '0');
+  return `${n < 0 && seconds ? '-' : ''}${Math.floor(seconds / 3600)}:${pad(Math.floor(seconds / 60) % 60)}${seconds % 60 ? `:${pad(seconds % 60)}` : ''}`;
+}
+
 const ISO_DATE = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/;
 const US_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
 export function parseDateText(raw: string): Literal | undefined {
@@ -91,7 +111,10 @@ export function parseDateText(raw: string): Literal | undefined {
     }
   } else if ((m = US_DATE.exec(text))) {
     [month, day, year] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  } else return undefined;
+  } else {
+    const clock = readTime(text);
+    return clock === undefined ? undefined : { value: clock, hint: { fmt: 'time' } };
+  }
   if (month < 1 || month > 12 || day < 1 || day > 31) return undefined;
   const date = new Date(Date.UTC(year, month - 1, day));
   if (date.getUTCMonth() !== month - 1) return undefined;
@@ -551,7 +574,7 @@ function textFunction(value: Scalar, pattern: string): string {
 
 // --- Functions ---
 type Ctx = { tab: number; row: number; col: number };
-type Fn = (args: Node[], ev: (node: Node) => Value, ctx: Ctx) => Value;
+export type Fn = (args: Node[], ev: (node: Node) => Value, ctx: Ctx) => Value;
 
 const scalarOf = (v: Value): Scalar => {
   if (!(v instanceof Matrix)) return v;
@@ -673,6 +696,20 @@ function lookupIndex(needle: Scalar, list: Scalar[], mode: number): number {
     if (mode > 0 ? c <= 0 : c >= 0) found = i; else break;
   }
   return found;
+}
+
+// XLOOKUP's ways to match: 0 the same, -1 or the next smaller, 1 or the next
+// larger, 2 with wildcards. `way` below 0 starts from the last.
+function nearest(needle: Scalar, list: Scalar[], mode: number, way: number): number {
+  const at = way < 0 ? list.length - 1 - lookupIndex(needle, [...list].reverse(), 0) : lookupIndex(needle, list, 0);
+  if (mode === 0 || mode === 2 || (at >= 0 && at < list.length)) return at < list.length ? at : -1;
+  let best = -1;
+  list.forEach((v, i) => {
+    if (isBlank(v) || v instanceof CellError || typeRank(v) !== typeRank(needle)) return;
+    const c = compare(v, needle);
+    if ((mode < 0 ? c < 0 : c > 0) && (best < 0 || (mode < 0 ? compare(v, list[best]) > 0 : compare(v, list[best]) < 0))) best = i;
+  });
+  return best;
 }
 
 // An error isn't any of these. Anything else thrown isn't about the value.
@@ -886,14 +923,14 @@ const FUNCTIONS: Record<string, Fn> = {
     return m.rows[r - 1][c - 1];
   },
   XLOOKUP: (a, ev) => {
-    arity(a, 3, 4);
+    arity(a, 3, 6);
     const needle = scalarOf(ev(a[0]));
     const look = matrixOf(ev(a[1]));
     const result = matrixOf(ev(a[2]));
     const vertical = look.width === 1;
     const list = vertical ? look.column(0) : look.rows[0];
-    const i = lookupIndex(needle, list, 0);
-    if (i < 0) { if (a[3]) return ev(a[3]); throw ERR.na(`“${toText(needle)}” was not found`); }
+    const i = a[4] ? nearest(needle, list, position(a[4], ev), position(a[5], ev, 1)) : lookupIndex(needle, list, 0);
+    if (i < 0) { if (a[3] && !(a[3].t === 'str' && a[3].v === '' && a[4])) return ev(a[3]); throw ERR.na(`“${toText(needle)}” was not found`); }
     if (vertical) return result.width === 1 ? result.rows[i]?.[0] ?? null : new Matrix([result.rows[i] || []]);
     return result.height === 1 ? result.rows[0][i] ?? null : new Matrix(result.rows.map((row) => [row[i] ?? null]));
   },
@@ -901,7 +938,7 @@ const FUNCTIONS: Record<string, Fn> = {
   TODAY: (a) => { arity(a, 0); return Math.floor(nowSerial()); },
   NOW: (a) => { arity(a, 0); return nowSerial(); },
   DATE: (a, ev) => { arity(a, 3); return dateToSerial(Math.floor(num(a[0], ev)), Math.floor(num(a[1], ev)), Math.floor(num(a[2], ev))); },
-  DATEVALUE: (a, ev) => { arity(a, 1); const lit = parseDateText(str(a[0], ev)); if (!lit) throw ERR.value('Not a date'); return Math.floor(lit.value as number); },
+  DATEVALUE: (a, ev) => { arity(a, 1); const lit = parseDateText(str(a[0], ev)); if (!lit || lit.hint?.fmt === 'time') throw ERR.value('Not a date'); return Math.floor(lit.value as number); },
   YEAR: (a, ev) => { arity(a, 1); return serialToDate(num(a[0], ev)).getUTCFullYear(); },
   MONTH: (a, ev) => { arity(a, 1); return serialToDate(num(a[0], ev)).getUTCMonth() + 1; },
   DAY: (a, ev) => { arity(a, 1); return serialToDate(num(a[0], ev)).getUTCDate(); },
@@ -924,9 +961,17 @@ const FUNCTIONS: Record<string, Fn> = {
   },
 };
 
+// What those in moreFunctions.ts are made with.
+export type Args = {
+  num: typeof num; whole: typeof position; str: typeof str; scalar: typeof scalarOf; matrix: typeof matrixOf; numbers: typeof numbers;
+  arity: typeof arity; conditional: typeof conditional; compare: typeof compare; lookup: typeof lookupIndex;
+};
+Object.assign(FUNCTIONS, moreFunctions({ num, whole: position, str, scalar: scalarOf, matrix: matrixOf, numbers, arity, conditional, compare, lookup: lookupIndex }));
+
 export const FUNCTION_NAMES = Object.keys(FUNCTIONS).sort();
 const morePlaces = (a: Hint, b: Hint): Hint => ((b.dp ?? 0) > (a.dp ?? 0) ? b : a);
-const DATE_FUNCTIONS = new Set(['TODAY', 'DATE', 'DATEVALUE', 'EDATE']);
+const DATE_FUNCTIONS = new Set(['TODAY', 'DATE', 'DATEVALUE', 'EDATE', 'EOMONTH', 'WORKDAY']);
+const TIME_FUNCTIONS = new Set(['TIME', 'TIMEVALUE']);
 
 // --- The engine ---
 export type Result = { value: Scalar; hint?: Hint };
@@ -1014,6 +1059,7 @@ export class Engine {
     let result: Result;
     if (!cell || !isFormula(cell.v) || cell.s?.fmt === 'text') {
       result = cell ? parseLiteral(cell.v, cell.s?.fmt) : { value: null };
+      if (cell?.s?.date && result.hint) result = { ...result, hint: { ...result.hint, date: cell.s.date } };
     } else {
       if (this.computing.size >= DEEPEST) throw new TooDeep([tab, row, col]);
       this.computing.add(key);
@@ -1054,19 +1100,25 @@ export class Engine {
     const isDate = (hint: Hint | undefined) => hint?.fmt === 'date' || hint?.fmt === 'datetime';
     if (node?.t === 'bin' && (node.op === '+' || node.op === '-')) {
       const [l, r] = [this.hintFor(node.l, ctx), this.hintFor(node.r, ctx)];
-      // Between two dates there are days.
-      if (isDate(l)) return isDate(r) ? undefined : l;
-      if (isDate(r)) return node.op === '+' ? r : undefined;
+      const isTime = (hint: Hint | undefined) => hint?.fmt === 'time';
+      // Between two dates there are days, and between two times hours.
+      if (isDate(l) && isDate(r)) return l!.fmt === 'datetime' && r!.fmt === 'datetime' && node.op === '-' ? { fmt: 'time' } : undefined;
+      if (isDate(l)) return isTime(r) ? { ...l!, fmt: 'datetime' } : l;
+      if (isDate(r)) return node.op !== '+' ? undefined : isTime(l) ? { ...r!, fmt: 'datetime' } : r;
+      if (isTime(l) && isTime(r)) return l;
       return l?.fmt === 'currency' && r?.fmt === 'currency' && l.cur === r.cur ? morePlaces(l, r) : undefined;
     }
     if (node?.t === 'call') {
       const { name, args } = node;
       if (DATE_FUNCTIONS.has(name)) return { fmt: 'date' };
+      if (TIME_FUNCTIONS.has(name)) return { fmt: 'time' };
       if (name === 'NOW') return { fmt: 'datetime' };
       if (name === 'IF') return this.hintFor(toBool(scalarOf(this.evaluate(args[0], ctx))) ? args[1] : args[2], ctx);
-      if ((name === 'SUM' || name === 'MIN' || name === 'MAX') && args.length === 1 && args[0].t === 'ref') {
+      if ((name === 'SUM' || name === 'MIN' || name === 'MAX' || name === 'AVERAGE') && args.length === 1 && args[0].t === 'ref') {
         const hint = this.hintFor(args[0], ctx);
-        return name === 'SUM' && isDate(hint) ? undefined : hint;
+        if (isDate(hint) && (name === 'SUM' || name === 'AVERAGE')) return undefined;
+        // A mean can have more decimals than any of them.
+        return name === 'AVERAGE' && hint?.fmt === 'currency' ? { ...hint, dp: Math.max(2, hint.dp ?? 2) } : name === 'AVERAGE' && hint?.fmt !== 'time' ? undefined : hint;
       }
       return undefined;
     }

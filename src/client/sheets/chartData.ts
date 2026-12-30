@@ -74,7 +74,8 @@ export function chartData(workbook: Workbook, engine: Engine, chart: Chart): Cha
     const fmt = style?.fmt ?? hint?.fmt;
     if (fmt === 'percent') return (v) => `${short(v * 100)}%`;
     if (fmt === 'currency') return (v) => `${v < 0 ? '-' : ''}${style?.cur ?? hint?.cur ?? '$'}${short(Math.abs(v))}`;
-    if (fmt === 'date' || fmt === 'datetime') return (v) => formatNumber(v, 'date');
+    if (fmt === 'date' || fmt === 'datetime') return (v) => formatNumber(v, 'date', undefined, undefined, style?.date ?? (at && engine.result(tab, at.row, at.col).hint?.date));
+    if (fmt === 'time') return (v) => formatNumber(v, 'time');
     return short;
   };
   const firstOf = (list: At[]) => list.find((at) => number(at) !== undefined);
@@ -135,7 +136,7 @@ export function readingOf(tab: number, engine: Engine, rect: Rect): Pick<Chart, 
   const used = engine.extent(tab);
   const [r1, c1] = [rect.r1, rect.c1];
   const [r2, c2] = [Math.max(r1, Math.min(rect.r2, used.rows)), Math.max(c1, Math.min(rect.c2, used.cols))];
-  const isDate = (row: number, col: number) => /^date/.test(engine.result(tab, row, col).hint?.fmt ?? '');
+  const isDate = (row: number, col: number) => /^(date|time)/.test(engine.result(tab, row, col).hint?.fmt ?? '');
   // Only the first few say what the rest are.
   const cells = (from: At, to: At) => { const list: At[] = []; for (let row = from.row; row <= Math.min(to.row, from.row + 50); row += 1) for (let col = from.col; col <= Math.min(to.col, from.col + 50); col += 1) if (engine.value(tab, row, col) !== null) list.push({ row, col }); return list; };
   const words = (list: At[]) => list.some(({ row, col }) => typeof engine.value(tab, row, col) !== 'number' || isDate(row, col));

@@ -69,13 +69,13 @@ in `src/shared/features.ts`.
 - A Sheets tab on the home page with the same new, import, move, tag, rename,
   copy, delete and search (over titles and cell text). Folders and tags are
   shared with documents, and a folder shows both.
-- A grid with formulas: about 95 functions (`SUM`, `AVERAGE`, `IF`, `IFS`,
+- A grid with formulas: about 150 functions (`SUM`, `AVERAGE`, `IF`, `IFS`,
   `VLOOKUP`, `XLOOKUP`, `INDEX`/`MATCH`, `SUMIFS`, `COUNTIFS`, `TEXT`, dates and
   more), references to other sheets (`'Sheet 2'!A1:B9`), autocomplete with help
   for each function, and click-to-reference while typing a formula. Errors show
   as `#DIV/0!`, `#REF!`, `#NAME?`, `#CIRC!` and so on.
 - Formatting: bold, italic, underline, strikethrough, text and fill color,
-  alignment, number formats (number, currency in $, £, €, ¥ or as typed, percent, date, date and time, text) with
+  alignment, number formats (number, currency in $, £, €, ¥ or as typed, percent, date, date and time, time or hours, text) with
   more or fewer decimals, merged cells, column widths and frozen rows and
   columns.
 - Font Awesome icons in cells, before the text (`icon` and `iconColor` in the
@@ -96,6 +96,12 @@ in `src/shared/features.ts`.
   the limit sooner.
 - Import CSV, TSV or Excel (`.xlsx`) files; download as Excel (all sheets, with
   formulas and formatting) or the current sheet as CSV.
+- Dates typed or pasted go by the person's own order (Format, "I type dates day
+  first"; at first, what's usual where they are) and are kept as `2026-03-05`, with
+  how they were written in the cell's formatting (`src/client/sheets/dates.ts`). A
+  column in a CSV file goes by those of its dates that can only be one way around.
+- Print, or save as PDF, the sheet that's open (`src/client/sheets/print.ts`):
+  frozen rows on every page, wide sheets over several, and charts after the cells.
 - Share by link, for reading or commenting, like documents (below). Comments are
   on cells, and stay with them when rows and columns move.
 - Edit one with other people at the same time (Live editing, below).

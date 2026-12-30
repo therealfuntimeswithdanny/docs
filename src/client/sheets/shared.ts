@@ -8,6 +8,7 @@ import { toCsv } from './csv.ts';
 import { downloadBlob, safeFileName, tabDisplayRows } from './files.ts';
 import { workbookFrom } from './model.ts';
 import type { mountSharedSheetComments } from './sharedComments.ts';
+import { mountPrinting } from './print.ts';
 import { mountReadOnlyWorkbook, showSelection } from './viewer.ts';
 import { ensureFonts } from './webFonts.ts';
 
@@ -101,7 +102,8 @@ export async function mountSharedSheet({ root, did, rkey, session, og = false }:
   const statusEl = root.querySelector<HTMLElement>('[data-shared-status]')!;
   const setStatus = (text: string) => { statusEl.textContent = text; statusEl.hidden = !text; };
 
-  const download = async (kind: 'xlsx' | 'csv') => {
+  const download = async (kind: 'xlsx' | 'csv' | 'print') => {
+    if (kind === 'print') { window.print(); return; }
     try {
       if (kind === 'xlsx') {
         setStatus(pageText('preparing'));
@@ -120,6 +122,7 @@ export async function mountSharedSheet({ root, did, rkey, session, og = false }:
     }
   };
 
+  mountPrinting(() => ({ title: shared.title, workbook, tab: view.activeTab(), engine: view.engine }), setStatus);
   const downloadButton = root.querySelector<HTMLButtonElement>('[data-shared-download]')!;
   const menu = document.querySelector<HTMLElement>('[data-shared-menu]')!;
   const closeMenu = () => { menu.hidden = true; downloadButton.setAttribute('aria-expanded', 'false'); };
@@ -133,7 +136,7 @@ export async function mountSharedSheet({ root, did, rkey, session, og = false }:
     menu.querySelector<HTMLElement>('button')?.focus();
   });
   menu.querySelectorAll<HTMLElement>('[data-download]').forEach((item) => {
-    item.addEventListener('click', () => { closeMenu(); void download(item.dataset.download as 'xlsx' | 'csv'); });
+    item.addEventListener('click', () => { closeMenu(); void download(item.dataset.download as 'xlsx' | 'csv' | 'print'); });
   });
   document.addEventListener('mousedown', (event) => {
     if (!menu.hidden && !menu.contains(event.target as Node) && !downloadButton.contains(event.target as Node)) closeMenu();

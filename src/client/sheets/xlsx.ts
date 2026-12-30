@@ -1,9 +1,9 @@
 import { strToU8, strFromU8, unzipSync, zipSync } from 'fflate';
-import { asText, CellError, Engine, exactText, isFormula, parseFormula, shiftFormula, tokenize, type Hint, type Scalar } from './engine.ts';
+import { asText, CellError, Engine, exactText, isFormula, parseFormula, readTime, shiftFormula, timeText, tokenize, type Hint, type Scalar } from './engine.ts';
 import { formatDatePattern } from './engine.ts';
 import {
-  addr, cleanCurrency, cleanFont, cleanFontSize, cleanMerges, cleanTabName, clearHiddenCells, colIndex, colName, currencyPlaces, DEFAULT_COL_WIDTH, DEFAULT_FONT, DEFAULT_FONT_SIZE, MAX_COLS, MAX_ROWS, newTabId, parseAddr, styleIn,
-  type CellStyle, type NumberFormat, type Tab, type Workbook,
+  addr, cleanCurrency, cleanFont, cleanFontSize, cleanMerges, cleanTabName, clearHiddenCells, colIndex, colName, currencyPlaces, datePattern, DEFAULT_COL_WIDTH, DEFAULT_FONT, DEFAULT_FONT_SIZE, MAX_COLS, MAX_ROWS, newTabId, parseAddr, styleIn,
+  type CellStyle, type DateLook, type NumberFormat, type Tab, type Workbook,
 } from './model.ts';
 import { renameSheets, uniqueTabName } from './ops.ts';
 import { chartFiles } from './xlsxCharts.ts';
@@ -17,7 +17,7 @@ import { child, children, escapeXml, find, parseXml, type XmlNode } from './xml.
 const PX_PER_CHAR = 7;
 
 // Functions newer than Excel 2007 carry a prefix in the file format.
-const XLFN = new Set(['CONCAT', 'TEXTJOIN', 'IFS', 'SWITCH', 'XOR', 'XLOOKUP', 'IFNA', 'DAYS', 'STDEV.S', 'VAR.S']);
+const XLFN = new Set(['CONCAT', 'TEXTJOIN', 'IFS', 'SWITCH', 'XOR', 'XLOOKUP', 'IFNA', 'DAYS', 'STDEV.S', 'STDEV.P', 'VAR.S', 'VAR.P', 'MAXIFS', 'MINIFS', 'ISOWEEKNUM', 'RANK.EQ', 'MODE.SNGL', 'PERCENTILE.INC', 'QUARTILE.INC']);
 
 // These can do without their last part here, and can't in Excel.
 const NEEDS_SECOND: Record<string, string> = { ROUND: '0', ROUNDUP: '0', ROUNDDOWN: '0', CEILING: '1', FLOOR: '1' };
@@ -54,14 +54,16 @@ export function formulaToExcel(formula: string): string | undefined {
 export const formulaFromExcel = (text: string) => `=${text.replace(/_xl(?:fn|ws)\./gi, '')}`;
 
 // --- Number formats ---
-function numFmtCode(fmt: NumberFormat, dp: number | undefined, cur?: string): string | undefined {
+function numFmtCode(fmt: NumberFormat, dp: number | undefined, cur?: string, look?: DateLook): string | undefined {
   const decimals = (n: number) => (n > 0 ? `.${'0'.repeat(n)}` : '');
   switch (fmt) {
     case 'number': return `#,##0${decimals(dp ?? 2)}`;
     case 'currency': return `"${cur ?? '$'}"#,##0${decimals(dp ?? currencyPlaces(cur))}`;
     case 'percent': return `0${decimals(dp ?? 2)}%`;
-    case 'date': return 'yyyy-mm-dd';
-    case 'datetime': return 'yyyy-mm-dd hh:mm';
+    case 'date': return datePattern(look);
+    case 'datetime': return `${datePattern(look)} hh:mm`;
+    // With seconds if there are any (withHint).
+    case 'time': return dp ? '[h]:mm:ss' : '[h]:mm';
     case 'text': return '@';
     default: return dp !== undefined ? `0${decimals(dp)}` : undefined;
   }
@@ -70,10 +72,11 @@ function numFmtCode(fmt: NumberFormat, dp: number | undefined, cur?: string): st
 const BUILTIN_FORMATS: Record<number, string> = {
   1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 5: '"$"#,##0', 6: '"$"#,##0', 7: '"$"#,##0.00', 8: '"$"#,##0.00',
   9: '0%', 10: '0.00%', 14: 'yyyy-mm-dd', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 22: 'yyyy-mm-dd hh:mm',
+  18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss', 45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mm:ss.0',
   37: '#,##0', 38: '#,##0', 39: '#,##0.00', 40: '#,##0.00', 44: '"$"#,##0.00', 49: '@',
 };
 
-export function formatFromCode(code: string): { fmt?: NumberFormat; dp?: number; cur?: string } {
+export function formatFromCode(code: string): { fmt?: NumberFormat; dp?: number; cur?: string; date?: DateLook } {
   // Its sign can be in quotes, or with a language, as in [$€-407] and [$CHF-807].
   let sign: string | undefined;
   const plain = code.split(';')[0].replace(/"[^"]*"|\\.|\[[^\]]*\]/g, (m) => {
@@ -86,7 +89,13 @@ export function formatFromCode(code: string): { fmt?: NumberFormat; dp?: number;
   if (plain === '@') return { fmt: 'text' };
   const dot = /\.(0+)/.exec(plain);
   const dp = dot ? dot[1].length : /0/.test(plain) ? 0 : undefined;
-  if (/[ymd]/i.test(plain) && !/[#0]/.test(plain)) return { fmt: /h/i.test(plain) ? 'datetime' : 'date' };
+  // Hours in brackets go past a day. Other brackets are gone by now.
+  if (/\[h+\]/i.test(code) || (/[hs]/i.test(plain) && !/[yd#]/i.test(plain) && !/general/i.test(plain))) return { fmt: 'time' };
+  if (/[ymd]/i.test(plain) && !/[#0]/.test(plain)) {
+    const day = plain.toLowerCase().replace(/[hs].*$/, '').replace(/[^ymd]/g, '');
+    const date: DateLook | undefined = /^d{1,2}m{3,}y+$/.test(day) || /^m{3,}d{1,2}y+$/.test(day) ? 'long' : /^d+m{1,2}y+$/.test(day) ? 'dmy' : /^m{1,2}d+y+$/.test(day) ? 'mdy' : undefined;
+    return { fmt: /h/i.test(plain) ? 'datetime' : 'date', ...(date ? { date } : {}) };
+  }
   if (/%/.test(plain)) return { fmt: 'percent', dp };
   if (/\p{Sc}/u.test(plain)) return { fmt: 'currency', dp, ...(cur ? { cur } : {}) };
   if (/#,##0/.test(plain)) return { fmt: 'number', dp };
@@ -133,7 +142,7 @@ class StyleTable {
       if (fillId < 0) fillId = this.fills.push(fill) - 1;
     }
     let numFmtId = 0;
-    const code = numFmtCode(style.fmt || 'auto', style.dp, style.cur);
+    const code = numFmtCode(style.fmt || 'auto', style.dp, style.cur, style.date);
     if (code === '@') numFmtId = 49;
     else if (code) {
       let i = this.numFmts.indexOf(code);
@@ -160,7 +169,7 @@ class StyleTable {
 const withHint = (style: CellStyle | undefined, hint: Hint | undefined): CellStyle | undefined => {
   if (!hint) return style;
   if (style?.fmt) return style.fmt === 'currency' && hint.cur && !style.cur ? { ...style, cur: hint.cur } : style;
-  return { ...style, fmt: hint.fmt, ...(hint.cur ? { cur: hint.cur } : {}), ...(hint.dp !== undefined && style?.dp === undefined ? { dp: hint.dp } : {}) };
+  return { ...style, fmt: hint.fmt, ...(hint.cur ? { cur: hint.cur } : {}), ...(hint.date && !style?.date ? { date: hint.date } : {}), ...(hint.dp !== undefined && style?.dp === undefined ? { dp: hint.dp } : {}) };
 };
 
 function cellXml(cell: XlsxCell, styleId: number): string {
@@ -185,7 +194,8 @@ function sheetXml(tab: Tab, tabIndex: number, engine: Engine, styles: StyleTable
     const cell = tab.cells[key];
     const formula = isFormula(cell.v) && cell.s?.fmt !== 'text';
     const result = engine.result(tabIndex, at.row, at.col);
-    const style = withHint(cell.s, result.hint);
+    let style = withHint(cell.s, result.hint);
+    if (style?.fmt === 'time') style = { ...style, dp: typeof result.value === 'number' && Math.round(result.value * 86_400) % 60 ? 1 : undefined };
     const written = formula ? formulaToExcel(cell.v) : undefined;
     // One that can't be read goes as what was typed.
     const xml = cellXml({ ref: key, value: formula && written === undefined ? cell.v : result.value, formula: written }, styles.id(styleIn(tab, style)));
@@ -214,7 +224,7 @@ export function workbookToXlsx(workbook: Workbook, title = 'Spreadsheet'): Uint8
   const parts: string[] = [];
   const codeOf = (index: number, { row, col }: { row: number; col: number }) => {
     const style = withHint(workbook.tabs[index].cells[addr(row, col)]?.s, engine.result(index, row, col).hint);
-    return numFmtCode(style?.fmt || 'auto', style?.dp, style?.cur) ?? 'General';
+    return numFmtCode(style?.fmt || 'auto', style?.dp, style?.cur, style?.date) ?? 'General';
   };
   let drawings = 0;
   workbook.tabs.forEach((tab, i) => {
@@ -303,10 +313,11 @@ function readStyles(xml: string | undefined, theme: string[]): FileStyles {
     if (fill && fill !== '#ffffff') style.fill = fill;
     const code = codes[Number(xf.attrs.numFmtId)];
     if (code) {
-      const { fmt, dp, cur } = formatFromCode(code);
+      const { fmt, dp, cur, date } = formatFromCode(code);
+      if (date) style.date = date;
       if (fmt) style.fmt = fmt;
       if (cur) style.cur = cur;
-      if (dp !== undefined && fmt !== 'date' && fmt !== 'datetime') style.dp = dp;
+      if (dp !== undefined && fmt !== 'date' && fmt !== 'datetime' && fmt !== 'time') style.dp = dp;
     }
     const horizontal = child(xf, 'alignment')?.attrs.horizontal;
     if (horizontal === 'left' || horizontal === 'center' || horizontal === 'right') style.align = horizontal;
@@ -404,7 +415,7 @@ export function xlsxToTabs(bytes: Uint8Array): ImportResult {
             if (!Number.isFinite(n)) raw = v;
             else if (style?.fmt === 'date' || style?.fmt === 'datetime') {
               raw = dateText(n + from1904);
-            } else raw = exactText(n);
+            } else raw = style?.fmt === 'time' && Math.abs((readTime(timeText(n)) ?? NaN) - n) < 1e-9 ? timeText(n) : exactText(n);
           }
         }
         // An empty cell isn't worth keeping for its font alone.

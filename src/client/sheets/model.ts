@@ -17,8 +17,12 @@ export const MIN_COL_WIDTH = 24;
 export const MAX_COL_WIDTH = 1000;
 export const ROW_HEIGHT = 24;
 
-export type NumberFormat = 'auto' | 'number' | 'currency' | 'percent' | 'date' | 'datetime' | 'text';
-export const NUMBER_FORMATS: NumberFormat[] = ['auto', 'number', 'currency', 'percent', 'date', 'datetime', 'text'];
+export type NumberFormat = 'auto' | 'number' | 'currency' | 'percent' | 'date' | 'datetime' | 'time' | 'text';
+// How a date is written, when it isn't 2026-01-31: 31/01/2026, 01/31/2026 or 31 Jan 2026.
+export const DATE_LOOKS = { dmy: 'dd/mm/yyyy', mdy: 'mm/dd/yyyy', long: 'd mmm yyyy' } as const;
+export type DateLook = keyof typeof DATE_LOOKS;
+export const datePattern = (look: DateLook | undefined) => (look ? DATE_LOOKS[look] : 'yyyy-mm-dd');
+export const NUMBER_FORMATS: NumberFormat[] = ['auto', 'number', 'currency', 'percent', 'date', 'datetime', 'time', 'text'];
 export type Align = 'left' | 'center' | 'right';
 
 export type CellStyle = {
@@ -31,6 +35,7 @@ export type CellStyle = {
   align?: Align;
   fmt?: NumberFormat;
   dp?: number; // decimal places (0–10), for numbers
+  date?: DateLook; // how a date is written
   cur?: string; // the currency's sign, like "£", when it isn't "$"
   font?: string; // font family name, when it isn't the tab's
   size?: number; // font size in whole points, when it isn't the tab's
@@ -424,6 +429,7 @@ export function cleanStyle(value: unknown): CellStyle | undefined {
   if (typeof raw.fmt === 'string' && (NUMBER_FORMATS as string[]).includes(raw.fmt) && raw.fmt !== 'auto') style.fmt = raw.fmt as NumberFormat;
   const dp = int(raw.dp, 0, 10);
   if (dp !== undefined) style.dp = dp;
+  if (typeof raw.date === 'string' && Object.hasOwn(DATE_LOOKS, raw.date)) style.date = raw.date as DateLook;
   const cur = cleanCurrency(raw.cur);
   if (cur) style.cur = cur;
   const font = cleanFont(raw.font);

@@ -49,6 +49,7 @@ export const sheetMarkup = `
         <option value="percent">Percent</option>
         <option value="date">Date</option>
         <option value="datetime">Date and time</option>
+        <option value="time">Time</option>
         <option value="text">Plain text</option>
       </select>
       <span class="doc-toolbar__sep" aria-hidden="true"></span>

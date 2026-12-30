@@ -54,6 +54,11 @@ type Main = { $type: "cc.coffeencode.docs.settings";
   "hideMyCursor"?:boolean;
 
   /**
+   * Whether 5/3/2026, when this person types it, is the 5th of March (dmy) or the 3rd of May (mdy). Missing means what is usual where they are.
+   */
+  "dateOrder"?:"dmy" | "mdy" | l.UnknownString;
+
+  /**
    * Keys that encrypt changes to this person's own files on their way between their devices, newest first. The server that passes the changes on can't read them.
    */
   "liveKeys"?:(LiveKey)[];"updatedAt":l.DatetimeString };
@@ -61,7 +66,7 @@ type Main = { $type: "cc.coffeencode.docs.settings";
 export type { Main };
 
 /** A person's AT Drive settings, in their private AT Drive space: their theme, which Templates rows are closed, whose cursors show, and the alpha and beta features they have turned on. */
-const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"theme":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["system","light","dark"]}>()),"features":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string<{"maxLength":100,"knownValues":["docSharing","sheets","forms","decks","cellMerging","socialEmbeds","templates","formLogic","hiddenScores","responseCopy","icons","groups","liveEditing","ownDevices","customDomains"]}>({"maxLength":100}), {"maxLength":100})),"hideTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideSheetTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideFormTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideDeckTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideCursors":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideMyCursor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"liveKeys":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<LiveKey>((() => liveKey) as any), {"maxLength":5})),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"})}));
+const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"theme":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["system","light","dark"]}>()),"features":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string<{"maxLength":100,"knownValues":["docSharing","sheets","forms","decks","cellMerging","socialEmbeds","templates","formLogic","hiddenScores","responseCopy","icons","groups","liveEditing","ownDevices","customDomains"]}>({"maxLength":100}), {"maxLength":100})),"hideTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideSheetTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideFormTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideDeckTemplates":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideCursors":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"hideMyCursor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"dateOrder":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["dmy","mdy"]}>()),"liveKeys":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<LiveKey>((() => liveKey) as any), {"maxLength":5})),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"})}));
 
 export { main };
 

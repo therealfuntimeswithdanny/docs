@@ -35,6 +35,7 @@
             <span class="shared-bar__author"><span data-avatar><i class="fa-solid fa-circle-user" aria-hidden="true"></i></span><span data-shared-author></span></span>
             <span data-shared-updated-wrap hidden>Updated <span data-shared-updated></span></span>
             <span data-shared-access="view" title="Anyone with the link can view and play this presentation."><i class="fa-solid fa-earth-americas" aria-hidden="true"></i> View only</span>
+            <span data-shared-access="comment" title="Anyone with the link can view and play this presentation and, signed in, comment on it." hidden><i class="fa-regular fa-comment" aria-hidden="true"></i> Can comment</span>
             <a href="https://docs.coffeencode.cc/app/forms/did:plc:l37td5yhxl2irrzrgvei4qay/3n5gm65hedsee" target="_blank" rel="noopener noreferrer" data-shared-report><i class="fa-regular fa-flag" aria-hidden="true"></i> Report</a>
           </p>
         </div>
@@ -47,8 +48,13 @@
         </div>
       </header>
       <p class="shared-status" data-shared-status role="status" aria-live="polite" hidden></p>
-      <div class="shared-deck__stage" data-shared-stage></div>
-      <section class="shared-deck__notes" data-shared-notes aria-labelledby="shared-notes-title" hidden><h2 id="shared-notes-title">Speaker notes</h2><p data-shared-notes-text></p></section>
+      <div class="shared-deck__split">
+        <div class="shared-deck__main">
+          <div class="shared-deck__stage" data-shared-stage></div>
+          <section class="shared-deck__notes" data-shared-notes aria-labelledby="shared-notes-title" hidden><h2 id="shared-notes-title">Speaker notes</h2><p data-shared-notes-text></p></section>
+        </div>
+        <aside class="comments shared-deck__comments" data-comments aria-label="Comments" hidden></aside>
+      </div>
     </div>
   </div>
   <div class="doc-menu" role="menu" data-shared-menu hidden>

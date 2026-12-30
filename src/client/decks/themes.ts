@@ -1,4 +1,4 @@
-import { type Align, type Deck, deckFrom, type Fill, type Item, type Layout, type Master, newSlide, para, type Placeholder, resizedDeck, type RunStyle, type ShapeItem, type Theme, type ThemeColor, type VAlign } from './model.ts';
+import { type Align, type Deck, deckFrom, type Fill, type Item, type Layout, type Master, newSlide, openedDeck, para, type Placeholder, resizedDeck, type RunStyle, type ShapeItem, type Theme, type ThemeColor, type VAlign } from './model.ts';
 
 // The looks a deck can start with, made for AT Deck: colors, two fonts, and
 // what's drawn behind every slide. Each comes in a light and a dark version. All
@@ -213,7 +213,16 @@ export function newDeck(themeId = 'daylight', size = { w: W, h: H }): Deck {
 }
 
 // A stored presentation, with whatever it needs to be one: a slide, and layouts.
+// Throws when what's stored can't be read.
 export function wholeDeck(value: unknown): Deck {
-  const found = deckFrom(value);
-  return found.slides.length && found.layouts.length ? found : { ...newDeck(), ...(found.slides.length ? { slides: found.slides } : {}) };
+  const raw = openedDeck(value);
+  const found = deckFrom(raw);
+  if (found.slides.length && found.layouts.length) return found;
+  const fresh = newDeck(undefined, found.size);
+  const deck = {
+    ...found, ...(raw.theme ? {} : { theme: fresh.theme }), ...(found.layouts.length ? {} : { layouts: fresh.layouts }),
+    // New layouts take how they look from a master that has places for text.
+    ...(found.layouts.length || found.master.items.length ? {} : { master: { ...fresh.master, ...(raw.master ? { bg: found.master.bg } : {}) } }),
+  };
+  return deck.slides.length ? deck : { ...deck, slides: [newSlide(deck, 'title')] };
 }

@@ -1,5 +1,5 @@
 import { type Deck, deckFrom, slideText, slideTitle } from '../client/decks/model.ts';
-import { resolvePds } from './share.ts';
+import { hiddenCommentsOf, resolvePds } from './share.ts';
 
 // Shared presentations: a public cc.coffeencode.drive.deckShare record in the
 // owner's repo, played at /app/decks/{did}/{rkey}. The Worker uses this for
@@ -10,6 +10,7 @@ export const DECK_VERSION_COLLECTION = 'cc.coffeencode.drive.deckVersion';
 export const DECK_SHARE_COLLECTION = 'cc.coffeencode.drive.deckShare';
 export const SHARED_DECK_ROUTE = /^\/app\/decks\/(did:[a-z0-9]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~:-]{1,512})\/?$/;
 export const sharedDeckPath = (did: string, rkey: string) => `/app/decks/${did}/${encodeURIComponent(rkey)}`;
+export const deckShareUri = (did: string, rkey: string) => `at://${did}/${DECK_SHARE_COLLECTION}/${rkey}`;
 export const deckPreviewImagePath = (did: string, rkey: string) => `/og/deck/${did}/${encodeURIComponent(rkey)}.png`;
 
 export type SharedDeck = {
@@ -21,6 +22,10 @@ export type SharedDeck = {
   updatedAt?: string;
   // As it's stored: large ones are compressed (see deckFrom).
   deck: Record<string, unknown>;
+  // As for a document (share.ts): whether people with the link may comment,
+  // and the comments the owner removed.
+  allowComments?: boolean;
+  hiddenComments?: string[];
 };
 
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -49,5 +54,5 @@ export async function fetchSharedDeck(did: string, rkey: string, fetcher: typeof
   const body = await response.json() as { cid?: string; value?: Record<string, unknown> };
   const value = body.value;
   if (!value || typeof value.deck !== 'object' || !value.deck) return undefined;
-  return { did, rkey, pds, cid: body.cid, title: deckTitle(value), updatedAt: str(value.updatedAt) || undefined, deck: value.deck as Record<string, unknown> };
+  return { did, rkey, pds, cid: body.cid, title: deckTitle(value), updatedAt: str(value.updatedAt) || undefined, deck: value.deck as Record<string, unknown>, allowComments: value.allowComments === true, hiddenComments: hiddenCommentsOf(value.hiddenComments) };
 }

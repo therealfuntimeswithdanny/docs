@@ -5,7 +5,7 @@ import { type Mark, type MarkSpec, type Node as PMNode, Schema } from 'prosemirr
 import { type Command, EditorState, Plugin, TextSelection, type Transaction } from 'prosemirror-state';
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import {
-  type Align, cleanColor, cleanLink, fontFrom, type ListKind, type Para, type ParaStyle, type Run, type RunStyle, type TextBody, type Theme,
+  type Align, cleanColor, cleanLink, fontFrom, type ListKind, overText, type Para, type ParaStyle, type Run, type RunStyle, type TextBody, type Theme,
 } from './model.ts';
 import { flatOf } from '../live/styled.ts';
 import { carry, spliceOf } from '../live/tree.ts';
@@ -163,11 +163,13 @@ export type TextEditor = {
   close: () => void;
 };
 
-export function createTextEditor({ mount, body, theme, plugins = [], onChange, onState, onKey }: {
+export function createTextEditor({ mount, body, theme, plugins = [], onChange, onState, onKey, onFull }: {
   // `body` with everything it takes from its layout.
   mount: HTMLElement; body: TextBody; theme: Theme; plugins?: Plugin[]; onChange: (paras: Para[]) => void; onState: () => void;
   // Escape, Tab in a table and so on. True when it was dealt with.
   onKey?: (event: KeyboardEvent, view: EditorView) => boolean;
+  // Something wasn't added, as there's no room for it.
+  onFull?: () => void;
 }): TextEditor {
   const schema = textSchema(theme);
   const box: TextLook = body.style ?? {};
@@ -229,12 +231,22 @@ export function createTextEditor({ mount, body, theme, plugins = [], onChange, o
       },
     },
   });
+  // What wouldn't be there once it's saved isn't put in.
+  const room = new Plugin({
+    filterTransaction(tr, before) {
+      if (!tr.docChanged || tr.getMeta(FROM_OTHERS)) return true;
+      const over = overText(parasOf(tr.doc));
+      if (!over || over <= overText(parasOf(before.doc))) return true;
+      onFull?.();
+      return false;
+    },
+  });
   const toggle = (name: 'b' | 'i' | 'u' | 's'): Command => () => { apply({ [name]: !current()[name] }); return true; };
 
   const state = EditorState.create({
     doc: docOf(schema, body.paras),
     plugins: [
-      looks, lists, history(), ...plugins,
+      looks, lists, room, history(), ...plugins,
       keymap({ 'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo, 'Mod-b': toggle('b'), 'Mod-i': toggle('i'), 'Mod-u': toggle('u'), Enter: enter, 'Shift-Enter': (s, d) => { d?.(s.tr.replaceSelectionWith(schema.nodes.br.create(), true).scrollIntoView()); return true; }, Backspace: chainCommands(outOfList, baseKeymap.Backspace), Tab: indent(1), 'Shift-Tab': indent(-1), 'Mod-a': selectAll }),
       keymap(baseKeymap),
     ],

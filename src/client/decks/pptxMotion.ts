@@ -214,6 +214,7 @@ export function animationsFrom(slide: XmlNode | undefined, itemsOf: (spid: strin
     const list = points.map(([x, y]) => `${Math.round(clamp(x * size.w, -30000, 30000))},${Math.round(clamp(y * size.h, -30000, 30000))}`);
     return list.filter((p, i) => p !== list[i - 1]).join(' ');
   };
+  let waited = 0;
   const walk = (node: XmlNode) => {
     const timer = node.name === 'par' ? child(node, 'cTn') : undefined;
     const cls = timer?.attrs.presetClass;
@@ -237,15 +238,19 @@ export function animationsFrom(slide: XmlNode | undefined, itemsOf: (spid: strin
     const path = kind === 'path' ? pathOf(timer) : undefined;
     if (kind === 'path' && !path?.includes(' ')) return;
     const start = timer.attrs.nodeType === 'withEffect' ? 'with' : timer.attrs.nodeType === 'afterEffect' ? 'after' : 'click';
-    const delay = Number(find(timer, 'stCondLst', 'cond')?.attrs.delay) || 0;
+    // There, things that start together each count from the same moment; here from
+    // when the one before them starts.
+    const wait = Number(find(timer, 'stCondLst', 'cond')?.attrs.delay) || 0;
+    const delay = start === 'with' && anims.length ? Math.max(0, wait - waited) : wait;
     const ms = Math.round(clamp(longest(timer) || 500, 50, 60_000));
     const repeat = Math.round(Number(timer.attrs.repeatCount) / 1000) || 1;
     const last = anims[anims.length - 1];
     // A paragraph after another of the same text is one animation here.
     if (para !== undefined && last?.byPara && last.item === item.id && last.cls === kind && last.effect === effect) return;
     if (anims.length >= 200) return;
+    waited = wait;
     for (const [n, one] of items.entries()) anims.push({
-      id: newId(), item: one.id, cls: kind, effect, start: n ? 'with' : start, ms, ...(delay ? { delay: Math.round(clamp(delay, 0, 60_000)) } : {}), ...(SIDES[Number(timer.attrs.presetSubtype)] && ['fly', 'wipe', 'stretch'].includes(effect) ? { dir: SIDES[Number(timer.attrs.presetSubtype)] } : {}),
+      id: newId(), item: one.id, cls: kind, effect, start: n ? 'with' : start, ms, ...(delay && !n ? { delay: Math.round(clamp(delay, 0, 60_000)) } : {}), ...(SIDES[Number(timer.attrs.presetSubtype)] && ['fly', 'wipe', 'stretch'].includes(effect) ? { dir: SIDES[Number(timer.attrs.presetSubtype)] } : {}),
       ...(repeat > 1 ? { repeat: Math.min(20, repeat) } : {}), ...(para === undefined ? {} : { byPara: true }), ...(path ? { path } : {}),
     });
   };

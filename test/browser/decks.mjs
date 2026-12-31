@@ -167,6 +167,11 @@ await step('a visitor can play it, and copy it once signed in', async () => {
   await shot(v, 'decks-visitor');
   ok(await v.locator('[data-shared-action="signin"]').isVisible(), 'without signing in');
   ok(!(await v.locator('[data-shared-notes]').isVisible()), 'and sees no notes');
+  for (const width of [320, 375]) {
+    await v.setViewportSize({ width, height: 700 });
+    const buttons = await v.locator('.shared-bar__actions .button:visible').evaluateAll((all) => all.map((one) => { const { left, right, height } = one.getBoundingClientRect(); return [Math.round(left), Math.round(right), Math.round(height)]; }));
+    ok(buttons.length === 3 && buttons.every(([left, right, height]) => left >= 0 && right <= width && height < 45), `its buttons fit at ${width} px, a line each`, JSON.stringify(buttons));
+  }
   ok(v.errors.length === 0, 'with no errors', v.errors);
   const b = await open(BOB);
   await b.goto(origin + link);

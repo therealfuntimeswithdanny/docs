@@ -88,9 +88,10 @@ async function film() {
   }
 }
 // What Ines and Sam have on their computers, made once for light and dark.
+export const photo = async () => ({ name: 'last-year.png', type: 'image/png', bytes: await png(browser, HAUL, 1), picture: await png(browser, HAUL, 0.4) });
 let kept;
 const files = async () => ({
-  photo: { name: 'last-year.png', type: 'image/png', bytes: await png(browser, HAUL, 1), picture: await png(browser, HAUL, 0.4) },
+  photo: await photo(),
   clip: { name: 'cleanup.mp4', type: 'video/mp4', bytes: await film(), picture: await png(browser, walking(1), 0.4) },
 });
 

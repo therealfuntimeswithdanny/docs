@@ -19,6 +19,7 @@
     "docs-videos": "node scripts/site-videos.mjs docs",
     "forms-videos": "node scripts/site-videos.mjs forms",
     "sheets-videos": "node scripts/site-videos.mjs sheets",
+    "decks-videos": "node scripts/site-videos.mjs decks",
     "video-urls": "node scripts/video-urls.mjs",
     "google-fonts": "node scripts/google-fonts.mjs",
     "fontawesome-hashes": "node scripts/fontawesome-hashes.mjs"

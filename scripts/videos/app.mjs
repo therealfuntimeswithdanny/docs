@@ -3,6 +3,7 @@
 
 import { ALICE, BOB, CAROL, db, key, live, open, origin, startLive } from '../../test/browser/harness.mjs';
 import { blueskyPost, INES, mastodonPost, MAYA, PICTURES, png, SAM, videoPlayer, WARDEN } from './coast.mjs';
+import { filmClock } from './clock.mjs';
 import { WINDOW } from './film.mjs';
 
 export { ALICE, BOB, CAROL, db, key, origin };
@@ -74,21 +75,22 @@ export async function begin(browser, scheme, features = ['docSharing', 'template
   return blobs;
 }
 export const put = (kind, rkey, record, did = ALICE) => db.space.set(key(did, COLLECTIONS[kind], rkey), { $type: COLLECTIONS[kind], createdAt: minutesAgo(3000), updatedAt: minutesAgo(5), ...record });
-// Runs `work` with live editing on: the real server, and Maya's account approved
-// for it (if that's still needed). `more` is the features everyone has turned on.
-export async function withLive(work, more = []) {
+// Runs `work` with live editing on: the real server. `more` is the features
+// everyone has turned on.
+export async function withLive(work, more) {
   await startLive(ALICE);
   try {
-    const { ok, status } = await live.worker.call(ALICE, 'PUT', `/api/live-admin/creators/${ALICE}`);
-    if (!ok && status !== 404) throw new Error(`Live editing wasn't approved: ${status}`);
-    db.space.get(key(ALICE, COLLECTIONS.settings, 'self')).features = more;
-    for (const did of [BOB, CAROL]) db.space.get(key(did, COLLECTIONS.settings, 'self')).features = more;
+    if (more) for (const did of [ALICE, BOB, CAROL]) db.space.get(key(did, COLLECTIONS.settings, 'self')).features = more;
     return await work();
   } finally {
     await live.worker.stop();
     live.worker = undefined;
   }
 }
+// These stories have someone else in them too.
+export const withOthers = (stories, names) => {
+  for (const name of names) { const story = stories[name]; stories[name] = (scheme) => withLive(() => story(scheme)); }
+};
 export const putDocument = (rkey, document, more = {}) => put('document', rkey, { title: document.title, document, ...more });
 
 const json = (route, body) => route.fulfill({ headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, json: body });
@@ -107,6 +109,8 @@ export const ADDRESS = 'https://docs.coffeencode.cc';
 export async function visit(did, path, scheme, { spelling = false, sharp = 3, size = WINDOW, people = PEOPLE, caret, address = origin } = {}) {
   const page = await open(did, { viewport: size, deviceScaleFactor: sharp, colorScheme: scheme, spelling, timezoneId: 'UTC', locale: 'en-US' });
   await page.addInitScript((people) => localStorage.setItem('fake-people', people), JSON.stringify(people));
+  // For the windows it opens too.
+  await page.context().addInitScript(filmClock);
   const dark = scheme === 'dark';
   await page.route(/https:\/\/(kit|ka-f|api)\.fontawesome\.com\//, (route) => route.continue());
   await page.route('https://public.api.bsky.app/**', (route) => {
@@ -146,6 +150,11 @@ export async function visit(did, path, scheme, { spelling = false, sharp = 3, si
     db.repo.set(key(did, collection, '3lcommentaaaa'), record);
     return json(route, { uri: `at://${did}/${collection}/3lcommentaaaa`, cid: 'bafyreicomment' });
   });
+  // Live editing goes to the server itself: a route can't pass a socket on.
+  if (address !== origin) await page.addInitScript(([there, here]) => {
+    const Socket = window.WebSocket;
+    window.WebSocket = class extends Socket { constructor(url, protocols) { super(String(url).replace(/^wss?:\/\/[^/]+/, (host) => (host.endsWith(there) ? here : host)), protocols); } };
+  }, [new URL(address).host, origin.replace('http', 'ws')]);
   if (address !== origin) await page.route(`${address}/**`, async (route) => route.fulfill({ response: await route.fetch({ url: route.request().url().replace(address, origin) }) }));
   await page.goto(address + path);
   await steady(page, caret);

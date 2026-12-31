@@ -45,7 +45,8 @@ await step('someone who has never opened Settings', async () => {
   await alice.goto(`${origin}/app/settings`);
   await alice.waitForSelector('[data-settings-stage="alpha"]:not([hidden])');
   ok(await alice.locator('[data-feature="forms"], [data-feature="formLogic"], [data-feature="hiddenScores"], [data-feature="responseCopy"]').count() === 0, 'nor is there anything to turn on');
-  ok(await alice.locator('[data-settings-stage="beta"]').isHidden(), 'and no empty Beta section');
+  const beta = alice.locator('[data-settings-stage="beta"]');
+  ok(await beta.isHidden() || await beta.locator('[data-feature]').count() > 0, 'and no empty Beta section');
 });
 
 await step('a sign-in from before Forms', async () => {

@@ -5,11 +5,12 @@
 import { browser } from '../../test/browser/harness.mjs';
 import { ALICE, begin as start, BOB, db, key, minutesAgo, PEOPLE, steady, upload, visit as open } from './app.mjs';
 import { dataUrl, face, WARDEN } from './coast.mjs';
-import { PHONE, WINDOW } from './film.mjs';
+import { PHONE, Take, WINDOW } from './film.mjs';
+import { Mate, share, together } from './mates.mjs';
 
-export { ALICE, BOB, db, key };
+export { ALICE, BOB, db, key, minutesAgo };
 const F = 'cc.coffeencode.drive.';
-export const KINDS = { form: `${F}form`, questions: `${F}formQuestions`, response: `${F}formResponse`, kit: `${F}brandKit`, template: `${F}formTemplate` };
+export const KINDS = { form: `${F}form`, questions: `${F}formQuestions`, response: `${F}formResponse`, kit: `${F}brandKit`, template: `${F}formTemplate`, version: `${F}formVersion` };
 export const CLEANUP = '3lcoastcleanu';
 export const QUIZ = '3ltidequizaaa';
 export const CARET = '#7248b9';
@@ -59,8 +60,9 @@ export const putAnswers = (dids = HELPERS) => dids.map((did) => [did, HELPERS.in
   { question: 'note', value: ['I have a van, if that helps.', 'Bringing my two kids.', 'I can stay until noon.', 'First time, very excited!', 'Away that weekend, good luck!', 'I know the cove path well.', 'Happy to weigh and write.', 'I’ll bring the big thermos.', 'Thanks for doing this.', 'See you there!'][index] },
 ], {}, 30 + index * 47));
 
+const FEATURES = ['forms', 'formLogic', 'templates', 'sheets'];
 export async function begin(scheme) {
-  const blobs = await start(browser, scheme, ['forms', 'formLogic', 'templates', 'sheets']);
+  const blobs = await start(browser, scheme, FEATURES);
   blobs.logo = await upload(browser, LIGHTHOUSE.replace(/width="96" height="96" fill="#1d4a78"/, 'width="96" height="96" rx="22" fill="#1d4a78"'), 4);
   return blobs;
 }
@@ -81,3 +83,28 @@ export const answering = async (did, scheme, rkey = CLEANUP, options) => {
   return page;
 };
 export { PHONE, steady, WINDOW };
+
+// --- With Sam in it too ---
+export const ready = async (page) => { await page.waitForSelector('.form-editor .form-items > li', { timeout: 20000 }); await steady(page); await page.waitForTimeout(700); };
+// Whether two people have the same questions.
+const seen = (page) => page.evaluate(() => JSON.stringify([...document.querySelectorAll('.form-items > li')].map((li) => [...li.querySelectorAll('[data-field="title"], .form-edit-option__input')].map(({ value }) => value))));
+export const alike = async (one, other) => { const [a, b] = await Promise.all([one, other].map(seen)); return a === b; };
+// `into` is a film that has begun already, and `before` what Sam does first.
+export async function withSam(scheme, form, { rkey = CLEANUP, into, before, ...options } = {}) {
+  putForm(rkey, { published: false, ...form });
+  const page = await editor(scheme, rkey, options);
+  const take = into ?? new Take(page, 0);
+  const sam = await join(page, scheme, take, before);
+  take.page = page;
+  return { page, take, sam };
+}
+// Shares what's open in `page` with Sam, who comes in.
+export async function join(page, scheme, take, before) {
+  const address = await share(page, ['sam.example'], ready);
+  const theirs = await visit(BOB, address, scheme, { sharp: 1 });
+  await ready(theirs);
+  await together([page, theirs]);
+  await before?.(theirs);
+  await page.waitForTimeout(500);
+  return new Mate(theirs, take, { same: alike });
+}

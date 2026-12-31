@@ -75,7 +75,7 @@ export const STORIES = {
     await begin(scheme);
     const contents = talk([{ ...PIECES.title, text: { title: TITLE, subtitle: 'Saturday' } }, 'found', 'day', 'who'], scheme === 'dark' ? 'daylight-dark' : 'daylight');
     return live(async () => {
-      const { page, take, sam } = await withSam(scheme, contents);
+      const { take, sam } = await withSam(scheme, contents);
       const { say, until } = captions();
       const theme = (name) => `.deck-theme:has-text("${name}")`;
       await take.picture();

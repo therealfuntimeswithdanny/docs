@@ -1,110 +1,82 @@
 // What happens in each video on /sheets. They follow one spreadsheet, the budget
 // for the cleanup in the videos on /forms, and the lists that go with it.
 
-import { ADDRESS } from './app.mjs';
-import { ALICE, begin, BOB, BUDGET, budget, CARET, db, donations, editor, GRID, HEAD, HEAD_RIGHT, HELPERS, ITEMS, KINDS, litterLog, minutesAgo, MONEY, put, putSheet, steady, tab, TEAL, TITLE, TOTAL, visit, WIDTHS, xlsxFile } from './budget.mjs';
+import { CAROL, found, ICON, PICKER, TEAM, withOthers } from './app.mjs';
+import { ALICE, begin, BUDGET, budget, CARET, db, donations, editor, EVERYONE, GRID, HEAD, HEAD_RIGHT, HELPERS, ITEMS, join, KINDS, litterLog, minutesAgo, MONEY, put, putSheet, steady, tab, TEAL, TITLE, TOTAL, visit, WIDTHS, withSam, xlsxFile } from './budget.mjs';
 import { begin as beginForms, CLEANUP, HELPERS as PEOPLE, putForm, putResponse, Q } from './cleanup.mjs';
+import { at, button, close, FILL, frame, go, INK, keys, menu, pick, SUM, sweep, tap } from './cells.mjs';
 import { captions, Take } from './film.mjs';
+import { finish } from './mates.mjs';
+import { live } from './sheetteam.mjs';
 
-// --- Cells ---
-const place = (ref) => { const [, letters, number] = ref.match(/^([A-Z]+)(\d+)$/); return [Number(number) - 1, [...letters].reduce((n, one) => n * 26 + one.charCodeAt(0) - 64, 0) - 1]; };
-const at = (ref) => { const [row, col] = place(ref); return `.sheet-grid td[data-r="${row}"][data-c="${col}"]`; };
-const tap = async (take, selector, move = {}, click = {}) => { await take.move(selector, { over: 0.55, ...move }); await take.click(click); };
-const go = (take, ref, over = 0.5) => tap(take, at(ref), { over }, { settle: 120 });
-// Drags from one cell to another, well inside both.
-const sweep = async (take, from, to, over = 0.5) => {
-  const [a, b] = [await take.box(at(from)), await take.box(at(to))];
-  await take.drag({ ...a, x: a.x + a.width * 0.35 }, { ...b, width: b.width * 0.65 }, over);
-};
-// Some keys at once, where what shows between them only flickers.
-const keys = async (take, text, each = 0.045) => {
-  take.hide();
-  await take.page.keyboard.type(text);
-  await take.page.waitForTimeout(60);
-  take.wait(each * text.length);
-  await take.picture(0);
-};
-const button = (action) => `[data-doc-toolbar] [data-action="${action}"]`;
-// A camera that shows `width` of the page, from a corner.
-const frame = (take, x, y, width, over = 0.8) => take.look({ x, y, width, height: (width * 4) / 7 }, { width, over });
-// The table from its first column, with the formula bar above it.
-const close = (take, width = 700, over = 0.8) => frame(take, 0, 100, width, over);
-const menu = async (take, name, item, over = 0.55) => {
-  await tap(take, `.doc-menubar__item:has-text("${name}")`, { over }, { settle: 200 });
-  await take.move(`.doc-menu__item:has-text("${item}")`, { over });
-  take.wait(0.1);
-};
-// Color pickers and lists belong to the system, and don't show in a picture of the page.
-const pick = (page, selector, color) => () => page.locator(selector).evaluate((input, value) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); }, color);
-const FILL = '.sheet-color:has([data-sheet-fill])';
-const INK = '.sheet-color:has([data-sheet-color])';
-// Suggestions are in alphabetical order, so SUM is the second for =SU.
-const SUM = '.sheet-suggest li[data-fn="SUM"]';
 const saved = (page) => page.waitForSelector('[data-doc-status]:has-text("Saved at")', { timeout: 20000 });
 const PLAIN = {};
+// The film as it was made, once everyone in it is done.
+const film = (take, until, more) => ({ takes: [take], words: until(take.clock), length: take.clock, ...more });
+// Sam goes to a cell and fills in what's there, and the ones after it.
+const fills = (sam, ref, text, { each = 0.1, over = 0.5 } = {}) => sam.move(at(ref), { over }).click().type(`${text}\n`, { each });
+const SHARE = '.doc-bar__share[data-action="share"], .doc-bar [data-action="share"]';
 
 export const STORIES = {
+  live,
+
   async tour(scheme) {
     await begin(scheme);
     const widths = { widths: WIDTHS, frozenRows: undefined };
     putSheet(BUDGET, '', [tab('Budget', [], widths)]);
-    const page = await editor(scheme, BUDGET, { address: ADDRESS });
+    const blank = await editor(scheme);
     const { say, until } = captions();
-    const take = new Take(page, 0);
+    const take = new Take(blank, 0);
     await take.picture();
     say('Start with a blank sheet', 0.1);
     take.wait(0.2);
     await tap(take, '[data-sheet-title]', { over: 0.6, most: 70 });
     await take.type(TITLE, { each: 0.045 });
-    take.wait(0.35);
+    take.wait(0.3);
     await close(take, 760, 0.8);
     await go(take, 'A1', 0.45);
     for (const [index, text] of ['Gloves', 'Supplies', '40', '2.50'].entries()) {
       await take.type(text, { each: 0.045 });
       if (index < 3) await take.press('Tab', { settle: 60, fade: 0, after: 0.05 });
     }
-    await take.press('Enter', { settle: 80, after: 0.45 });
-    await page.waitForTimeout(300);
-    // The same sheet, a few rows later.
-    putSheet(BUDGET, TITLE, [budget({ look: PLAIN, foot: { b: true }, total: 'later', ...widths })]);
-    const full = await editor(scheme, BUDGET, { address: ADDRESS });
-    await full.click(at('E9'));
-    await full.waitForTimeout(200);
-    take.page = full;
+    await take.press('Enter', { settle: 80, after: 0.35 });
+    await blank.waitForTimeout(300);
+    await blank.close();
+    // The same sheet, a few rows later, with Sam in it.
+    const { page, sam } = await withSam(scheme, [budget({ look: PLAIN, foot: { b: true }, total: 'later', ...widths })], { into: take, his: 'C6' });
+    await page.click(at('E9'));
+    await page.waitForTimeout(200);
     await take.picture(0.35);
     say('Formulas do the math', take.clock);
-    take.wait(0.5);
+    take.wait(0.4);
     await take.type('=SU', { each: 0.09 });
     take.wait(0.25);
-    await take.press('ArrowDown', { settle: 60, after: 0.2 });
-    await take.press('Tab', { settle: 80, after: 0.1 });
+    await tap(take, SUM, { over: 0.4, most: 60 }, { settle: 120 });
     await sweep(take, 'E2', 'E8', 0.45);
-    await take.press('Enter', { settle: 120, after: 0.9 });
-    say('Make it look good', take.clock);
+    await take.press('Enter', { settle: 120, after: 0.7 });
+    say('And keep up with everyone', take.clock);
     take.away(0.7);
+    fills(sam.in(0), 'C2', '60');
+    fills(sam.wait(0.2), 'C7', '45');
     await sweep(take, 'A1', 'E1', 0.4);
     await tap(take, button('bold'), { over: 0.45 }, { settle: 120 });
-    await tap(take, FILL, { over: 0.4 }, { act: pick(full, '[data-sheet-fill]', TEAL), settle: 120, fade: 0.2 });
-    await tap(take, INK, { over: 0.25 }, { act: pick(full, '[data-sheet-color]', '#ffffff'), settle: 120, fade: 0.2 });
-    const still = take.clock + 0.3;
-    take.wait(0.7);
-    say('Share it, or keep it private', take.clock);
-    await tap(take, '.doc-bar__share[data-action="share"]', { over: 0.6 }, { settle: 400, fade: 0.2 });
+    await tap(take, FILL, { over: 0.4 }, { act: pick(page, '[data-sheet-fill]', TEAL), settle: 120, fade: 0.2 });
+    await tap(take, INK, { over: 0.25 }, { act: pick(page, '[data-sheet-color]', '#ffffff'), settle: 120, fade: 0.2 });
+    await finish(take, 0.6);
+    const still = take.clock - 0.2;
+    say('Add people, or share a link', take.clock);
+    await tap(take, SHARE, { over: 0.6 }, { settle: 400, fade: 0.2 });
     await take.look('.share-dialog__card', { width: 760, over: 0.7 });
-    take.wait(2.1);
-    await page.close();
-    await full.close();
-    return { takes: [take], words: until(take.clock), length: take.clock, still };
+    take.wait(2);
+    return film(take, until, { still, most: 17 });
   },
 
   async formulas(scheme) {
     await begin(scheme);
     const sheet = budget();
     for (const ref of ['E2', 'E9']) sheet.cells[ref].v = '';
-    putSheet(BUDGET, TITLE, [sheet]);
-    const page = await editor(scheme);
     const { say, until } = captions();
-    const take = new Take(page, 0);
+    const { page, take, sam } = await withSam(scheme, [sheet], { his: 'A4' });
     await take.picture();
     say('Type {=} and click the cells', 0.1);
     take.wait(0.2);
@@ -124,10 +96,9 @@ export const STORIES = {
     await tap(take, SUM, { over: 0.5, most: 60 }, { settle: 120 });
     await sweep(take, 'E2', 'E8', 0.45);
     await take.press('Enter', { settle: 120, after: 0.9 });
-    say('Change one number, and the rest follow', take.clock);
-    await go(take, 'C2', 0.6);
-    await take.type('60', { each: 0.1 });
-    await take.press('Enter', { settle: 120, after: 1.2 });
+    say('Sam changes one number, and the rest follow', take.clock);
+    fills(sam.in(0.1), 'C2', '60', { each: 0.14 });
+    await finish(take, 1.1);
     say('Select cells to see their total', take.clock);
     take.away(0.6);
     await sweep(take, 'E7', 'E8', 0.35);
@@ -146,16 +117,15 @@ export const STORIES = {
     const kinds = tab('Kinds', [[['Kind', HEAD], ['Total', HEAD_RIGHT]], ...['Supplies', 'Tools', 'Transport', 'Food'].map((kind) => [kind, ['', MONEY]])], { at: 'J1' });
     Object.assign(sheet.cells, list.cells, kinds.cells);
     Object.assign(sheet.cols, { A: 140, B: 90, C: 90, D: 90, E: 90, F: 24, G: 130, H: 70, I: 24, J: 90, K: 170 });
-    putSheet(BUDGET, TITLE, [sheet]);
-    const page = await editor(scheme);
+    const { page, take, sam } = await withSam(scheme, [sheet], { his: 'G4' });
     await page.click(at('D2'));
     await page.waitForTimeout(150);
     const { say, until } = captions();
-    const take = new Take(page, 0);
     await take.picture();
-    say('Pick from 95 functions', 0.1);
+    say('Pick from 150 functions', 0.1);
     take.wait(0.3);
-    await tap(take, button('functions'), { over: 0.8 }, { settle: 350, fade: 0.2 });
+    await menu(take, 'Insert', 'Function', 0.5);
+    await take.click({ settle: 350, fade: 0.2 });
     await take.look('.sheet-functions[open] .doc-dialog__card', { width: 720, y: 0.4, over: 0.7 });
     take.wait(0.7);
     await take.type('look', { each: 0.09 });
@@ -171,7 +141,10 @@ export const STORIES = {
     take.wait(1);
     await take.press('Enter', { settle: 120, after: 0.6 });
     await sweep(take, 'D2', 'D8', 0.45);
-    await take.press('Meta+d', { settle: 150, fade: 0.2, after: 1.6 });
+    await take.press('Meta+d', { settle: 150, fade: 0.2, after: 0.2 });
+    // Sam puts up the price of gloves.
+    fills(sam.in(0), 'H5', '3.25');
+    await finish(take, 0.7);
     say('Then total up each kind', take.clock);
     await frame(take, 240, 100, 830, 0.9);
     await go(take, 'K2', 0.7);
@@ -192,12 +165,10 @@ export const STORIES = {
 
   async filling(scheme) {
     await begin(scheme);
-    putSheet(BUDGET, TITLE, [budget({ costs: false })]);
-    const page = await editor(scheme);
+    const { page, take, sam } = await withSam(scheme, [budget({ costs: false })], { his: 'A8' });
     await page.click(at('E2'));
     await page.waitForTimeout(150);
     const { say, until } = captions();
-    const take = new Take(page, 0);
     await take.picture();
     say('Write a formula once', 0.1);
     take.wait(0.2);
@@ -217,9 +188,10 @@ export const STORIES = {
     await take.click({ act: () => page.mouse.click(take.where().x, take.where().y, { button: 'right' }), settle: 200 });
     await tap(take, '.doc-menu__item:has-text("Insert row above")', { over: 0.5 }, { settle: 200, fade: 0.25 });
     const still = take.clock + 0.4;
-    take.wait(0.9);
-    await go(take, 'A5', 0.4);
-    for (const text of ['Posters', 'Supplies', '20', '$0.75']) { await take.type(text, { each: 0.03 }); await take.press('Tab', { settle: 50, fade: 0, after: 0.04 }); }
+    take.wait(0.5);
+    fills(sam.in(0), 'A5', 'Posters\tSupplies\t20\t$0.75', { each: 0.06 });
+    await finish(take);
+    await go(take, 'E5', 0.4);
     await take.press('Meta+d', { settle: 120, after: 0.35 });
     await take.press('Meta+`', { settle: 150, fade: 0.2, after: 1.5 });
     await page.close();
@@ -229,15 +201,16 @@ export const STORIES = {
   async tabs(scheme) {
     await begin(scheme);
     const more = [[], [['Donations so far'], '', '', '', ['', MONEY]], [['Still to find', TOTAL], ['', TOTAL], ['', TOTAL], ['', TOTAL], ['=E9-E11', { ...TOTAL, ...MONEY }]]];
-    putSheet(BUDGET, TITLE, [budget({ more }), donations()]);
-    const page = await editor(scheme);
+    const { page, take, sam } = await withSam(scheme, [budget({ more }), donations()]);
+    await sam.page.click('.sheet-tab:has-text("Donations")');
     const { say, until } = captions();
-    const take = new Take(page, 0);
     await take.picture();
     say('Keep related sheets together', 0.1);
     take.wait(0.5);
     await tap(take, '.sheet-tab:has-text("Donations")', { over: 0.9, x: 0.4 }, { fade: 0.2 });
-    take.wait(1.4);
+    // Sam is busy on this one.
+    fills(sam.in(0), 'D6', '75');
+    await finish(take, 0.4);
     await tap(take, '.sheet-tab:has-text("Budget")', { over: 0.6, x: 0.4 }, { fade: 0.2 });
     say('Use one in another’s formulas', take.clock);
     await close(take, 720, 0.8);
@@ -246,7 +219,9 @@ export const STORIES = {
     take.wait(0.3);
     await take.press('Enter', { settle: 120, after: 0 });
     const still = take.clock + 0.4;
-    take.wait(1.5);
+    take.wait(0.5);
+    sam.in(0).move(at('D7'), { over: 0.3 }).click().type('90', { each: 0.12, same: undefined }).press('Enter', { same: undefined });
+    await finish(take, 0.8);
     say('Add, rename or copy them', take.clock);
     take.away(0.7);
     await tap(take, '[data-action="addTab"]', { over: 0.7 }, { settle: 250, fade: 0.2 });
@@ -261,20 +236,20 @@ export const STORIES = {
     await tap(take, '.sheet-tab:has-text("Donations") .sheet-tab__menu', { over: 0.8 }, { settle: 250, fade: 0.15 });
     take.wait(1.7);
     await page.close();
-    return { takes: [take], words: until(take.clock), length: take.clock, still };
+    return { takes: [take], words: until(take.clock), length: take.clock, still, most: 17 };
   },
 
   async sorting(scheme) {
     await begin(scheme);
-    putSheet(BUDGET, 'Donations', [donations()]);
-    const page = await editor(scheme);
+    const { page, take, sam } = await withSam(scheme, [donations()], { title: 'Donations', his: 'D8' });
     const { say, until } = captions();
-    const take = new Take(page, 0);
     await take.picture();
     say('See the biggest gifts first', 0.1);
-    take.wait(0.4);
-    await go(take, 'D3', 0.8);
-    await tap(take, button('sortDesc'), { over: 0.8 }, { settle: 200, fade: 0.3 });
+    fills(sam.from(0.2), 'D8', '200', { each: 0.12, over: 0.3 });
+    await finish(take, 0.2);
+    await go(take, 'D3', 0.7);
+    await menu(take, 'Data', 'Sort by this column, Z → A', 0.5);
+    await take.click({ settle: 200, fade: 0.3 });
     await close(take, 700, 0.8);
     const still = take.clock + 1.2;
     take.wait(2);
@@ -284,24 +259,24 @@ export const STORIES = {
     await menu(take, 'Data', 'Sort by this column, A → Z');
     await take.click({ settle: 200, fade: 0.3 });
     await close(take, 700, 0.8);
-    take.wait(1.5);
+    fills(sam.in(0.1), 'B4', 'Tea and cake', { each: 0.07 });
+    await finish(take, 0.4);
     say('The headings stay on top', take.clock);
     await go(take, 'C3', 0.6);
     await take.click({ act: () => page.mouse.click(take.where().x, take.where().y, { button: 'right' }), settle: 200 });
     await tap(take, '.doc-menu__item:has-text("Sort A → Z")', { over: 0.6 }, { settle: 200, fade: 0.3 });
     take.wait(2);
     await page.close();
-    return { takes: [take], words: until(take.clock), length: take.clock, still };
+    return { takes: [take], words: until(take.clock), length: take.clock, still, most: 17 };
   },
 
   async find(scheme) {
     await begin(scheme);
-    putSheet(BUDGET, 'Who does what', [tab('Helpers', [[['Who', HEAD], ['Shift', HEAD], ['Job', HEAD], ['Bringing', HEAD]], ...HELPERS], { widths: [170, 110, 120, 170], frozenRows: 1 })]);
-    const page = await editor(scheme);
+    const { page, take, sam } = await withSam(scheme, [tab('Helpers', [[['Who', HEAD], ['Shift', HEAD], ['Job', HEAD], ['Bringing', HEAD]], ...HELPERS], { widths: [170, 110, 120, 170], frozenRows: 1 })], { title: 'Who does what', his: 'D6' });
     const { say, until } = captions();
-    const take = new Take(page, 0);
     await take.picture();
     say('Find anything with {⌘} {F}', 0.1);
+    fills(sam.from(0.2), 'D6', 'The raffle', { each: 0.08, over: 0.3 });
     take.wait(1.1);
     await take.press('Meta+f', { settle: 250, fade: 0.15, after: 0.3 });
     await frame(take, 200, 100, 920, 0.9);
@@ -347,6 +322,7 @@ export const STORIES = {
     await page.waitForTimeout(800);
     const { say, until } = captions();
     const take = new Take(page, 0);
+    const { sam } = await join(page, scheme, take, 'F6');
     await take.picture();
     say('Form answers arrive as rows', 0.1);
     take.wait(0.4);
@@ -359,7 +335,9 @@ export const STORIES = {
     await go(take, 'F2', 0.4);
     take.wait(0.3);
     await take.press('Enter', { settle: 120, after: 0.2 });
-    await take.press('Meta+d', { settle: 120, after: 1 });
+    await take.press('Meta+d', { settle: 120, after: 0.2 });
+    sam.in(0).move(at('F6'), { over: 0.3 }).click().type('Best day yet!', { each: 0.07, same: undefined }).press('Enter', { same: undefined });
+    await finish(take, 0.4);
     await saved(page);
     answer(PEOPLE.slice(0, 3));
     await page.waitForTimeout(300);
@@ -384,17 +362,16 @@ export const STORIES = {
     const beside = tab('Beside', [[['Share', HEAD_RIGHT], ['Buy by', HEAD_RIGHT]], ...ITEMS.map((_, i) => [`=E${i + 2}/E$9`, ['', '2027-05-10', '2027-05-10', '2027-05-10', '2027-05-14', '2027-05-14', '2027-05-14'][i]])], { at: 'F1' });
     Object.assign(sheet.cells, beside.cells);
     Object.assign(sheet.cols, { F: 100, G: 110 });
-    putSheet(BUDGET, TITLE, [sheet]);
-    const page = await editor(scheme);
+    const { page, take, sam } = await withSam(scheme, [sheet], { his: 'C4' });
     const { say, until } = captions();
-    const take = new Take(page, 0);
     await take.picture();
     say('Turn numbers into money', 0.1);
     take.wait(0.3);
     await frame(take, 0, 50, 880, 0.9);
     await sweep(take, 'D2', 'E9', 0.6);
     await tap(take, button('fmtCurrency'), { over: 0.6 }, { settle: 150, fade: 0.25 });
-    take.wait(1);
+    fills(sam.in(0), 'C4', '25');
+    await finish(take, 0.4);
     say('Or percents, as exact as you like', take.clock);
     await sweep(take, 'F2', 'F8', 0.5);
     await tap(take, button('fmtPercent'), { over: 0.6 }, { settle: 150, fade: 0.2 });
@@ -415,10 +392,8 @@ export const STORIES = {
 
   async style(scheme) {
     await begin(scheme);
-    putSheet(BUDGET, TITLE, [budget({ title: TITLE, look: PLAIN, foot: PLAIN })]);
-    const page = await editor(scheme);
+    const { page, take, sam } = await withSam(scheme, [budget({ title: TITLE, look: PLAIN, foot: PLAIN })], { his: 'C5' });
     const { say, until } = captions();
-    const take = new Take(page, 0);
     await take.picture();
     say('Pick from over 1,900 Google fonts', 0.1);
     take.wait(0.3);
@@ -438,6 +413,8 @@ export const STORIES = {
     await take.click({ act: () => page.selectOption('[data-sheet-size]', '20'), settle: 200, fade: 0.25 });
     take.wait(0.3);
     say('Make the headings stand out', take.clock);
+    fills(sam.in(0.1), 'C5', '18', { each: 0.2 });
+    fills(sam.wait(0.3), 'C8', '40', { each: 0.2 });
     await sweep(take, 'A2', 'E2', 0.45);
     await tap(take, button('bold'), { over: 0.5 }, { settle: 120 });
     await tap(take, FILL, { over: 0.45 }, { act: pick(page, '[data-sheet-fill]', TEAL), settle: 120, fade: 0.2 });
@@ -454,14 +431,138 @@ export const STORIES = {
     return { takes: [take], words: until(take.clock), length: take.clock, still };
   },
 
+  async charts(scheme) {
+    await begin(scheme);
+    const litter = tab('Litter', [
+      [['Found', HEAD], ['Spring', HEAD_RIGHT], ['Autumn', HEAD_RIGHT]],
+      ['Bottles', '140', '96'], ['Rope', '62', '71'], ['Wrappers', '118', '84'], ['Cans', '75', '58'],
+    ], { widths: [104, 72, 78] });
+    const { page, take, sam } = await withSam(scheme, [litter], { title: 'What we picked up', his: 'C4' });
+    const { say, until } = captions();
+    await take.picture();
+    say('Turn numbers into a chart', 0.1);
+    take.wait(0.4);
+    await go(take, 'A2', 0.7);
+    await menu(take, 'Insert', 'Chart', 0.5);
+    await take.click({ settle: 800, fade: 0.25 });
+    take.wait(0.7);
+    say('Pick how it looks', take.clock);
+    for (const [kind, stay] of [['Line', 0.8], ['Bar', 0.8], ['Column', 0.5]]) {
+      await tap(take, `[data-chart-kinds] label:has-text("${kind}")`, { over: 0.5, x: 0.5, y: 0.5 }, { settle: 400, fade: 0.2 });
+      take.wait(stay);
+    }
+    await tap(take, '[data-chart-close]', { over: 0.6 }, { settle: 400, fade: 0.2 });
+    // Off the numbers, so both show.
+    const chart = await take.box('.sheet-chart');
+    const grip = { x: chart.x + chart.width * 0.5, y: chart.y + 14, width: 0, height: 0 };
+    await take.drag(grip, { ...grip, x: grip.x + 320 - chart.x }, 0.6);
+    say('It follows the numbers', take.clock);
+    await frame(take, 0, 100, 880, 0.7);
+    sam.in(0).move(at('B3'), { over: 0.4 }).click().type('150\n', { each: 0.12 }).wait(0.3).move(at('C5'), { over: 0.4 }).click().type('110\n', { each: 0.12 });
+    await finish(take, 0.2);
+    await page.waitForTimeout(300);
+    await take.picture(0.2);
+    take.wait(1.7);
+    return film(take, until, { still: take.clock - 0.6 });
+  },
+
+  async rules(scheme) {
+    await begin(scheme);
+    const jobs = tab('To bring', [
+      [['Item', HEAD], ['Who', HEAD], ['Where it is', HEAD]],
+      ['Gloves', 'Ines'], ['Litter bags', 'Maya'], ['Litter pickers', 'Sam'], ['Buckets', 'Tom'], ['Van for the day', 'Sam'], ['Coffee', 'Priya'],
+    ], { widths: [170, 110, 150] });
+    const { page, take, sam } = await withSam(scheme, [jobs], { title: 'Cleanup list', his: 'C4' });
+    const { say, until } = captions();
+    const save = 'dialog[data-rules] button:has-text("Save")';
+    await take.picture();
+    say('Pick from a list you make', 0.1);
+    take.wait(0.2);
+    await sweep(take, 'C2', 'C7', 0.5);
+    await menu(take, 'Data', 'Dropdown list', 0.5);
+    await take.click({ settle: 400, fade: 0.2 });
+    await take.look('dialog[data-rules]', { width: 760, over: 0.6 });
+    await take.move('[data-rules-items]', { over: 0.4, x: 0.3 });
+    await take.click({ settle: 100 });
+    await take.type('To buy\nOrdered\nReady', { each: 0.05 });
+    await tap(take, save, { over: 0.4 }, { settle: 500, fade: 0.2 });
+    await close(take, 700, 0.6);
+    const chooses = (cell, words) => sam.move(`${at(cell)} [data-pick]`, { over: 0.45 }).click({ settle: 250 }).move(`.pick-menu >> text=${words}`, { over: 0.35 }).click().wait(0.1);
+    sam.in(0);
+    chooses('C4', 'Ready');
+    await tap(take, `${at('C2')} [data-pick]`, { over: 0.5, x: 0.5, y: 0.5 }, { settle: 250, fade: 0.1 });
+    await tap(take, '.pick-menu >> text=Ordered', { over: 0.4, x: 0.4 }, { settle: 200 });
+    await finish(take, 0.2);
+    say('Color cells by what’s in them', take.clock);
+    take.away(0.5);
+    await sweep(take, 'A2', 'C7', 0.5);
+    await menu(take, 'Format', 'Conditional formatting', 0.5);
+    await take.click({ settle: 400, fade: 0.2 });
+    await take.look('dialog[data-rules]', { width: 760, over: 0.6 });
+    await take.move('[data-rules-on]', { over: 0.4 });
+    await take.click({ act: () => page.selectOption('[data-rules-on]', 'C') });
+    await take.move('[data-rules-op]', { over: 0.3 });
+    await take.click({ act: () => page.selectOption('[data-rules-op]', 'is') });
+    await tap(take, '[data-rules-a]', { over: 0.3, x: 0.3 }, { settle: 100 });
+    await take.type('Ready', { each: 0.06 });
+    await tap(take, 'dialog[data-rules] [aria-label="Green"]', { over: 0.35, x: 0.5, y: 0.5 }, { settle: 150 });
+    await tap(take, save, { over: 0.4 }, { settle: 400, fade: 0.2 });
+    await tap(take, 'dialog[data-rules] button:has-text("Close")', { over: 0.35 }, { settle: 300, fade: 0.2 });
+    await close(take, 700, 0.6);
+    say('It keeps up as you both work', take.clock);
+    sam.in(0);
+    chooses('C6', 'Ready');
+    chooses('C3', 'Ready');
+    await finish(take, 0.5);
+    // The color of who changed a cell goes again.
+    await page.waitForTimeout(1800);
+    await take.picture(0.4);
+    take.wait(1.5);
+    return film(take, until, { still: take.clock - 0.6, most: 20 });
+  },
+
+  async icons(scheme) {
+    await begin(scheme);
+    const { page, take, sam } = await withSam(scheme, [budget()], { his: 'A7' });
+    const { say, until } = captions();
+    const find = async (cell, word) => {
+      await go(take, cell, 0.5);
+      await menu(take, 'Insert', 'Icon', 0.4);
+      await take.click({ settle: 500, fade: 0.15 });
+      await take.type(word, { each: 0.07 });
+      // The first search fetches them all.
+      await found(page);
+      await page.waitForTimeout(300);
+      await take.picture(0.12);
+      take.wait(0.35);
+      await tap(take, ICON, { over: 0.45, x: 0.5, y: 0.5 }, { settle: 700, fade: 0.15 });
+    };
+    await take.picture();
+    say('Put an icon in any cell', 0.1);
+    take.wait(0.3);
+    await find('A2', 'mitten');
+    sam.in(0.1).move(at('A7'), { over: 0.5 }).click().does(async (his) => { await his.locator(button('icon')).click(); await his.waitForSelector(PICKER); }, { same: undefined }).wait(0.3).does(async (his) => { await his.keyboard.type('mug'); await found(his); await his.waitForTimeout(300); }, { same: undefined })
+      .move(ICON, { over: 0.4 }).does(async (his) => { await his.mouse.click(sam.spot.x, sam.spot.y); await his.waitForTimeout(700); })
+      .wait(0.5).move(at('C11'), { over: 0.5 }).click();
+    await find('A6', 'van');
+    await finish(take, 0.2);
+    say('Give it a color', take.clock);
+    await menu(take, 'Insert', 'Icon', 0.4);
+    await take.click({ settle: 500, fade: 0.15 });
+    await tap(take, `${PICKER} input[type="color"]`, { over: 0.5, x: 0.5 }, { act: () => page.locator(`${PICKER} input[type="color"]`).evaluate((input) => { input.value = '#d9480f'; input.dispatchEvent(new Event('change', { bubbles: true })); }), settle: 400 });
+    await take.press('Escape', { settle: 300 });
+    await close(take, 640, 0.8);
+    await take.move(at('B9'), { over: 0.5 });
+    take.wait(1.7);
+    return film(take, until, { still: take.clock - 0.6, most: 17 });
+  },
+
   async merging(scheme) {
     await begin(scheme);
     const heads = [['Kind', HEAD], ['Item', HEAD], ['How many', HEAD_RIGHT], ['Price', HEAD_RIGHT], ['Cost', HEAD_RIGHT]];
     const rows = ITEMS.map(([item, kind, count, price], i) => [i && ITEMS[i - 1][1] === kind ? '' : [kind, { b: true }], item, `${count}`, [`${price}`, MONEY], [`=C${i + 3}*D${i + 3}`, MONEY]]);
-    putSheet(BUDGET, TITLE, [tab('Budget', [[['What the cleanup costs', { b: true, size: 14 }]], heads, ...rows, [['Total', TOTAL], ['', TOTAL], ['', TOTAL], ['', TOTAL], ['=SUM(E3:E9)', { ...TOTAL, ...MONEY }]]], { widths: [130, 160, 100, 100, 110], frozenRows: 2 })]);
-    const page = await editor(scheme);
+    const { page, take, sam } = await withSam(scheme, [tab('Budget', [[['What the cleanup costs', { b: true, size: 14 }]], heads, ...rows, [['Total', TOTAL], ['', TOTAL], ['', TOTAL], ['', TOTAL], ['=SUM(E3:E9)', { ...TOTAL, ...MONEY }]]], { widths: [130, 160, 100, 100, 110], frozenRows: 2 })]);
     const { say, until } = captions();
-    const take = new Take(page, 0);
     await take.picture();
     say('Merge cells for a title', 0.1);
     take.wait(0.4);
@@ -470,6 +571,7 @@ export const STORIES = {
     await tap(take, button('alignCenter'), { over: 0.35 }, { settle: 200, fade: 0.2 });
     take.wait(0.6);
     say('Or one label for a few rows', take.clock);
+    fills(sam.in(0.4), 'C9', '45', { each: 0.2 });
     await close(take, 720, 0.8);
     for (const [index, [from, to]] of [['A3', 'A4'], ['A5', 'A6'], ['A8', 'A9']].entries()) {
       await sweep(take, from, to, 0.25);
@@ -493,10 +595,10 @@ export const STORIES = {
     await begin(scheme);
     const log = litterLog(240);
     log.cols.C = 70;
-    putSheet(BUDGET, 'Litter log', [log]);
-    const page = await editor(scheme);
+    const { page, take, sam } = await withSam(scheme, [log], { title: 'Litter log' });
+    await sam.page.fill('[data-sheet-name-box]', 'D202');
+    await sam.page.press('[data-sheet-name-box]', 'Enter');
     const { say, until } = captions();
-    const take = new Take(page, 0);
     const GRID_BOX = '[data-sheet-grid]';
     await take.picture();
     say('Lost your headings?', 0.1);
@@ -535,9 +637,11 @@ export const STORIES = {
     take.wait(0.2);
     await take.press('Enter', { settle: 300, fade: 0.2, after: 0.15 });
     await frame(take, 0, 190, 780, 0.8);
-    take.wait(1.9);
+    // Where Sam is working.
+    sam.in(0.3).move(at('D202'), { over: 0.3 }).click().type('Bottles', { each: 0.1, same: undefined }).press('Enter', { same: undefined });
+    await finish(take, 1.1);
     await page.close();
-    return { takes: [take], words: until(take.clock), length: take.clock, still };
+    return { takes: [take], words: until(take.clock), length: take.clock, still, most: 17 };
   },
 
   async templates(scheme) {
@@ -577,7 +681,16 @@ export const STORIES = {
     take.wait(0.2);
     await take.scroll('[data-sheet-grid]', 215, 0.7);
     const still = take.clock + 0.3;
-    take.wait(1.1);
+    take.wait(0.7);
+    // Shared meanwhile, and Sam is in it too.
+    await saved(home);
+    const { sam } = await join(home, scheme, take);
+    await home.locator('[data-sheet-grid]').evaluate((grid) => { grid.scrollTop = 215; });
+    await home.waitForTimeout(300);
+    say('Finish it together', take.clock);
+    await take.picture(0.3);
+    fills(sam.in(0), 'A13', 'Posters\t20\t3', { each: 0.09 });
+    await finish(take, 0.5);
     say('Save any sheet as your own', take.clock);
     take.away(0.7);
     await menu(take, 'File', 'Save as template');
@@ -585,19 +698,18 @@ export const STORIES = {
     await take.look('.app-dialog .doc-dialog__card', { width: 1060, over: 0.6 });
     take.wait(1.9);
     await home.close();
-    return { takes: [take], words: until(take.clock), length: take.clock, still };
+    return { takes: [take], words: until(take.clock), length: take.clock, still, most: 20 };
   },
 
   async sharing(scheme) {
     await begin(scheme);
-    putSheet(BUDGET, TITLE, [budget(), donations()]);
-    const page = await editor(scheme, BUDGET, { address: ADDRESS });
+    const { page, take: owner, sam } = await withSam(scheme, [budget(), donations()], { his: 'C4' });
     const { say, until } = captions();
-    const owner = new Take(page, 0);
     await owner.picture();
     say('Share it with a link', 0.1);
-    owner.wait(0.35);
-    await tap(owner, '.doc-bar__share[data-action="share"]', { over: 0.8 });
+    fills(sam.from(0.2), 'C4', '18', { each: 0.14, over: 0.3 });
+    await finish(owner, 0.1);
+    await tap(owner, SHARE, { over: 0.7 });
     await owner.look('.share-dialog__card', { width: 640, over: 0.8 });
     owner.wait(0.15);
     await owner.move('[data-share-access]', { over: 0.6 });
@@ -610,7 +722,7 @@ export const STORIES = {
     await tap(owner, '[data-share-copy]', { over: 0.5 }, { settle: 400 });
     owner.wait(0.6);
 
-    const shared = await visit(BOB, `/app/sheets/${ALICE}/${BUDGET}`, scheme, { address: ADDRESS });
+    const shared = await visit(CAROL, `/app/sheets/${ALICE}/${BUDGET}`, scheme, { people: { ...EVERYONE, ...TEAM } });
     await shared.waitForSelector('[data-shared-ready]');
     await shared.waitForTimeout(900);
     const reader = new Take(shared, owner.clock);
@@ -629,15 +741,13 @@ export const STORIES = {
     reader.wait(1.8);
     await page.close();
     await shared.close();
-    return { takes: [owner, reader], words: until(reader.clock), length: reader.clock, still };
+    return { takes: [owner, reader], words: until(reader.clock), length: reader.clock, still, most: 17 };
   },
 
   async files(scheme) {
     await begin(scheme);
-    putSheet(BUDGET, '', [tab('Sheet1', [])]);
-    const page = await editor(scheme);
+    const { page, take, sam } = await withSam(scheme, [tab('Sheet1', [])], { title: '' });
     const { say, until } = captions();
-    const take = new Take(page, 0);
     await take.picture();
     say('Bring in Excel or CSV files', 0.1);
     take.wait(0.3);
@@ -654,7 +764,10 @@ export const STORIES = {
     say('Formulas and colors come along', take.clock);
     await go(take, 'E9', 0.7);
     const still = take.clock + 0.5;
-    take.wait(1.9);
+    take.wait(0.6);
+    say('Then work on it together', take.clock);
+    fills(sam.in(0), 'C2', '60', { each: 0.14 });
+    await finish(take, 0.8);
     take.away(0.7);
     say('And download either kind', take.clock);
     const files = [];
@@ -667,31 +780,30 @@ export const STORIES = {
     }
     take.wait(2);
     await page.close();
-    return { takes: [take], words: until(take.clock), length: take.clock, still, files };
+    return { takes: [take], words: until(take.clock), length: take.clock, still, files, most: 17 };
   },
 
   async history(scheme) {
     await begin(scheme);
     const workbook = (...tabs) => ({ tabs: structuredClone(tabs) });
-    putSheet(BUDGET, TITLE, [budget({ items: ITEMS.slice(0, 3) })]);
     const version = (minutes, kind, content, name) => put('version', `3lversion${minutes}`, { sheet: BUDGET, createdAt: minutesAgo(minutes), kind, title: TITLE, content, ...(name ? { name } : {}) });
-    version(3, 'auto', workbook(budget({ items: ITEMS.slice(0, 5) })));
-    version(22, 'manual', workbook(budget()), 'Sent to Sam');
+    version(3, 'auto', workbook(budget()));
+    version(22, 'manual', workbook(budget()), 'Sent to Ines');
     version(23, 'auto', workbook(budget()));
     version(41, 'auto', workbook(budget({ items: ITEMS.slice(0, 6) })));
     version(1460, 'manual', workbook(budget({ items: ITEMS.slice(0, 4), look: { b: true }, foot: { b: true } })), 'First draft');
     version(1475, 'auto', workbook(budget({ items: ITEMS.slice(0, 2), look: { b: true }, foot: { b: true } })));
-    const page = await editor(scheme);
+    const { page, take, sam } = await withSam(scheme, [budget()], { his: 'A5' });
     const { say, until } = captions();
-    const take = new Take(page, 0);
+    sam.from(0.3).move(at('A5'), { over: 0.3 }).drag(at('E8'), { over: 0.7 }).wait(0.3).press('Backspace', { fade: 0.1 });
     await take.picture();
     say('Deleted too much?', 0.1);
-    take.wait(1);
+    await finish(take, 0.6);
     await tap(take, '.doc-bar__actions [data-action="versionHistory"]', { over: 0.9 }, { settle: 600, fade: 0.2 });
     say('Versions are saved as you work', take.clock);
     await take.look('[data-doc-versions]', { width: 540, x: 0.5, y: 0.4, over: 0.9 });
     take.wait(1.3);
-    await take.move('.doc-versions__item:has-text("Sent to Sam")', { over: 0.7 });
+    await take.move('.doc-versions__item:has-text("Sent to Ines")', { over: 0.7 });
     take.wait(0.2);
     await take.click({ settle: 500, fade: 0.2 });
     say('Look back at any of them', take.clock);
@@ -706,7 +818,7 @@ export const STORIES = {
     await close(take, 760, 0.9);
     take.wait(2.2);
     await page.close();
-    return { takes: [take], words: until(take.clock), length: take.clock, still };
+    return { takes: [take], words: until(take.clock), length: take.clock, still, most: 17 };
   },
 
   async folders(scheme) {
@@ -753,3 +865,5 @@ export const STORIES = {
     return { takes: [take], words: until(take.clock), length: take.clock, still };
   },
 };
+// Sam works in these too, on the real live server.
+withOthers(STORIES, ['tour', 'formulas', 'functions', 'filling', 'tabs', 'sorting', 'find', 'answers', 'numbers', 'style', 'charts', 'rules', 'icons', 'merging', 'big', 'templates', 'sharing', 'files', 'history']);

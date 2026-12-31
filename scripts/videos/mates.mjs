@@ -102,7 +102,11 @@ export class Mate {
     if (typeof where !== 'string') return where;
     const box = await this.page.locator(where).first().boundingBox();
     if (!box) throw new Error(`Nothing on their page is ${where}`);
-    return { x: box.x + box.width * x, y: box.y + box.height * y };
+    const spot = { x: box.x + box.width * x, y: box.y + box.height * y };
+    // A click out there would land on nothing, and the film would go on without it.
+    const { width, height } = this.page.viewportSize();
+    if (spot.x < 0 || spot.y < 0 || spot.x > width || spot.y > height) throw new Error(`Out of their window (${Math.round(spot.x)}, ${Math.round(spot.y)}): ${where}`);
+    return spot;
   }
   click(options = {}) {
     this.wait(0.12);

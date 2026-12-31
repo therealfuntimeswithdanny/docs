@@ -96,6 +96,12 @@ export const putDocument = (rkey, document, more = {}) => put('document', rkey, 
 const json = (route, body) => route.fulfill({ headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, json: body });
 const html = (route, body) => route.fulfill({ contentType: 'text/html', body });
 
+// The list of icons to pick from.
+export const PICKER = '.icon-picker:not([hidden])';
+export const ICON = `${PICKER} .icon-picker__grid .icon-picker__icon svg`;
+// The icons of the search before stay until the new ones are here.
+export const found = (page) => page.waitForFunction((picker) => { const open = document.querySelector(picker); return open?.querySelector('.icon-picker__grid .icon-picker__icon svg') && !open.querySelector('.icon-picker__status').textContent; }, PICKER, { timeout: 20000 });
+
 // A steady cursor in the text, thick enough to see, and nothing that depends on
 // when it was photographed. Needed again after going to another page.
 export async function steady(page, caret = '#1a73e8') {

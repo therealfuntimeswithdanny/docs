@@ -14,6 +14,11 @@ export async function filmed(features, work) {
   const folder = await mkdtemp(join(tmpdir(), 'team-pictures-'));
   return withLive(() => work(folder), features).catch(async (error) => { await rm(folder, { recursive: true, force: true }); throw error; });
 }
+// The three of them, and everyone else but whoever has the name of one of them.
+export const crowd = (others) => {
+  const names = Object.values(TEAM).map(({ handle }) => handle);
+  return { ...Object.fromEntries(Object.entries(others).filter(([, { handle }]) => !names.includes(handle))), ...TEAM };
+};
 export const window = (folder, page, did, time, size, place) => {
   const { displayName, avatar } = TEAM[did];
   return new Take(page, time, size, { folder, who: { name: displayName.split(' ')[0], avatar }, place: [place] });

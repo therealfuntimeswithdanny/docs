@@ -4,8 +4,10 @@
 
 import { browser } from '../../test/browser/harness.mjs';
 import { ALICE, begin as start, BOB, db, key, minutesAgo, steady, visit as open } from './app.mjs';
+import { alike, at } from './cells.mjs';
 import { EVERYONE } from './cleanup.mjs';
-import { WINDOW } from './film.mjs';
+import { Take, WINDOW } from './film.mjs';
+import { Mate, share, together } from './mates.mjs';
 import { workbookFrom } from '../../src/client/sheets/model.ts';
 import { workbookToXlsx } from '../../src/client/sheets/xlsx.ts';
 
@@ -92,7 +94,8 @@ export const xlsxFile = (tabs, title) => Buffer.from(workbookToXlsx(workbookFrom
 // --- On the pretend PDS ---
 export const put = (kind, rkey, record, did = ALICE) => db.space.set(key(did, KINDS[kind], rkey), { $type: KINDS[kind], createdAt: minutesAgo(3000), updatedAt: minutesAgo(5), ...record });
 export const putSheet = (rkey, title, tabs, more = {}) => put('sheet', rkey, { title, workbook: { tabs: structuredClone(tabs) }, ...more });
-export const begin = (scheme, features = ['sheets', 'templates', 'forms', 'docSharing']) => start(browser, scheme, features);
+const FEATURES = ['sheets', 'templates', 'forms', 'docSharing'];
+export const begin = (scheme, features = FEATURES) => start(browser, scheme, features);
 
 // --- Opening it ---
 export const visit = (did, path, scheme, options = {}) => open(did, path, scheme, { people: EVERYONE, caret: CARET, ...options });
@@ -103,3 +106,27 @@ export const editor = async (scheme, rkey = BUDGET, options) => {
   await page.waitForTimeout(700);
   return page;
 };
+
+// --- With Sam in it too ---
+export const ready = async (page) => { await page.waitForSelector(GRID, { timeout: 20000 }); await steady(page); await page.waitForTimeout(700); };
+// `his` is the cell Sam starts on. `into` is a film that has begun already.
+export async function withSam(scheme, tabs, { title = TITLE, more, his, into, ...options } = {}) {
+  putSheet(BUDGET, title, tabs, more);
+  const page = await editor(scheme, BUDGET, options);
+  const take = into ?? new Take(page, 0);
+  const { sam, theirs } = await join(page, scheme, take, his);
+  take.page = page;
+  return { page, take, sam, theirs };
+}
+// Shares what's open in `page` with Sam, who comes in.
+export async function join(page, scheme, take, his) {
+  const address = await share(page, ['sam.example'], ready);
+  const theirs = await visit(BOB, address, scheme, { sharp: 1 });
+  await ready(theirs);
+  await together([page, theirs]);
+  // Sam's name stays beside the cell.
+  await page.addStyleTag({ content: '.live-cell-name[hidden] { display: block !important; }' });
+  if (his) await theirs.click(at(his));
+  await page.waitForTimeout(500);
+  return { theirs, sam: new Mate(theirs, take, { same: alike }) };
+}

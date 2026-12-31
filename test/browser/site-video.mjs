@@ -134,13 +134,13 @@ await step('without scripts', async () => {
 // may take longer.
 const PAGES = [
   { path: '/docs', count: 13, last: 'docs-finding', groups: [['Write', 'write'], ['Share', 'share'], ['Stay organized', 'organize']] },
-  { path: '/forms', count: 16, last: 'forms-sheet', groups: [['Build', 'build'], ['Brand', 'brand'], ['Collect', 'collect']] },
-  { path: '/sheets', count: 17, last: 'sheets-folders', groups: [['Calculate', 'calculate'], ['Format', 'format'], ['Share', 'share']] },
+  { path: '/forms', count: 19, last: 'forms-history', groups: [['Build', 'build'], ['Brand', 'brand'], ['Collect', 'collect']] },
+  { path: '/sheets', count: 21, last: 'sheets-folders', groups: [['Calculate', 'calculate'], ['Format', 'format'], ['Share', 'share']] },
   { path: '/decks', count: 16, last: 'decks-folders', groups: [['Make', 'make'], ['Present', 'present'], ['Share', 'share']] },
 ];
-const LONGER = ['forms-logic', 'forms-scores', 'sheets-functions'];
+const LONGER = ['forms-logic', 'forms-scores', 'sheets-functions', 'sheets-rules'];
 // And the ones about a team are longer still.
-const LONGEST = ['docs-live', 'decks-live'];
+const LONGEST = ['docs-live', 'sheets-live', 'forms-live', 'decks-live'];
 const boxes = (page) => page.locator('[data-video]').evaluateAll((all) => all.map((box) => {
   const video = box.querySelector('video');
   return { light: box.dataset.light, dark: box.dataset.dark, loaded: Boolean(video?.currentSrc), playing: Boolean(video && !video.paused), duration: video?.duration, still: box.querySelector('img').getAttribute('src') };

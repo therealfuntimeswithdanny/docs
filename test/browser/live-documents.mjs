@@ -150,6 +150,18 @@ await step('folder and tags are each person\'s own', async () => {
   ok(!newest().includes('3lfolderfolde') && !priv(BOB, REF)[0].value.folder, 'only in her list');
 });
 
+await step('downloading it', async () => {
+  const there = alice.url();
+  await alice.locator('.doc-menubar').getByText('File', { exact: true }).click();
+  const [file] = await Promise.all([alice.waitForEvent('download'), alice.getByRole('menuitem', { name: /^Download as Markdown/ }).click()]);
+  const title = (await alice.title()).split(/ [—–|·-] /)[0];
+  ok(/\.md$/.test(file.suggestedFilename()) && !/^[0-9a-f]{8}-/.test(file.suggestedFilename()), `it is saved by its name`, `${file.suggestedFilename()} for ${title}`);
+  await alice.waitForTimeout(3500);
+  ok(alice.url() === there, 'without leaving the page', alice.url());
+  await typeAtEnd(bob, ' Still here');
+  await until(async () => (await text(alice)).includes('Still here'), 'or the others');
+});
+
 await step('turning the link off while the public copy is being written', async () => {
   // Bob saves, so Alice's page copies his image before it publishes.
   const uploads = await slowUploads(alice);

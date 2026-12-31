@@ -92,8 +92,9 @@ export function letGoOnLeaving(save: () => Promise<void> | undefined, release: (
   window.addEventListener('pageshow', (event) => { if (event.persisted) window.location.reload(); });
   document.addEventListener('click', (event) => {
     const link = (event.target as Element).closest?.<HTMLAnchorElement>('a[href]');
-    // Links in the text being written are edited, not followed.
-    if (!link || link.closest('.ProseMirror') || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || link.target || link.origin !== window.location.origin || link.pathname === window.location.pathname) return;
+    // Links in the text being written are edited, not followed, and a download
+    // doesn't leave the page.
+    if (!link || link.closest('.ProseMirror') || link.hasAttribute('download') || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || link.target || link.origin !== window.location.origin || link.pathname === window.location.pathname) return;
     event.preventDefault();
     void leave(link.href);
   });

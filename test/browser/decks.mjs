@@ -73,6 +73,24 @@ await step('shapes, undo and drawing', async () => {
   await p.keyboard.press('Control+z');
   ok(await until(() => slides()[1]?.items.length === 1), 'and undo brings it back');
   await shot(p, 'decks-shape');
+  // A highlighter darkens a light slide, and lightens a dark one.
+  await p.keyboard.press('Escape');
+  const blend = () => p.locator('.deck-canvas__slide .ds-ink').first().evaluate((path) => getComputedStyle(path.closest('svg')).mixBlendMode);
+  await act('draw');
+  await p.click('.deck-ink button:has-text("Highlighter")');
+  await p.keyboard.press('Escape');
+  await drag(300, 800, 900, 820);
+  ok(await until(() => slides()[1]?.items.some((item) => item.marker)) && await blend() === 'multiply', 'a highlighter darkens a light slide');
+  await p.keyboard.press('Escape');
+  await p.keyboard.press('Escape');
+  const { deck: before } = saved();
+  const dark = p.locator('.deck-panel .deck-segments [aria-label="Dark"]');
+  if (!await dark.isVisible()) await act('panel:design');
+  await dark.click();
+  ok(await until(() => JSON.stringify(saved().deck.theme) !== JSON.stringify(before.theme)) && await blend() === 'screen', 'and lightens a dark one, where it would hardly show', await blend());
+  await shot(p, 'decks-highlighter-dark');
+  await p.click('.deck-panel .deck-segments [aria-label="Light"]');
+  await until(() => JSON.stringify(saved().deck.theme) === JSON.stringify(before.theme));
 });
 
 await step('animations and transitions, played', async () => {

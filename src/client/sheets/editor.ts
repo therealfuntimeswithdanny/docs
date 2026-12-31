@@ -639,7 +639,6 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     engine.reset(workbook);
     keepRows(rows, ops);
     closeFilterMenu();
-    closePickMenu();
     const now = (index: number) => workbook.tabs.findIndex((t) => t.id === before[index]);
     const place = (index: number, p: Point) => ({ tab: before[index], row: p.row, col: p.col });
     if (now(active) < 0) {
@@ -690,6 +689,12 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     others?.flash(written(ops, 400), by);
     if (state.title !== side.sheet.title) { state.title = side.sheet.title; showTitle(); }
     state.version += 1;
+    // A list someone is picking from stays open while its cell and what's in it
+    // are the same.
+    if (picking) {
+      const at = carry(ops, picking, true);
+      if (!at || at.row !== picking.row || at.col !== picking.col || tab().id !== picking.tab || itemsAt(picking) !== picking.items) closePickMenu();
+    }
     drawSoon();
   };
   let drawing = 0;
@@ -2361,6 +2366,9 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   };
 
   // --- Lists and colors by rule ---
+  // The cell a list is open for, and what's in the list.
+  let picking: { tab: string; row: number; col: number; items: string } | undefined;
+  const itemsAt = ({ row, col }: Point) => JSON.stringify(rulesFor(workbook, active, engine).list(row, col)?.items());
   const pickHere = (at: Point): boolean => {
     if (editing) finishEdit(true);
     const list = rulesFor(workbook, active, engine).list(at.row, at.col);
@@ -2369,11 +2377,13 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (group && !mayProtect && isLocked(tab(), at.row, at.col)) { setStatus(protectedText()); return true; }
     const box = grid.cellElement(at)?.getBoundingClientRect();
     const { id } = tab();
-    if (box) openPickMenu({
+    if (!box) return true;
+    openPickMenu({
       at: box, items: list.items(), now: rawAt(at),
       pick: (item) => { if (tab().id === id) change(() => setCell(tab(), at.row, at.col, { v: item?.v ?? '', s: styleAt(at) })); },
-      edit: () => run('list'), closed: () => grid.container.focus({ preventScroll: true }),
+      edit: () => run('list'), closed: () => { picking = undefined; grid.container.focus({ preventScroll: true }); },
     });
+    picking = { tab: id, row: at.row, col: at.col, items: itemsAt(at) };
     return true;
   };
   const rulesHost = (): RulesHost => {

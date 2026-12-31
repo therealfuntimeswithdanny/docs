@@ -67,6 +67,22 @@ await step('a list and colors', async () => {
   await until(async () => await cell(alice, 'B4').evaluate((el) => getComputedStyle(el).backgroundColor) === 'rgb(252, 232, 230)', 'and the colors');
   await until(() => Object.keys(copies(rkey())[0].workbook.tabs[0].rules ?? {}).length === 2, 'saved');
 });
+await step('picking from a list while someone else works', async () => {
+  const open = () => alice.locator('.pick-menu').count();
+  await cell(alice, 'B5').click(); await alice.keyboard.press('Alt+ArrowDown');
+  ok(await open() === 1, 'the list is open');
+  await type(bob, 'D1', 'busy');
+  await until(async () => await shows(alice, 'D1') === 'busy', 'the other types elsewhere');
+  await alice.waitForTimeout(200);
+  ok(await open() === 1, 'and it stays open');
+  await alice.click('.pick-menu >> text=York', { timeout: 3000 });
+  await until(async () => await shows(bob, 'B5') === 'York', 'to pick from');
+  await cell(alice, 'B5').click(); await alice.keyboard.press('Alt+ArrowDown');
+  await context(bob, cell(bob, 'A2'), 'Insert row above');
+  await until(async () => await shows(alice, 'B6') === 'York', 'the cell moves down');
+  await alice.waitForTimeout(200);
+  ok(await open() === 0, 'and its list closes');
+});
 ok(!alice.errors.length && !bob.errors.length, 'no errors', [alice.errors, bob.errors]);
 await live.worker.stop();
 await finish();

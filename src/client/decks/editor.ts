@@ -594,7 +594,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     const { hidden: _h, transition: _t, anims: _a, ...plain } = before ?? shown;
     const player = createPlayer({ mount: holder, url, deck: { ...deck(), slides: before ? [plain, shown] : [shown] } });
     if (before) { player.show(0, { still: true }); player.next(); } else player.show(0);
-    const watch = window.setInterval(() => { if (!player.busy) endPreview(); }, 350);
+    const watch = window.setInterval(() => { if (!player.playing) endPreview(); }, 350);
     const stop = () => endPreview();
     holder.addEventListener('pointerdown', stop);
     endPreview = () => { window.clearInterval(watch); player.destroy(); holder.remove(); endPreview = () => {}; };

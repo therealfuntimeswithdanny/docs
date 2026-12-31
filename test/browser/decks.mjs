@@ -78,9 +78,21 @@ await step('shapes, undo and drawing', async () => {
 await step('animations and transitions, played', async () => {
   await p.mouse.click(...(await at(500, 450)));
   await act('panel:animate');
+  // How long it's tried out for, over the slide.
+  await p.evaluate(() => {
+    let began;
+    new MutationObserver(() => {
+      const there = Boolean(document.querySelector('.deck-preview'));
+      if (there) began ??= performance.now();
+      else if (began) window.triedFor ??= performance.now() - began;
+    }).observe(document.body, { childList: true });
+  });
   await p.selectOption('.deck-select--add', 'in:fly');
+  await p.waitForFunction(() => window.triedFor, undefined, { timeout: 5000 });
+  const triedFor = await p.evaluate(() => window.triedFor);
   await p.selectOption('.deck-panel select >> nth=0', 'fade');
   ok(await until(() => slides()[1]?.anims?.[0]?.effect === 'fly' && slides()[1]?.transition?.type === 'fade'), 'both are saved', JSON.stringify([slides()[1]?.anims, slides()[1]?.transition]));
+  ok(triedFor >= slides()[1].anims[0].ms, 'choosing one plays it to its end', `${Math.round(triedFor)} of ${slides()[1].anims[0].ms} ms`);
   await p.waitForTimeout(800);
   await shot(p, 'decks-animate');
   await menu('View', 'Present from the start');

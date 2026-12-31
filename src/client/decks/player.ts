@@ -209,6 +209,8 @@ export function createPlayer({ mount, deck: given, url, onChange, onEnd, onLink,
     get steps() { return clicks.length; },
     get scale() { return scale; },
     get busy() { return Boolean(moving); },
+    // Between slides, or with something on this one still being animated.
+    get playing() { return Boolean(moving) || running.flat().some(({ playState }) => playState === 'running' || playState === 'paused'); },
     get deck() { return deck; },
     // The next click's slide and step, for the presenter's preview.
     coming: (): Place | undefined => { if (step < clicks.length) return { slide: index, step: step + 1 }; const to = shown(index, 1) ?? (deck.loop ? shown(-1, 1) : undefined); return to === undefined ? undefined : { slide: to, step: 0 }; },

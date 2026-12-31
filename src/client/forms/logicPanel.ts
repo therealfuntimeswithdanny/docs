@@ -59,8 +59,9 @@ export function mountLogicPanel({ panel, items, settings, changed, newEnding, on
   panel.querySelector('[data-logic-add]')!.addEventListener('click', () => start());
 
   let openId: string | undefined;
-  // A rule just started, as it was then.
-  let fresh: { id: string; as: string } | undefined;
+  // A rule just started, as it was then. Nobody else has it until something in
+  // it is chosen.
+  let fresh: { id: string; as: string; rule: Rule } | undefined;
   let plan: Plan = planOf({ items: items(), settings: settings() });
 
   const rules = () => settings().logic?.rules ?? [];
@@ -479,11 +480,19 @@ export function mountLogicPanel({ panel, items, settings, changed, newEnding, on
     const goes = pages.findIndex((page) => page.items.includes(item)) < pages.length - 1 || item === items().at(-1);
     const rule: Rule = { id: newItemId(), match: 'all', when: [conditionFor(item)], then: goes ? 'go' : 'show', ...(goes ? {} : { items: [] }) };
     setRules([...rules(), rule]);
-    fresh = { id: rule.id, as: JSON.stringify(rule) };
+    fresh = { id: rule.id, as: JSON.stringify(rule), rule };
     open(rule.id);
   };
 
-  const refresh = () => { render(); scores.render(); };
+  // What someone else changed came with the rules as they have them, so without
+  // the one that's just been started here.
+  const keepFresh = () => {
+    if (!fresh) return;
+    const had = rules().find((rule) => rule.id === fresh!.id);
+    if (had) fresh.rule = had;
+    else if (JSON.stringify(fresh.rule) === fresh.as) setRules([...rules(), fresh.rule]);
+  };
+  const refresh = () => { keepFresh(); render(); scores.render(); };
   refresh();
   return { refresh, start, open, openScore: scores.open, tidy };
 }

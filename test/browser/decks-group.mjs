@@ -1,6 +1,6 @@
 // A presentation in a group: one person edits, the other reads and plays it.
 
-import { ALICE, BOB, db, finish, key, ok, open, origin, priv, shot, step } from './harness.mjs';
+import { ALICE, BOB, db, finish, fromMenu, key, ok, open, origin, priv, shot, step } from './harness.mjs';
 
 const DECK = 'cc.coffeencode.drive.deck';
 db.blobs = new Map();
@@ -28,7 +28,7 @@ await step('one person edits, the other reads', async () => {
   await dialog(alice).getByText('Send them this link').waitFor();
   await alice.keyboard.press('Escape');
   await alice.click('[data-group-tab="files"]');
-  await alice.getByRole('button', { name: 'New presentation' }).click();
+  await fromMenu(alice, 'new', 'deck');
   await alice.waitForURL(/\/deck\//);
   await alice.locator('.deck-canvas__overlay').waitFor();
   file = alice.url().split('?')[0];

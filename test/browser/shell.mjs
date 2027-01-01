@@ -29,45 +29,45 @@ await step('Groups', async () => {
   await mark();
   db.slow = { [`com.atproto.space.listRecords ${REF}`]: 1500 };
   await p.click('.home__tabs a[href="/app/groups"]');
-  await p.waitForSelector('.group-row a:has-text("Club")', { timeout: 700 });
+  await p.waitForSelector('[data-groups] a:has-text("Club")', { timeout: 700 });
   ok(await same() && path() === '/app/groups', 'show what\'s known at once, without a page load');
-  ok(await p.title() === 'Groups – AT Drive' && await p.locator('#app').count() === 1 && await p.isHidden('.home__tabs'), 'as a page of their own');
+  ok(await p.title() === 'Groups – AT Drive' && await p.locator('#app').count() === 1 && await p.getAttribute('.home__tab.is-current', 'href') === '/app/groups', 'as a page of their own, under the same tabs');
   db.slow = undefined;
-  await p.click('.group-row a');
-  await p.waitForSelector('.group-row:has-text("Club notes")');
+  await p.click('[data-groups] a');
+  await p.waitForSelector('[data-group-files] .doc-list__item:has-text("Club notes")');
   ok(await same() && await p.innerText('[data-group-name]') === 'Club', 'and so does one of them');
   await shot(p, 'shell-group');
 });
 
 await step('Back', async () => {
   await p.goBack();
-  await p.waitForSelector('[data-groups] .group-row');
+  await p.waitForSelector('[data-groups] .folder-card');
   await p.goBack();
   await p.waitForSelector('[data-home-heading]:has-text("Your forms")');
   ok(await same() && await titles() === 'Survey' && await p.title() === 'AT Forms', 'goes through each to the list it was on', await titles());
   ok(await p.locator('[data-templates="form"]').count() === 1 && await p.getAttribute('link[rel="icon"]', 'href') === '/favicons/forms.svg', 'with its templates and icon');
   await p.goForward();
-  await p.waitForSelector('[data-groups] .group-row');
+  await p.waitForSelector('[data-groups] .folder-card');
   await p.goForward();
-  await p.waitForSelector('.group-row:has-text("Club notes")');
+  await p.waitForSelector('[data-group-files] .doc-list__item:has-text("Club notes")');
   ok(await same(), 'and Forward');
 });
 
 await step('changed meanwhile', async () => {
   await settle();
-  await p.click('.group-back a');
-  await p.waitForSelector('[data-groups] .group-row');
+  await p.click('.home__crumbs a[href="/app/groups"]');
+  await p.waitForSelector('[data-groups] .folder-card');
   groupDoc('3lddddddddddd', 'Club budget');
-  await p.click('.group-row a');
-  await p.waitForSelector('.group-row:has-text("Club budget")');
+  await p.click('[data-groups] a');
+  await p.waitForSelector('[data-group-files] .doc-list__item:has-text("Club budget")');
   ok(true, 'a file added to a group turns up');
   await p.click('.home__brand');
   await p.waitForSelector('.doc-list__item:has-text("Report")');
   await settle();
   db.space.set(key(ALICE, DOC, '3leeeeeeeeeee'), { createdAt: at(0), updatedAt: at(3), title: 'New one', document: { pages: [] } });
   await p.click('.home__tabs a[href="/app/groups"]');
-  await p.waitForSelector('[data-groups] .group-row');
-  await p.click('.group-back a');
+  await p.waitForSelector('[data-groups] .folder-card');
+  await p.click('.home__tabs a[href="/app"]');
   await p.waitForSelector('.doc-list__item:has-text("New one")');
   ok(await same() && path() === '/app', 'and so does one of yours');
 });

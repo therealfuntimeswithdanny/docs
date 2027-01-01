@@ -1,7 +1,7 @@
 // Protected cells, a spreadsheet too large to save, the hours running out, and
 // editing one at a time.
 import { addPerson, alice, at, bob, limit, makeGroup, until, used } from './live-setup.mjs';
-import { ALICE, BOB, CAROL, db, finish, key, live, ok, shot, step } from './harness.mjs';
+import { ALICE, BOB, CAROL, db, finish, fromMenu, key, live, ok, shot, step } from './harness.mjs';
 import { cell, confirm, context, copies, heard, menu, pick, ready, shows, tabs, type } from './live-sheets-setup.mjs';
 
 for (const did of [ALICE, BOB, CAROL]) db.space.set(key(did, 'cc.coffeencode.docs.settings', 'self'), { features: ['groups', 'sheets'], updatedAt: '2026-12-20T10:00:00.000Z' });
@@ -13,7 +13,7 @@ await step('protecting cells', async () => {
   await makeGroup();
   await addPerson('bob.test', /^Editor/);
   await alice.goto(at.group);
-  await alice.getByRole('button', { name: 'New spreadsheet' }).click();
+  await fromMenu(alice, 'new', 'sheet');
   await ready(alice);
   at.file = alice.url().split('?')[0];
   for (const [name, value] of [['A1', 'Item'], ['B1', 'Cost'], ['A2', 'Gloves'], ['B2', '12'], ['A3', 'Bags'], ['B3', '8']]) await type(alice, name, value);

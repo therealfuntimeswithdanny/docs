@@ -20,7 +20,8 @@
     <div class="home">
       <header class="home__bar">
         <a class="home__brand" href="/app"><i class="fa-solid fa-hard-drive" aria-hidden="true"></i> <span>AT Drive</span></a>
-        <span class="settings-page__spacer"></span>
+        <label class="home__search"><span class="visually-hidden">Search</span><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" data-group-search placeholder="Search your groups" autocomplete="off"></label>
+        <a class="home__feedback" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener" title="Send feedback"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Feedback</a>
         <span class="menu-wrap">
           <button type="button" class="home__account" data-group-account aria-label="Account"><i class="fa-solid fa-circle-user" aria-hidden="true"></i></button>
           <ul class="menu-wrap__menu account-menu" role="menu" hidden>
@@ -32,11 +33,24 @@
         </span>
       </header>
       <main>
-        <p class="group-back"><a href="/app"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> All files</a></p>
-        <div class="home__head"><h1>Groups</h1><button type="button" class="button button--primary" data-group-new><i class="fa-solid fa-plus" aria-hidden="true"></i> New group</button></div>
-        <p class="group-atmosphere" data-group-atmosphere hidden><button type="button" class="button" data-group-use><i class="fa-solid fa-people-group" aria-hidden="true"></i> Use an Atmosphere Group</button></p>
-        <p class="group-empty" data-group-status role="status">Loading…</p>
-        <ul class="group-list" data-groups></ul>
+        <nav class="home__tabs" aria-label="Views">
+          <a class="home__tab" href="/app" aria-label="All files" title="All files"><i class="fa-solid fa-house" aria-hidden="true"></i></a>
+          <a class="home__tab" href="/app/folders" aria-label="Folders" title="Folders"><i class="fa-solid fa-folder" aria-hidden="true"></i></a>
+          <a class="home__tab" href="/app/docs"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Documents</a>
+          <a class="home__tab" href="/app/sheets" data-feature="sheets" hidden><i class="fa-solid fa-table" aria-hidden="true"></i> Sheets <span data-stage="sheets"></span></a>
+          <a class="home__tab" href="/app/forms" data-feature="forms" hidden><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Forms <span data-stage="forms"></span></a>
+          <a class="home__tab" href="/app/decks" data-feature="decks" hidden><i class="fa-solid fa-person-chalkboard" aria-hidden="true"></i> Decks <span data-stage="decks"></span></a>
+          <a class="home__tab is-current" href="/app/groups" aria-current="page" data-feature="groups" hidden><i class="fa-solid fa-users" aria-hidden="true"></i> Groups <span data-stage="groups"></span></a>
+        </nav>
+        <div class="home__head">
+          <h1>Groups</h1>
+          <span class="home__actions">
+            <button type="button" class="button" data-group-use hidden><i class="fa-solid fa-people-group" aria-hidden="true"></i> Use an Atmosphere Group</button>
+            <button type="button" class="button button--primary" data-group-new><i class="fa-solid fa-plus" aria-hidden="true"></i> New group</button>
+          </span>
+        </div>
+        <p class="home__status" data-group-status role="status">Loading…</p>
+        <ul class="folder-grid" data-groups></ul>
       </main>
     </div>
   </div>

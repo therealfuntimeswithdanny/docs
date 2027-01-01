@@ -1,6 +1,6 @@
 // A group from atmospheregroups.org: setting it up as the group, finding it
 // again as someone else in it, and what its People tab offers.
-import { ALICE, BOB, CAROL, db, finish, key, ok, open, origin, shot, step } from './harness.mjs';
+import { ALICE, BOB, CAROL, db, finish, fromMenu, key, ok, open, origin, shot, step } from './harness.mjs';
 
 const CREW = 'did:plc:crewcrewcrewcrewcrewcrew', MEMBERS = `at:space/${CREW}/org.atgrp.members/self`, GROUP_SPACE = 'cc.coffeencode.drive.groupSpace';
 const on = (did, features) => db.space.set(key(did, 'cc.coffeencode.docs.settings', 'self'), { features, updatedAt: '2026-12-20T10:00:00.000Z' });
@@ -70,7 +70,7 @@ await step('an admin sets the group up', async () => {
   db.members.set(`at:space/${CREW}/${GROUP_SPACE}/${group.split('/').pop()}`, new Map([[ALICE, { write: true }]]));
   ok(policy.grants.find(({ role }) => role === 'member').write === false, 'only admins may edit');
   ok([...db.group.keys()].filter((k) => k.endsWith('|cc.coffeencode.drive.group|self')).every((k) => k.includes(`|${CREW}|`)), 'the group\'s record is its own');
-  await alice.getByRole('button', { name: 'New document' }).click();
+  await fromMenu(alice, 'new', 'document');
   await alice.waitForSelector('.ProseMirror');
   file = alice.url().split('?')[0];
   await alice.locator('.ProseMirror').click();
@@ -100,7 +100,8 @@ await step('someone else finds the same group, after one more permission', async
   await bob.waitForURL(group);
   await bob.getByRole('heading', { name: 'Lighthouse crew' }).waitFor();
   ok(await bob.evaluate(() => localStorage.getItem('approved-groups')) === BOB, 'asked for it, then carried on with the same group');
-  ok(!await bob.getByRole('button', { name: 'New document' }).count(), 'and can\'t add files, as a viewer');
+  await bob.locator('[data-group-files] .doc-list__item').first().waitFor();
+  ok(!await bob.locator('[data-group-menus]').isVisible(), 'and can\'t add files, as a viewer');
   await bob.goto(file);
   await bob.getByText('Meet at the lighthouse.').last().waitFor();
   ok(!await bob.locator('.ProseMirror[contenteditable=true]').count(), 'but can read them');

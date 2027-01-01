@@ -949,6 +949,7 @@ body.is-shared-sheet { overflow: hidden; }
 
 .home__menus { display: inline-flex; gap: 8px; }
 .home__menus[hidden] { display: none; }
+@media (max-width: 640px) { .home__menus .menu-wrap:first-child .menu-wrap__menu { left: 0; right: auto; } }
 .menu-wrap { position: relative; }
 .menu-wrap__caret { font-size: 11px; margin-left: 2px; }
 .menu-wrap__menu { background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius-xl); box-shadow: 0 12px 32px rgba(0, 0, 0, .25); list-style: none; margin: 6px 0 0; min-width: 210px; padding: 6px; position: absolute; right: 0; top: 100%; z-index: 30; }
@@ -1896,11 +1897,16 @@ body.has-look::before, body.has-look::after, .form-panel.has-watermark::after, .
 .new-page__hint { color: var(--muted); font-size: 14px; }
 
 /* Groups: the list, one group, and reading a group file. */
-.group-back { font-size: 14px; margin: 20px 0 0; }
 .group-back a, .group-file > p a { color: var(--muted); text-decoration: none; }
-button.home__tab { background: none; border-width: 0 0 3px; border-style: solid; border-color: transparent; cursor: pointer; font: 600 15px var(--ui-font); }
-.group-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
-.group-head { align-items: center; flex-direction: row; justify-content: flex-start; }
+.group-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 16px; }
+.group-tabs button { background: transparent; border: 0; border-radius: 999px; color: var(--muted); cursor: pointer; font: 600 14px var(--ui-font); min-height: 34px; padding: 6px 14px; }
+.group-tabs button:hover { color: var(--ink); }
+.group-tabs button[aria-pressed="true"] { background: var(--paper-deep); color: var(--ink); }
+.group-head { align-items: center; display: flex; gap: 12px; min-width: 0; }
+.group-head h1 { overflow-wrap: anywhere; }
+.group-back { font-size: 14px; margin: 20px 0 0; }
+[data-group-body] .group-list { border-top: 1px solid var(--line); }
+[data-group-files] .doc-list__kind { color: var(--muted); margin-right: 3px; }
 .group-head [data-group-logo]:empty { display: none; }
 .group-head [data-group-logo] { flex: none; font-size: 26px; line-height: 1; }
 .group-head .form-icon-button.has-icon { font-size: 26px; height: 40px; width: 40px; }

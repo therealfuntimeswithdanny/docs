@@ -1,7 +1,7 @@
 // What the live editing tests share: a group with Alice, who made it,
 // Bob (an editor) and Carol (a viewer), and the real server. Waits are cut short.
 process.env.LIVE_TIMES = JSON.stringify({ CLAIM_MS: 4000, PING_MS: 1000, AUTOSAVE_MS: 2000 });
-const { ALICE, BOB, CAROL, close, db, key, live, ok, open, origin, startLive } = await import('./harness.mjs');
+const { ALICE, BOB, CAROL, close, db, fromMenu, key, live, ok, open, origin, startLive } = await import('./harness.mjs');
 await startLive(ALICE);
 db.blobs = new Map();
 
@@ -42,7 +42,7 @@ export const addPerson = async (handle, role) => {
 };
 export const newDocument = async (title) => {
   await alice.goto(at.group);
-  await alice.getByRole('button', { name: 'New document' }).click();
+  await fromMenu(alice, 'new', 'document');
   await alice.waitForSelector('.ProseMirror');
   at.file = alice.url().split('?')[0];
   await alice.locator('.ProseMirror h1').first().click();

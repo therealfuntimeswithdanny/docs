@@ -23,6 +23,12 @@ export const stageTag = (id: FeatureId) => (STAGES[id] === 'alpha' ? '<span clas
   : STAGES[id] === 'beta' ? '<span class="beta-tag">Beta</span>' : '');
 export const featureOn = (id: FeatureId) => isEnabled(id, STAGES, current);
 
+// Shows the parts of a page whose feature is on, and each one's tag.
+export function showFeatures(within: ParentNode) {
+  within.querySelectorAll<HTMLElement>('[data-feature]').forEach((element) => { element.hidden = !featureOn(element.dataset.feature as FeatureId); });
+  within.querySelectorAll<HTMLElement>('[data-stage]').forEach((element) => { element.innerHTML = stageTag(element.dataset.stage as FeatureId); });
+}
+
 export function applyTheme(theme: Theme) {
   if (theme === 'system') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = theme;

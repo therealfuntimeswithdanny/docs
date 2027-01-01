@@ -1,7 +1,7 @@
 // Two people and a filter: both see the same rows, and what one does in the
 // middle of it doesn't undo or hide what the other is doing.
 import { addPerson, alice, at, bob, makeGroup, until } from './live-setup.mjs';
-import { ALICE, BOB, db, finish, key, live, ok, step } from './harness.mjs';
+import { ALICE, BOB, db, finish, fromMenu, key, live, ok, step } from './harness.mjs';
 import { cell, context, copies, menu, ready, shows, type } from './live-sheets-setup.mjs';
 
 for (const did of [ALICE, BOB]) {
@@ -15,7 +15,7 @@ await step('one filters, and the other sees it', async () => {
   await makeGroup();
   await addPerson('bob.test', /^Editor/);
   await alice.goto(at.group);
-  await alice.getByRole('button', { name: 'New spreadsheet' }).click();
+  await fromMenu(alice, 'new', 'sheet');
   await ready(alice);
   at.file = alice.url().split('?')[0];
   for (const [name, value] of [['A1', 'Name'], ['B1', 'City'], ['A2', 'Ada'], ['B2', 'Leeds'], ['A3', 'Bo'], ['B3', 'York'], ['A4', 'Cy'], ['B4', 'Leeds']]) await type(alice, name, value);

@@ -1,7 +1,7 @@
 // Groups with two people: making one, adding someone, one editing while the
 // other reads, moving a file in, and roles.
 
-import { ALICE, BOB, CAROL, db, finish, key, ok, open, origin, priv, shot, step } from './harness.mjs';
+import { ALICE, BOB, CAROL, db, finish, fromMenu, key, ok, open, origin, priv, shot, step } from './harness.mjs';
 
 const settings = { features: ['groups', 'sheets', 'forms', 'templates'], updatedAt: '2026-12-20T10:00:00.000Z' };
 for (const did of [ALICE, BOB]) db.space.set(key(did, 'cc.coffeencode.docs.settings', 'self'), settings);
@@ -42,7 +42,7 @@ await step('make a group and add someone', async () => {
 
 await step('one person edits, the other reads', async () => {
   await alice.click('[data-group-tab="files"]');
-  await alice.getByRole('button', { name: 'New document' }).click();
+  await fromMenu(alice, 'new', 'document');
   await alice.waitForSelector('.ProseMirror');
   file = alice.url().split('?')[0];
   await alice.locator('.ProseMirror h1').first().click();
@@ -115,15 +115,15 @@ await step('a copy saved by someone else is never written over', async () => {
 
 await step('move one of your own files in', async () => {
   await alice.goto(group);
-  await alice.getByRole('button', { name: 'Move in a document' }).click();
+  await fromMenu(alice, 'move', 'document');
   await dialog(alice).getByRole('button', { name: 'Old notes' }).click();
-  await alice.locator('.group-list').getByText('Old notes').waitFor();
+  await alice.locator('[data-group-files]').getByText('Old notes').waitFor();
   ok(!db.space.has(key(ALICE, 'cc.coffeencode.docs.document', '3mine')), 'it left their own files');
   await shot(alice, 'groups-files');
 });
 
 await step('a spreadsheet in the group', async () => {
-  await alice.getByRole('button', { name: 'New spreadsheet' }).click();
+  await fromMenu(alice, 'new', 'sheet');
   await alice.waitForSelector('[data-sheet-title]');
   const sheet = alice.url().split('?')[0];
   await alice.fill('[data-sheet-title]', 'Snack costs');
@@ -136,7 +136,39 @@ await step('a spreadsheet in the group', async () => {
   ok(await bob.locator('.group-file__sheet .sheet-viewer__grid').isVisible(), 'the other person reads it');
   await shot(bob, 'groups-sheet-reading');
   await alice.click('.doc-bar__home');
-  await alice.locator('.group-list').getByText('Snack costs').waitFor();
+  await alice.locator('[data-group-files]').getByText('Snack costs').waitFor();
+});
+
+await step('the same layout as your own files', async () => {
+  const titles = async () => (await alice.locator('[data-group-files] .doc-list__title').allInnerTexts()).map((title) => title.trim()).join();
+  ok(await alice.getAttribute('.home__tab.is-current', 'href') === '/app/groups' && await alice.isVisible('.home__tab[href="/app/sheets"]'), 'the tabs are there');
+  await alice.selectOption('[data-home-sort]', 'title');
+  ok(await titles() === 'Beach plan,Old notes,Snack costs', 'the order can be picked', await titles());
+  await alice.fill('[data-group-search]', 'gloves');
+  ok(await titles() === 'Beach plan' && await alice.locator('.doc-list__snippet mark').count() === 1, 'a file is found by what it says', await titles());
+  await alice.fill('[data-group-search]', 'zebra');
+  await alice.getByText('Nothing matches “zebra”').waitFor();
+  await alice.fill('[data-group-search]', '');
+  await alice.click('[data-home-layout="grid"]');
+  await alice.locator('[data-group-files] .template-thumb').nth(2).waitFor();
+  await alice.waitForTimeout(500);
+  await shot(alice, 'groups-grid');
+  await alice.click('.home__tabs a[href="/app"]');
+  await alice.waitForFunction(() => document.querySelector('[data-home-list]')?.matches('.doc-list--grid') && document.querySelector('[data-home-sort]').value === 'title');
+  ok(true, 'and both are kept for your own files');
+  await alice.click('.home__tabs a[href="/app/groups"]');
+  await alice.locator('[data-groups] a').waitFor();
+  await shot(alice, 'groups-list');
+  await alice.fill('[data-group-search]', 'zebra');
+  ok(!await alice.locator('[data-groups] a').count(), 'groups can be searched');
+  await alice.fill('[data-group-search]', 'coast');
+  await alice.click('[data-groups] a');
+  await alice.click('[data-home-layout="list"]');
+  await alice.selectOption('[data-home-sort]', 'updated');
+  await alice.locator('[data-menu-button="new"]').click();
+  await shot(alice, 'groups-list-view');
+  await alice.keyboard.press('Escape');
+  ok(!await alice.locator('[data-new-kind="document"]').isVisible(), 'Escape closes a menu');
 });
 
 await step('templates and brand kits go in, and come out', async () => {
@@ -184,9 +216,9 @@ await step('pictures travel with a document', async () => {
     ] }] },
   });
   await alice.goto(group);
-  await alice.getByRole('button', { name: 'Move in a document' }).click();
+  await fromMenu(alice, 'move', 'document');
   await dialog(alice).getByRole('button', { name: 'With picture' }).click();
-  await alice.locator('.group-list').getByText('With picture').waitFor();
+  await alice.locator('[data-group-files]').getByText('With picture').waitFor();
   ok(db.blobs.has(IMG), 'the picture is kept after moving in');
   await bob.goto(`${group}/document/3pic`);
   await bob.waitForSelector('.ProseMirror', { timeout: 20000 });
@@ -248,9 +280,12 @@ await step('a viewer only reads, and a removed person is out', async () => {
 await step('on a phone', async () => {
   await alice.setViewportSize({ width: 390, height: 780 });
   await alice.goto(group);
-  await alice.locator('.group-list').getByText('Old notes').waitFor();
+  await alice.locator('[data-group-files]').getByText('Old notes').waitFor();
   ok(await alice.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the group page fits');
   await shot(alice, 'groups-phone');
+  await alice.click('[data-menu-button="move"]');
+  const box = await alice.locator('[data-move-kind="document"]').boundingBox();
+  ok(box.x >= 0 && box.x + box.width <= 390, 'and so does its menu', box);
 });
 
 ok(!alice.errors.length && !bob.errors.length, 'no page errors', [alice.errors, bob.errors]);

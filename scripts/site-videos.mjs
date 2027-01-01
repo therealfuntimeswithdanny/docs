@@ -4,19 +4,21 @@ import { browser, close } from '../test/browser/harness.mjs';
 import { make, pace } from './videos/film.mjs';
 
 // Makes the videos on /docs, /forms, /sheets and /decks, one for each feature, in
-// light and dark, from the real app. videos/docs.mjs, forms.mjs, sheets.mjs and
-// decks.mjs say what happens in each one, videos/film.mjs how they look, and
-// videos/coast.mjs draws the trip and the people they're all about.
+// light and dark, from the real app, and the one about all of them on the
+// homepage. videos/docs.mjs, forms.mjs, sheets.mjs, decks.mjs and suite.mjs say
+// what happens in each one, videos/film.mjs how they look, and videos/coast.mjs
+// draws the trip and the people they're all about.
 //
 //   npm run docs-videos                          all of the ones on /docs
 //   npm run forms-videos -- logic sending dark   some of the ones on /forms
 //   npm run sheets-videos -- formulas            one of the ones on /sheets
 //   npm run decks-videos -- live light           one of the ones on /decks
+//   npm run suite-video                          the one on the homepage
 //   npm run docs-videos -- icons light --stills 2,8    only those seconds, as
 //       PNGs in test/browser/.out/videos (or --stills all, every 0.75 s)
 //   npm run docs-videos -- icons --stills poster    only the still for the page
 //
-// Writes public/videos/<docs, forms, sheets or decks>-<name>-<scheme>.mp4 and a still of each
+// Writes public/videos/<docs, forms, sheets, decks or suite>-<name>-<scheme>.mp4 and a still of each
 // to public/screenshots. Rerun one after changing how what it shows looks. Add
 // --later when running two at once, then run `npm run video-urls` after both.
 

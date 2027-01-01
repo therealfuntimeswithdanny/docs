@@ -67,7 +67,7 @@ const moves = async (page, at = 0) => {
 };
 const see = (page, at = 0) => page.locator('[data-video]').nth(at).evaluate((box) => box.scrollIntoView({ block: 'center', behavior: 'instant' }));
 
-for (const [path, at, name] of [['/forms', 0, 'forms-tour'], ['/', 0, 'docs-tour'], ['/', 1, 'sheets-tour'], ['/', 2, 'forms-tour'], ['/', 3, 'decks-tour']]) {
+for (const [path, at, name, least = 10, most = 15] of [['/forms', 0, 'forms-tour'], ['/', 0, 'suite-tour', 60, 80], ['/', 1, 'docs-tour'], ['/', 2, 'sheets-tour'], ['/', 3, 'forms-tour'], ['/', 4, 'decks-tour']]) {
   await step(`${name} on ${path}`, async () => {
     const page = await visit(path);
     const parts = () => sent.filter(({ url }) => url.startsWith(`/videos/${name}-`));
@@ -78,7 +78,7 @@ for (const [path, at, name] of [['/forms', 0, 'forms-tour'], ['/', 0, 'docs-tour
     await see(page, at);
     ok(await moves(page, at), 'then it plays by itself');
     const { currentSrc, duration, loop } = await video(page, at);
-    ok(new RegExp(`/${name}-light\\.mp4\\?v=\\w{10}$`).test(currentSrc) && duration >= 9.9 && duration <= 15.1 && loop, 'the light one, 10 to 15 seconds, over and over', JSON.stringify([currentSrc, duration, loop]));
+    ok(new RegExp(`/${name}-light\\.mp4\\?v=\\w{10}$`).test(currentSrc) && duration >= least - 0.1 && duration <= most + 0.1 && loop, `the light one, ${least} to ${most} seconds, over and over`, JSON.stringify([currentSrc, duration, loop]));
     ok(parts().some(({ status, range }) => range && status === 206) && sent.every(({ status }) => status === 206 || status === 200), 'sent in parts', JSON.stringify(sent));
     const picture = `${path === '/' ? 'home' : 'forms'}-${name}`;
     await shot(page, `v1-site-${picture}`);

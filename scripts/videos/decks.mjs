@@ -18,7 +18,7 @@ const menu = async (take, name, item_, over = 0.5) => {
 };
 // The show's own buttons go away after a while: here they never come.
 const SHOW = '.deck-show:not(.is-following) .deck-show__bar { opacity: 0 !important; } .deck-show { cursor: none; }';
-const presenting = (page) => page.addStyleTag({ content: SHOW });
+export const presenting = (page) => page.addStyleTag({ content: SHOW });
 // A menu of the browser's own can't be photographed, so its choice is made for it.
 const choose = (take, selector, value) => () => take.page.locator(selector).first().selectOption(value);
 const EFFECT = '.deck-panel select';
@@ -31,7 +31,7 @@ const spots = (page, list) => Promise.all(list.map(([x, y]) => at(page, x, y)));
 const text = (words, style, more = {}) => ({ paras: [words].flat().map((t) => ({ runs: [{ t }] })), style, valign: 'middle', inset: 30, ...more });
 const film = (take, words, more) => ({ takes: [take], words: words(take.clock), length: take.clock, ...more });
 // The places with what's there, and the same places on a map: what Morph is for.
-const PLACES = {
+export const PLACES = {
   layout: 'heading', text: { title: 'Where to meet' }, transition: { type: 'push', dir: 'left', ms: 700 },
   items: [
     label('car', 120, 330, 'Car park', 'a1', 420), label('steps', 120, 520, 'North steps', 'a2', 420), label('cove', 120, 710, 'The cove', 'a3', 420),

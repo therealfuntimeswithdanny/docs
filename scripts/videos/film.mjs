@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { browser, origin } from '../../test/browser/harness.mjs';
 
-// The look the videos on /docs, /forms, /sheets and /decks share: the app is a window on its own
+// The look all the videos on the site share: the app is a window on its own
 // color, the camera goes in on what's happening, and a caption under it says
 // what that is. A page as narrow as a phone is drawn as one, tapped rather than
 // clicked.
@@ -25,7 +25,7 @@ export const PHONE = { width: 330, height: 532 };
 const BITS = 1_500_000;
 // In seconds. A film can ask for longer, up to MOST.
 const LENGTH = [10, 15];
-const MOST = 50;
+const MOST = 80;
 const MOST_BYTES = 5_000_000;
 
 // What differs between the sets: where the files go, and the colors.
@@ -58,6 +58,13 @@ const SETS = {
 // For a quick look at a few stills, whatever moves is photographed less often.
 export const pace = { rough: false };
 
+// A suite film goes from app to app, and each take says whose colors it has (`set`).
+SETS.suite = {
+  video: 'suite-', still: 'suite-video-', ripple: '120, 92, 10', dim: '12, 12, 14',
+  light: { back: '#2f3033', shape: '#3a3b3f', words: '#ffffff', key: '#fdd663', keyEdge: '#c9a53c', keyWords: '#2f3033', edge: 'rgba(0, 0, 0, .3)', shade: 'rgba(0, 0, 0, .5)' },
+  dark: { back: '#242529', shape: '#2e2f34', words: '#fff4d1', key: '#fdd663', keyEdge: '#b9973a', keyWords: '#242529', edge: 'rgba(255, 255, 255, .16)', shade: 'rgba(0, 0, 0, .55)' },
+};
+
 // Always the same "random" numbers, so a video comes out the same each time.
 const numbers = (seed) => () => {
   seed = (seed * 1664525 + 1013904223) % 4294967296;
@@ -66,7 +73,7 @@ const numbers = (seed) => () => {
 
 export class Take {
   // `more`: whose window it is (`who`), where it sits (`place`, and see `go`),
-  // and a folder to keep the pictures in, when there are too many to hold.
+  // whose colors it has if the film goes from app to app (`set`), and a folder to keep the pictures in, when there are too many to hold.
   constructor(page, at, size = WINDOW, more = {}) {
     Object.assign(this, {
       page, size, ...more, clock: at, from: at, pictures: [], clicks: [], hidden: [], carried: [], mates: [], random: numbers(7),
@@ -444,13 +451,13 @@ export function captions() {
 
 // --- Drawing ---
 // Runs in a page of its own: returns a function that draws any moment.
-function stage({ film, scheme, size, set }) {
+function stage({ film, scheme, size, set, sets }) {
   const canvas = document.createElement('canvas');
   Object.assign(canvas, size);
   document.body.append(canvas);
   const paint = canvas.getContext('2d', { alpha: false });
   paint.imageSmoothingQuality = 'high';
-  const colors = set[scheme];
+  const lookOf = (take) => sets[take.set] ?? set;
   const FONT = '600 58px "Merriweather Sans"';
   // Where the window sits, and how much bigger it gets as the camera goes in.
   const HOME = { width: 1384, top: 46 };
@@ -506,7 +513,7 @@ function stage({ film, scheme, size, set }) {
   const isPhone = (take) => take.size.width < 480;
   // Whose window it is, or what it is, on its top edge.
   const faces = new Map();
-  const drawWho = async ({ name, avatar }, x, y) => {
+  const drawWho = async ({ name, avatar }, x, y, colors) => {
     if (avatar && !faces.has(name)) {
       const face = new Image();
       face.src = avatar;
@@ -536,6 +543,8 @@ function stage({ film, scheme, size, set }) {
 
   // One window: the page and its cursor. `shift` is how far it is from the middle.
   const drawTake = async (take, time, shift = 0, dim = 0) => {
+    const look = lookOf(take);
+    const colors = look[scheme];
     const place = take.place && placeAt(take, time);
     const phone = isPhone(take);
     const view = cameraAt(take, time);
@@ -584,7 +593,7 @@ function stage({ film, scheme, size, set }) {
       if (age < 0 || age > 1) continue;
       paint.beginPath();
       paint.arc(spot.x, spot.y, (7 + 24 * settle(age)) / scale ** 0.45, 0, Math.PI * 2);
-      paint.fillStyle = `rgba(${set.ripple}, ${0.42 * (1 - age)})`;
+      paint.fillStyle = `rgba(${look.ripple}, ${0.42 * (1 - age)})`;
       paint.fill();
     }
     for (const { from, to, picture } of take.carried) {
@@ -644,15 +653,15 @@ function stage({ film, scheme, size, set }) {
     paint.restore();
     paint.beginPath();
     paint.roundRect(x, y, width, height, corner);
-    if (dim) { paint.fillStyle = `rgba(${set.dim}, ${dim})`; paint.fill(); }
+    if (dim) { paint.fillStyle = `rgba(${look.dim}, ${dim})`; paint.fill(); }
     paint.lineWidth = 2;
     paint.strokeStyle = colors.edge;
     paint.stroke();
-    if (take.who) await drawWho(take.who, x + 26, y - 11);
+    if (take.who) await drawWho(take.who, x + 26, y - 11, colors);
   };
 
   // Files that were downloaded, as they land on top of the window.
-  const drawFiles = (time) => {
+  const drawFiles = (time, colors) => {
     film.files?.forEach(({ at, name, kind, color, x, y, until }) => {
       const age = clamp((time - at) / 0.5);
       if (!age) return;
@@ -696,7 +705,7 @@ function stage({ film, scheme, size, set }) {
     const key = part.startsWith('{') && part.slice(1, -1);
     return key ? { key, width: Math.max(68, paint.measureText(key).width + 40) } : { text: part, width: paint.measureText(part).width };
   });
-  const drawWords = (time) => {
+  const drawWords = (time, colors) => {
     const middle = 920;
     for (const { text, from, to } of film.words) {
       if (time < from || time > to) continue;
@@ -732,8 +741,7 @@ function stage({ film, scheme, size, set }) {
     }
   };
 
-  const drawAt = async (time) => {
-    paint.globalAlpha = 1;
+  const drawBack = (colors) => {
     paint.fillStyle = colors.back;
     paint.fillRect(0, 0, size.width, size.height);
     // A sheet of paper behind the window, with its corner folded.
@@ -741,6 +749,9 @@ function stage({ film, scheme, size, set }) {
     paint.beginPath();
     paint.moveTo(1010, -80); paint.lineTo(1420, -80); paint.lineTo(1700, 200); paint.lineTo(1700, 1100); paint.lineTo(1010, 1100);
     paint.fill();
+  };
+  const drawAt = async (time) => {
+    paint.globalAlpha = 1;
     const at = Math.max(0, film.scenes.findLastIndex(([{ from }]) => from <= time));
     const scene = film.scenes[at];
     const before = film.scenes[at - 1];
@@ -752,10 +763,17 @@ function stage({ film, scheme, size, set }) {
     // One window slides over the other, or pushes it away if it wouldn't cover it.
     const n = at ? ease(clamp((time - scene[0].from) / 0.7)) : 1;
     const covers = before && ![...before, ...scene].some(isPhone);
+    const look = lookOf(scene[0]);
+    if (n < 1) drawBack(lookOf(before[0])[scheme]);
+    if (n === 1 || look !== lookOf(before[0])) {
+      paint.globalAlpha = n;
+      drawBack(look[scheme]);
+      paint.globalAlpha = 1;
+    }
     if (n < 1) await drawScene(before, covers ? -n * 260 : -n * (size.width + 40), covers ? n * 0.35 : 0);
     await drawScene(scene, (1 - n) * (size.width + 40));
-    drawFiles(time);
-    drawWords(time);
+    drawFiles(time, look[scheme]);
+    drawWords(time, look[scheme]);
   };
   const widest = () => film.words.map(({ text }) => ({ text, width: partsOf(text).reduce((sum, { width }) => sum + width, 0) })).sort((a, b) => b.width - a.width)[0];
   const draw = async (time) => {
@@ -787,8 +805,8 @@ export async function make(kind, name, scheme, { takes, ...film }, stills) {
   const bytesOf = (id) => (typeof pictures[id] === 'string' ? readFile(pictures[id]) : pictures[id]);
   const plain = {
     ...film,
-    scenes: takes.map((scene) => [scene].flat().map(({ size, from, cursor, camera, clicks, hidden, who, place, carried, pictures: taken }) => ({
-      size, from, cursor, camera, clicks, hidden, who, place, carried: carried.map((one) => ({ ...one, picture: pictures.push(one.picture) - 1 })),
+    scenes: takes.map((scene) => [scene].flat().map(({ size, from, cursor, camera, clicks, hidden, who, place, set: of, carried, pictures: taken }) => ({
+      size, from, cursor, camera, clicks, hidden, who, place, set: of, carried: carried.map((one) => ({ ...one, picture: pictures.push(one.picture) - 1 })),
       pictures: taken.map(({ at, fade, bytes }) => ({ at, fade, id: pictures.push(bytes) - 1 })),
     }))),
   };
@@ -804,7 +822,7 @@ export async function make(kind, name, scheme, { takes, ...film }, stills) {
     await page.goto(`${origin}/app/login`);
     await page.setContent('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:wght@700&family=Merriweather+Sans:wght@600&display=block"><p style="font: 600 58px Merriweather Sans">.</p><p style="font: 700 30px Lato">.</p>');
     await page.evaluate(() => Promise.all([document.fonts.load('600 58px "Merriweather Sans"'), document.fonts.load('700 30px Lato')]));
-    const widest = await page.evaluate(`(() => { const { draw, widest } = (${stage})(${JSON.stringify({ film: plain, scheme, size: SIZE, set })}); window.draw = draw; return widest; })()`);
+    const widest = await page.evaluate(`(() => { const { draw, widest } = (${stage})(${JSON.stringify({ film: plain, scheme, size: SIZE, set, sets: SETS })}); window.draw = draw; return widest; })()`);
     // Keeps captions clear of the edges.
     if (widest.width > 1120) throw new Error(`“${widest.text}” is ${Math.round(widest.width)} wide; a caption can be 1120`);
     const draw = async (time, file) => writeFile(file, Buffer.from(await page.evaluate((at) => window.draw(at), time), 'base64'));

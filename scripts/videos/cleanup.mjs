@@ -61,8 +61,8 @@ export const putAnswers = (dids = HELPERS) => dids.map((did) => [did, HELPERS.in
 ], {}, 30 + index * 47));
 
 const FEATURES = ['forms', 'formLogic', 'templates', 'sheets'];
-export async function begin(scheme) {
-  const blobs = await start(browser, scheme, FEATURES);
+export async function begin(scheme, features = FEATURES) {
+  const blobs = await start(browser, scheme, features);
   blobs.logo = await upload(browser, LIGHTHOUSE.replace(/width="96" height="96" fill="#1d4a78"/, 'width="96" height="96" rx="22" fill="#1d4a78"'), 4);
   return blobs;
 }

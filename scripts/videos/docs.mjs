@@ -10,7 +10,7 @@ import { captions, endOf, Take } from './film.mjs';
 import { finish, Mate, share, together } from './mates.mjs';
 import { live } from './team.mjs';
 
-const EDITOR = '.doc-page__editor';
+export const EDITOR = '.doc-page__editor';
 const TRIP = { folder: 'travel', tags: ['t-ideas'] };
 const shelves = () => {
   put('folder', 'travel', { name: 'Travel' });
@@ -24,13 +24,13 @@ const words = (page) => page.locator(EDITOR).evaluate((editor) => {
   copy.querySelectorAll('.live-cursor, .ProseMirror-separator').forEach((mark) => mark.remove());
   return [copy.querySelectorAll('.doc-icon, img, iframe').length, ...[...copy.querySelectorAll('h1, h2, p, th, td')].map((line) => line.textContent)].join('\n');
 });
-const same = async (one, other) => { const [a, b] = await Promise.all([one, other].map(words)); return a === b; };
+export const same = async (one, other) => { const [a, b] = await Promise.all([one, other].map(words)); return a === b; };
 same.differs = async (one, other) => {
   const [a, b] = (await Promise.all([one, other].map(words))).map((all) => all.split('\n'));
   const at = a.findIndex((line, n) => line !== b[n]);
   return `“${a[at]}” is “${b[at]}” for them`;
 };
-const ready = async (page) => { await page.waitForSelector(EDITOR, { timeout: 20000 }); await page.addStyleTag({ content: CARET }); await page.waitForTimeout(700); };
+export const ready = async (page) => { await page.waitForSelector(EDITOR, { timeout: 20000 }); await page.addStyleTag({ content: CARET }); await page.waitForTimeout(700); };
 const CARET = '* { caret-animation: manual; } .ProseMirror, input, textarea { caret-color: #1a73e8; } ::-webkit-scrollbar { display: none; }';
 // Shares what's open in `page` with Sam, who comes in. `before` is what he does
 // before he's in the picture, such as putting his cursor somewhere.
@@ -56,11 +56,11 @@ async function withSam(scheme, document, { more = TRIP, before, into, ...options
   return { page, take, sam };
 }
 // Where a line ends on his page, and his cursor put there.
-const endOn = (selector) => async (his) => {
+export const endOn = (selector) => async (his) => {
   await his.locator(selector).first().scrollIntoViewIfNeeded();
   return his.locator(selector).first().evaluate((line) => { const range = document.createRange(); range.selectNodeContents(line); const last = [...range.getClientRects()].at(-1) ?? line.getBoundingClientRect(); return { x: last.right + 2, y: last.top + last.height / 2 }; });
 };
-const atEnd = (selector) => async (his) => {
+export const atEnd = (selector) => async (his) => {
   const { x, y } = await endOn(selector)(his);
   // Not ⌘→ as well: at the end of a line that selects a picture under it.
   await his.mouse.click(x, y);

@@ -183,7 +183,7 @@ function agentFor(env: AnonymousFormEnv) {
 }
 
 // Requests to other people's hosts, which their DID documents name.
-const outside: typeof fetch = async (input, init) => {
+export const outside: typeof fetch = async (input, init) => {
   const request = new Request(input as RequestInfo, init as RequestInit);
   if (new URL(request.url).protocol !== 'https:') throw new TypeError('Only https addresses are asked.');
   return fetch(request);

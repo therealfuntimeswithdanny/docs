@@ -60,7 +60,7 @@ export async function startWorker({ admin, dids, times = {}, bindings = {}, outs
     for (const statement of sql.split(';').map((s) => s.trim()).filter(Boolean)) await to.prepare(statement).run();
   };
   const market = await mf.getD1Database('MARKET');
-  await migrate(db, ['0003_live', '0004_live_limits', '0005_notices']);
+  await migrate(db, ['0003_live', '0004_live_limits', '0005_notices', '0008_live_editors']);
   await migrate(market, ['0007_market']);
 
   // What an account's host gives the app to prove who it is.

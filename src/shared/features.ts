@@ -10,7 +10,7 @@
 // and opening a shared link work for everyone, whatever the owner has chosen.
 
 export type Stage = 'off' | 'alpha' | 'beta' | 'on';
-export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'decks' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'responseCopy' | 'icons' | 'groups' | 'liveEditing' | 'ownDevices' | 'customDomains' | 'images' | 'privateFiles';
+export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'decks' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'responseCopy' | 'icons' | 'groups' | 'atmosphereGroups' | 'liveEditing' | 'ownDevices' | 'customDomains' | 'images' | 'privateFiles';
 export type Theme = 'system' | 'light' | 'dark';
 
 export type Feature = { id: FeatureId; name: string; icon: string; description: string };
@@ -88,6 +88,12 @@ export const FEATURES: Feature[] = [
     name: 'Groups',
     icon: 'fa-solid fa-users',
     description: 'Work on documents, spreadsheets, forms and presentations with other people, and share templates and brand kits. You add people by their handle.',
+  },
+  {
+    id: 'atmosphereGroups',
+    name: 'Atmosphere Groups',
+    icon: 'fa-solid fa-people-group',
+    description: 'Keep files in a group from atmospheregroups.org, which can have several admins and works in other apps too. Needs Groups turned on. Whoever runs the group\'s host could read its files.',
   },
   {
     id: 'liveEditing',

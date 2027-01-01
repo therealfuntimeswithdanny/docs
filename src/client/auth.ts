@@ -9,7 +9,8 @@ import { cdnAvatar } from '../shared/cdn.ts';
 import { rememberSignIn } from './access.ts';
 export { askThroughServer } from './accountProof.ts';
 import { finishSignIn, type SignInResult } from './finishSignIn.ts';
-import { APP_NAME, APP_ORIGIN, APP_SCOPE, DRIVE_SPACE_SCOPE, OAUTH_SCOPE } from './config.ts';
+import { type Connecting, connectingFrom, connectingPath } from '../shared/atmosphere.ts';
+import { APP_NAME, APP_ORIGIN, APP_SCOPE, DRIVE_AND_GROUPS_SCOPE, DRIVE_SPACE_SCOPE, GROUP_SCOPE, OAUTH_SCOPE, SET_UP_SCOPE } from './config.ts';
 
 // Sign-in with any AT Protocol account (Bluesky or any PDS) over OAuth. In
 // production, and on a preview deployment, the client is the metadata document
@@ -27,10 +28,10 @@ function clientMetadata(): OAuthClientMetadataInput {
   if (isLoopback) {
     // Loopback clients must redirect to 127.0.0.1 (not localhost).
     const redirect = `http://127.0.0.1:${window.location.port || '80'}/app`;
-    const clientId = `http://localhost?${new URLSearchParams({ redirect_uri: redirect, scope: OAUTH_SCOPE })}`;
+    const clientId = `http://localhost?${new URLSearchParams({ redirect_uri: redirect, scope: DRIVE_AND_GROUPS_SCOPE })}`;
     return atprotoLoopbackClientMetadata(clientId) as OAuthClientMetadataInput;
   }
-  return clientMetadataFor({ name: APP_NAME, origin: signInOrigin(APP_ORIGIN, window.location), scope: APP_SCOPE }) as OAuthClientMetadataInput;
+  return clientMetadataFor({ name: APP_NAME, origin: signInOrigin(APP_ORIGIN, window.location), scope: APP_SCOPE, groupScope: GROUP_SCOPE }) as OAuthClientMetadataInput;
 }
 
 let client: BrowserOAuthClient | undefined;
@@ -55,6 +56,8 @@ export async function initAuth(): Promise<SignInResult> {
     return new Promise(() => {});
   }
   const result = await finishSignIn(getClient());
+  // Back from signing in as a group, which is only for setting it up.
+  if (connectingFrom(result.returnTo)) return (await import('./groups/connecting.ts')).finishConnecting(getClient(), result);
   if (!result.session) return {};
   try { localStorage.setItem(LAST_ACCOUNT_KEY, result.session.did); } catch { /* best effort */ }
   if (result.signedIn) {
@@ -82,8 +85,14 @@ export async function signIn(handle: string, returnTo = window.location.pathname
 // Signs the same account in again, to approve permissions the app didn't ask
 // for last time, and comes back to this page. The current sign-in stays until
 // the new one is done, so changing your mind loses nothing.
-export async function signInAgain(did: string) {
-  await getClient().signInRedirect(did, { scope: OAUTH_SCOPE, prompt: 'consent', state: `${window.location.pathname}${window.location.search}` });
+export async function signInAgain(did: string, scope = OAUTH_SCOPE, returnTo = `${window.location.pathname}${window.location.search}`) {
+  await getClient().signInRedirect(did, { scope, prompt: 'consent', state: returnTo });
+}
+// The same, with permission to see who's in the Atmosphere Groups they're in.
+export const approveGroups = (did: string, returnTo?: string) => signInAgain(did, DRIVE_AND_GROUPS_SCOPE, returnTo);
+// An admin signing in as a group to set it up. They come back as themselves.
+export async function signInAsGroup(connecting: Connecting) {
+  await getClient().signInRedirect(connecting.group, { scope: SET_UP_SCOPE, state: connectingPath(connecting) });
 }
 
 // Whether this session was granted AT Drive itself, rather than only what

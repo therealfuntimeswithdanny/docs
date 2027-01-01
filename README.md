@@ -45,7 +45,7 @@ Each feature that isn't finished has a stage in [`app.config.json`](app.config.j
 | `beta` | The same, under "Beta features" |
 | `on` | Shipped to everyone; the toggle is gone |
 
-Today AT Sheets is beta; AT Deck, templates, groups, custom domains, images and private files are alpha; and
+Today AT Sheets is beta; AT Deck, templates, groups, Atmosphere Groups, custom domains, images and private files are alpha; and
 everything else, AT Forms included, has shipped; the document editor itself has no flag. A feature that's off is hidden from its
 owner only: answering a form and opening a shared link always work, and
 nothing is deleted. A form that already has logic keeps its logic controls. Choices are saved in the `cc.coffeencode.docs.settings`
@@ -682,6 +682,43 @@ member's `groupRef` has a copy of the name and icon, for the list of groups.
 
 **Not yet tried against real accounts.** Before release, two accounts on
 different hosts should check adding, reading, editing and removing a member.
+
+### Atmosphere Groups
+
+A group from [atmospheregroups.org](https://atmospheregroups.org) is an account
+of its own on a group host, with its own members and roles, and can be used in
+many apps. AT Drive can keep files in one (alpha, `atmosphereGroups`), beside
+the groups above, which stay as they are. (`src/shared/atmosphere.ts`.)
+
+- It has the same `groupSpace`, on the group's account. Members write to their
+  own repos in it, and everything above about files holds.
+- Only the group's account can make that space, so an admin signs in as the
+  group at its host (`src/client/groups/connecting.ts`). That makes the space,
+  tells the live editing server who may edit, writes the `group` record with
+  `atmosphere: true` and the key for editing together, and signs out. The
+  person's own sign-in is back after it, and nothing that could act as the group is kept.
+- Who's in it is read from the group's `org.atgrp.members` space, and who may
+  edit from the space's policy. Reading the first needs `groupScope`
+  (`app.config.json`), which is in the client metadata but is only asked for
+  when someone uses one of these groups: a host refuses a sign-in that asks for
+  a space type it can't look up. It has to be approved again after signing out.
+- The live editing server hears who may edit from the group's account, once, and
+  reads who's in it from the group's host (`/roster` in `src/worker/live.ts`).
+  A member's page gives it a pass for the list of people only, when a file is
+  opened and every 5 minutes after, which is how long someone taken out could
+  stay in an open file. It never gets a pass for the files, which hold the key.
+- Hours are counted for the group's account. Over 100 members, there's no live editing.
+- Nobody here hears of someone being removed at the host, so their newest copies
+  go with them unless an editor used Keep their files first.
+- A group host lists and can read what's in its groups' spaces.
+- Deploying: `npm run publish-lexicons` (`group` changed), then
+  `npx wrangler d1 migrations apply docs-forms --remote` for
+  `migrations/0008_live_editors.sql`, both before the deploy.
+
+**Tried only against a group host (0.16.0) and account server run locally**, with
+set-up, two people editing live and someone being removed. Before release, try
+a real group, whose host and people's account servers must be able to look up
+the `org.atgrp.*` and `cc.coffeencode.*` space types.
 
 ### One file, shared with people
 

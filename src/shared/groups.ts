@@ -17,9 +17,11 @@ export type Role = 'editor' | 'viewer';
 export type Member = { did: string; role: Role };
 // `live`: the keys for editing documents together, if its creator has that.
 // `hideCursors`: viewers don't see where editors point.
+// `atmosphere`: it's an Atmosphere Group (atmosphere.ts), which says itself who's
+// in it, so `members` isn't in its record.
 // `document`: this isn't a group people made, but one file shared with people,
 // in a space of its own. Its record key; `kind` says when it isn't a document.
-export type Group = { name: string; icon?: PlainIcon; members: Member[]; createdAt: string; live?: { keys: LiveKey[] }; hideCursors?: boolean; document?: string; kind?: OtherKind };
+export type Group = { name: string; icon?: PlainIcon; members: Member[]; createdAt: string; live?: { keys: LiveKey[] }; hideCursors?: boolean; atmosphere?: true; document?: string; kind?: OtherKind };
 type OtherKind = 'sheet' | 'form' | 'deck';
 // What can be in a group, or shared with people one by one.
 export type SharedFileKind = 'document' | OtherKind;
@@ -50,6 +52,7 @@ export function groupFrom(value: unknown): Group {
     ...(isRecordKey(raw.document) ? { document: raw.document, ...(otherKind(raw.kind) ? { kind: raw.kind } : {}) } : {}),
     ...(keys.length ? { live: { keys } } : {}),
     ...(raw.hideCursors === true ? { hideCursors: true } : {}),
+    ...(raw.atmosphere === true ? { atmosphere: true as const } : {}),
     name: text(raw.name).trim() || 'Untitled group',
     ...(icon ? { icon } : {}),
     members: list(raw.members).flatMap((m) => (text(m?.did).startsWith('did:') ? [{ did: text(m.did), role: m.role === 'editor' ? 'editor' as const : 'viewer' as const }] : [])),

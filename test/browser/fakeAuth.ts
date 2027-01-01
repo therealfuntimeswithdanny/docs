@@ -3,11 +3,15 @@
 // way back is the app's own code (finishSignIn.ts).
 import { rememberSignIn } from '../../src/client/access.ts';
 import { finishSignIn } from '../../src/client/finishSignIn.ts';
+import { finishConnecting } from '../../src/client/groups/connecting.ts';
+import { connectingFrom, connectingPath, type Connecting } from '../../src/shared/atmosphere.ts';
 const current = () => {
   const as = localStorage.getItem('as') || '';
-  if (!as) return undefined;
-  const did = as.replace('forms:', '');
+  return as ? sessionFor(as.replace('forms:', '')) : undefined;
+};
+const sessionFor = (did: string) => {
   return {
+    signOut: async () => {},
     did,
     sub: did,
     getTokenInfo: async () => ({ aud: 'https://pds.example', scope: localStorage.getItem('fake-scope') ?? 'x' }),
@@ -37,6 +41,8 @@ const client = {
 };
 export const initAuth = async () => {
   const r = await finishSignIn(client);
+  const asked = connectingFrom(r.returnTo);
+  if (asked) return finishConnecting({ restore: async () => current() }, r.signedIn ? { ...r, session: sessionFor(asked.group) } : r);
   if (r.signedIn) rememberSignIn(r.session!.did, true);
   return r;
 };
@@ -63,6 +69,17 @@ export const loadProfile = async (did: string) => JSON.parse(localStorage.getIte
 export const signInAgain = async (did: string) => {
   localStorage.setItem('signed-again', did);
   localStorage.setItem('fake-return', location.pathname + location.search);
+  location.assign('/app' + (localStorage.getItem('fake-cancel') || ''));
+};
+
+// Approving the permission for Atmosphere Groups, and signing in as one.
+export const approveGroups = async (did: string, returnTo = location.pathname + location.search) => {
+  localStorage.setItem('approved-groups', did);
+  localStorage.setItem('fake-return', returnTo);
+  location.assign('/app');
+};
+export const signInAsGroup = async (connecting: Connecting) => {
+  localStorage.setItem('fake-return', connectingPath(connecting));
   location.assign('/app' + (localStorage.getItem('fake-cancel') || ''));
 };
 

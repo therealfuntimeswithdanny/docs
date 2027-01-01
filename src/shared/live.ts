@@ -21,6 +21,10 @@ export const livePath = (owner: string, group: string, file?: string) =>
 // The room for a file of your own, that nobody else is in: only you, on more
 // than one device or in more than one tab (src/client/live/own.ts).
 export const ownRoom = (file: string) => `own.${file}`;
+// For an Atmosphere Group: who may edit, which it says itself when it's set up,
+// and a pass to read who's in it, from anyone who is.
+export const liveEditorsPath = (group: string, key: string) => `${livePath(group, key)}/editors`;
+export const liveRosterPath = (group: string, key: string) => `${livePath(group, key)}/roster`;
 export const isOwnRoom = (group: string) => group.startsWith('own.');
 export const LIVE_STATUS_PATH = '/api/live';
 export const LIVE_REQUEST_PATH = '/api/live/request';

@@ -8,7 +8,7 @@ import { toCsv } from './csv.ts';
 import { downloadBlob, safeFileName, tabDisplayRows } from './files.ts';
 import { workbookFrom } from './model.ts';
 import type { mountSharedSheetComments } from './sharedComments.ts';
-import { mountPrinting } from './print.ts';
+import { iconsForPrinting, mountPrinting } from './print.ts';
 import { mountReadOnlyWorkbook, showSelection } from './viewer.ts';
 import { ensureFonts } from './webFonts.ts';
 
@@ -103,7 +103,7 @@ export async function mountSharedSheet({ root, did, rkey, session, og = false }:
   const setStatus = (text: string) => { statusEl.textContent = text; statusEl.hidden = !text; };
 
   const download = async (kind: 'xlsx' | 'csv' | 'print') => {
-    if (kind === 'print') { window.print(); return; }
+    if (kind === 'print') { await iconsForPrinting(workbook.tabs[view.activeTab()]); window.print(); return; }
     try {
       if (kind === 'xlsx') {
         setStatus(pageText('preparing'));

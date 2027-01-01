@@ -34,7 +34,7 @@ test('someone else’s facets can’t hide words, overlap or break anything', ()
 test('only a name on its own is an icon', () => {
   const names = (text: string) => namedIn(text).map(({ name }) => name);
   assert.deepEqual(names(':star::heart: (:mug-saucer:)'), ['star', 'heart', 'mug-saucer']);
-  assert.deepEqual(names('10:30:45 a:b:c :Star: :a--b: :: : x:'), []);
+  assert.deepEqual(names('10:30:45 a:b:c :Star: :a--: :: : x:'), []);
 });
 
 test('a group’s icon is read with care, and kept in each member’s list', async () => {

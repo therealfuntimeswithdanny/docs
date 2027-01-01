@@ -67,11 +67,12 @@
     },
     "icon": {
       "type": "object",
-      "description": "A Font Awesome icon.",
+      "description": "A Font Awesome icon, or a Blue Emoji (https://moji.blue).",
       "required": ["name", "style"],
       "properties": {
-        "name": { "type": "string", "maxLength": 64, "description": "Its Font Awesome name, such as mug-saucer." },
-        "style": { "type": "string", "knownValues": ["solid", "regular", "brands"] },
+        "name": { "type": "string", "maxLength": 64, "description": "Its Font Awesome name, such as mug-saucer, or the emoji's without its colons." },
+        "style": { "type": "string", "knownValues": ["solid", "regular", "brands", "bluemoji"] },
+        "did": { "type": "string", "format": "did", "description": "On an emoji: the account it belongs to, whose blue.moji.collection.item it is." },
         "color": { "type": "string", "maxLength": 7, "description": "#rrggbb. Missing means the color of the text." }
       }
     },

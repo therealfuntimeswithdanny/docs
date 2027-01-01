@@ -26,6 +26,6 @@ YouTube, X and Facebook load nothing until a reader clicks.
 ## People, icons and math
 
 - **Mention someone:** type `@` and their handle.
-- **Icon:** type `:` and a name, such as `:coffee`, or press the icon button. Press an icon to change its color and size, or to turn it.
+- **Icon or emoji:** type `:` and a name, such as `:coffee`, or press the icon button. The search finds Font Awesome icons and [Blue Emoji](https://moji.blue), the custom emoji people share on the Atmosphere. Press one to change its size or turn it. An icon can also have its own color.
 - **Math:** choose **Insert**, then **Math**, and type it as LaTeX.
 - **Button** and **Link card:** both are in the **Insert** menu, and lead to an address you choose.

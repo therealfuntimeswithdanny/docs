@@ -1,6 +1,6 @@
 import { iconFrom } from '../../shared/icons.ts';
-import { iconSvg } from './kit.ts';
-import { recentIcons, rememberIcon, searchIcons, type IconChoice } from './search.ts';
+import { iconArt } from './kit.ts';
+import { type Found, recentIcons, rememberIcon, searchAll, type IconChoice } from './search.ts';
 
 // The box for finding an icon, which every app opens.
 
@@ -11,8 +11,9 @@ type Options = {
   pick: (choice: IconChoice) => void;
   // After Escape, an icon being picked, or the one there being removed.
   back: () => void;
-  // The icon that's there now, which can also have a color or be taken away.
-  now?: { color: string; setColor: (color: string) => void; remove: () => void };
+  // The icon that's there now, which can also have a color or be taken away. An
+  // emoji has its own colors, so there `color` is undefined.
+  now?: { color: string | undefined; setColor: (color: string) => void; remove: () => void };
 };
 
 const button = (label: string, className = '') => {
@@ -27,7 +28,7 @@ function choiceButton(choice: IconChoice, pick: () => void) {
   const element = button('', 'icon-picker__icon');
   element.title = choice.label;
   element.setAttribute('aria-label', choice.label);
-  void iconSvg(iconFrom(choice)!).then((svg) => { if (svg) element.replaceChildren(svg); }, () => {});
+  void iconArt(iconFrom(choice)!).then((art) => { if (art) element.replaceChildren(art); }, () => {});
   element.addEventListener('click', pick);
   return element;
 }
@@ -47,10 +48,10 @@ export function openIconPicker({ at, pick, back, now }: Options) {
   picker.className = 'icon-picker';
   picker.setAttribute('role', 'dialog');
   picker.setAttribute('aria-label', now ? 'Change the icon' : 'Insert an icon');
-  picker.innerHTML = '<input type="search" class="icon-picker__search" placeholder="Search Font Awesome icons" aria-label="Search icons" autocomplete="off" spellcheck="false"><p class="icon-picker__status" role="status" aria-live="polite"></p><div class="icon-picker__grid"></div>';
+  picker.innerHTML = '<input type="search" class="icon-picker__search" placeholder="Search icons and emoji" aria-label="Search icons and emoji" autocomplete="off" spellcheck="false"><p class="icon-picker__status" role="status" aria-live="polite"></p><div class="icon-picker__results"></div>';
   const input = picker.querySelector('input')!;
   const status = picker.querySelector<HTMLElement>('.icon-picker__status')!;
-  const grid = picker.querySelector<HTMLElement>('.icon-picker__grid')!;
+  const results = picker.querySelector<HTMLElement>('.icon-picker__results')!;
   let ticket = 0;
   let timer: number | undefined;
   // Whether what's typed is still being looked for, and Enter was pressed since.
@@ -66,18 +67,46 @@ export function openIconPicker({ at, pick, back, now }: Options) {
   };
   closeOpen = close;
   const outside = (event: Event) => { if (!picker.contains(event.target as Node)) close(); };
-  const show = (icons: IconChoice[], message: string) => {
-    searching = false;
-    status.textContent = message;
-    grid.replaceChildren(...icons.map((choice) => choiceButton(choice, () => { close(); rememberIcon(choice); pick(choice); back(); })));
-    placeBeside(picker, at());
-    if (entered) pickFirst();
+  const gridOf = (icons: IconChoice[]) => {
+    const grid = document.createElement('div');
+    grid.className = 'icon-picker__grid';
+    grid.append(...icons.map((choice) => choiceButton(choice, () => { close(); rememberIcon(choice); pick(choice); back(); })));
+    return grid;
   };
-  const pickFirst = () => { entered = false; grid.querySelector<HTMLButtonElement>('button')?.click(); };
+  const section = (name: string, icons: IconChoice[]) => {
+    if (!icons.length) return [];
+    const group = document.createElement('section');
+    group.setAttribute('aria-label', name);
+    const heading = document.createElement('h3');
+    heading.textContent = name;
+    group.append(heading, gridOf(icons));
+    return [group];
+  };
+  const pickFirst = () => {
+    entered = false;
+    (results.querySelector<HTMLButtonElement>('[aria-label="Font Awesome"] button') ?? results.querySelector('button'))?.click();
+  };
   const showRecent = () => {
     const recent = recentIcons();
-    show(recent, recent.length ? 'Recently used' : 'Type to search, for example “coffee” or “star”.');
+    searching = false;
+    status.textContent = recent.length ? 'Recently used' : 'Type to search, for example “coffee” or “star”.';
+    results.replaceChildren(...(recent.length ? [gridOf(recent)] : []));
+    placeBeside(picker, at());
   };
+  const search = (query: string, mine: number) => searchAll(query, 24, (icons, emoji, emojiFirst) => {
+    if (mine !== ticket) return;
+    const listed = (found: Found) => (Array.isArray(found) ? found : []);
+    const failed = [icons === 'failed' ? 'Font Awesome' : '', emoji === 'failed' ? 'Blue Emoji' : ''].filter(Boolean);
+    // Enter takes the first icon, and an emoji only if there's no icon.
+    searching = !icons || (!emoji && !listed(icons).length);
+    status.textContent = !icons || !emoji ? 'Searching…'
+      : failed.length ? `Couldn't reach ${failed.join(' or ')}. Check your connection and try again.`
+        : icons.length + emoji.length ? '' : `No free icons or emoji match “${query}”.`;
+    const sections = [section('Font Awesome', listed(icons)), section('Blue Emoji', listed(emoji))];
+    results.replaceChildren(...(emojiFirst ? sections.reverse() : sections).flat());
+    placeBeside(picker, at());
+    if (entered && !searching) pickFirst();
+  });
   input.addEventListener('input', () => {
     const query = input.value.trim();
     const mine = ++ticket;
@@ -86,12 +115,7 @@ export function openIconPicker({ at, pick, back, now }: Options) {
     if (!query) { showRecent(); return; }
     searching = true;
     status.textContent = 'Searching…';
-    timer = window.setTimeout(() => {
-      searchIcons(query).then(
-        (icons) => { if (mine === ticket) show(icons, icons.length ? '' : `No free icons match “${query}”.`); },
-        () => { if (mine === ticket) show([], 'Couldn\'t reach Font Awesome. Check your connection and try again.'); },
-      );
-    }, 200);
+    timer = window.setTimeout(() => search(query, mine), 250);
   });
   // What's typed here isn't a shortcut of the page behind it.
   picker.addEventListener('keydown', (event) => {
@@ -117,7 +141,7 @@ export function openIconPicker({ at, pick, back, now }: Options) {
     plain.addEventListener('click', () => now.setColor(''));
     const remove = button('Remove icon');
     remove.addEventListener('click', () => { close(); now.remove(); back(); });
-    row.append(label, plain, remove);
+    row.append(...(now.color === undefined ? [] : [label, plain]), remove);
     picker.append(row);
   }
   document.body.append(picker);

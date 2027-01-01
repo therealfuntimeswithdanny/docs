@@ -63,13 +63,18 @@ export const $safeParse = /*#__PURE__*/ main.safeParse.bind(main);
 export const $validate = /*#__PURE__*/ main.validate.bind(main);
 export const $safeValidate = /*#__PURE__*/ main.safeValidate.bind(main);
 
-/** A Font Awesome icon. */
+/** A Font Awesome icon, or a Blue Emoji (https://moji.blue). */
 type Icon = { $type?: "cc.coffeencode.drive.group#icon";
 
   /**
-   * Its Font Awesome name, such as mug-saucer.
+   * Its Font Awesome name, such as mug-saucer, or the emoji's without its colons.
    */
-  "name":string;"style":"solid" | "regular" | "brands" | l.UnknownString;
+  "name":string;"style":"solid" | "regular" | "brands" | "bluemoji" | l.UnknownString;
+
+  /**
+   * On an emoji: the account it belongs to, whose blue.moji.collection.item it is.
+   */
+  "did"?:l.DidString;
 
   /**
    * #rrggbb. Missing means the color of the text.
@@ -78,8 +83,8 @@ type Icon = { $type?: "cc.coffeencode.drive.group#icon";
 
 export type { Icon };
 
-/** A Font Awesome icon. */
-const icon = /*#__PURE__*/ l.typedObject<Icon>($nsid, "icon", /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":64}),"style":/*#__PURE__*/ l.string<{"knownValues":["solid","regular","brands"]}>(),"color":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":7}))}));
+/** A Font Awesome icon, or a Blue Emoji (https://moji.blue). */
+const icon = /*#__PURE__*/ l.typedObject<Icon>($nsid, "icon", /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":64}),"style":/*#__PURE__*/ l.string<{"knownValues":["solid","regular","brands","bluemoji"]}>(),"did":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"did"})),"color":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":7}))}));
 
 export { icon };
 

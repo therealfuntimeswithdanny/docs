@@ -2,7 +2,7 @@
 // repo, read at /app/document/{did}/{rkey}. The Worker uses this to write the
 // link preview tags; the browser uses it to show the document.
 
-import { ICON_FEATURE } from './icons.ts';
+import { iconIn } from './icons.ts';
 
 export const SHARE_COLLECTION = 'cc.coffeencode.docs.share';
 export const SHARED_ROUTE = /^\/app\/document\/(did:[a-z0-9]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9._~:-]{1,512})\/?$/;
@@ -37,7 +37,7 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
 // A block's text without the ":name:" its icons are stored as.
 function withoutIcons(plaintext: string, facets: unknown): string {
   const ranges = (Array.isArray(facets) ? facets : [])
-    .filter((facet) => facet?.features?.some((feature: { $type?: unknown }) => feature?.$type === ICON_FEATURE))
+    .filter((facet) => iconIn(facet?.features))
     .map((facet) => facet.index as { byteStart: number; byteEnd: number })
     .sort((a, b) => b.byteStart - a.byteStart);
   if (!ranges.length) return plaintext;

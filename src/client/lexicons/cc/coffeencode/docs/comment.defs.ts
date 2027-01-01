@@ -20,7 +20,7 @@ type Main = { $type: "cc.coffeencode.docs.comment";
   "subject":Subject;"text":string;
 
   /**
-   * The icons in the text.
+   * The icons and emoji in the text.
    */
   "facets"?:(Facet)[];"anchor"?:Anchor;
 
@@ -59,12 +59,12 @@ export const $safeParse = /*#__PURE__*/ main.safeParse.bind(main);
 export const $validate = /*#__PURE__*/ main.validate.bind(main);
 export const $safeValidate = /*#__PURE__*/ main.safeValidate.bind(main);
 
-/** An icon drawn in place of part of the text, which reads ":name:". */
+/** An icon or an emoji drawn in place of part of the text, which reads ":name:". An emoji's feature is a blue.moji.richtext.facet, from Blue Emoji (https://moji.blue). */
 type Facet = { $type?: "cc.coffeencode.docs.comment#facet";"index":ByteSlice;"features":(l.$Typed<DocsIcon.Main> | l.Unknown$TypedObject)[] };
 
 export type { Facet };
 
-/** An icon drawn in place of part of the text, which reads ":name:". */
+/** An icon or an emoji drawn in place of part of the text, which reads ":name:". An emoji's feature is a blue.moji.richtext.facet, from Blue Emoji (https://moji.blue). */
 const facet = /*#__PURE__*/ l.typedObject<Facet>($nsid, "facet", /*#__PURE__*/ l.object({"index":/*#__PURE__*/ l.ref<ByteSlice>((() => byteSlice) as any),"features":/*#__PURE__*/ l.array(/*#__PURE__*/ l.typedUnion([/*#__PURE__*/ l.typedRef<DocsIcon.Main>((() => DocsIcon.main) as any)], false), {"maxLength":5})}));
 
 export { facet };

@@ -1,0 +1,112 @@
+import config from '../../../app.config.json' with { type: 'json' };
+import { iconFrom, MOJI_FORMATS, MOJI_STYLE, mojiFormats, mojiName, type IconAttrs } from '../../shared/icons.ts';
+
+// Blue Emoji (Bluemoji): custom emoji people keep in their own accounts, as
+// blue.moji.collection.item records. moji.blue searches them all, serves their
+// pictures, and takes down the ones that shouldn't be there.
+//
+// Whoever writes a facet can say anything in it, so which picture an emoji has,
+// and whether it's for adults, is asked of moji.blue each visit. It's asked only
+// when a page has an emoji, or someone searches.
+
+export type Moji = { name: string; did: string; alt?: string; formats?: string };
+type ItemView = { did?: unknown; uri?: unknown; name?: unknown; alt?: unknown; adultOnly?: unknown; labels?: unknown; formats?: unknown };
+
+const TIMEOUT_MS = 8000;
+
+async function ask(method: string, params: Record<string, string>): Promise<Response> {
+  const url = new URL(`/xrpc/blue.moji.collection.${method}`, config.blueEmoji);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  return fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(TIMEOUT_MS) });
+}
+
+const cidOf = (blob: unknown): string | undefined => {
+  const ref = (blob as { ref?: unknown } | null | undefined)?.ref;
+  const link = typeof ref === 'string' ? ref : (ref as { $link?: unknown } | undefined)?.$link;
+  return typeof link === 'string' ? link : undefined;
+};
+
+// An emoji as it's used here, or undefined if it can't be: it's for adults, has
+// a warning on it, or has no picture a browser can show (Lottie only).
+export function mojiFrom(item: ItemView | undefined): Moji | undefined {
+  if (!item || item.adultOnly === true || warned(item.labels)) return undefined;
+  const name = mojiName(item.name);
+  const did = typeof item.did === 'string' ? item.did : typeof item.uri === 'string' ? item.uri.split('/')[2] : undefined;
+  const blobs = (item.formats && typeof item.formats === 'object' ? item.formats : {}) as Record<string, unknown>;
+  const formats = MOJI_FORMATS.flatMap((slot) => { const cid = cidOf(blobs[slot]); return cid ? [`${slot}:${cid}`] : []; }).join(' ');
+  const icon = iconFrom({ style: MOJI_STYLE, name, did, alt: item.alt, formats });
+  if (!icon || !pictureOf(icon.formats)) return undefined;
+  return { name: icon.name, did: icon.did!, ...(icon.alt ? { alt: icon.alt } : {}), formats: icon.formats };
+}
+// Labels are { val } in a list, or in the values of a com.atproto.label.defs#selfLabels.
+const warned = (labels: unknown): boolean => {
+  const list = Array.isArray(labels) ? labels : (labels as { values?: unknown } | undefined)?.values;
+  return Array.isArray(list) && list.some((label) => ['porn', 'sexual', 'nudity', 'graphic-media', '!hide', '!warn'].includes(label?.val) && !label.neg);
+};
+
+// The best picture it has: one that moves, unless someone would rather not.
+function pictureOf(formats: string | undefined): string | undefined {
+  const { png_128: still, apng_128: apng, gif_128: gif, webp_128: webp } = mojiFormats(formats);
+  const calm = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  return (calm && still) || apng || gif || webp || still;
+}
+const urlOf = (moji: Moji): string => `${config.blueEmoji}/img/${encodeURIComponent(moji.did)}/${pictureOf(moji.formats)}`;
+
+// Each emoji's picture once it's known, and undefined for one that's gone.
+type Which = Pick<IconAttrs, 'name' | 'did'>;
+const keyOf = ({ name, did }: Which) => `${did}/${name}`;
+const known = new Map<string, string | undefined>();
+const asking = new Map<string, Promise<string | undefined>>();
+
+export const mojiReady = (icon: Which) => known.has(keyOf(icon));
+export const mojiKnown = (icon: Which) => known.get(keyOf(icon));
+
+// Fails if moji.blue can't be reached, and is asked again the next time.
+export function mojiUrl(icon: Which): Promise<string | undefined> {
+  const key = keyOf(icon);
+  if (known.has(key)) return Promise.resolve(known.get(key));
+  let found = asking.get(key);
+  if (!found) {
+    found = (async () => {
+      const response = await ask('getItem', { repo: icon.did!, name: icon.name });
+      // It doesn't exist, or was taken down.
+      const gone = response.status === 400 || response.status === 404;
+      if (!response.ok && !gone) throw new Error('Blue Emoji couldn\'t be reached.');
+      const moji = gone ? undefined : mojiFrom((await response.json() as { item?: ItemView }).item);
+      const url = moji && keyOf(moji) === key ? urlOf(moji) : undefined;
+      known.set(key, url);
+      return url;
+    })().finally(() => asking.delete(key));
+    asking.set(key, found);
+  }
+  return found;
+}
+
+// By whole words, in the emoji's name or description, from everyone's.
+export async function searchMojis(query: string, limit = 24): Promise<Moji[]> {
+  const response = await ask('searchItems', { q: query.slice(0, 100), limit: String(limit) });
+  if (!response.ok) throw new Error('Emoji search failed.');
+  const { items } = await response.json() as { items?: ItemView[] };
+  const found = new Map<string, Moji>();
+  for (const item of Array.isArray(items) ? items : []) {
+    const moji = mojiFrom(item);
+    if (!moji || found.has(keyOf(moji))) continue;
+    found.set(keyOf(moji), moji);
+    known.set(keyOf(moji), urlOf(moji));
+  }
+  return [...found.values()];
+}
+
+// Its picture, once it has loaded, in a way that lets downloads draw it.
+export async function mojiImage(icon: Which): Promise<HTMLImageElement | undefined> {
+  const url = await mojiUrl(icon);
+  if (!url) return undefined;
+  const image = new Image();
+  image.crossOrigin = 'anonymous';
+  image.referrerPolicy = 'no-referrer';
+  image.alt = '';
+  image.draggable = false;
+  image.src = url;
+  await image.decode();
+  return image;
+}

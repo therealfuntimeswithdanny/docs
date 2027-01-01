@@ -19,7 +19,7 @@ The toolbar has the font, its size, text color, fill color and alignment. Press 
 - **Borders:** choose **Format**, then **Borders…**
 - **Wrap text:** makes long text take several lines instead of running over the next cell.
 - **Merge cells:** joins the selected cells into one, for a title.
-- **Icon:** choose **Insert**, then **Icon…** to put one before the text. Icons aren't included in Excel or CSV downloads.
+- **Icon:** choose **Insert**, then **Icon…** to put an icon or a [Blue Emoji](https://moji.blue) before the text. They aren't included in Excel or CSV downloads.
 
 ## Color cells by what's in them
 

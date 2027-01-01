@@ -1,6 +1,7 @@
 import { fontStack } from '../../shared/fonts.ts';
+import type { IconAttrs } from '../../shared/icons.ts';
 import { readableOn } from '../charts/draw.ts';
-import { iconHtml, iconsReady, loadKit } from '../icons/kit.ts';
+import { iconHtml, iconReady, readyIcon } from '../icons/kit.ts';
 import { lineCss, linesAround, lineWidth, type Side, stylesOf } from './borders.ts';
 import type { Engine } from './engine.ts';
 import { displayOf } from './format.ts';
@@ -81,7 +82,8 @@ export class Grid {
   private window = { start: 0, end: -1 };
   private frame = 0;
   // Asked for the icons' outlines, which only a sheet with icons needs.
-  private askedForIcons = false;
+  private askedForIcons = new Set<string>();
+  private iconsCame: number | undefined;
   // Row heights of the tab, as of the last render.
   private rows: RowLayout = rowLayout(emptyTab());
   // The tab it was read from.
@@ -424,7 +426,7 @@ export class Grid {
       const own = look ? { ...stored?.s, ...look } : stored?.s;
       if (stored) {
         const shape = cellIcon(stored.s);
-        if (shape) { icon = iconHtml(shape); this.waitForIcons(); }
+        if (shape) { icon = iconHtml(shape); this.waitForIcon(shape); }
         if (showFormulas && stored.v.startsWith('=')) {
           text = stored.v;
           css = styleCss(styleIn(tab, own), 'left', height);
@@ -492,10 +494,15 @@ export class Grid {
   }
 
   // They can be drawn only once they've come.
-  private waitForIcons() {
-    if (this.askedForIcons || iconsReady()) return;
-    this.askedForIcons = true;
-    void loadKit().then(() => this.render(), () => { /* their names stay */ });
+  private waitForIcon(icon: IconAttrs) {
+    // Font Awesome's come together, and each emoji by itself.
+    const key = icon.did ? `${icon.did}/${icon.name}` : '';
+    if (iconReady(icon) || this.askedForIcons.has(key)) return;
+    this.askedForIcons.add(key);
+    void readyIcon(icon).then(() => {
+      // Once for all that came together.
+      this.iconsCame ??= window.setTimeout(() => { this.iconsCame = undefined; this.render(); });
+    }, () => { /* their names stay */ });
   }
 
   refresh() { this.render(); }

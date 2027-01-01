@@ -1,4 +1,4 @@
-import { iconFrom, iconLabel, type PlainIcon } from '../../shared/icons.ts';
+import { iconFrom, iconLabel, isMoji, plainIcon, type PlainIcon } from '../../shared/icons.ts';
 import { hydrateIcons, iconHtml } from '../icons/kit.ts';
 import { openIconPicker } from '../icons/picker.ts';
 
@@ -27,12 +27,12 @@ export function wireIcon(button: HTMLElement, current: () => PlainIcon | undefin
     const now = current();
     openIconPicker({
       at: () => button.getBoundingClientRect(),
-      pick: ({ name, style }) => { const color = current()?.color; change({ name, style, ...(color ? { color } : {}) }); },
+      pick: (choice) => change(plainIcon({ ...choice, color: current()?.color })),
       back: () => button.focus(),
       now: now && {
-        color: now.color ?? '',
+        color: isMoji(now) ? undefined : now.color ?? '',
         // Someone else may have taken it away while this was open.
-        setColor: (color) => { const icon = current(); if (icon) change({ name: icon.name, style: icon.style, ...(color ? { color } : {}) }); },
+        setColor: (color) => { const icon = current(); if (icon) change(plainIcon({ ...icon, color })); },
         remove: () => change(undefined),
       },
     });

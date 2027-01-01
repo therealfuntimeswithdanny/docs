@@ -2,7 +2,7 @@ import {
   embedUrl, postUrl, SERVICES, socialEmbedFrom, socialEmbedFromBlock, videoRatio,
 } from '../../shared/embeds.ts';
 import { Mark, type Node as PMNode } from 'prosemirror-model';
-import { ICON_FEATURE, iconFeature, iconFrom, iconText, type IconAttrs } from '../../shared/icons.ts';
+import { iconFeatures, iconIn, iconText, type IconAttrs } from '../../shared/icons.ts';
 import { APP_ORIGIN } from '../config.ts';
 import { aspectRatioFrom, LEAFLET_FACET, lineHeightFrom, positiveInt } from './leafletFormat.ts';
 import { schema, type Alignment } from './schema.ts';
@@ -99,7 +99,7 @@ export function richTextFromInline(node: PMNode): { plaintext: string; facets: F
     }
     plaintext += text;
     if (child.type.name === 'icon') {
-      facets.push({ index: { byteStart: start, byteEnd: byteLength(plaintext) }, features: [iconFeature(child.attrs as IconAttrs)] });
+      facets.push({ index: { byteStart: start, byteEnd: byteLength(plaintext) }, features: iconFeatures(child.attrs as IconAttrs) });
     }
     if (child.type.name === 'mention' && DID_PATTERN.test(child.attrs.did)) {
       facets.push({
@@ -147,13 +147,12 @@ export function inlineFromRichText(plaintext: unknown, rawFacets: unknown): PMNo
     let mention: { facet: Facet; did: string } | undefined;
     let icon: { facet: Facet; attrs: IconAttrs } | undefined;
     for (const facet of covering) {
+      const attrs = iconIn(facet.features);
+      if (attrs) icon = { facet, attrs };
       for (const feature of facet.features) {
         if (!feature || typeof feature.$type !== 'string') continue;
         const name = feature.$type.split('#')[1] || '';
-        if (feature.$type === ICON_FEATURE) {
-          const attrs = iconFrom(feature);
-          if (attrs) icon = { facet, attrs };
-        } else if (name === 'link' && typeof feature.uri === 'string' && feature.uri) {
+        if (name === 'link' && typeof feature.uri === 'string' && feature.uri) {
           marks.push(schema.marks.link.create({ href: feature.uri }));
         } else if (name === 'didMention' && typeof feature.did === 'string' && DID_PATTERN.test(feature.did)) {
           mention = { facet, did: feature.did };

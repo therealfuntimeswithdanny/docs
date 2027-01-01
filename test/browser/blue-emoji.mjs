@@ -197,7 +197,7 @@ await step('a group', async () => {
   const record = () => [...db.group].find(([k]) => k.includes(`|${D}group|`))?.[1];
   ok(await until(() => record()?.icon?.did === OWNER) && !('color' in record().icon), 'its icon can be an emoji', JSON.stringify(record()));
   await p.goto(`${origin}/app/groups`);
-  ok(await drawn(p.locator('.group-row .doc-icon img')), 'which is in the list of groups too');
+  ok(await drawn(p.locator('[data-groups] .doc-icon img')), 'which is in the list of groups too');
   ok(priv(ALICE, `${D}groupRef`)[0]?.value.icon?.did === OWNER, 'kept with whose it is');
 });
 

@@ -659,6 +659,8 @@ account (alpha, `groups`). Editors have read and write, viewers read. The
 creator's `cc.coffeencode.drive.group/self` record holds its name, icon and people. Each
 member's `groupRef` has a copy of the name and icon, for the list of groups.
 
+- Its pages have the file lists' layout, and share their order, List or Grid
+  choice and search (`src/client/fileList.ts`).
 - Everyone writes only to their own repo in the space, so a file can have a
   copy in several. The newest copy by the creator or an editor is the file.
   Deleting writes a `groupTombstone`, since nobody can delete from another

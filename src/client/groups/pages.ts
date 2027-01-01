@@ -1,6 +1,9 @@
 import { approveGroups, loadProfile, signInAsGroup } from '../auth.ts';
 import { choiceDialog, confirmDialog, linkDialog, promptDialog, toast } from '../dialog.ts';
-import { featureOn } from '../features.ts';
+import { featureOn, showFeatures } from '../features.ts';
+import { formatUpdated, KIND_ICONS, showTab, sortRows, textOf, wireMenus, wireOrder } from '../fileList.ts';
+import { createFileThumbs } from '../fileThumbs.ts';
+import { highlightHtml, parseQuery, searchDocument, type SearchQuery } from '../search.ts';
 import { createTid, errorMessage, type DocsStore, type StoredRecord } from '../store.ts';
 import { canEdit, type Group, GROUP_FILE_ROUTE, type GroupRef, GROUP_ROUTE, GROUPS_PATH, groupFilePath, type GroupFileKind, groupPath, KIND_NOUNS, type MyRole, type Role, roleOf, sharedDocumentPath } from '../../shared/groups.ts';
 import type { Editors } from '../../shared/atmosphere.ts';
@@ -37,14 +40,23 @@ const logoOf = (chosen: PlainIcon | undefined) => {
 };
 
 const titleOf = (value: Record<string, unknown>) => String(value.title || value.name || 'Untitled');
-const dateOf = (value: Record<string, unknown>) => {
-  const time = Date.parse(String(value.updatedAt || value.createdAt || ''));
-  return time ? new Date(time).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '';
+
+// What's the same on both pages: the file lists' tabs, and the account's menu.
+const wireTop = (options: GroupPageOptions) => {
+  wireHeader(options);
+  showFeatures(options.root);
+  showTab(options.root.querySelector<HTMLElement>('.home__tab.is-current')!);
+};
+const highlighted = (className: string, text: string, query: SearchQuery) => {
+  const element = el('span', { class: className });
+  element.innerHTML = highlightHtml(text, query);
+  return element;
 };
 
 export async function mountGroups(options: GroupPageOptions) {
   const { root, store } = options;
-  wireHeader(options);
+  wireTop(options);
+  const search = root.querySelector<HTMLInputElement>('[data-group-search]')!;
   const list = root.querySelector<HTMLElement>('[data-groups]')!;
   const status = root.querySelector<HTMLElement>('[data-group-status]')!;
 
@@ -86,21 +98,33 @@ export async function mountGroups(options: GroupPageOptions) {
     }
   };
   if (featureOn('atmosphereGroups')) {
-    root.querySelector<HTMLElement>('[data-group-atmosphere]')!.hidden = false;
-    root.querySelector<HTMLButtonElement>('[data-group-use]')!.addEventListener('click', async () => {
+    const useButton = root.querySelector<HTMLButtonElement>('[data-group-use]')!;
+    useButton.hidden = false;
+    useButton.addEventListener('click', async () => {
       const handle = (await promptDialog('The group\'s handle', '', { title: 'Use an Atmosphere Group', confirmLabel: 'Continue' }))?.trim().replace(/^@/, '').toLowerCase();
       if (handle) await use(handle);
     });
   }
 
+  let refs: GroupRef[] = [];
+  const draw = () => {
+    const query = parseQuery(search.value);
+    const shown = refs.filter((ref) => searchDocument(ref.name || 'Group', '', query));
+    status.textContent = !refs.length ? 'You\'re not in any groups yet. Make one, or open the link someone sent you.'
+      : shown.length ? '' : `No groups match “${search.value.trim()}”.`;
+    list.replaceChildren(...shown.map((ref) => el('li', { class: 'folder-card' },
+      el('a', { class: 'folder-card__link', href: groupPath(ref.owner, ref.key) }, logoOf(ref.icon),
+        el('span', { class: 'folder-card__text' },
+          highlighted('folder-card__name', ref.name || 'Group', query),
+          el('span', { class: 'folder-card__meta' }, ref.owner === store.did ? 'You made this' : 'Member'))),
+    )));
+    list.hidden = !shown.length;
+  };
   const showRefs = (all: GroupRef[]) => {
     // Files shared one by one are with your files (home.ts).
-    const refs = all.filter((ref) => !ref.document);
-    status.textContent = refs.length ? '' : 'You\'re not in any groups yet. Make one, or open the link someone sent you.';
-    list.replaceChildren(...refs.map((ref) => el('li', { class: 'group-row' },
-      el('a', { href: groupPath(ref.owner, ref.key) }, logoOf(ref.icon), ' ', ref.name || 'Group'),
-      el('small', {}, ref.owner === store.did ? 'You made this' : 'Member'),
-    )));
+    refs = all.filter((ref) => !ref.document);
+    draw();
+    search.oninput = draw;
   };
   const known = knownRefs();
   if (known) showRefs(known);
@@ -123,7 +147,7 @@ const seen = new Map<string, Seen>();
 
 export async function mountGroup(options: GroupPageOptions) {
   const { root, store } = options;
-  wireHeader(options);
+  wireTop(options);
   const match = window.location.pathname.match(GROUP_ROUTE);
   if (!match) { window.location.replace(GROUPS_PATH); return; }
   const [, owner, key] = match;
@@ -133,6 +157,12 @@ export async function mountGroup(options: GroupPageOptions) {
   const logo = root.querySelector<HTMLElement>('[data-group-logo]')!;
   const status = root.querySelector<HTMLElement>('[data-group-status]')!;
   const body = root.querySelector<HTMLElement>('[data-group-body]')!;
+  const list = root.querySelector<HTMLElement>('[data-group-files]')!;
+  const search = root.querySelector<HTMLInputElement>('[data-group-search]')!;
+  // Files have the file lists' buttons. The other tabs put theirs in the same place.
+  const fileActions = root.querySelector<HTMLElement>('[data-group-file-actions]')!;
+  const menus = root.querySelector<HTMLElement>('[data-group-menus]')!;
+  const actions = root.querySelector<HTMLElement>('[data-group-actions]')!;
 
   // The tabs can be used from here on: one picked while the group is still
   // loading is the one shown first.
@@ -163,6 +193,7 @@ export async function mountGroup(options: GroupPageOptions) {
     group = found;
     role = roleOf(found, owner, store.did);
     if (!role) throw new Error('You aren\'t in this group. Ask whoever runs it to add you.');
+    menus.hidden = !canEdit(role);
     heading.textContent = found.name;
     showLogo();
     document.title = `${found.name} – AT Drive`;
@@ -202,6 +233,8 @@ export async function mountGroup(options: GroupPageOptions) {
   const refuse = (error: unknown) => {
     seen.delete(id);
     pick = () => {};
+    fileActions.hidden = actions.hidden = list.hidden = true;
+    search.oninput = null;
     heading.textContent = 'Group';
     status.textContent = errorMessage(wrapGroup(error));
     if (error instanceof NeedsApproval) { body.replaceChildren(button('Continue', () => approveGroups(store.did), 'button--primary')); return; }
@@ -242,10 +275,9 @@ export async function mountGroup(options: GroupPageOptions) {
 
   const open = (kind: GroupFileKind, rkey: string, fresh = false) => `${groupFilePath(owner, key, kind, rkey)}${fresh ? '?new=1' : ''}`;
 
-  const row = (label: Node | string, detail: string, ...actions: Node[]) =>
+  const row = (label: string, detail: string, ...actions: Node[]) =>
     el('li', { class: 'group-row' }, el('span', { class: 'group-row__name' }, label), el('small', {}, detail), ...actions);
   const listOf = (rows: Node[], empty: string) => (rows.length ? el('ul', { class: 'group-list' }, ...rows) : el('p', { class: 'group-empty' }, empty));
-  const toolbar = (...items: Node[]) => el('div', { class: 'group-actions' }, ...items);
 
   // The pickers offer the latest, and say so when that isn't all of them.
   const PICK = 30;
@@ -294,8 +326,52 @@ export async function mountGroup(options: GroupPageOptions) {
     });
   }
 
-  const KIND_ICONS: Record<GroupFileKind, string> = { document: 'fa-file-lines', sheet: 'fa-table', form: 'fa-clipboard-list', deck: 'fa-person-chalkboard' };
-  async function files() {
+  const closeMenus = wireMenus(menus);
+  menus.querySelectorAll<HTMLButtonElement>('[data-new-kind]').forEach((item) => {
+    item.addEventListener('click', () => window.location.assign(open(item.dataset.newKind as GroupFileKind, createTid(), true)));
+  });
+  menus.querySelectorAll<HTMLButtonElement>('[data-move-kind]').forEach((item) => {
+    item.addEventListener('click', () => { closeMenus(); moveIn(item.dataset.moveKind as GroupFileKind).catch((error) => { status.textContent = errorMessage(wrapGroup(error)); }); });
+  });
+
+  type FileRow = { kind: GroupFileKind; rkey: string; title: string; updatedAt: string; record: Record<string, unknown> };
+  let rows: FileRow[] = [];
+  const thumbs = createFileThumbs(shared);
+  const order = wireOrder(root, list, () => drawFiles());
+  const fileItem = (file: FileRow, query: SearchQuery, snippet: string) => {
+    const title = highlighted('doc-list__title', file.title, query);
+    title.title = file.title;
+    const kindIcon = icon(KIND_ICONS[file.kind]);
+    kindIcon.classList.add('doc-list__kind');
+    title.prepend(kindIcon, ' ');
+    const created = order.sort === 'created';
+    const link = el('a', { class: 'doc-list__link', href: open(file.kind, file.rkey) },
+      el('span', { class: 'doc-list__text' }, title, ...(snippet ? [highlighted('doc-list__snippet', snippet, query)] : [])),
+      el('span', { class: 'doc-list__meta', title: created ? 'Created' : 'Last modified' }, formatUpdated(created ? String(file.record.createdAt || file.updatedAt) : file.updatedAt)));
+    if (order.layout === 'grid') link.prepend(thumbs.for(file));
+    return el('li', { class: 'doc-list__item', 'data-kind': file.kind, 'data-rkey': file.rkey }, link);
+  };
+  function drawFiles() {
+    const query = parseQuery(search.value);
+    const found = new Map<FileRow, string>();
+    for (const file of rows) {
+      const hit = searchDocument(file.title, query.terms.length ? textOf(file) : '', query);
+      if (hit) found.set(file, hit.snippet);
+    }
+    thumbs.reset();
+    list.replaceChildren(...sortRows([...found.keys()], order.sort).map((file) => fileItem(file, query, found.get(file)!)));
+    list.hidden = !found.size;
+    body.replaceChildren(...(found.size ? [] : [el('p', { class: 'group-empty' }, rows.length ? `Nothing matches “${search.value.trim()}”.` : 'No files in this group yet.')]));
+  }
+  // The other tabs' lists are short, and found by name.
+  const filterRows = () => {
+    const query = parseQuery(search.value);
+    body.querySelectorAll<HTMLElement>('.group-row').forEach((item) => { item.hidden = !searchDocument(item.querySelector('.group-row__name')!.textContent!, '', query); });
+  };
+
+  // What a tab has under the heading, and its buttons beside it.
+  type Shown = { buttons: Node[]; content: Node[] };
+  async function files(): Promise<undefined> {
     let held = old;
     old = undefined;
     if (!held) {
@@ -303,24 +379,10 @@ export async function mountGroup(options: GroupPageOptions) {
       coming = undefined;
       seen.set(id, { group, files: held });
     }
-    const all = (Object.keys(held) as GroupFileKind[]).flatMap((kind) => held[kind].map((file) => ({ ...file, kind }))).sort((a, b) => (Date.parse(String(b.value.updatedAt)) || 0) - (Date.parse(String(a.value.updatedAt)) || 0));
-    const [sheetsOn, formsOn, decksOn] = [featureOn('sheets'), featureOn('forms'), featureOn('decks')];
-    return [
-      ...(canEdit(role) ? [toolbar(
-        button('New document', () => window.location.assign(open('document', createTid(), true)), 'button--primary'),
-        ...(sheetsOn ? [button('New spreadsheet', () => window.location.assign(open('sheet', createTid(), true)))] : []),
-        ...(formsOn ? [button('New form', () => window.location.assign(open('form', createTid(), true)))] : []),
-        ...(decksOn ? [button('New presentation', () => window.location.assign(open('deck', createTid(), true)))] : []),
-        button('Move in a document', () => moveIn('document')),
-        ...(sheetsOn ? [button('Move in a spreadsheet', () => moveIn('sheet'))] : []),
-        ...(formsOn ? [button('Move in a form', () => moveIn('form'))] : []),
-        ...(decksOn ? [button('Move in a presentation', () => moveIn('deck'))] : []),
-      )] : []),
-      listOf(all.map((file) => row(
-        el('a', { href: open(file.kind, file.rkey) }, icon(KIND_ICONS[file.kind]), ' ', titleOf(file.value)),
-        dateOf(file.value),
-      )), 'No files in this group yet.'),
-    ];
+    const all = held;
+    rows = (Object.keys(all) as GroupFileKind[]).flatMap((kind) => all[kind].map(({ rkey, value }) => ({
+      kind, rkey, title: titleOf(value), updatedAt: String(value.updatedAt || value.createdAt || ''), record: value,
+    })));
   }
 
   async function addFromMine(mine: Array<StoredRecord & { put: () => Promise<unknown> }>, what: string) {
@@ -343,7 +405,7 @@ export async function mountGroup(options: GroupPageOptions) {
 
   const kinds = () => TEMPLATE_KIND_IDS.filter((kind) => kind === 'document' || featureOn(({ sheet: 'sheets', form: 'forms', deck: 'decks' } as const)[kind]));
 
-  async function templates() {
+  async function templates(): Promise<Shown> {
     const held = (await Promise.all(TEMPLATE_KIND_IDS.map(async (kind) => (await shared.listTemplates(kind)).map((t) => ({
       ...t, detail: TEMPLATE_KINDS[kind].noun, save: () => store.putTemplate(kind, createTid(), t.value), drop: () => shared.deleteTemplate(kind, t.rkey),
     }))))).flat();
@@ -352,10 +414,10 @@ export async function mountGroup(options: GroupPageOptions) {
         .map((t) => ({ ...t, put: () => shared.putTemplate(kind, t.rkey, t.value) }))))).flat();
       await addFromMine(mine, 'templates');
     });
-    return [...(canEdit(role) ? [toolbar(add)] : []), shelf(held, 'No templates in this group yet.')];
+    return { buttons: canEdit(role) ? [add] : [], content: [shelf(held, 'No templates in this group yet.')] };
   }
 
-  async function kits() {
+  async function kits(): Promise<Shown> {
     const held = (await shared.listBrandKits()).map((kit) => ({
       ...kit, detail: 'Brand kit', save: () => store.putBrandKit(createTid(), kit.value), drop: () => shared.deleteBrandKit(kit.rkey),
     }));
@@ -363,7 +425,7 @@ export async function mountGroup(options: GroupPageOptions) {
       const mine = (await store.listBrandKits()).map((kit) => ({ ...kit, put: () => shared.putBrandKit(kit.rkey, kit.value) }));
       await addFromMine(mine, 'brand kits');
     });
-    return [...(canEdit(role) ? [toolbar(add)] : []), shelf(held, 'No brand kits in this group yet.')];
+    return { buttons: canEdit(role) ? [add] : [], content: [shelf(held, 'No brand kits in this group yet.')] };
   }
 
   async function addPerson() {
@@ -380,7 +442,7 @@ export async function mountGroup(options: GroupPageOptions) {
     });
   }
 
-  async function people() {
+  async function people(): Promise<Shown> {
     const everyone = [...(group.atmosphere ? [] : [{ did: owner, role: 'owner' as const }]), ...group.members];
     const names = await Promise.all(everyone.map(async ({ did }) => (await loadProfile(did)).handle));
     const mine = role === 'owner';
@@ -410,9 +472,8 @@ export async function mountGroup(options: GroupPageOptions) {
         }),
       ] : []),
     ));
-    return [
-      toolbar(
-        ...(mine ? [button('Add a person', addPerson, 'button--primary')] : []),
+    return {
+      buttons: [
         button('Invite link', () => linkDialog(group.atmosphere ? 'Only people in the group can open it.' : 'Only people who have been added can open it.', `${window.location.origin}${groupPath(owner, key)}`, { title: 'Group link' })),
         ...(managed ? [el('a', { class: 'button', href: managed, target: '_blank', rel: 'noopener' }, 'Manage people')] : []),
         mine
@@ -421,11 +482,14 @@ export async function mountGroup(options: GroupPageOptions) {
             await act('Deleting…', async () => { await members.prepare(); await forgetLive(space, await space.group()); await space.deleteGroup(); await forgetRef(store, owner, key); await takeBackNotice(store.oauthSession, key); window.location.assign(GROUPS_PATH); await new Promise(() => {}); });
           }, 'button--danger')
           : button('Remove from my list', () => act('Leaving…', async () => { await forgetRef(store, owner, key); window.location.assign(GROUPS_PATH); await new Promise(() => {}); })),
-      ),
-      listOf(rows, ''),
-      el('p', { class: 'group-empty' }, 'Each file is stored on the account of whoever last saved it. If they delete it there, or delete their account, the group goes back to an older copy or loses the file.'),
-      ...(group.atmosphere ? [el('p', { class: 'group-empty' }, 'People join and leave this group where it lives, not here. If someone leaves, files they were the last to save go back to an older copy, unless another editor saved or kept them first.')] : []),
-    ];
+        ...(mine ? [button('Add a person', addPerson, 'button--primary')] : []),
+      ],
+      content: [
+        listOf(rows, ''),
+        el('p', { class: 'group-empty' }, 'Each file is stored on the account of whoever last saved it. If they delete it there, or delete their account, the group goes back to an older copy or loses the file.'),
+        ...(group.atmosphere ? [el('p', { class: 'group-empty' }, 'People join and leave this group where it lives, not here. If someone leaves, files they were the last to save go back to an older copy, unless another editor saved or kept them first.')] : []),
+      ],
+    };
   }
 
   const TABS = { files, templates, kits, people };
@@ -433,17 +497,25 @@ export async function mountGroup(options: GroupPageOptions) {
   async function show(next: keyof typeof TABS) {
     tab = next;
     root.querySelectorAll<HTMLButtonElement>('[data-group-tab]').forEach((item) => {
-      item.classList.toggle('is-current', item.dataset.groupTab === next);
       item.setAttribute('aria-pressed', String(item.dataset.groupTab === next));
     });
     body.setAttribute('aria-busy', 'true');
     try {
-      const content = await TABS[next]();
-      if (tab === next) body.replaceChildren(...content);
+      const shown = await TABS[next]();
+      if (tab !== next) return;
+      fileActions.hidden = Boolean(shown);
+      actions.hidden = !shown?.buttons.length;
+      actions.replaceChildren(...(shown?.buttons ?? []));
+      list.hidden = Boolean(shown);
+      if (shown) { body.replaceChildren(...shown.content); filterRows(); } else drawFiles();
+      search.oninput = shown ? filterRows : drawFiles;
     } catch (error) {
+      if (tab !== next) return;
       body.replaceChildren();
+      list.hidden = actions.hidden = true;
+      search.oninput = null;
       status.textContent = errorMessage(wrapGroup(error));
-    } finally { body.removeAttribute('aria-busy'); }
+    } finally { if (tab === next) body.removeAttribute('aria-busy'); }
   }
   pick = (next) => { status.textContent = ''; void show(next as keyof typeof TABS); };
   await show(wanted as keyof typeof TABS);

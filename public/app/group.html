@@ -20,7 +20,8 @@
     <div class="home">
       <header class="home__bar">
         <a class="home__brand" href="/app"><i class="fa-solid fa-hard-drive" aria-hidden="true"></i> <span>AT Drive</span></a>
-        <span class="settings-page__spacer"></span>
+        <label class="home__search"><span class="visually-hidden">Search</span><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" data-group-search placeholder="Search this group" autocomplete="off"></label>
+        <a class="home__feedback" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener" title="Send feedback"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Feedback</a>
         <span class="menu-wrap">
           <button type="button" class="home__account" data-group-account aria-label="Account"><i class="fa-solid fa-circle-user" aria-hidden="true"></i></button>
           <ul class="menu-wrap__menu account-menu" role="menu" hidden>
@@ -32,15 +33,52 @@
         </span>
       </header>
       <main>
-        <p class="group-back"><a href="/app/groups"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Groups</a></p>
-        <div class="home__head group-head"><span data-group-logo></span><h1 data-group-name>Loading…</h1></div>
-        <div class="home__tabs" role="group" aria-label="In this group">
-          <button type="button" class="home__tab is-current" data-group-tab="files" disabled aria-pressed="true">Files</button>
-          <button type="button" class="home__tab" data-group-tab="templates" disabled aria-pressed="false">Templates</button>
-          <button type="button" class="home__tab" data-group-tab="kits" disabled aria-pressed="false">Brand kits</button>
-          <button type="button" class="home__tab" data-group-tab="people" disabled aria-pressed="false">People</button>
+        <nav class="home__tabs" aria-label="Views">
+          <a class="home__tab" href="/app" aria-label="All files" title="All files"><i class="fa-solid fa-house" aria-hidden="true"></i></a>
+          <a class="home__tab" href="/app/folders" aria-label="Folders" title="Folders"><i class="fa-solid fa-folder" aria-hidden="true"></i></a>
+          <a class="home__tab" href="/app/docs"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Documents</a>
+          <a class="home__tab" href="/app/sheets" data-feature="sheets" hidden><i class="fa-solid fa-table" aria-hidden="true"></i> Sheets <span data-stage="sheets"></span></a>
+          <a class="home__tab" href="/app/forms" data-feature="forms" hidden><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Forms <span data-stage="forms"></span></a>
+          <a class="home__tab" href="/app/decks" data-feature="decks" hidden><i class="fa-solid fa-person-chalkboard" aria-hidden="true"></i> Decks <span data-stage="decks"></span></a>
+          <a class="home__tab is-current" href="/app/groups" aria-current="page" data-feature="groups" hidden><i class="fa-solid fa-users" aria-hidden="true"></i> Groups <span data-stage="groups"></span></a>
+        </nav>
+        <nav class="home__crumbs" aria-label="Where this is"><a href="/app/groups">Groups</a></nav>
+        <div class="home__head">
+          <div class="group-head"><span data-group-logo></span><h1 data-group-name>Loading…</h1></div>
+          <span class="home__actions" data-group-file-actions hidden>
+            <span class="home__layout" role="group" aria-label="View as"><button type="button" data-home-layout="list" aria-pressed="true" aria-label="List view" title="List view"><i class="fa-solid fa-list" aria-hidden="true"></i></button><button type="button" data-home-layout="grid" aria-pressed="false" aria-label="Grid view" title="Grid view"><i class="fa-solid fa-grip" aria-hidden="true"></i></button></span>
+            <label class="home__sort" title="Sort files"><i class="fa-solid fa-arrow-down-wide-short" aria-hidden="true"></i><span class="visually-hidden">Sort files by</span><select data-home-sort><option value="updated">Last modified</option><option value="title">Title</option><option value="created">Date created</option></select></label>
+            <span class="home__menus" data-group-menus hidden>
+              <span class="menu-wrap">
+                <button type="button" class="button" data-menu-button="move" aria-haspopup="menu" aria-expanded="false"><i class="fa-solid fa-arrow-right-to-bracket" aria-hidden="true"></i> Move in <i class="fa-solid fa-chevron-down menu-wrap__caret" aria-hidden="true"></i></button>
+                <ul class="menu-wrap__menu" role="menu" hidden>
+                  <li role="none"><button type="button" role="menuitem" data-move-kind="document"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Document</button></li>
+                  <li role="none" data-feature="sheets" hidden><button type="button" role="menuitem" data-move-kind="sheet"><i class="fa-solid fa-table" aria-hidden="true"></i> Spreadsheet</button></li>
+                  <li role="none" data-feature="forms" hidden><button type="button" role="menuitem" data-move-kind="form"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Form</button></li>
+                  <li role="none" data-feature="decks" hidden><button type="button" role="menuitem" data-move-kind="deck"><i class="fa-solid fa-person-chalkboard" aria-hidden="true"></i> Presentation</button></li>
+                </ul>
+              </span>
+              <span class="menu-wrap">
+                <button type="button" class="button button--primary" data-menu-button="new" aria-haspopup="menu" aria-expanded="false"><i class="fa-solid fa-plus" aria-hidden="true"></i> New <i class="fa-solid fa-chevron-down menu-wrap__caret" aria-hidden="true"></i></button>
+                <ul class="menu-wrap__menu" role="menu" hidden>
+                  <li role="none"><button type="button" role="menuitem" data-new-kind="document"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Document</button></li>
+                  <li role="none" data-feature="sheets" hidden><button type="button" role="menuitem" data-new-kind="sheet"><i class="fa-solid fa-table" aria-hidden="true"></i> Spreadsheet</button></li>
+                  <li role="none" data-feature="forms" hidden><button type="button" role="menuitem" data-new-kind="form"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Form</button></li>
+                  <li role="none" data-feature="decks" hidden><button type="button" role="menuitem" data-new-kind="deck"><i class="fa-solid fa-person-chalkboard" aria-hidden="true"></i> Presentation</button></li>
+                </ul>
+              </span>
+            </span>
+          </span>
+          <span class="home__actions" data-group-actions hidden></span>
         </div>
-        <p class="group-empty" data-group-status role="status"></p>
+        <div class="group-tabs" role="group" aria-label="In this group">
+          <button type="button" data-group-tab="files" disabled aria-pressed="true">Files</button>
+          <button type="button" data-group-tab="templates" disabled aria-pressed="false">Templates</button>
+          <button type="button" data-group-tab="kits" disabled aria-pressed="false">Brand kits</button>
+          <button type="button" data-group-tab="people" disabled aria-pressed="false">People</button>
+        </div>
+        <p class="home__status" data-group-status role="status"></p>
+        <ul class="doc-list" data-group-files hidden></ul>
         <div data-group-body></div>
       </main>
     </div>

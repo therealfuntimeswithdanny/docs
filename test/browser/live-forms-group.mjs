@@ -1,7 +1,7 @@
 // Forms in a group: whoever made one sends it, holds its link and its answers,
 // and picks who else reads them, whoever made the group.
 import { addPerson, alice, at, bob, dialog, makeGroup, until } from './live-setup.mjs';
-import { ALICE, BOB, CAROL, db, finish, key, live, ok, origin, priv, shot, step } from './harness.mjs';
+import { ALICE, BOB, CAROL, db, finish, fromMenu, key, live, ok, origin, priv, shot, step } from './harness.mjs';
 import { SETTINGS } from './live-documents-setup.mjs';
 import { copies, FORM, ready, RESPONSE, title, titles } from './live-forms-setup.mjs';
 
@@ -21,10 +21,10 @@ await step('moving one into a group', async () => {
   await makeGroup();
   await addPerson('bob.test', /^Editor/);
   await bob.goto(at.group);
-  await bob.getByRole('button', { name: 'Move in a form' }).click();
+  await fromMenu(bob, 'move', 'form');
   await shot(bob, 'live-forms-move-in');
   await dialog(bob).getByRole('button', { name: 'Cleanup sign-up' }).click();
-  const row = bob.locator('.group-row a', { hasText: 'Cleanup sign-up' });
+  const row = bob.locator('[data-group-files] a', { hasText: 'Cleanup sign-up' });
   await row.waitFor();
   file = new URL(await row.getAttribute('href'), origin).href;
   ok(copies(F)[0].owner === BOB && copies(F)[0].published && !copies(F)[0].folder, 'the group has it, and it says whose it is', copies(F)[0]);
@@ -63,7 +63,7 @@ await step('he picks a reviewer from the group', async () => {
 
 await step('a new one', async () => {
   await alice.goto(at.group);
-  await alice.getByRole('button', { name: 'New form' }).click();
+  await fromMenu(alice, 'new', 'form');
   await ready(alice);
   const rkey = alice.url().split('?')[0].split('/').pop();
   await alice.locator('.form-items [data-field="title"]').first().fill('Which day?');
@@ -73,7 +73,7 @@ await step('a new one', async () => {
   await until(() => db.questions.get(rkey)?.items[0].title === 'Which day?' && priv(ALICE, FORM).some((f) => f.rkey === rkey && f.value.published && f.value.group), 'she can send it');
   await alice.keyboard.press('Escape');
   await alice.goto(at.group);
-  await until(async () => await alice.locator('.group-row a').count() === 2, 'both are in the group\'s files');
+  await until(async () => await alice.locator('[data-group-files] a').count() === 2, 'both are in the group\'s files');
 });
 
 await step('in his own files', async () => {

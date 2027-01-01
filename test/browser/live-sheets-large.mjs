@@ -1,7 +1,7 @@
 // A spreadsheet of nearly 3 MB edited together, through the real Worker: how it
 // gets to the others, to someone who comes later, and to the saved copy.
 import { addPerson, alice, at, bob, carol, makeGroup, until } from './live-setup.mjs';
-import { ALICE, BOB, CAROL, db, finish, key, live, ok, step } from './harness.mjs';
+import { ALICE, BOB, CAROL, db, finish, fromMenu, key, live, ok, step } from './harness.mjs';
 import { copies, cell, line, ready, shows, type } from './live-sheets-setup.mjs';
 
 for (const did of [ALICE, BOB, CAROL]) {
@@ -19,7 +19,7 @@ await step('one imports it, and the other gets all of it', async () => {
   await addPerson('bob.test', /^Editor/);
   await addPerson('carol.test', /^Viewer/);
   await alice.goto(at.group);
-  await alice.getByRole('button', { name: 'New spreadsheet' }).click();
+  await fromMenu(alice, 'new', 'sheet');
   await ready(alice);
   at.file = alice.url().split('?')[0];
   await type(alice, 'A1', 'x');

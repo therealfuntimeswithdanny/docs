@@ -1,7 +1,7 @@
 // Editing a group's spreadsheet together: typing at the same time, who's where,
 // the same cell, undo, rows and tabs moving around someone, and watching.
 import { addPerson, alice, at, bob, carol, makeGroup, until } from './live-setup.mjs';
-import { ALICE, BOB, CAROL, db, finish, key, live, ok, shot, step } from './harness.mjs';
+import { ALICE, BOB, CAROL, db, finish, fromMenu, key, live, ok, shot, step } from './harness.mjs';
 import { cell, confirm, context, copies, formula, heard, line, menu, pick, ready, shows, tabs, type } from './live-sheets-setup.mjs';
 
 for (const did of [ALICE, BOB, CAROL]) {
@@ -17,7 +17,7 @@ await step('two people fill it in at the same time, and a third watches', async 
   await addPerson('bob.test', /^Editor/);
   await addPerson('carol.test', /^Viewer/);
   await alice.goto(at.group);
-  await alice.getByRole('button', { name: 'New spreadsheet' }).click();
+  await fromMenu(alice, 'new', 'sheet');
   await ready(alice);
   at.file = alice.url().split('?')[0];
   await alice.locator('[data-sheet-title]').fill('Cleanup budget');

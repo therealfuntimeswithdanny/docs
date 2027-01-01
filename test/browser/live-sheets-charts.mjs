@@ -1,7 +1,7 @@
 // Two people and a chart: both changing it, its cells changing, and one of them
 // taking it away while the other has it open.
 import { addPerson, alice, at, bob, carol, makeGroup, until } from './live-setup.mjs';
-import { ALICE, BOB, CAROL, db, finish, key, live, ok, step } from './harness.mjs';
+import { ALICE, BOB, CAROL, db, finish, fromMenu, key, live, ok, step } from './harness.mjs';
 import { cell, context, copies, menu, ready, shows, type } from './live-sheets-setup.mjs';
 
 for (const did of [ALICE, BOB, CAROL]) {
@@ -18,7 +18,7 @@ await step('one makes it, and the other has it too', async () => {
   await addPerson('bob.test', /^Editor/);
   await addPerson('carol.test', /^Viewer/);
   await alice.goto(at.group);
-  await alice.getByRole('button', { name: 'New spreadsheet' }).click();
+  await fromMenu(alice, 'new', 'sheet');
   await ready(alice);
   at.file = alice.url().split('?')[0];
   for (const [name, value] of [['A1', 'Fruit'], ['B1', 'Sold'], ['A2', 'Pears'], ['B2', '12'], ['A3', 'Figs'], ['B3', '30']]) await type(alice, name, value);

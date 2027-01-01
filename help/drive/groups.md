@@ -18,7 +18,7 @@ Editors can add, change and delete files. Viewers can only read them. People get
 
 ## Add files
 
-In the **Files** tab, make a new file, or move in one of your own.
+In the **Files** tab, press **New** to make a file, or **Move in** to add one of your own. You can search, sort and switch between a list and a grid, as in [your own files](/app).
 
 > [!WARNING]
 > Moving a file into a group takes it out of your own files, and its public link stops working. It can't be moved back out yet.

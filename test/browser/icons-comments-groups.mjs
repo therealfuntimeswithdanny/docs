@@ -133,7 +133,7 @@ await step('a group', async () => {
   ok(await b.locator('[data-group-logo] button').count() === 0, 'a member sees it, and can’t change it');
   ok(await until(() => priv(BOB, `${D}groupRef`)[0]?.value.icon?.name === 'mug-saucer'), 'and it’s kept in their list');
   await b.goto(`${origin}/app/groups`);
-  await b.waitForSelector('.group-row .doc-icon svg');
+  await b.waitForSelector('[data-groups] .doc-icon svg');
   await shot(b, 'icons-groups-list');
   const phone = await visit(ALICE, { viewport: { width: 390, height: 800 }, colorScheme: 'dark' });
   await phone.goto(group);

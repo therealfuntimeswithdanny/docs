@@ -578,6 +578,11 @@ export const step = async (name, run) => {
   }
 };
 // Saved to test/browser/.out/screenshots, to look at. Nothing compares them.
+// Something from the New or Move in menu of a group's page.
+export const fromMenu = async (page, menu, kind) => {
+  await page.click(`[data-group-menus] [data-menu-button="${menu}"]`);
+  await page.click(`[data-group-menus] [data-${menu}-kind="${kind}"]`);
+};
 export const shot = async (page, name) => {
   await mkdir(SHOTS, { recursive: true });
   await page.screenshot({ path: join(SHOTS, `${name}.png`) });

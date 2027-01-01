@@ -13,20 +13,18 @@ import {
   APP_PATH, DOCS_ROUTE, documentPath, folderPath, FOLDERS_ROUTE, formPath, FORMS_PATH, FORMS_ROUTE, rememberNewDocumentFolder, sheetPath,
   SHEETS_PATH, SHEETS_ROUTE, deckPath, DECKS_PATH, DECKS_ROUTE,
 } from './routes.ts';
-import { deckSearchText } from './decks/model.ts';
 import { DECK_IMPORT_ACCEPT, isDeckImportable } from './decks/files.ts';
 import { UNTITLED_DECK } from '../shared/deckShare.ts';
-import { copyOfForm, formSearchText } from './forms/model.ts';
+import { copyOfForm } from './forms/model.ts';
 import { isSheetImportable, SHEET_IMPORT_ACCEPT } from './sheets/files.ts';
 import { copyOfRecord } from './copy.ts';
+import { formatUpdated, KIND_ICONS, showTab, sortRows, textOf, wireMenus, wireOrder } from './fileList.ts';
 import { createFileThumbs } from './fileThumbs.ts';
 import { imageFrom, pickedFromDrop, type Picked, sortPicked, UNTITLED_IMAGE } from './images/files.ts';
 import { createImageThumbs } from './images/transfer.ts';
 import { fileName, type Holds, holdsOf, HOLDS, privateFileFrom } from './privateFiles/files.ts';
-import { featureOn, stageTag } from './features.ts';
-import type { FeatureId } from '../shared/features.ts';
+import { featureOn, showFeatures } from './features.ts';
 import { type GroupRef, KIND_NOUNS, sharedDocumentPath, sharedKind } from '../shared/groups.ts';
-import { unpackedWorkbook } from '../shared/packedSheet.ts';
 import { type Place, placeOf, placePath } from './forms/place.ts';
 import type { ListedPlace } from './groups/listed.ts';
 import { fileRef, listRefs } from './groups/refs.ts';
@@ -34,7 +32,7 @@ import { mountTemplateRow } from './templates/row.ts';
 import { isFileList, pageFor, type PageId } from '../shared/pages.ts';
 import { pageHtml } from './pageHtml.ts';
 import { goTo } from './shell.ts';
-import { documentText, highlightHtml, parseQuery, searchDocument, type SearchQuery } from './search.ts';
+import { highlightHtml, parseQuery, searchDocument, type SearchQuery } from './search.ts';
 import { createTid, eachOf, errorMessage, PermissionError, type DocsStore, type StoredRecord } from './store.ts';
 
 // The home page, in tabs. Documents: every document in the person's
@@ -96,25 +94,6 @@ const privateRowFrom = ({ rkey, value }: StoredRecord): Row => ({
   updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : '', record: value, folder: docFolder(value), tags: docTags(value),
 });
 
-// The text of a spreadsheet's cells, for search. Formulas are left out.
-const sheetText = (stored: unknown) => {
-  let workbook: unknown;
-  try { workbook = unpackedWorkbook(stored); } catch { return ''; }
-  const tabs = workbook && typeof workbook === 'object' && Array.isArray((workbook as { tabs?: unknown }).tabs) ? (workbook as { tabs: unknown[] }).tabs : [];
-  const parts: string[] = [];
-  for (const tab of tabs) {
-    if (!tab || typeof tab !== 'object') continue;
-    const { name, cells } = tab as { name?: unknown; cells?: unknown };
-    if (typeof name === 'string') parts.push(name);
-    if (!cells || typeof cells !== 'object') continue;
-    for (const cell of Object.values(cells as Record<string, { v?: unknown }>)) {
-      const v = cell?.v;
-      if (typeof v === 'string' && v && !v.startsWith('=')) parts.push(v.replace(/^'/, ''));
-    }
-  }
-  return parts.join(' ');
-};
-
 const PATHS: Record<FileKind, (rkey: string) => string> = { document: documentPath, sheet: sheetPath, form: formPath, deck: deckPath };
 const pathOf = (kind: FileKind, rkey: string) => PATHS[kind](rkey);
 const linkOf = (row: Row) => (row.ref ? sharedDocumentPath(row.ref.owner, row.ref.key) : row.place ? placePath(row.place, row.rkey) : row.kind === 'image' || row.kind === 'private' ? '#' : pathOf(row.kind, row.rkey));
@@ -136,62 +115,12 @@ const ROW_FROM: Record<Kind, (record: StoredRecord) => Row> = { document: rowFro
 // What's known before it's read.
 const sharedRowFrom = (ref: GroupRef): Row => ({ kind: sharedKind(ref), rkey: ref.rkey, title: ref.name || `Untitled ${KIND_NOUNS[sharedKind(ref)]}`, updatedAt: ref.addedAt, record: {}, folder: ref.folder, tags: ref.tags, ref, label: 'Shared' });
 
-const formatUpdated = (iso: string) => {
-  const date = new Date(iso);
-  if (!Number.isFinite(date.getTime())) return '';
-  const sameDay = date.toDateString() === new Date().toDateString();
-  return sameDay
-    ? date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-    : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
-};
-
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 // "2 documents", "1 form": the kinds there are any of.
 const kindCounts = (rows: Row[]) => (Object.keys(NOUNS) as Kind[])
   .map((kind) => ({ kind, count: rows.filter((row) => row.kind === kind).length }))
   .filter(({ count }) => count).map(({ kind, count }) => plural(count, NOUNS[kind]));
-
-// How the document lists are ordered; the choice is remembered in this browser.
-const SORTS = {
-  updated: 'Last modified',
-  title: 'Title',
-  created: 'Date created',
-} as const;
-type SortKey = keyof typeof SORTS;
-const SORT_PREF_KEY = 'docs:home-sort';
-const savedSort = (): SortKey => {
-  try {
-    const value = localStorage.getItem(SORT_PREF_KEY);
-    return value && value in SORTS ? value as SortKey : 'updated';
-  } catch { return 'updated'; }
-};
-// A list of names, or a grid of cards with a picture of each file; remembered
-// in this browser like the order.
-type Layout = 'list' | 'grid';
-const LAYOUT_PREF_KEY = 'docs:home-layout';
-const savedLayout = (): Layout => {
-  try { return localStorage.getItem(LAYOUT_PREF_KEY) === 'grid' ? 'grid' : 'list'; } catch { return 'list'; }
-};
-const KIND_ICONS: Record<Kind, string> = { document: 'fa-file-lines', sheet: 'fa-table', form: 'fa-clipboard-list', deck: 'fa-person-chalkboard', image: 'fa-image', private: 'fa-file-shield' };
-const time = (iso: unknown) => (typeof iso === 'string' ? Date.parse(iso) || 0 : 0);
-const titleOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-const sortRows = (rows: Row[], sort: SortKey) => [...rows].sort(
-  sort === 'title' ? (a, b) => titleOrder.compare(a.title, b.title) || time(b.updatedAt) - time(a.updatedAt)
-    : sort === 'created' ? (a, b) => (time(b.record.createdAt) || time(b.updatedAt)) - (time(a.record.createdAt) || time(a.updatedAt))
-      : (a, b) => time(b.updatedAt) - time(a.updatedAt),
-);
-
-// A document's or spreadsheet's text for search, worked out once per saved version of it.
-const textCache = new WeakMap<Record<string, unknown>, string>();
-const textOf = (row: Row) => {
-  let text = textCache.get(row.record);
-  if (text === undefined) {
-    text = row.kind === 'sheet' ? sheetText(row.record.workbook) : row.kind === 'form' ? formSearchText(row.record) : row.kind === 'deck' ? deckSearchText(row.record.deck) : row.kind === 'image' || row.kind === 'private' ? '' : documentText(row.record.document);
-    textCache.set(row.record, text);
-  }
-  return text;
-};
 
 export type HomeOptions = {
   root: HTMLElement;
@@ -246,10 +175,6 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const plurals = listOf(nouns.map((noun) => `${noun}s`)).replace(/ or ([^ ]+)$/, ' and $1');
   // The page's markup is its own HTML file (public/app.html, public/app/docs.html, …);
   // this fills in what depends on who is signed in and which features are on.
-  const showFeatures = (within: ParentNode) => {
-    within.querySelectorAll<HTMLElement>('[data-feature]').forEach((element) => { element.hidden = !featureOn(element.dataset.feature as FeatureId); });
-    within.querySelectorAll<HTMLElement>('[data-stage]').forEach((element) => { element.innerHTML = stageTag(element.dataset.stage as FeatureId); });
-  };
   showFeatures(root);
   if (avatarUrl) {
     const avatar = document.createElement('img');
@@ -267,7 +192,6 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const tagBar = $('[data-home-tags]');
   const folderGrid = $('[data-home-folders]');
   const newFolderButton = $<HTMLButtonElement>('[data-home-new-folder]');
-  const sortSelect = $<HTMLSelectElement>('[data-home-sort]');
   const newDocButton = $<HTMLButtonElement>('[data-home-new]');
   const importButton = $<HTMLButtonElement>('[data-home-import]');
   const uploadButton = $<HTMLButtonElement>('[data-home-upload]');
@@ -275,29 +199,9 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const allActions = $('[data-home-all-actions]');
   const brand = $<HTMLAnchorElement>('[data-home-brand]');
 
-  let sort = savedSort();
-  sortSelect.value = sort;
-  sortSelect.addEventListener('change', () => {
-    sort = sortSelect.value in SORTS ? sortSelect.value as SortKey : 'updated';
-    try { localStorage.setItem(SORT_PREF_KEY, sort); } catch { /* best effort */ }
-    render();
-  });
-
-  let layout = savedLayout();
+  const order = wireOrder(root, list, () => render());
   const thumbs = createFileThumbs(store);
   const imageThumbs = createImageThumbs(store);
-  const layoutButtons = root.querySelectorAll<HTMLButtonElement>('[data-home-layout]');
-  const showLayout = () => {
-    layoutButtons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.homeLayout === layout)));
-    list.classList.toggle('doc-list--grid', layout === 'grid');
-  };
-  showLayout();
-  layoutButtons.forEach((button) => button.addEventListener('click', () => {
-    layout = button.dataset.homeLayout === 'grid' ? 'grid' : 'list';
-    try { localStorage.setItem(LAYOUT_PREF_KEY, layout); } catch { /* best effort */ }
-    showLayout();
-    render();
-  }));
 
   let view = viewFromLocation();
   let rows: Row[] = [];
@@ -403,25 +307,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   ];
   // The All files menus pick the kind of file themselves.
   let forcedImport: FileKind | undefined;
-  const closeMenus = () => {
-    allActions.querySelectorAll<HTMLElement>('.menu-wrap__menu').forEach((menu) => { menu.hidden = true; });
-    allActions.querySelectorAll('[data-menu-button]').forEach((button) => button.setAttribute('aria-expanded', 'false'));
-  };
-  allActions.querySelectorAll<HTMLButtonElement>('[data-menu-button]').forEach((button) => {
-    button.addEventListener('click', (event) => {
-      event.stopPropagation();
-      const menu = button.nextElementSibling as HTMLElement;
-      const open = menu.hidden;
-      closeMenus();
-      menu.hidden = !open;
-      button.setAttribute('aria-expanded', String(open));
-      if (open) menu.querySelector<HTMLButtonElement>('button')?.focus();
-    });
-  });
-  document.addEventListener('click', closeMenus);
-  allActions.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') { closeMenus(); allActions.querySelector<HTMLElement>('[data-menu-button]:focus, [data-menu-button]')?.focus(); }
-  });
+  const closeMenus = wireMenus(allActions);
   allActions.querySelectorAll<HTMLButtonElement>('[data-new-kind]').forEach((item) => {
     item.addEventListener('click', () => newFile(item.dataset.newKind as FileKind));
   });
@@ -473,7 +359,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   });
   const openImage = async (row: Row) => {
     const { viewImages } = await import('./images/viewer.ts');
-    const shown = sortRows(shownRows.filter(({ kind }) => kind === 'image'), sort);
+    const shown = sortRows(shownRows.filter(({ kind }) => kind === 'image'), order.sort);
     viewImages(store, shown.map(({ title, record }) => ({ title, image: imageFrom(record) })), shown.indexOf(row));
   };
 
@@ -585,7 +471,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     item.dataset.rkey = row.rkey;
     item.dataset.kind = row.kind;
     const folder = row.folder ? folders.get(row.folder) : undefined;
-    const date = sort === 'created' ? String(row.record.createdAt || row.updatedAt) : row.updatedAt;
+    const date = order.sort === 'created' ? String(row.record.createdAt || row.updatedAt) : row.updatedAt;
     item.innerHTML = `
       <a class="doc-list__link" href="${linkOf(row)}" target="_blank" rel="noopener">
         <span class="doc-list__text">
@@ -593,7 +479,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
           ${snippet ? `<span class="doc-list__snippet">${highlightHtml(snippet, query)}</span>` : ''}
           <span class="doc-list__labels" data-labels></span>
         </span>
-        <span class="doc-list__meta" title="${sort === 'created' ? 'Created' : 'Last modified'}">${esc(formatUpdated(date))}</span>
+        <span class="doc-list__meta" title="${order.sort === 'created' ? 'Created' : 'Last modified'}">${esc(formatUpdated(date))}</span>
       </a>
       <span class="doc-list__actions">
         <button type="button" class="doc-list__action" data-move title="Move to folder" aria-label="Move ${esc(row.title)} to a folder" aria-haspopup="dialog"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i></button>
@@ -623,7 +509,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       if (tag) labels.append(tagChip(tag));
     }
     if (!labels.childElementCount) labels.remove();
-    if (layout === 'grid') {
+    if (order.layout === 'grid') {
       // Cards of every kind sit together, so each name says which it is.
       item.querySelector('.doc-list__title')!.insertAdjacentHTML('afterbegin', `<i class="fa-solid ${KIND_ICONS[row.kind]} doc-list__kind" aria-hidden="true"></i> `);
       item.querySelector<HTMLElement>('.doc-list__title')!.title = row.title;
@@ -778,12 +664,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       const current = tab.dataset.homeTab === view.tab;
       tab.classList.toggle('is-current', current);
       if (current) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current');
-      // On narrow screens the tab row scrolls; keep the current tab in sight.
-      const nav = tab.parentElement;
-      if (current && nav && nav.scrollWidth > nav.clientWidth) {
-        const left = tab.offsetLeft - nav.offsetLeft;
-        if (left < nav.scrollLeft || left + tab.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = left - 8;
-      }
+      if (current) showTab(tab);
     });
     const query = parseQuery(search.value);
     const searching = query.terms.length > 0;
@@ -876,7 +757,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     shownRows = docs;
     folderGrid.replaceChildren(...shownFolders.map(folderItem));
     folderGrid.hidden = !shownFolders.length;
-    list.replaceChildren(...sortRows(docs, sort).map((row) => docItem(row, query, snippets.get(row))));
+    list.replaceChildren(...sortRows(docs, order.sort).map((row) => docItem(row, query, snippets.get(row))));
     list.hidden = !docs.length;
     if (!loaded) return;
     status.textContent = notice || (docs.length || shownFolders.length ? '' : empty);
@@ -1201,6 +1082,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   };
   onMount(() => {
     const was = page;
+    order.again();
     search.value = '';
     show();
     // From another list, show() has done this.

@@ -1,4 +1,5 @@
 import config from '../../../app.config.json' with { type: 'json' };
+import { proxied } from '../../shared/cdn.ts';
 import { iconFrom, MOJI_FORMATS, MOJI_STYLE, mojiFormats, mojiName, type IconAttrs } from '../../shared/icons.ts';
 
 // Blue Emoji (Bluemoji): custom emoji people keep in their own accounts, as
@@ -57,11 +58,8 @@ function pictureOf(formats: string | undefined): string | undefined {
   return (calm && still) || apng || gif || webp || still;
 }
 // By way of our own image proxy, so moji.blue isn't told who is looking at what.
-const urlOf = (moji: Moji): string => {
-  const url = new URL(config.imageProxy);
-  url.searchParams.set('url', `${config.blueEmoji}/img/${encodeURIComponent(moji.did)}/${pictureOf(moji.formats)}`);
-  return url.href;
-};
+const urlOf = (moji: Moji): string =>
+  proxied(`${config.blueEmoji}/img/${encodeURIComponent(moji.did)}/${pictureOf(moji.formats)}`);
 
 // Each emoji's picture once it's known, and undefined for one that's gone.
 type Which = Pick<IconAttrs, 'name' | 'did'>;

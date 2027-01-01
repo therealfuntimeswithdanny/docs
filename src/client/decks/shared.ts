@@ -2,6 +2,7 @@ import { featureOn, loadSettings, turnOn } from '../features.ts';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { loadProfile } from '../auth.ts';
 import { copyBlobsFrom } from '../blobs.ts';
+import { pictureUrl } from '../proxied.ts';
 import { fillAvatars, pageText, showPart } from '../pageText.ts';
 import { deckPath, loginPath } from '../routes.ts';
 import { createTid, DocsStore, errorMessage } from '../store.ts';
@@ -45,7 +46,12 @@ export async function mountSharedDeck({ root, did, rkey, session, og = false }: 
     return;
   }
   const deck = deckFrom(shared.deck);
-  const url: FileUrl = (blob) => Promise.resolve(publicBlobUrl(shared.pds, did, blob.ref.$link));
+  // Downloads and the link preview use the pictures as they were uploaded.
+  const original: FileUrl = (blob) => Promise.resolve(publicBlobUrl(shared.pds, did, blob.ref.$link));
+  const url: FileUrl = async (blob, kind) => {
+    const address = publicBlobUrl(shared.pds, did, blob.ref.$link);
+    return kind === 'image' ? pictureUrl(address) : address;
+  };
   document.title = pageText('page-title', { title: shared.title });
   showPart(root, 'viewer');
   const stage = root.querySelector<HTMLElement>('[data-shared-stage]')!;
@@ -57,7 +63,7 @@ export async function mountSharedDeck({ root, did, rkey, session, og = false }: 
     const first = deck.slides.find((slide) => !slide.hidden) ?? deck.slides[0];
     if (first) {
       const scale = Math.min(1200 / deck.size.w, 630 / deck.size.h);
-      stage.append(scaleTo(renderSlide({ deck, url, mode: 'still', number: deck.slides.indexOf(first) + 1 }, first), deck.size.w * scale, deck.size));
+      stage.append(scaleTo(renderSlide({ deck, url: original, mode: 'still', number: deck.slides.indexOf(first) + 1 }, first), deck.size.w * scale, deck.size));
       fitText(stage);
     }
     // Pictures on it load after it's drawn.
@@ -131,7 +137,7 @@ export async function mountSharedDeck({ root, did, rkey, session, og = false }: 
   menu.querySelectorAll<HTMLElement>('[data-download]').forEach((item) => item.addEventListener('click', () => {
     closeMenu();
     setStatus(pageText('preparing'));
-    void import('./exports.ts').then(({ downloadDeck }) => downloadDeck({ kind: item.dataset.download as 'pptx' | 'pdf' | 'html', notes: true, hidden: false, layout: 'slides' }, { deck, title: shared.title, url, slide: current })).then(() => setStatus(''), (error) => setStatus(pageText('download-failed', { error: errorMessage(error) })));
+    void import('./exports.ts').then(({ downloadDeck }) => downloadDeck({ kind: item.dataset.download as 'pptx' | 'pdf' | 'html', notes: true, hidden: false, layout: 'slides' }, { deck, title: shared.title, url: original, slide: current })).then(() => setStatus(''), (error) => setStatus(pageText('download-failed', { error: errorMessage(error) })));
   }));
   document.addEventListener('mousedown', (event) => { if (!menu.hidden && !menu.contains(event.target as Node) && !downloadButton.contains(event.target as Node)) closeMenu(); });
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMenu(); });

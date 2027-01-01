@@ -294,6 +294,17 @@ icons are, and `src/client/icons/moji.ts` does the rest in the browser:
 `blueEmoji` in `app.config.json` is the address of the service, which can be any that
 answers the same requests. Nothing needs setting up, and people don't sign in again.
 
+## Pictures from other sites
+
+Public pictures that another site holds are shown through `imageProxy`, which makes them
+smaller and keeps a copy: Blue Emoji, the pictures in a presentation shared by link (from
+its author's PDS), and profile pictures kept outside Bluesky (`proxied` in
+`src/shared/cdn.ts`). What coffeencode.cc serves already, such as the site's own
+screenshots and everything on atCDN, doesn't go through it. Neither do private pictures,
+favicons, a picture pasted from a web page (it's copied into your account), or downloads,
+copies and link previews, which use the original. If the proxy can't show a
+presentation's picture, it loads from the PDS (`src/client/proxied.ts`).
+
 ## How storage works
 
 AT Drive: Docs keeps everything in one personal space of type `cc.coffeencode.docs.space`

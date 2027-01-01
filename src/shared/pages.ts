@@ -18,7 +18,11 @@ export type PageId =
   | 'sheet-template' | 'sheet-template-edit' | 'shared-sheet-template'
   | 'form-template' | 'form-template-edit' | 'shared-form-template'
   | 'decks' | 'deck' | 'shared-deck' | 'group-deck'
-  | 'deck-template' | 'deck-template-edit' | 'shared-deck-template';
+  | 'deck-template' | 'deck-template-edit' | 'shared-deck-template'
+  | DemoPageId;
+// An editor to try without signing in (client/demo/).
+export type DemoPageId = 'demo-document' | 'demo-sheet' | 'demo-deck' | 'demo-form';
+export const isDemo = (id: PageId): id is DemoPageId => id.startsWith('demo-');
 
 export type Page = {
   id: PageId;
@@ -64,6 +68,10 @@ export const PAGES: Page[] = [
   { id: 'deck-template', title: 'Template – AT Deck', bodyClass: 'app-shell is-shared is-shared-deck' },
   { id: 'deck-template-edit', title: 'Edit template – AT Deck', bodyClass: 'app-shell is-editor is-deck' },
   { id: 'shared-deck-template', title: 'Template – AT Deck', bodyClass: 'app-shell is-shared is-shared-deck' },
+  { id: 'demo-document', title: 'Try AT Docs – AT Drive', bodyClass: 'app-shell is-editor' },
+  { id: 'demo-sheet', title: 'Try AT Sheets – AT Drive', bodyClass: 'app-shell is-editor is-sheet' },
+  { id: 'demo-deck', title: 'Try AT Deck – AT Drive', bodyClass: 'app-shell is-editor is-deck' },
+  { id: 'demo-form', title: 'Try AT Forms – AT Drive', bodyClass: 'app-shell is-form' },
 ];
 
 // The pages that list files (home.ts), which switch between each other without
@@ -86,6 +94,8 @@ export const TEMPLATE_PAGES: Record<TemplateKind, { own: PageId; edit: PageId; s
 };
 
 const RESPOND = /^\/app\/forms\/did:[a-z]+:[a-zA-Z0-9._:%-]+\/[^/]+\/?$/;
+
+const DEMO_PAGES: Record<string, DemoPageId> = { docs: 'demo-document', sheets: 'demo-sheet', decks: 'demo-deck', forms: 'demo-form' };
 
 // Which page answers a path, if it is a path of the app. The shared
 // document, spreadsheet and form-answer paths (which have a DID and a record
@@ -115,6 +125,8 @@ export function pageFor(pathname: string): PageId | undefined {
   if (/^\/app\/sheets\/[^/]+\/?$/.test(pathname)) return 'sheet';
   if (/^\/app\/forms\/[^/]+\/?$/.test(pathname)) return 'form';
   if (/^\/app\/decks\/[^/]+\/?$/.test(pathname)) return 'deck';
+  const demo = /^\/demo\/(docs|sheets|decks|forms)\/?$/.exec(pathname);
+  if (demo) return DEMO_PAGES[demo[1]];
   const template = templateRoute(pathname);
   return template && TEMPLATE_PAGES[template.kind][template.view];
 }

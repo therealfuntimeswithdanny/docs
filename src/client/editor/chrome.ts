@@ -3,6 +3,7 @@
 // plain DOM; actions are dispatched back to the editor by id.
 
 import { SERVICES } from '../../shared/embeds.ts';
+import { DEMO_HIDDEN, inDemo } from '../demo/state.ts';
 
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const keyLabel = (shortcut: string) => shortcut
@@ -176,7 +177,8 @@ export function withoutMenuItem(menus: Menu[], id: string): Menu[] {
   });
 }
 
-export function buildMenubar(container: HTMLElement, handlers: MenuHandlers, menus: Menu[] = MENUS) {
+export function buildMenubar(container: HTMLElement, handlers: MenuHandlers, all: Menu[] = MENUS) {
+  const menus = inDemo() ? DEMO_HIDDEN.reduce(withoutMenuItem, all) : all;
   let openMenu: { menu: Menu; button: HTMLButtonElement; panel: HTMLElement } | undefined;
   const close = () => {
     if (!openMenu) return;

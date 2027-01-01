@@ -48,6 +48,11 @@ const cases: Array<[string, PageId]> = [
   ['/app/signup', 'signup'],
   ['/new', 'new'],
   ['/new/', 'new'],
+  ['/demo/docs', 'demo-document'],
+  ['/demo/sheets', 'demo-sheet'],
+  ['/demo/sheets/', 'demo-sheet'],
+  ['/demo/decks', 'demo-deck'],
+  ['/demo/forms', 'demo-form'],
 ];
 
 test('every path of the app maps to its own page', () => {
@@ -66,6 +71,8 @@ test('unknown paths under /app go back to /app; other paths are not the app', ()
   assert.equal(routeFor('/appendix'), undefined);
   assert.equal(routeFor('/new/extra'), undefined);
   assert.equal(routeFor('/news'), undefined);
+  assert.equal(routeFor('/demo/pricing'), undefined);
+  assert.equal(routeFor('/demo/docs/extra'), undefined);
 });
 
 test('old /d/ links move to /app/document', () => {

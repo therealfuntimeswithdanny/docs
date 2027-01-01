@@ -6,6 +6,7 @@ import { pageAsset, pageFor } from '../shared/pages.ts';
 //                       /forms, /decks and /pricing are its neighbors there
 // /app                  all files (app/all.html)
 // /app/docs, /app/settings, /app/document/{rkey}, …  that page's file
+// /demo/docs, /demo/sheets, /demo/decks, /demo/forms  an editor to try without signing in
 // anything else in /app goes back to /app
 // /d/{rkey}             old document links, moved to /app/document/{rkey}
 export type Route = { asset: string } | { redirect: string } | undefined;

@@ -15,8 +15,8 @@ const KINDS = [
   { noun: 'document', collection: `${N}document`, path: '/app/document', body: { document }, backup: 'docs:backup' },
   { noun: 'spreadsheet', collection: `${N}sheet`, path: '/app/sheets', body: { workbook }, backup: 'docs:sheet-backup' },
   { noun: 'presentation', collection: `${V}deck`, path: '/app/decks', body: { deck: newDeck() }, backup: 'docs:deck-backup' },
-  { noun: 'template', name: 'document template', collection: `${N}template`, path: '/app/templates', edit: '/edit', body: { document }, backup: undefined },
-  { noun: 'template', name: 'spreadsheet template', collection: `${N}sheetTemplate`, path: '/app/sheet-templates', edit: '/edit', body: { workbook }, backup: undefined },
+  { noun: 'template', name: 'document template', collection: `${N}template`, path: '/app/document/template', edit: '/edit', body: { document }, backup: undefined },
+  { noun: 'template', name: 'spreadsheet template', collection: `${N}sheetTemplate`, path: '/app/sheet/template', edit: '/edit', body: { workbook }, backup: undefined },
 ];
 const until = async (test) => { for (let i = 0; i < 100; i += 1) { if (await test()) return true; await new Promise((r) => setTimeout(r, 80)); } return false; };
 
@@ -185,7 +185,7 @@ const formTemplate = async () => {
     const T = `${V}formTemplate`, record = { $type: T, createdAt: old, updatedAt: old, title: 'First', form: { description: '', items: [{ id: 'q', type: 'short', title: 'Name' }], settings: {} } };
     db.space.set(key(ALICE, T, F), record);
     const page = await open(ALICE);
-    await page.goto(`${origin}/app/form-templates/${F}/edit`);
+    await page.goto(`${origin}/app/form/template/${F}/edit`);
     await page.waitForSelector('.form-item');
     await page.fill('[data-form-title]', 'Mine');
     ok(await until(() => db.space.get(key(ALICE, T, F)).title === 'Mine'), 'form template: saves');

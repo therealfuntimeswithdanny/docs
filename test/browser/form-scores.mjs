@@ -237,7 +237,7 @@ await step('starters', async () => {
   ok((await p.locator('.template-card').count()) === 6, 'six with logic turned on');
   await p.locator('[data-templates-row], .template-row, .templates').first().screenshot({ path: 'test/browser/.out/screenshots/c8-starters.png' }).catch(() => shot(p, 'c8-starters'));
   const tryOut = async (id) => {
-    await p.goto(`${origin}/app/form-templates/${id}`);
+    await p.goto(`${origin}/app/form/template/${id}`);
     await p.waitForSelector('[data-template-article] .form-fill');
   };
   const pick = (name) => p.click(`.form-option:has-text("${name}") input`);
@@ -256,7 +256,7 @@ await step('starters', async () => {
   await pick('Rush delivery');
   ok((await p.innerText('[data-fill-score]')) === '$85', 'the quote adds up', await p.innerText('[data-fill-score]'));
   await shot(p, 'c10-quote');
-  await p.goto(`${origin}/app/form-templates/price-quote`);
+  await p.goto(`${origin}/app/form/template/price-quote`);
   await p.click('[data-template-action=use]');
   await p.waitForURL('**/app/forms/*');
   await p.waitForSelector('.fill-bar:not([hidden])');

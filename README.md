@@ -916,12 +916,13 @@ Sheets or AT Forms turned on.
 
 | Page | What |
 | --- | --- |
-| `/app/templates/{rkey}` | Your template, or a starter: read it, make a document from it, publish it |
-| `/app/templates/{rkey}/edit` | The template in the editor |
-| `/app/templates/{did}/{rkey}` | A published template. Anyone can read it; using it needs a sign-in |
+| `/app/document/template/{rkey}` | Your template, or a starter: read it, make a document from it, publish it |
+| `/app/document/template/{rkey}/edit` | The template in the editor |
+| `/app/document/template/{did}/{rkey}` | A published template. Anyone can read it; using it needs a sign-in |
 
-Spreadsheet templates are the same under `/app/sheet-templates/`, and form
-templates under `/app/form-templates/`. What differs between the three is in
+The other kinds are the same under `/app/sheet/template/`, `/app/form/template/`
+and `/app/deck/template/`. They were at `/app/templates/`, `/app/sheet-templates/`
+and so on, and links to those redirect. What differs between the three is in
 `TEMPLATE_KINDS` (`src/shared/templates.ts`) and `TEMPLATE_FILES`
 (`src/client/templates/view.ts`).
 

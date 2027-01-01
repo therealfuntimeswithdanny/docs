@@ -100,7 +100,7 @@ await p.click('text=Copy link');
 await p.waitForSelector('text=Link copied.');
 const link = await p.evaluate(() => navigator.clipboard.readText());
 await p.click('.app-dialog >> text=Done');
-ok(link === `${origin}/app/templates/${ALICE}/${tpl.rkey}`, 'public link', link);
+ok(link === `${origin}/app/document/template/${ALICE}/${tpl.rkey}`, 'public link', link);
 let [s] = pub(ALICE, S);
 ok(
   s.rkey === tpl.rkey &&
@@ -169,19 +169,19 @@ ok(
   'one-click starter document',
 );
 await shot(p, '12-starter-doc');
-await p.goto(origin + '/app/templates/resume');
+await p.goto(origin + '/app/document/template/resume');
 await p.waitForSelector('[data-template-article] p');
 await p.waitForTimeout(300);
 ok(!(await vis('[data-template-edit]')) && !(await vis('button:has-text("Publish as template")')), 'starters can only be used');
 await shot(p, '13-starter');
 // missing
-await p.goto(origin + '/app/templates/3lzzzzzzzzzzz');
+await p.goto(origin + '/app/document/template/3lzzzzzzzzzzz');
 await p.waitForSelector('text=Template not found');
-await p.goto(origin + '/app/templates/3lzzzzzzzzzzz/edit');
+await p.goto(origin + '/app/document/template/3lzzzzzzzzzzz/edit');
 await p.waitForSelector("text=This template couldn't be opened");
 ok(!priv(ALICE, T).some((x) => x.rkey === '3lzzzzzzzzzzz'), 'editing a missing one creates nothing');
 // 7. visitor
-const pubUrl = `${origin}/app/templates/${ALICE}/${tpl.rkey}`;
+const pubUrl = `${origin}/app/document/template/${ALICE}/${tpl.rkey}`;
 const v = await open('');
 await v.goto(pubUrl);
 await v.waitForSelector('[data-template-article] p');
@@ -189,7 +189,7 @@ await v.waitForTimeout(400);
 await shot(v, '14-public-visitor');
 ok(
   (await v.locator('text=Sign in to use this template').isVisible()) &&
-    decodeURIComponent(await v.getAttribute('[data-shared-signin]', 'href')).includes(`/app/templates/${ALICE}/`),
+    decodeURIComponent(await v.getAttribute('[data-shared-signin]', 'href')).includes(`/app/document/template/${ALICE}/`),
   'visitor sees it, with sign-in that returns',
 );
 const f = await open('forms:' + BOB);
@@ -231,7 +231,7 @@ await b.click('[data-doc-template-done]');
 await b.waitForSelector('[data-template-source-wrap]:not([hidden])');
 ok(priv(BOB, T)[0].value.source?.includes(ALICE), 'credit survives editing');
 // 8. delete private only, then unpublish from the public page
-await p.goto(origin + '/app/templates/' + tpl.rkey);
+await p.goto(origin + '/app/document/template/' + tpl.rkey);
 await p.waitForSelector('[data-template-state="public"]:not([hidden])');
 await p.click('[data-template-more]');
 await p.click('text=Delete…');

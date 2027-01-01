@@ -183,7 +183,7 @@ await step('on a phone, and in a template', async () => {
   ok(await phone.locator('[data-form-versions]').isVisible(), 'and the list is there after it');
   await phone.context().close();
   db.space.set(key(ALICE, 'cc.coffeencode.drive.formTemplate', '3ltemplatetem'), { createdAt: old, updatedAt: old, title: 'T', form: { description: '', items, settings } });
-  await p.goto(`${origin}/app/form-templates/3ltemplatetem/edit`);
+  await p.goto(`${origin}/app/form/template/3ltemplatetem/edit`);
   await p.waitForSelector('.form-items > li');
   ok(!await p.locator('[data-action="versionHistory"]').isVisible(), 'a template has none');
 });

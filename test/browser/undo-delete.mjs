@@ -115,7 +115,7 @@ await step('changed since', async () => {
 await step('editor, closed row', async () => {
   await p.click('[data-templates-toggle]');
   await p.waitForTimeout(300);
-  await p.goto(origin + '/app/templates/3l1/edit');
+  await p.goto(origin + '/app/document/template/3l1/edit');
   await p.waitForSelector('.doc-page__editor');
   await p.click('.doc-page__editor p >> nth=0');
   await p.keyboard.type('UNSAVED ');
@@ -133,7 +133,7 @@ await step('editor, closed row', async () => {
   ok(true, 'back in the editor, unsaved text is there');
   await p.keyboard.type('more');
   await p.click('[data-doc-template-done]');
-  await p.waitForURL(/templates\/3l1$/);
+  await p.waitForURL(/template\/3l1$/);
   ok(JSON.stringify(db.space.get(key(ALICE, T, '3l1'))).includes('UNSAVED'), 'and it saves again');
 });
 await step('cut short', async () => {
@@ -146,7 +146,7 @@ await step('cut short', async () => {
   await p.goto(origin + '/app/docs');
   await p.waitForTimeout(900);
   ok(!has('3l9') && !(await p.locator('.app-toast').count()), 'a delete that had begun is finished without offering undo');
-  await p.goto(origin + '/app/templates/3l1');
+  await p.goto(origin + '/app/document/template/3l1');
   await p.waitForSelector('[data-template-more]');
 });
 await step('page', async () => {

@@ -78,7 +78,7 @@ import { deckView } from './viewer.ts';
 // cc.coffeencode.drive.deck record in the person's private space. Like a
 // spreadsheet it saves every 15 seconds while there are changes, keeps a local
 // backup, saves a version every minute and, while shared, updates the public
-// copy. It also edits templates (/app/deck-templates/{rkey}/edit) and presentations
+// copy. It also edits templates (/app/deck/template/{rkey}/edit) and presentations
 // in a group or shared with people (groups/file.ts), together with whoever else
 // has them open when that's turned on (live/).
 

@@ -72,7 +72,7 @@ import { endingName, itemName, logicPages, pageName, type Plan, planOf, question
 // and so does the Logic panel (logicPanel.ts). Logic has a feature flag: turned
 // off, its controls are gone, except on a form that already has some.
 //
-// It also edits templates, at /app/form-templates/{rkey}/edit. Those can't be
+// It also edits templates, at /app/form/template/{rkey}/edit. Those can't be
 // sent, and have no responses, folder or tags.
 //
 // A form in a group, or shared with people, is opened by groups/file.ts. It's

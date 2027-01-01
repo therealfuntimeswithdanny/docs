@@ -121,7 +121,7 @@ test('a public template is read from its author\'s PDS and described by its desc
   assert.equal(templateShareDescription('document', { ...shared, description: '' }), 'Agenda');
   const html = previewTags(shared, 'https://docs.example', 'template');
   assert.match(html, /content="https:\/\/docs\.example\/og\/template\/did:plc:them\/3lxyz\.png\?v=/);
-  assert.match(html, /<link rel="canonical" href="https:\/\/docs\.example\/app\/templates\/did:plc:them\/3lxyz">/);
+  assert.match(html, /<link rel="canonical" href="https:\/\/docs\.example\/app\/document\/template\/did:plc:them\/3lxyz">/);
   assert.equal(previewImagePrefix(new URL('https://docs.example/x'), THEM, '3lxyz', 'template'), 'sessions/docs.example/app/templates/did:plc:them/3lxyz/');
 });
 

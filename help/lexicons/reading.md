@@ -15,10 +15,12 @@ The address of a shared file has the two things you need: the account (a DID) an
 | `/app/document/{did}/{key}` | [`cc.coffeencode.docs.share`](documents.md#shared-document) |
 | `/app/sheets/{did}/{key}` | [`cc.coffeencode.docs.sheetShare`](spreadsheets.md#shared-spreadsheet) |
 | `/app/decks/{did}/{key}` | [`cc.coffeencode.drive.deckShare`](presentations.md#shared-presentation) |
-| `/app/templates/{did}/{key}` | [`cc.coffeencode.docs.templateShare`](templates.md#document-templates) |
-| `/app/sheet-templates/{did}/{key}` | [`cc.coffeencode.docs.sheetTemplateShare`](templates.md#spreadsheet-templates) |
-| `/app/deck-templates/{did}/{key}` | [`cc.coffeencode.drive.deckTemplateShare`](templates.md#presentation-templates) |
-| `/app/form-templates/{did}/{key}` | [`cc.coffeencode.drive.formTemplateShare`](templates.md#form-templates) |
+| `/app/document/template/{did}/{key}` | [`cc.coffeencode.docs.templateShare`](templates.md#document-templates) |
+| `/app/sheet/template/{did}/{key}` | [`cc.coffeencode.docs.sheetTemplateShare`](templates.md#spreadsheet-templates) |
+| `/app/deck/template/{did}/{key}` | [`cc.coffeencode.drive.deckTemplateShare`](templates.md#presentation-templates) |
+| `/app/form/template/{did}/{key}` | [`cc.coffeencode.drive.formTemplateShare`](templates.md#form-templates) |
+
+Older template links, such as `/app/deck-templates/{did}/{key}`, redirect to these.
 
 ## Get the record
 

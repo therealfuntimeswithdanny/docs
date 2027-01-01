@@ -145,7 +145,7 @@ await step('a template someone else uses', async () => {
   await p.click('.app-dialog .button--primary');
   await p.waitForSelector('text=Your template is public');
   const b = await open(BOB);
-  await b.goto(`${origin}/app/form-templates/${ALICE}/${template.rkey}`);
+  await b.goto(`${origin}/app/form/template/${ALICE}/${template.rkey}`);
   await b.waitForSelector('.form-option');
   await b.check('.form-option:has-text("Speak") input');
   await b.click('[data-fill-next]');

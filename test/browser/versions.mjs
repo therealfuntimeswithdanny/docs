@@ -68,7 +68,7 @@ await step('with', async () => {
   const v = mine();
   ok(v.length === 51 && v.every((x) => x.value.document === k.rkey) && v.some((x) => x.value.name === 'First draft'), '50 latest and the named one', v.length);
   ok(!('editorHistory' in k.value), 'no undo history in it');
-  await p.goto(`${origin}/app/templates/${k.rkey}/edit`);
+  await p.goto(`${origin}/app/document/template/${k.rkey}/edit`);
   await p.waitForSelector('.doc-page__editor');
   await p.click('.doc-bar__actions [data-action=versionHistory]');
   await p.waitForSelector('.doc-versions__item');
@@ -85,7 +85,7 @@ await step('with', async () => {
   ok(/Version history/.test(menu) && !/Name this version/.test(menu), 'menu has history only', menu);
   await p.keyboard.press('Escape');
   await p.click('[data-doc-template-done]');
-  await p.waitForURL(new RegExp(`templates/${k.rkey}$`));
+  await p.waitForURL(new RegExp(`/document/template/${k.rkey}$`));
   ok(!('editorHistory' in db.space.get(key(ALICE, T, k.rkey))), 'still no undo history after editing');
   await p.click('button:has-text("Publish as template")');
   await p.click('.app-dialog .button--primary');
@@ -105,7 +105,7 @@ await step('with', async () => {
 });
 await step('old undo history', async () => {
   db.space.set(key(ALICE, T, '3l7'), { $type: T, ...rec('Heavy', 'body'), editorHistory: { v: 1, base: {}, events: [] } });
-  await p.goto(origin + '/app/templates/3l7/edit');
+  await p.goto(origin + '/app/document/template/3l7/edit');
   await p.waitForSelector('.doc-page__editor');
   await p.click('.doc-page__editor p >> nth=0');
   await p.keyboard.type('x');

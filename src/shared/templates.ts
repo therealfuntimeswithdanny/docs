@@ -36,24 +36,27 @@ type KindInfo = {
   image: string;
   // What it's a template of, in a sentence.
   noun: string;
+  // Where they were before. Links to it still work, and preview images are
+  // still kept under it, so that ones made then are found and deleted.
+  oldPath: string;
 };
 
 export const TEMPLATE_KINDS: Record<TemplateKind, KindInfo> = {
   document: {
     share: 'template', collection: 'cc.coffeencode.docs.template', shareCollection: 'cc.coffeencode.docs.templateShare',
-    field: 'document', path: '/app/templates', image: 'template', noun: 'document',
+    field: 'document', path: '/app/document/template', oldPath: '/app/templates', image: 'template', noun: 'document',
   },
   sheet: {
     share: 'sheetTemplate', collection: 'cc.coffeencode.docs.sheetTemplate', shareCollection: 'cc.coffeencode.docs.sheetTemplateShare',
-    field: 'workbook', path: '/app/sheet-templates', image: 'sheet-template', noun: 'spreadsheet',
+    field: 'workbook', path: '/app/sheet/template', oldPath: '/app/sheet-templates', image: 'sheet-template', noun: 'spreadsheet',
   },
   form: {
     share: 'formTemplate', collection: 'cc.coffeencode.drive.formTemplate', shareCollection: 'cc.coffeencode.drive.formTemplateShare',
-    field: 'form', path: '/app/form-templates', image: 'form-template', noun: 'form',
+    field: 'form', path: '/app/form/template', oldPath: '/app/form-templates', image: 'form-template', noun: 'form',
   },
   deck: {
     share: 'deckTemplate', collection: 'cc.coffeencode.drive.deckTemplate', shareCollection: 'cc.coffeencode.drive.deckTemplateShare',
-    field: 'deck', path: '/app/deck-templates', image: 'deck-template', noun: 'presentation',
+    field: 'deck', path: '/app/deck/template', oldPath: '/app/deck-templates', image: 'deck-template', noun: 'presentation',
   },
 };
 export const TEMPLATE_KIND_IDS = Object.keys(TEMPLATE_KINDS) as TemplateKind[];
@@ -77,6 +80,16 @@ export function templateRoute(pathname: string): TemplateRoute | undefined {
     if (shared) return { kind, view: 'shared', did: shared[1], rkey: decode(shared[2]) };
     const own = rest.match(/^([^/]+)(\/edit)?\/?$/);
     if (own) return { kind, view: own[2] ? 'edit' : 'own', rkey: decode(own[1]) };
+  }
+  return undefined;
+}
+// Where a template page is now, for an address from before they moved.
+export function movedTemplatePath(pathname: string): string | undefined {
+  for (const kind of TEMPLATE_KIND_IDS) {
+    const { path, oldPath } = TEMPLATE_KINDS[kind];
+    if (!pathname.startsWith(`${oldPath}/`)) continue;
+    const moved = `${path}${pathname.slice(oldPath.length)}`;
+    return templateRoute(moved) && moved;
   }
   return undefined;
 }

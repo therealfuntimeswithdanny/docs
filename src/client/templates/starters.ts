@@ -1,7 +1,7 @@
 import type { Starter } from './view.ts';
 
 // The document templates that come with the app, after a person's own in the
-// Templates row. They are plain data, opened at /app/templates/{id}. Text in [brackets]
+// Templates row. They are plain data, opened at /app/document/template/{id}. Text in [brackets]
 // is for the writer to replace.
 
 type Block = Record<string, unknown>;

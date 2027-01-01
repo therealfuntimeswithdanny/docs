@@ -31,7 +31,7 @@ const sel = () => p.evaluate(() => String(getSelection()));
 
 await step('document', async () => {
   tpl('3l5', 'Letter', 'Dear [Name],', 'On [Date] at [Place].', '- plain');
-  await p.goto(origin + '/app/templates/3l5');
+  await p.goto(origin + '/app/document/template/3l5');
   await p.click('[data-template-action=use]');
   await p.waitForURL('**/app/document/*');
   await p.waitForSelector('.fill-bar:not([hidden])');
@@ -63,7 +63,7 @@ await step('document', async () => {
   ok(!/blank|fill/.test(d.replace(/"title".*?,/g, '')), 'nothing extra is saved with the document');
 });
 await step('esc and menu', async () => {
-  await p.goto(origin + '/app/templates/letter');
+  await p.goto(origin + '/app/document/template/letter');
   await p.click('[data-template-action=use]');
   await p.waitForURL('**/app/document/*');
   await p.waitForSelector('.fill-bar:not([hidden])');
@@ -100,7 +100,7 @@ await step('ordinary document', async () => {
   ok((await p.locator('.doc-page__editor li li').count()) === 1, 'Tab still indents a list');
 });
 await step('list while filling', async () => {
-  await p.goto(origin + '/app/templates/meeting-notes').catch(() => {});
+  await p.goto(origin + '/app/document/template/meeting-notes').catch(() => {});
   await p.goto(origin + '/app/document/3l9');
   await p.evaluate(() => sessionStorage.setItem('docs:fill-blanks', '3l9'));
   await p.reload();
@@ -139,7 +139,7 @@ await step('bullet, Enter, Tab', async () => {
       ],
     },
   });
-  await p.goto(origin + '/app/templates/3l6');
+  await p.goto(origin + '/app/document/template/3l6');
   await p.click('[data-template-action=use]');
   await p.waitForURL('**/app/document/*');
   await p.waitForSelector('.fill-bar:not([hidden])');
@@ -155,7 +155,7 @@ await step('bullet, Enter, Tab', async () => {
 });
 await step('typed later', async () => {
   tpl('3l8', 'Short', 'Hi [Name]', 'end');
-  await p.goto(origin + '/app/templates/3l8');
+  await p.goto(origin + '/app/document/template/3l8');
   await p.click('[data-template-action=use]');
   await p.waitForURL('**/app/document/*');
   await p.waitForSelector('.fill-bar:not([hidden])');
@@ -171,7 +171,7 @@ await step('typed later', async () => {
   await p.waitForTimeout(400);
   ok((await p.locator('.fill-bar').isHidden()) && (await sel()) === '', 'brackets typed later are not taken for a blank', await sel());
   tpl('3l8', 'Plain', 'nothing to fill');
-  await p.goto(origin + '/app/templates/3l8');
+  await p.goto(origin + '/app/document/template/3l8');
   await p.click('[data-template-action=use]');
   await p.waitForURL('**/app/document/*');
   await p.waitForSelector('.doc-page__editor');
@@ -194,7 +194,7 @@ await step('sheet', async () => {
       ],
     },
   });
-  await p.goto(origin + '/app/sheet-templates/3s1');
+  await p.goto(origin + '/app/sheet/template/3s1');
   await p.click('[data-template-action=use]');
   await p.waitForURL('**/app/sheets/*');
   await p.waitForSelector('.fill-bar:not([hidden])');
@@ -282,7 +282,7 @@ await step('Tab in a form', async () => {
       settings: {},
     },
   });
-  await p.goto(origin + '/app/form-templates/3f1');
+  await p.goto(origin + '/app/form/template/3f1');
   await p.click('[data-template-action=use]');
   await p.waitForURL('**/app/forms/*');
   await p.waitForSelector('.fill-bar:not([hidden])');
@@ -308,7 +308,7 @@ await step('Tab in a form', async () => {
   ok(!(await first.evaluate((e) => e === document.activeElement)), 'then Tab moves to the next field again');
 });
 await step('Esc and other fields in a form', async () => {
-  await p.goto(origin + '/app/form-templates/3f1');
+  await p.goto(origin + '/app/form/template/3f1');
   await p.click('[data-template-action=use]');
   await p.waitForURL('**/app/forms/*');
   await p.waitForSelector('.fill-bar:not([hidden])');
@@ -323,7 +323,7 @@ await step('Esc and other fields in a form', async () => {
 });
 await step('phone', async () => {
   const m = await open(ALICE, { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
-  await m.goto(origin + '/app/templates/letter');
+  await m.goto(origin + '/app/document/template/letter');
   await m.click('[data-template-action=use]');
   await m.waitForURL('**/app/document/*');
   await m.waitForSelector('.fill-bar:not([hidden])');

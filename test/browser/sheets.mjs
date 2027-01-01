@@ -182,9 +182,9 @@ ok(
   priv(ALICE, D).length === 2 && priv(ALICE, D)[1].value.title === 'Trip' && !priv(ALICE, D)[1].value.form && !priv(ALICE, D)[1].value.folder,
   'spreadsheet created',
 );
-await p.goto(origin + '/app/sheet-templates/3lzzzzzzzzzzz');
+await p.goto(origin + '/app/sheet/template/3lzzzzzzzzzzz');
 await p.waitForSelector('text=Template not found');
-await p.goto(origin + '/app/sheet-templates/3lzzzzzzzzzzz/edit');
+await p.goto(origin + '/app/sheet/template/3lzzzzzzzzzzz/edit');
 await p.waitForSelector("text=This template couldn't be opened");
 ok(priv(ALICE, T).length === 2, 'editing a missing one creates nothing');
 external.length = 0;
@@ -194,13 +194,13 @@ await p.waitForTimeout(500);
 await shot(p, 'e7-row-own');
 ok(!external.length, 'cards contact nobody', external);
 for (const id of ['monthly-budget', 'expense-tracker', 'schedule-to-do', 'simple-invoice']) {
-  await p.goto(origin + '/app/sheet-templates/' + id);
+  await p.goto(origin + '/app/sheet/template/' + id);
   await p.waitForSelector('.sheet-grid td');
   await p.waitForTimeout(250);
   await shot(p, `e8-${id}`);
 }
 // visitor and Bob, with sheets off
-const url = `${origin}/app/sheet-templates/${ALICE}/${tpl.rkey}`;
+const url = `${origin}/app/sheet/template/${ALICE}/${tpl.rkey}`;
 const v = await open('');
 await v.goto(url);
 await v.waitForSelector('.sheet-grid td');
@@ -233,11 +233,11 @@ await b.click('[data-template-use]');
 await b.waitForURL('**/app/sheets/*');
 ok(priv(BOB, D).length === 1, 'Bob made a spreadsheet');
 db.space.set(key(BOB, SET, 'self'), { $type: SET, features: ['templates'], updatedAt: now });
-await b.goto(origin + '/app/sheet-templates/monthly-budget');
+await b.goto(origin + '/app/sheet/template/monthly-budget');
 await b.waitForSelector('text=AT Sheets is off');
 ok(true, 'own pages need Sheets on');
 // delete from the editor
-await p.goto(`${origin}/app/sheet-templates/${tpl.rkey}/edit`);
+await p.goto(`${origin}/app/sheet/template/${tpl.rkey}/edit`);
 await p.waitForSelector('.sheet-grid td');
 await p.click('.doc-menubar__item >> nth=0');
 await p.click('text=Delete template…');

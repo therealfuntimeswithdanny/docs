@@ -10,8 +10,8 @@ import {
 import type { Listing } from '../../shared/listing.ts';
 import { TEMPLATE_FILES } from './view.ts';
 
-// One of your own templates, read-only, at /app/templates/{rkey} (and
-// sheet-templates and form-templates): make a file from it, edit it, publish
+// One of your own templates, read-only, at /app/document/template/{rkey} (and
+// the same for sheet, form and deck): make a file from it, edit it, publish
 // it, or delete it. A starter (its id in place of the key) can only be used.
 // Each kind has its own page, which holds the text: public/app/template.html,
 // sheet-template.html and form-template.html.

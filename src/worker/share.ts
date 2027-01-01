@@ -22,8 +22,8 @@ import {
 // Shared spreadsheets work the same way, at /app/sheets/{did}/{rkey} and
 // /og/sheet/{did}/{rkey}.png, presentations at /app/decks/{did}/{rkey} and
 // /og/deck/{did}/{rkey}.png, and published templates at
-// /app/templates/{did}/{rkey} and /og/template/{did}/{rkey}.png (and the same
-// under sheet-templates, form-templates and deck-templates).
+// /app/document/template/{did}/{rkey} and /og/template/{did}/{rkey}.png (and the same
+// for sheet, form and deck).
 
 export type ShareEnv = { ASSETS: Fetcher; BROWSER?: BrowserRun; PREVIEWS?: R2Bucket };
 
@@ -51,6 +51,8 @@ type KindInfo = {
   describe: (shared: Shared) => string;
   path: (did: string, rkey: string) => string;
   imagePath: (did: string, rkey: string) => string;
+  // Where its preview images are kept, if that isn't under `path`.
+  imagesUnder?: string;
 };
 
 const SHEETS_NAME = 'AT Drive: Sheets';
@@ -64,6 +66,7 @@ const templateInfo = (kind: TemplateKind, siteName: string): KindInfo => ({
   describe: (shared) => templateShareDescription(kind, shared as unknown as SharedTemplate) || `A ${TEMPLATE_KINDS[kind].noun} template made with ${siteName}.`,
   path: (did, rkey) => sharedTemplatePath(kind, did, rkey),
   imagePath: (did, rkey) => templatePreviewImagePath(kind, did, rkey),
+  imagesUnder: TEMPLATE_KINDS[kind].oldPath,
 });
 
 const KINDS: Record<ShareKind, KindInfo> = {
@@ -163,7 +166,7 @@ export async function sharedPage(env: ShareEnv, request: Request, did: string, r
 // sessions/docs.coffeencode.cc/app/document/did:plc:abc/3l/ (or
 // …/app/sheets/did:plc:abc/3l/ for a spreadsheet).
 export const previewImagePrefix = (url: URL, did: string, rkey: string, kind: ShareKind = 'document') =>
-  `sessions/${url.host}${KINDS[kind].path(did, rkey)}/`;
+  `sessions/${url.host}${KINDS[kind].imagesUnder ? `${KINDS[kind].imagesUnder}/${did}/${encodeURIComponent(rkey)}` : KINDS[kind].path(did, rkey)}/`;
 
 const fallback = (url: URL) => Response.redirect(new URL(FALLBACK_IMAGE, url).toString(), 302);
 

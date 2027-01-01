@@ -25,7 +25,7 @@ const K = (i) =>
     .padStart(11, 'a')
     .replace(/\d/g, (c) => 'bcdefghijk'[c]);
 db.repo.set(key(ALICE, S, K(1)), { $type: S, ...tpl('Shared one', 10) });
-const url = `${origin}/app/sheet-templates/${ALICE}/${K(1)}`,
+const url = `${origin}/app/sheet/template/${ALICE}/${K(1)}`,
   F = 'cc.coffeencode.drive.deck';
 db.repo.set(key(ALICE, 'cc.coffeencode.drive.deckTemplateShare', K(1)), {
   createdAt: now,
@@ -33,7 +33,7 @@ db.repo.set(key(ALICE, 'cc.coffeencode.drive.deckTemplateShare', K(1)), {
   title: 'Shared talk',
   deck: newDeck(),
 });
-const furl = `${origin}/app/deck-templates/${ALICE}/${K(1)}`;
+const furl = `${origin}/app/deck/template/${ALICE}/${K(1)}`;
 const as = (did) => (did === ALICE ? 'A' : 'B');
 
 const links = async () => {

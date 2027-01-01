@@ -27,6 +27,7 @@
     "fontawesome-hashes": "node scripts/fontawesome-hashes.mjs"
   },
   "dependencies": {
+    "@aendra/bluemoji": "5.2.0",
     "@atproto/crypto": "^0.5.9",
     "@atproto/lex": "^0.8.3",
     "@atproto/lex-cbor": "^0.1.12",

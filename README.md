@@ -285,10 +285,15 @@ icons are, and `src/client/icons/moji.ts` does the rest in the browser:
   `:name:`, so other apps that know Blue Emoji can show it. Cells, forms and groups keep
   the emoji's name and the account it belongs to.
 - Anyone can write anything in a facet, so which picture to show is asked of moji.blue
-  (`getItem`), and the picture comes from its `/img`, through `imageProxy` in
+  (`getItem`), with `verifyEmojiClaim` from the Bluemoji library
+  ([`@aendra/bluemoji`](https://www.npmjs.com/package/@aendra/bluemoji)). It isn't allowed
+  to go on to the account's PDS when moji.blue is down, because a PDS doesn't know what was
+  taken down. The library's picker, rich text and drawing aren't used: they know nothing of
+  Font Awesome, adult emoji or the
+  proxy.
+- An emoji's picture comes from moji.blue's `/img`, through `imageProxy` in
   `app.config.json` (`?url=`), so a reader's browser doesn't fetch it from moji.blue.
-  An emoji that was deleted, taken
-  down or marked as adult shows as its name, as does any while moji.blue or the proxy can't be reached.
+  An emoji that was deleted, taken down or marked as adult shows as its name, as does any while moji.blue or the proxy can't be reached.
 - A page with no emoji never contacts moji.blue, until someone searches for an icon.
 
 `blueEmoji` in `app.config.json` is the address of the service, which can be any that

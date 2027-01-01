@@ -11,7 +11,7 @@ import { randomId } from '../../shared/live.ts';
 export type BlobRef = { ref: { $link: string } };
 export type ImageRecord = { name: string; mimeType: string; size: number; key: string; parts: BlobRef[]; thumb?: BlobRef };
 
-const isBlob = (value: unknown): value is BlobRef => typeof (value as BlobRef | undefined)?.ref?.$link === 'string';
+export const isBlob = (value: unknown): value is BlobRef => typeof (value as BlobRef | undefined)?.ref?.$link === 'string';
 export const UNTITLED_IMAGE = 'Untitled image';
 
 export function imageFrom(value: Record<string, unknown>): ImageRecord | undefined {
@@ -32,7 +32,8 @@ const NONCE = 12, TAG = 16;
 const MOST_IN_PART = 16 * 1024 * 1024;
 export const MAX_PARTS = 100;
 export const MAX_IMAGE_BYTES = 100 * 1024 * 1024;
-export const partSize = (uploadLimit: number) => Math.max(1, Math.min(uploadLimit, MOST_IN_PART) - NONCE - TAG);
+// `added`: the bytes that encrypting adds to each.
+export const partSize = (uploadLimit: number, added = NONCE + TAG) => Math.max(1, Math.min(uploadLimit, MOST_IN_PART) - added);
 
 type What = 'image' | 'thumb';
 const importKey = (key: string) => crypto.subtle.importKey('raw', Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)), 'AES-GCM', false, ['encrypt', 'decrypt']);

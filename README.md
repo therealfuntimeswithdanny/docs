@@ -42,7 +42,7 @@ Each feature that isn't finished has a stage in [`app.config.json`](app.config.j
 | `beta` | The same, under "Beta features" |
 | `on` | Shipped to everyone; the toggle is gone |
 
-Today AT Sheets is beta; AT Deck, templates, groups, custom domains and images are alpha; and
+Today AT Sheets is beta; AT Deck, templates, groups, custom domains, images and private files are alpha; and
 everything else, AT Forms included, has shipped; the document editor itself has no flag. A feature that's off is hidden from its
 owner only: answering a form and opening a shared link always work, and
 nothing is deleted. A form that already has logic keeps its logic controls. Choices are saved in the `cc.coffeencode.docs.settings`
@@ -284,6 +284,7 @@ on your PDS. Its records:
 | `cc.coffeencode.drive.formTemplate` | TID | A form template: title, description, `form` (the form's own description, items and settings), and `source` |
 | `cc.coffeencode.drive.brandKit` | TID | A brand kit for forms: its name, `look` (in the shape of a form's `settings.look`) and `include`, what it sets besides the brand, logo, main color and fonts |
 | `cc.coffeencode.drive.image` | TID | An image: its name, type, size, `folder`, `tags`, the `key` it's encrypted with, and its encrypted files (`parts`, and `thumb` for the small picture) |
+| `cc.coffeencode.drive.privateFile` | TID | A file locked with a password: its name, size, `folder`, `tags`, the `method` it's encrypted with, the `salt` and `cost` for the password, its own `key` (encrypted) and its encrypted `parts` |
 | `cc.coffeencode.drive.deck` | TID | A presentation: title, `folder`, `tags` and the `deck` (its size, theme, master, layouts and slides), which is packed once it's over 90 KB, beside the `files` it uses |
 | `cc.coffeencode.drive.deckVersion` | TID | A saved version of one presentation |
 | `cc.coffeencode.drive.deckTemplate` | TID | A presentation template: title, description, `deck`, and `source` |
@@ -564,6 +565,45 @@ All files leaves out the ones in a folder unless you search or filter.
 - They can't be shared, or put in a document from here, yet.
 - Deploying: run `npm run publish-lexicons` first (`space` changed and `image` is
   new), then people sign out and in again.
+
+**Not yet tried against a real account.**
+
+## Private files
+
+With **Private files** turned on (alpha), **Upload private files** in All files
+and Folders takes files of any kind, or a folder of them, up to 100 MB each, and
+locks them with a password (`src/client/privateFiles/`). Opening one asks for the
+password and downloads it. The lock button on a document, spreadsheet,
+presentation, image or folder encrypts what's already there.
+
+- **Encryption.** Each file has a random 32-byte key, and is encrypted with it in
+  the browser by the method the person picks: AES-256-GCM (the browser's own) or
+  XChaCha20-Poly1305 (`@noble/ciphers`). The password becomes another key with
+  scrypt (N=2^17, r=8, p=1, `@noble/hashes`), and the record keeps the file's key
+  encrypted with that one. The exact bytes are described in the
+  `cc.coffeencode.drive.privateFile` lexicon, so another app could open them.
+- **Who can open one.** Whoever has the password. It's never saved or sent, so
+  there's no way to reset it, and the host can't open the files. The host can see
+  names, sizes, folders, tags and the method, and could try guessing the password.
+  As with any web app, this trusts the code the site serves.
+- To offer another method, add it to `METHODS` in `files.ts` and to `seal.ts`.
+  Keep the old ones, or files locked with them can't be opened.
+- Files uploaded together share a salt, so it shows that they have the same
+  password. Uploading a file again adds another copy, since the one that's there
+  may have a different password.
+- **Files already here** (`existing.ts`). One goes into a private file whole, as a
+  zip of its record, saved versions and blobs. The original and its versions are
+  deleted only after the encrypted copy has been read back from the account and is
+  the same, and the original hasn't changed meanwhile. Unlocking puts it back under
+  its own key, unencrypted: nothing can be edited while it's locked. The host may
+  have kept older copies.
+- Forms, files shared with people or by link, and a spreadsheet that a form fills
+  in can't be encrypted, as others have to read them. A folder's files are done one
+  by one with one password. The folder itself stays as it was.
+- There's no preview, password change, sharing or copying yet, and no unlocking a
+  whole folder at once.
+- Deploying: run `npm run publish-lexicons` first (`space` changed and
+  `privateFile` is new), then people sign out and in again.
 
 **Not yet tried against a real account.**
 
@@ -1255,6 +1295,10 @@ src/client/        browser app (every page starts in boot.ts)
                    pages.ts and file.ts (opening a file); shareDocument.ts,
                    people.ts, peopleList.ts and refs.ts (sharing one document
                    with people, and your list of them)
+  images/          images: files.ts (the record and its encryption), transfer.ts,
+                   upload.ts (the dialog, for private files too), viewer.ts
+  privateFiles/    files locked with a password: files.ts (the record and the
+                   methods), seal.ts (the encryption), transfer.ts, unlock.ts
   live/            editing together: open.ts, own.ts (your own files, on two
                    devices), session.ts (the connection and who saves),
                    doc.ts (merging changes), presence.ts,

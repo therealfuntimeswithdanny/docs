@@ -286,6 +286,7 @@ const store = {
   async listForms() { return home === '/app/forms' ? forms : []; },
   async listOwnForms() { return this.listForms(); },
   async listImages() { return []; },
+  async listPrivateFiles() { return []; },
   async listGroupRefs() { return []; },
   async getForm(rkey: string) { return forms.find((form) => form.rkey === rkey)?.value; },
   async putForm() { /* demo */ },

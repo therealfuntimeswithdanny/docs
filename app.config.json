@@ -20,7 +20,8 @@
     "liveEditing": "on",
     "ownDevices": "on",
     "customDomains": "alpha",
-    "images": "alpha"
+    "images": "alpha",
+    "privateFiles": "alpha"
   },
   "fontAwesome": {
     "kit": "https://kit.fontawesome.com/8f1701cd51.js",

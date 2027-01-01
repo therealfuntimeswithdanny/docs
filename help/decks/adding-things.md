@@ -5,7 +5,7 @@ menu: Add pictures, charts and more
 
 # Add pictures, charts and more
 
-The toolbar and the **Insert** menu have everything you can put on a slide: text boxes, pictures, shapes, icons, tables, charts, diagrams, video and sound.
+The toolbar and the **Insert** menu have everything you can put on a slide: text boxes, pictures, shapes, icons and [Blue Emoji](https://moji.blue), tables, charts, diagrams, video and sound.
 
 ## Shapes and connectors
 

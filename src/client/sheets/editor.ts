@@ -5,6 +5,7 @@ import { APP_NAME } from '../config.ts';
 import { buildMenubar, isMac, keyLabel, showContextMenu, templateMenus, withoutMenuItem, type Menu, type MenuHandlers } from '../editor/chrome.ts';
 import { createShare } from '../editor/share.ts';
 import { loadProfile } from '../auth.ts';
+import { cellIconText, isMoji } from '../../shared/icons.ts';
 import { openIconPicker } from '../icons/picker.ts';
 import { dateOrder, setDateOrder } from '../dateOrder.ts';
 import { hiddenActions, groupChrome, type GroupFile, type Hold } from '../groups/chrome.ts';
@@ -59,7 +60,7 @@ import {
 } from './ops.ts';
 import { cursorsButton } from '../live/cursors.ts';
 import { mountSheetPointers, sheetMouse } from './pointers.ts';
-import { mountPrinting } from './print.ts';
+import { iconsForPrinting, mountPrinting } from './print.ts';
 import { itemFor, rulesFor } from './rules.ts';
 import { closePickMenu, openColorsDialog, openListDialog, openPickMenu, rangesText, type RulesHost } from './rulesDialog.ts';
 import { SheetPeople } from './presence.ts';
@@ -1251,9 +1252,9 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     const now = cellIcon(styleAt(grid.active));
     openIconPicker({
       at: () => (grid.container.querySelector('td.is-active') ?? toolbar.querySelector('[data-action="icon"]')!).getBoundingClientRect(),
-      pick: (choice) => applyStyle((s) => ({ ...s, icon: `${choice.style}/${choice.name}` })),
+      pick: (choice) => applyStyle((s) => ({ ...s, icon: cellIconText(choice) })),
       back: () => grid.container.focus({ preventScroll: true }),
-      now: now && { color: now.color, setColor: (color) => applyStyle((s) => ({ ...s, iconColor: s.icon && color ? color : undefined })), remove: () => applyStyle(withoutIcon) },
+      now: now && { color: isMoji(now) ? undefined : now.color, setColor: (color) => applyStyle((s) => ({ ...s, iconColor: s.icon && color ? color : undefined })), remove: () => applyStyle(withoutIcon) },
     });
   };
   const shiftDecimals = (delta: number) => {
@@ -2679,7 +2680,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       case 'import': importInput.click(); break;
       case 'downloadXlsx': void downloadXlsx(); break;
       case 'downloadCsv': downloadCsv(); break;
-      case 'print': window.print(); break;
+      case 'print': void iconsForPrinting(tab()).then(() => window.print()); break;
       case 'rename': titleInput.focus(); titleInput.select(); break;
       case 'delete': void deleteSheet(); break;
       case 'shortcuts': $<HTMLDialogElement>('[data-shortcuts-dialog]').showModal(); break;

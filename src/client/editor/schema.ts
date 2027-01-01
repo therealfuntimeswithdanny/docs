@@ -227,13 +227,13 @@ const nodes: Record<string, NodeSpec> = {
     toDOM: () => ['br'],
     parseDOM: [{ tag: 'br' }],
   },
-  // A Font Awesome icon; see shared/icons.ts.
+  // A Font Awesome icon or a Blue Emoji; see shared/icons.ts.
   icon: {
     inline: true,
     group: 'inline',
     atom: true,
     selectable: true,
-    attrs: { name: {}, style: { default: 'solid' }, color: { default: '' }, size: { default: 100 }, rotate: { default: 0 }, flip: { default: '' } },
+    attrs: { name: {}, style: { default: 'solid' }, color: { default: '' }, size: { default: 100 }, rotate: { default: 0 }, flip: { default: '' }, did: { default: '' }, alt: { default: '' }, formats: { default: '' } },
     leafText: (node) => iconText(node.attrs as { name: string }),
     toDOM: (node) => ['span', iconElementAttrs(node.attrs as Parameters<typeof iconElementAttrs>[0])],
     parseDOM: [{ tag: 'span[data-icon]', getAttrs: (dom) => iconFromElement(dom as Element) ?? false }],

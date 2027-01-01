@@ -62,7 +62,7 @@ in `src/shared/features.ts`.
   website embeds, link cards, buttons, Bluesky posts and @mentions.
 - Font Awesome icons, from the toolbar, the slash menu or by typing `:name:`,
   with their own color, size and turn. The search box (`src/client/icons/`) is
-  the same in every app.
+  the same in every app, and finds [Blue Emoji](#blue-emoji) too.
 - Social embeds: X, Facebook, YouTube and Mastodon, from the Embed menu,
   the slash menu, or by pasting a link on an empty line. X, Facebook and
   YouTube show a card and contact the service only when someone clicks. They
@@ -100,7 +100,7 @@ in `src/shared/features.ts`.
   alignment, number formats (number, currency in $, £, €, ¥ or as typed, percent, date, date and time, time or hours, text) with
   more or fewer decimals, merged cells, column widths and frozen rows and
   columns.
-- Font Awesome icons in cells, before the text (`icon` and `iconColor` in the
+- Font Awesome icons and Blue Emoji in cells, before the text (`icon` and `iconColor` in the
   cell's formatting, so they're copied, sorted and undone with it). Excel and
   CSV downloads leave them out.
 - Multiple sheets (tabs): add, rename, duplicate, reorder and delete. Inserting
@@ -170,7 +170,8 @@ in `src/shared/features.ts`.
   with its own outline (`src/client/icons/outline.ts`), so it takes the theme's
   colors, animates and goes into PowerPoint files, and showing it never contacts
   Font Awesome. Change icon, in the Format panel or the icon's menu, swaps it for
-  another and keeps its color, size and animation.
+  another and keeps its color, size and animation. A Blue Emoji becomes a picture
+  in the presentation's own files, and one that moves is still.
 - Slides with text, pictures, shapes, connectors, tables, drawings (pen,
   highlighter and eraser), video and sound. Ten themes, each light and dark,
   and an editor for the master and its layouts.
@@ -217,7 +218,7 @@ Phones can view, present and comment, but not edit.
   The form's link can carry values (`?source=newsletter`) that are saved with
   each response; people are told by the Submit button.
   See [How logic works](#how-logic-works).
-- Font Awesome icons beside the form's title, a page's and a question's
+- Font Awesome icons and Blue Emoji beside the form's title, a page's and a question's
   (`icon` in the settings and in each item), with their own color.
 - Design (Theme, beside the File menu): twelve themes, or your own main color,
   background, pattern, fonts (any Google Font), text size, corners, cards,
@@ -269,6 +270,27 @@ Phones can view, present and comment, but not edit.
   closed or changed in the meantime says so instead of taking the answers. In
   the editor a failed save is retried, and a form changed in another tab or on
   another device is never written over without asking.
+
+
+## Blue Emoji
+
+[Blue Emoji](https://moji.blue) (Bluemoji) are custom emoji that people keep in their
+own accounts, as `blue.moji.collection.item` records. They're picked where Font Awesome
+icons are, and `src/client/icons/moji.ts` does the rest in the browser:
+
+- Search is moji.blue's `blue.moji.collection.searchItems`: whole words, from
+  everyone's emoji. Ones marked as adult, or with a content warning, are left out, and
+  so are ones that are only a Lottie animation.
+- In documents and comments an emoji is a `blue.moji.richtext.facet` on the text
+  `:name:`, so other apps that know Blue Emoji can show it. Cells, forms and groups keep
+  the emoji's name and the account it belongs to.
+- Anyone can write anything in a facet, so which picture to show is asked of moji.blue
+  (`getItem`), and the picture comes from its `/img`. An emoji that was deleted, taken
+  down or marked as adult shows as its name, as does any while moji.blue can't be reached.
+- A page with no emoji never contacts moji.blue, until someone searches for an icon.
+
+`blueEmoji` in `app.config.json` is the address of the service, which can be any that
+answers the same requests. Nothing needs setting up, and people don't sign in again.
 
 ## How storage works
 
@@ -853,9 +875,9 @@ any of them; since owners can't delete records in other repos, removed comments
 are listed in the share record's `hiddenComments` and AT Drive: Docs never shows them.
 The owner sees comments highlighted in the editor, with a Comments panel.
 
-A comment can have Font Awesome icons, in all three apps: from the button under
-the box, or by typing `:name:`. The text keeps the `:name:`, and a facet in the
-record's `facets` says it's an icon, as in a document (`src/shared/commentIcons.ts`,
+A comment can have Font Awesome icons and Blue Emoji, in all three apps: from the
+button under the box, or, for icons, by typing `:name:`. The text keeps the `:name:`, and a facet in the
+record's `facets` says which it is, as in a document (`src/shared/commentIcons.ts`,
 `src/client/commentIcons.ts`). A facet that covers anything but its icon's own
 name is ignored.
 

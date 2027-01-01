@@ -1,7 +1,7 @@
 import { postUrl, SERVICES, socialEmbedFromBlock } from '../../shared/embeds.ts';
 import type { ILevelsOptions, INumberingOptions } from 'docx';
 import { draftEscapeHtml as esc } from '../html.ts';
-import { ICON_FEATURE, iconFrom, iconFromElement, iconLabel, type IconAttrs } from '../../shared/icons.ts';
+import { iconFromElement, iconIn, iconLabel, type IconAttrs } from '../../shared/icons.ts';
 import type { IconImage } from '../icons/kit.ts';
 import type { Facet } from './leaflet.ts';
 import { aspectRatioFrom, LEAFLET_FACET, lineHeightFrom, type LineHeight } from './leafletFormat.ts';
@@ -57,6 +57,8 @@ export function richTextSegments(plaintext: string, facets?: unknown): Segment[]
     let iconFacet: Facet | undefined;
     for (const facet of valid) {
       if (facet.index.byteStart > start || facet.index.byteEnd < end) continue;
+      const icon = iconIn(facet.features);
+      if (icon) { segment.icon = icon; iconFacet = facet; }
       for (const feature of facet.features) {
         switch (feature.$type) {
           case `${LEAFLET_FACET}#bold`: segment.bold = true; break;
@@ -67,7 +69,6 @@ export function richTextSegments(plaintext: string, facets?: unknown): Segment[]
           case `${LEAFLET_FACET}#highlight`: segment.highlight = true; break;
           case `${LEAFLET_FACET}#link`: if (typeof feature.uri === 'string') segment.link = feature.uri; break;
           case `${LEAFLET_FACET}#didMention`: if (typeof feature.did === 'string') segment.link = `https://bsky.app/profile/${feature.did}`; break;
-          case ICON_FEATURE: segment.icon = iconFrom(feature); if (segment.icon) iconFacet = facet; break;
           default: break;
         }
       }
@@ -123,7 +124,7 @@ export async function drawIcons(document: unknown, draw?: DrawIcon): Promise<Ico
   const found = new Map<string, IconAttrs>();
   const walk = (value: unknown) => {
     if (!value || typeof value !== 'object') return;
-    const icon = (value as Block).$type === ICON_FEATURE ? iconFrom(value) : undefined;
+    const icon = iconIn((value as Block).features);
     if (icon) found.set(iconKey(icon), icon);
     for (const child of Object.values(value)) walk(child);
   };

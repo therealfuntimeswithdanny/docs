@@ -23,6 +23,7 @@
     "images": "alpha",
     "privateFiles": "alpha"
   },
+  "blueEmoji": "https://moji.blue",
   "fontAwesome": {
     "kit": "https://kit.fontawesome.com/8f1701cd51.js",
     "version": "7.3.1",

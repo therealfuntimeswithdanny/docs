@@ -10,16 +10,16 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** A rich text facet feature: a Font Awesome icon drawn in place of the text it covers, which reads ":name:". Used alongside the pub.leaflet.richtext.facet features in AT Drive: Docs document bodies, and in the facets of a cc.coffeencode.docs.comment. */
+/** A rich text facet feature: a Font Awesome icon drawn in place of the text it covers, which reads ":name:". A Blue Emoji (bluemoji) is a blue.moji.richtext.facet feature instead, with this one beside it only if it has a size, a turn or a flip. Used alongside the pub.leaflet.richtext.facet features in AT Drive: Docs document bodies, and in the facets of a cc.coffeencode.docs.comment. */
 type Main = { $type?: "cc.coffeencode.docs.icon";
 
   /**
-   * The icon's Font Awesome name, such as mug-saucer.
+   * The icon's Font Awesome name, such as mug-saucer, or the emoji's without its colons.
    */
-  "name":string;"style":"solid" | "regular" | "brands" | l.UnknownString;
+  "name":string;"style":"solid" | "regular" | "brands" | "bluemoji" | l.UnknownString;
 
   /**
-   * #rrggbb. Missing means the color of the text.
+   * #rrggbb. Missing means the color of the text. Never on an emoji.
    */
   "color"?:string;
 
@@ -35,8 +35,8 @@ type Main = { $type?: "cc.coffeencode.docs.icon";
 
 export type { Main };
 
-/** A rich text facet feature: a Font Awesome icon drawn in place of the text it covers, which reads ":name:". Used alongside the pub.leaflet.richtext.facet features in AT Drive: Docs document bodies, and in the facets of a cc.coffeencode.docs.comment. */
-const main = /*#__PURE__*/ l.typedObject<Main>($nsid, "main", /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":64}),"style":/*#__PURE__*/ l.string<{"knownValues":["solid","regular","brands"]}>(),"color":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":7})),"size":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.integer({"minimum":100,"maximum":300})),"rotate":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.integer({"minimum":0,"maximum":270})),"flip":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["horizontal","vertical","both"]}>())}));
+/** A rich text facet feature: a Font Awesome icon drawn in place of the text it covers, which reads ":name:". A Blue Emoji (bluemoji) is a blue.moji.richtext.facet feature instead, with this one beside it only if it has a size, a turn or a flip. Used alongside the pub.leaflet.richtext.facet features in AT Drive: Docs document bodies, and in the facets of a cc.coffeencode.docs.comment. */
+const main = /*#__PURE__*/ l.typedObject<Main>($nsid, "main", /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":64}),"style":/*#__PURE__*/ l.string<{"knownValues":["solid","regular","brands","bluemoji"]}>(),"color":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":7})),"size":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.integer({"minimum":100,"maximum":300})),"rotate":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.integer({"minimum":0,"maximum":270})),"flip":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["horizontal","vertical","both"]}>())}));
 
 export { main };
 

@@ -1,10 +1,10 @@
 import type { Node as PMNode } from 'prosemirror-model';
 import { NodeSelection, Plugin, PluginKey, TextSelection } from 'prosemirror-state';
 import type { EditorView, NodeView } from 'prosemirror-view';
-import { ICON_SIZES, ICON_STYLES, iconElementAttrs, iconFrom, type IconAttrs } from '../../shared/icons.ts';
-import { hydrateIcons, iconShape, iconSvg } from '../icons/kit.ts';
+import { ICON_SIZES, ICON_STYLES, iconElementAttrs, iconFrom, isMoji, type IconAttrs } from '../../shared/icons.ts';
+import { hydrateIcons, iconArt, iconShape } from '../icons/kit.ts';
 import { openIconPicker as openPicker, placeBeside } from '../icons/picker.ts';
-import { rememberIcon, searchIcons, type IconChoice } from '../icons/search.ts';
+import { rememberIcon, searchAll, type IconChoice } from '../icons/search.ts';
 import { endUndoGroup } from './history.ts';
 import { schema } from './schema.ts';
 
@@ -110,7 +110,7 @@ export const iconSuggestPlugin = () => {
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', String(index === open!.index));
       const art = document.createElement('span');
-      void iconSvg(iconFrom(choice)!).then((svg) => { if (svg) art.replaceChildren(svg); }, () => {});
+      void iconArt(iconFrom(choice)!).then((drawn) => { if (drawn) art.replaceChildren(drawn); }, () => {});
       const name = document.createElement('span');
       name.textContent = `:${choice.name}:`;
       row.append(art, name);
@@ -189,12 +189,15 @@ export const iconSuggestPlugin = () => {
           const mine = ++ticket;
           window.setTimeout(() => {
             if (mine !== ticket) return;
-            searchIcons(word).then((icons) => {
+            searchAll(word, 8, (icons, emoji, emojiFirst) => {
               if (mine !== ticket || !open) return;
-              open.icons = icons.slice(0, 6);
-              open.index = 0;
+              const few = [Array.isArray(icons) ? icons.slice(0, 6) : [], Array.isArray(emoji) ? emoji.slice(0, 4) : []];
+              // The one chosen with the arrows stays chosen when more come.
+              const chosen = open.index ? open.icons[open.index] : undefined;
+              open.icons = (emojiFirst ? few.reverse() : few).flat();
+              open.index = chosen ? Math.max(0, open.icons.findIndex((one) => one.name === chosen.name && one.did === chosen.did)) : 0;
               render(view);
-            }, () => { if (mine === ticket) close(); });
+            });
           }, 180);
         },
         destroy() { list?.remove(); },
@@ -214,9 +217,9 @@ export const iconControlsPlugin = () => new Plugin({
     bar.setAttribute('aria-label', 'Icon');
     bar.hidden = true;
     bar.innerHTML = `
-      <label class="icon-controls__color" title="Color"><input type="color" data-icon-color aria-label="Icon color"></label>
+      <span data-icon-colors><label class="icon-controls__color" title="Color"><input type="color" data-icon-color aria-label="Icon color"></label>
       <button type="button" data-do="nocolor" title="Use the text color">Auto</button>
-      <span class="icon-controls__sep"></span>
+      <span class="icon-controls__sep"></span></span>
       ${ICON_SIZES.map((size) => `<button type="button" data-size="${size}" title="Size ${size}%">${SIZE_NAMES[size]}</button>`).join('')}
       <span class="icon-controls__sep"></span>
       <button type="button" data-do="rotate" title="Rotate" aria-label="Rotate"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
@@ -257,7 +260,7 @@ export const iconControlsPlugin = () => new Plugin({
         case 'rotate': change((attrs) => ({ rotate: (attrs.rotate + 90) % 360 })); break;
         case 'flipx': change((attrs) => ({ flip: flip(attrs, 'horizontal') })); break;
         case 'flipy': change((attrs) => ({ flip: flip(attrs, 'vertical') })); break;
-        case 'replace': openIconPicker(view, (choice) => change(() => ({ name: choice.name, style: choice.style }))); break;
+        case 'replace': openIconPicker(view, (choice) => change(({ color }) => { const { did = '', alt = '', formats = '', name, style } = iconFrom(choice)!; return { name, style, did, alt, formats, color: isMoji(choice) ? '' : color }; })); break;
         case 'remove': view.dispatch(view.state.tr.deleteSelection()); view.focus(); break;
         default: break;
       }
@@ -270,6 +273,8 @@ export const iconControlsPlugin = () => new Plugin({
       if (!selection || bar.hidden) return;
       const attrs = selection.node.attrs as IconAttrs;
       color.value = attrs.color || '#000000';
+      // An emoji has its own.
+      bar.querySelector<HTMLElement>('[data-icon-colors]')!.hidden = isMoji(attrs);
       bar.querySelectorAll<HTMLElement>('[data-size]').forEach((button) => button.setAttribute('aria-pressed', String(Number(button.dataset.size) === attrs.size)));
       place(bar, view, selection.from);
     };

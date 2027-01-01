@@ -1,5 +1,5 @@
 import { draftEscapeHtml as esc } from '../html.ts';
-import { ICON_FEATURE, iconElementAttrs, iconFrom, type IconAttrs } from '../../shared/icons.ts';
+import { iconElementAttrs, iconIn, type IconAttrs } from '../../shared/icons.ts';
 import { hydrateIcons } from '../icons/kit.ts';
 import type { Facet } from './leaflet.ts';
 import { aspectRatioFrom, LEAFLET_FACET, lineHeightFrom } from './leafletFormat.ts';
@@ -38,12 +38,10 @@ export function richTextToHtml(plaintext: string, facets?: unknown): string {
     let icon: { facet: Facet; attrs: IconAttrs } | undefined;
     for (const facet of valid) {
       if (facet.index.byteStart <= start && facet.index.byteEnd >= end) {
+        const attrs = iconIn(facet.features);
+        if (attrs) icon = { facet, attrs };
         for (const feature of facet.features) {
           active.add(feature.$type);
-          if (feature.$type === ICON_FEATURE) {
-            const attrs = iconFrom(feature);
-            if (attrs) icon = { facet, attrs };
-          }
           if (feature.$type === `${LEAFLET_FACET}#link` && typeof feature.uri === 'string') link = feature.uri;
           if (feature.$type === `${LEAFLET_FACET}#didMention` && typeof feature.did === 'string') mentionDid = feature.did;
         }

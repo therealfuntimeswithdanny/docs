@@ -1,5 +1,5 @@
 import { cleanFont } from '../../shared/fonts.ts';
-import { iconFrom, type IconAttrs } from '../../shared/icons.ts';
+import { cellIconFrom, cellIconText, type IconAttrs } from '../../shared/icons.ts';
 import { unpackedWorkbook } from '../../shared/packedSheet.ts';
 
 export { cleanFont };
@@ -511,8 +511,7 @@ const int = (value: unknown, min: number, max: number) =>
 // undone with the cell, and changing its text leaves it there.
 export function cellIcon(style: CellStyle | undefined): IconAttrs | undefined {
   if (typeof style?.icon !== 'string') return undefined;
-  const slash = style.icon.indexOf('/');
-  return iconFrom({ style: style.icon.slice(0, slash), name: style.icon.slice(slash + 1), color: style.iconColor });
+  return cellIconFrom(style.icon, style.iconColor);
 }
 export const withoutIcon = ({ icon: _icon, iconColor: _color, ...style }: CellStyle): CellStyle => style;
 
@@ -541,7 +540,7 @@ export function cleanStyle(value: unknown): CellStyle | undefined {
   const size = cleanFontSize(raw.size);
   if (size !== undefined) style.size = size;
   const icon = cellIcon(raw as CellStyle);
-  if (icon) style.icon = `${icon.style}/${icon.name}`;
+  if (icon) style.icon = cellIconText(icon);
   if (typeof raw.iconColor === 'string' && COLOR.test(raw.iconColor)) style.iconColor = raw.iconColor.toLowerCase();
   return Object.keys(style).length ? style : undefined;
 }

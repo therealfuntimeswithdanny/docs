@@ -10,7 +10,8 @@ import { createSpellcheck } from '../editor/spellcheck.ts';
 import { createVersionHistory, VERSION_INTERVAL_MS } from '../editor/versions.ts';
 import { featureOn } from '../features.ts';
 import { createFieldSpelling } from '../fieldSpelling.ts';
-import { iconShape } from '../icons/kit.ts';
+import { type FontAwesomeStyle, iconFrom, iconLabel, isMoji } from '../../shared/icons.ts';
+import { iconPng, iconShape } from '../icons/kit.ts';
 import { iconOutline } from '../icons/outline.ts';
 import { openIconPicker } from '../icons/picker.ts';
 import type { IconChoice } from '../icons/search.ts';
@@ -629,11 +630,27 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   // An icon is a shape once it's here: its outline is kept, so it can take any
   // of the theme's colors, and nobody else needs Font Awesome to see it.
   const outlineOf = async (choice: IconChoice) => {
-    const shape = await iconShape(choice.name, choice.style).catch(() => undefined);
+    const shape = await iconShape(choice.name, choice.style as FontAwesomeStyle).catch(() => undefined);
     if (!shape) setStatus('Couldn’t reach Font Awesome. Check your connection and try again.');
     return shape && iconOutline(shape);
   };
+  // An emoji is a picture of its own, for the same reason.
+  const emojiOf = async (choice: IconChoice) => {
+    setStatus('Adding the emoji…');
+    const image = await iconPng(iconFrom(choice)!);
+    if (!image) { setStatus('Couldn’t reach Blue Emoji. Check your connection and try again.'); return undefined; }
+    try {
+      const blob = await upload(new File([image.data as BlobPart], `${choice.name}.png`, { type: 'image/png' }), 'image');
+      setStatus('');
+      return { blob, ratio: image.width / image.height, name: `${choice.name} emoji`, alt: iconLabel(iconFrom(choice)!) };
+    } catch (error) { setStatus(errorMessage(error)); return undefined; }
+  };
   const addIcon = async (choice: IconChoice) => {
+    if (isMoji(choice)) {
+      const made = await emojiOf(choice);
+      if (made) insert([{ id: newId(), type: 'image', blob: made.blob, ...middle(Math.round(240 * made.ratio), 240), name: made.name, alt: made.alt }]);
+      return;
+    }
     const path = await outlineOf(choice);
     if (!path) return;
     const h = 240;
@@ -644,6 +661,16 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   // Another icon in the place of one: as tall, in the same middle, with its
   // colors, its turn and whatever moves it.
   const changeIcon = async (choice: IconChoice, change: ReturnType<typeof holding>) => {
+    if (isMoji(choice)) {
+      const made = await emojiOf(choice);
+      if (made) change((item) => {
+        if (!isIcon(item)) return item;
+        const { geom: _geom, adj: _adj, path: _path, fill: _fill, line: _line, text: _text, ...kept } = item;
+        const w = Math.max(1, Math.round(item.h * made.ratio));
+        return { ...kept, type: 'image', blob: made.blob, w, x: Math.round(item.x + (item.w - w) / 2), name: made.name, alt: item.alt === item.name ? made.alt : item.alt };
+      });
+      return;
+    }
     const path = await outlineOf(choice);
     if (!path) return;
     change((item) => {

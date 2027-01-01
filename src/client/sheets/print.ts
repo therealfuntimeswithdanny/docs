@@ -1,5 +1,6 @@
 import { drawChart, readableOn } from '../charts/draw.ts';
-import { iconHtml } from '../icons/kit.ts';
+import type { IconAttrs } from '../../shared/icons.ts';
+import { iconArt, iconHtml } from '../icons/kit.ts';
 import { chartData } from './chartData.ts';
 import { LOOK } from './charts.ts';
 import { isBordered, hasBorder, lineCss, linesAround, stylesOf } from './borders.ts';
@@ -7,7 +8,7 @@ import type { Engine } from './engine.ts';
 import { displayOf } from './format.ts';
 import { styleCss } from './grid.ts';
 import { rulesFor } from './rules.ts';
-import { addr, cellIcon, chartsOf, colName, colWidth, mergeRects, styleIn, usedExtent, type Workbook } from './model.ts';
+import { addr, cellIcon, chartsOf, colName, colWidth, mergeRects, styleIn, type Tab, usedExtent, type Workbook } from './model.ts';
 
 // A sheet on paper, or as a PDF: made when the browser is about to print, from
 // its menu or by the keyboard, and gone after. On screen only the cells in view
@@ -101,6 +102,13 @@ export function printHtml({ title, workbook, tab: index, engine }: Printed): { h
     wide, cut,
     html: `<h1>${esc(title)}${workbook.tabs.length > 1 ? ` <small>${esc(tab.name)}</small>` : ''}</h1>${lastRow < 0 ? '' : parts.map((cols, i) => table(cols, !i)).join('')}${cut ? `<p>Only the first ${cut.toLocaleString()} rows are here.</p>` : ''}${charts}`,
   };
+}
+// Gets the icons of a sheet before it's printed: the grid only asked for those in
+// view. Doesn't hold printing up for long; one that isn't here prints as its name.
+export async function iconsForPrinting(tab: Tab): Promise<void> {
+  const icons = new Map<string, IconAttrs>();
+  for (const cell of Object.values(tab.cells)) { const icon = cellIcon(cell.s); if (icon) icons.set(`${icon.did ?? ''}/${icon.name}`, icon); }
+  if (icons.size) await Promise.race([Promise.allSettled([...icons.values()].map(iconArt)), new Promise((done) => { window.setTimeout(done, 4000); })]);
 }
 // Prints what `current` gives, or lets the browser print the page if it gives
 // nothing. Say something with `note` when not all of it fits.

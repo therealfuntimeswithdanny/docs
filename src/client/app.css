@@ -376,9 +376,12 @@ body.is-editor { --doc-bar-h: 58px; --doc-tools-h: 46px; --doc-top: calc(var(--d
 .doc-atom__body { padding: 10px 12px 0; }
 .doc-atom__body:empty { display: none; }
 .doc-atom__figure { margin: 0; position: relative; }
+/* Without an image yet, there is still room for what is said over it. */
+.doc-atom__figure:has(> .doc-atom__overlay:not([hidden])) { min-height: 96px; }
 .doc-atom__figure img, .doc-atom__figure video { background: var(--paper); border-radius: 3px; display: block; height: auto; margin: 0 auto; max-height: 70vh; max-width: 100%; }
-.doc-atom__overlay { align-items: center; background: rgba(20, 12, 9, .72); border-radius: 3px; display: flex; flex-wrap: wrap; font-size: 14px; gap: 8px; inset: 0; justify-content: center; position: absolute; }
+.doc-atom__overlay { align-items: center; background: rgba(20, 12, 9, .72); color: #fff; border-radius: 3px; display: flex; flex-wrap: wrap; font-size: 14px; gap: 8px; inset: 0; justify-content: center; position: absolute; }
 .doc-atom__overlay[data-tone="error"] { color: #ffb4b4; }
+.doc-editor .doc-atom__overlay .auth-signout { background: transparent; border-color: rgba(255, 255, 255, .6); color: #fff; }
 .doc-atom__empty { align-items: center; border: 1px dashed var(--line); border-radius: var(--radius-sm); color: var(--muted); display: flex; flex-direction: column; font-size: 14px; gap: 8px; padding: 26px 12px; }
 .doc-atom__empty i { font-size: 22px; }
 .doc-atom__fields { display: grid; gap: 8px 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px 12px 12px; }

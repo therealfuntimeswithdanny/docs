@@ -651,34 +651,33 @@ export class DocsStore {
     return typeof limit === 'number' && limit > 0 ? limit : 5 * 1024 * 1024;
   }
 
-  // While a file is open on two devices: one can show what the other just
-  // uploaded once it's in the saved copy, so it's asked for again until then.
+  // While a file is edited together: what someone just added can take a moment
+  // to be readable from here, so it's asked for again for about two minutes.
   awaitBlobs = false;
   blobUrl(cid: string): Promise<string | undefined> {
     let pending = this.blobUrls.get(cid);
     if (!pending) {
-      const load = async () => {
-        try {
-          const space = await this.space();
-          const response = await space.getBlob({ cid } as Parameters<typeof space.getBlob>[0]);
-          const bytes = response.body as unknown as Uint8Array;
-          const type = (response as unknown as { encoding?: string }).encoding || 'application/octet-stream';
-          return URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
-        } catch {
-          return undefined;
-        }
-      };
+      const load = () => this.readBlobUrl(cid).catch(() => undefined);
       pending = (async () => {
         let url = await load();
-        for (let i = 0; !url && this.awaitBlobs && i < 30; i += 1) {
-          await new Promise((resolve) => { setTimeout(resolve, 1500); });
+        for (let i = 0; !url && this.awaitBlobs && i < 20; i += 1) {
+          await new Promise((resolve) => { setTimeout(resolve, Math.min(500 * 1.3 ** i, 10_000)); });
           url = await load();
         }
         return url;
       })();
       this.blobUrls.set(cid, pending);
+      // Whoever asks later has another go.
+      void pending.then((url) => { if (!url) this.blobUrls.delete(cid); });
     }
     return pending;
+  }
+  protected async readBlobUrl(cid: string): Promise<string | undefined> {
+    const space = await this.space();
+    const response = await space.getBlob({ cid } as Parameters<typeof space.getBlob>[0]);
+    const bytes = response.body as unknown as Uint8Array;
+    const type = (response as unknown as { encoding?: string }).encoding || 'application/octet-stream';
+    return URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
   }
 
   // Whether your PDS already gives this blob to anyone who asks

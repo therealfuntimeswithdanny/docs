@@ -15,6 +15,8 @@ export type EditorContext = {
   // Others may be editing too, and adding files this page doesn't have yet.
   together: boolean;
   blobUrl: (blob: unknown) => Promise<string | undefined>;
+  // The same file read through the store, when that address doesn't load.
+  blobCopy: (blob: unknown) => Promise<string | undefined>;
   pickFile: (accept: string) => Promise<File | undefined>;
   startImageUpload: (file: File, pos?: number) => void;
   startVideoUpload: (file: File, pos?: number) => void;
@@ -220,6 +222,8 @@ class ImageView extends AtomView {
   declare private empty: HTMLElement;
   declare private overlay: HTMLElement;
   declare private shownKey: string;
+  // How loading an uploaded image is going.
+  declare private loading: 'waiting' | 'failed' | undefined;
   declare private unsubscribe: (() => void) | undefined;
 
   protected headerActions(actions: HTMLElement) {
@@ -230,6 +234,7 @@ class ImageView extends AtomView {
     this.img = el('img');
     this.img.alt = '';
     this.img.draggable = false;
+    this.img.addEventListener('error', () => void this.loadCopy());
     this.overlay = el('div', 'doc-atom__overlay');
     this.empty = el('div', 'doc-atom__empty');
     const pick = el('button', 'auth-signout', 'Choose an image');
@@ -255,6 +260,7 @@ class ImageView extends AtomView {
     const upload = uploadId ? this.ctx.uploads.get(uploadId) : undefined;
     this.overlay.replaceChildren();
     this.overlay.hidden = true;
+    delete this.overlay.dataset.tone;
     if (width && height) this.img.style.aspectRatio = `${width} / ${height}`;
     else this.img.style.removeProperty('aspect-ratio');
     const theirs = this.ctx.together && Boolean(uploadId) && !upload && !blob;
@@ -292,17 +298,49 @@ class ImageView extends AtomView {
       return;
     }
     this.setStatus('');
-    if (blob) {
-      const cid = (blob as { ref?: { $link?: string } }).ref?.$link || JSON.stringify(blob);
-      this.show(`blob:${cid}`, () => this.ctx.blobUrl(blob));
-    }
+    if (!blob) return;
+    this.show(this.blobKey(), () => this.ctx.blobUrl(blob));
+    this.showLoading();
+  }
+  private blobKey() {
+    const { blob } = this.node.attrs;
+    return `blob:${(blob as { ref?: { $link?: string } } | null)?.ref?.$link || JSON.stringify(blob)}`;
   }
   private show(key: string, load: () => Promise<string | undefined>) {
     if (this.shownKey === key) return;
     this.shownKey = key;
-    void load().then((url) => {
-      if (this.shownKey === key && url) this.img.src = url;
+    this.loading = key.startsWith('blob:') ? 'waiting' : undefined;
+    void load().catch(() => undefined).then((url) => {
+      if (this.shownKey !== key) return;
+      if (url) this.img.src = url;
+      if (this.loading) this.loaded(url ? undefined : 'failed');
     });
+  }
+  private loaded(how: 'failed' | undefined) {
+    this.loading = how;
+    this.refresh();
+  }
+  private showLoading() {
+    if (this.loading === 'waiting') this.setStatus('Loading…');
+    if (this.loading !== 'failed') return;
+    const again = el('button', 'auth-signout', 'Try again');
+    again.type = 'button';
+    again.addEventListener('click', () => { this.shownKey = ''; this.refresh(); });
+    this.overlay.hidden = false;
+    this.overlay.dataset.tone = 'error';
+    this.overlay.append(el('span', undefined, 'This image couldn\'t be loaded.'), again);
+    this.setStatus('Image unavailable', 'error');
+  }
+  // The address it was given doesn't load: a public copy that isn't there, say.
+  private async loadCopy() {
+    const { blob } = this.node.attrs;
+    const key = this.shownKey;
+    if (!blob || key !== this.blobKey()) return;
+    const failed = this.img.src;
+    const url = await this.ctx.blobCopy(blob).catch(() => undefined);
+    if (this.shownKey !== key || this.img.src !== failed) return;
+    if (url && url !== failed) this.img.src = url;
+    else this.loaded('failed');
   }
   destroy() { this.unsubscribe?.(); }
 }

@@ -137,17 +137,9 @@ export class GroupStore extends DocsStore {
     return blob;
   }
 
-  override blobUrl(cid: string): Promise<string | undefined> {
-    let pending = this.blobUrls.get(cid);
-    if (!pending) {
-      pending = this.group.blob(cid)
-        .then((found) => found && URL.createObjectURL(new Blob([found.bytes as BlobPart], { type: found.type })))
-        .catch(() => undefined);
-      this.blobUrls.set(cid, pending);
-      // Not there yet, perhaps: someone may be adding it right now.
-      void pending.then((url) => { if (!url) this.blobUrls.delete(cid); });
-    }
-    return pending;
+  protected override async readBlobUrl(cid: string): Promise<string | undefined> {
+    const found = await this.group.blob(cid);
+    return found && URL.createObjectURL(new Blob([found.bytes as BlobPart], { type: found.type }));
   }
   override isPublicBlob(): Promise<boolean> { return Promise.resolve(false); }
   override imageUrl(cid: string) { return this.blobUrl(cid); }

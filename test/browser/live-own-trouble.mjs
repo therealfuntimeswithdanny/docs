@@ -1,7 +1,7 @@
 // A document of your own on two devices, when something goes wrong or happens at
 // the same moment.
 import { bothTogether, device, DOCUMENT, documentOf, put, SET, stored, together, until, wait } from './live-own-setup.mjs';
-import { ALICE, BOB, db, finish, key, live, ok, open, origin, step } from './harness.mjs';
+import { ALICE, BOB, db, finish, key, live, ok, open, origin, shot, step } from './harness.mjs';
 
 const at = (rkey) => `/app/document/${rkey}`;
 const text = (page) => page.locator('.ProseMirror').evaluate((el) => [...el.children].map((c) => { const copy = c.cloneNode(true); copy.querySelectorAll('.live-cursor').forEach((x) => x.remove()); return copy.textContent; }).join('\n'));
@@ -32,6 +32,10 @@ await step('three open it at the same moment', async () => {
 
 await step('a picture', async () => {
   const [a, b] = await pair('3lpicturepic');
+  // A host that says it gives the file to anyone, and then the public copy isn't there.
+  let asked = 0;
+  await b.context().route(/com\.atproto\.sync\.getBlob/, (route) => route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '' }));
+  await b.context().route('https://cdn.coffeencode.cc/**', (route) => { asked += 1; return route.fulfill({ status: 404, body: '' }); });
   await a.locator('.ProseMirror > p').last().click();
   await a.evaluate(() => {
     const transfer = new DataTransfer();
@@ -39,8 +43,27 @@ await step('a picture', async () => {
     document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
   });
   await until(() => b.evaluate(() => { const img = document.querySelector('.ProseMirror figure img'); return Boolean(img?.src && img.naturalWidth); }), 'one added on one device shows on the other');
+  ok(asked > 0, 'read from the account once the public copy turned out to be missing', asked);
   await until(() => body('3lpicturepic').includes('blocks.image'), 'and is saved');
   await done(a, b);
+});
+
+await step('a picture that can\'t be read', async () => {
+  const kept = stored(DOCUMENT, '3lpicturepic');
+  put(DOCUMENT, { title: kept.title, document: kept.document }, '3lpicturegone');
+  const page = await open(ALICE);
+  let gone = true;
+  await page.context().route(/getBlob/, (route) => (gone ? route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, json: { error: 'BlobNotFound' } }) : route.fallback()));
+  await page.goto(origin + at('3lpicturegone'));
+  const block = page.locator('.doc-atom--image');
+  await block.getByText('This image couldn\'t be loaded.').waitFor({ timeout: 15000 });
+  ok(true, 'says so in its place');
+  await shot(page, 'image-unavailable');
+  gone = false;
+  await block.getByRole('button', { name: 'Try again' }).click();
+  await until(() => block.locator('figure img').evaluate((img) => img.naturalWidth > 0), 'and shows after trying again');
+  ok(!await block.getByText('This image couldn\'t be loaded.').count(), 'with nothing over it');
+  await done(page);
 });
 
 await step('shared with someone from one of them', async () => {

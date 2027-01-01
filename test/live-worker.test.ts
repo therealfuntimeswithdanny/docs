@@ -283,10 +283,13 @@ test('turning it off for someone gives people a moment to save', async () => {
   const ann = await begin(group);
   ann.send({ t: 'steps', epoch: EPOCH, after: 0, data: 'A1' });
   await ann.next('steps');
-  assert.equal(await limit(ANN, 0), 200);
+  // The answer comes once every group of hers has been told, which can take
+  // longer than the moment there is to save.
+  const limited = limit(ANN, 0);
   assert.equal((await ann.next('ending')).why, 'withdrawn');
   ann.send({ t: 'saving', epoch: EPOCH, seq: 1, data: 'TIME' });
   await ann.next('saving');
+  assert.equal(await limited, 200);
   assert.equal((await Tab.open(BOB, group, 'doc')).closed?.code, 4403);
   // Then it's over.
   await ann.next('ending');

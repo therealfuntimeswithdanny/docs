@@ -355,6 +355,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
       note.textContent = who;
       title.textContent = name || 'Untitled';
     };
+    shared.awaitBlobs = true;
     const what = {
       where: { session: space.session, owner, group: key, file: rkey, keys },
       people: faces,

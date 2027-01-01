@@ -338,6 +338,10 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     uploads,
     together: Boolean(live),
     blobUrl,
+    blobCopy: (blob) => {
+      const cid = (blob as { ref?: { $link?: unknown } } | null)?.ref?.$link;
+      return typeof cid === 'string' ? blobUrlForCid(cid) : Promise.resolve(undefined);
+    },
     pickFile: async (accept) => (await pickFile(accept))[0],
     startImageUpload: (file, pos) => {
       if (pos === undefined) { uploadImages([file], view.state.selection.from, true); return; }

@@ -1,0 +1,44 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.drive.privateFile",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A file of any kind in a person's private AT Drive space, locked with a password. It is encrypted before it is uploaded, with a key of its own, and that key is here only in a form the password opens. The password is kept nowhere, so neither the account's host nor anyone else can open the file without it. The name, size, folder and tags are not encrypted.",
+      "record": {
+        "type": "object",
+        "required": ["createdAt", "updatedAt", "name", "size", "method", "salt", "cost", "key", "parts"],
+        "properties": {
+          "createdAt": { "type": "string", "format": "datetime" },
+          "updatedAt": { "type": "string", "format": "datetime" },
+          "name": { "type": "string", "maxLength": 2000, "maxGraphemes": 255, "description": "The file's name, with its extension." },
+          "folder": { "type": "string", "format": "record-key", "description": "Record key of the cc.coffeencode.docs.folder it is in. Absent, or a missing folder, means the top level." },
+          "tags": {
+            "type": "array",
+            "maxLength": 100,
+            "items": { "type": "string", "format": "record-key" },
+            "description": "Record keys of its cc.coffeencode.docs.tag records."
+          },
+          "size": { "type": "integer", "minimum": 0, "description": "Bytes in the file before it was encrypted." },
+          "method": {
+            "type": "string",
+            "maxLength": 64,
+            "knownValues": ["aes-256-gcm", "xchacha20-poly1305"],
+            "description": "How the file and its key are encrypted. The nonce is 12 bytes for aes-256-gcm and 24 for xchacha20-poly1305."
+          },
+          "salt": { "type": "string", "minLength": 22, "maxLength": 86, "description": "The salt for the password, in unpadded base64url." },
+          "cost": { "type": "integer", "minimum": 15, "maximum": 20, "description": "The password (in Unicode form NFKC, as UTF-8) becomes a 32-byte key with scrypt: N is 2 to this power, r is 8 and p is 1." },
+          "key": { "type": "string", "minLength": 80, "maxLength": 128, "description": "The 32-byte key for this file alone, encrypted with the password's key: a nonce and then its ciphertext, in unpadded base64url, with the text 'key {method}' as additional data." },
+          "parts": {
+            "type": "array",
+            "minLength": 1,
+            "maxLength": 100,
+            "items": { "type": "blob" },
+            "description": "The file, cut to fit the host's upload limit. Each part is a nonce and then its ciphertext, with the text 'file {method} {index} {count}' as additional data."
+          }
+        }
+      }
+    }
+  }
+}

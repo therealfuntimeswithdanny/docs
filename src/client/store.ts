@@ -41,6 +41,8 @@ export { DECK_COLLECTION, DECK_VERSION_COLLECTION };
 export const BRAND_KIT_COLLECTION = 'cc.coffeencode.drive.brandKit';
 // Images, encrypted before they're uploaded (images/files.ts).
 export const IMAGE_COLLECTION = 'cc.coffeencode.drive.image';
+// Files of any kind, locked with a password (privateFiles/).
+export const PRIVATE_FILE_COLLECTION = 'cc.coffeencode.drive.privateFile';
 // The person's settings (theme, alpha and beta features): one record, rkey self.
 export const SETTINGS_COLLECTION = 'cc.coffeencode.docs.settings';
 export const SPACE_TYPE = docsSpace.$spaceType;
@@ -458,6 +460,20 @@ export class DocsStore {
     return record;
   }
   deleteImage(rkey: string) { return this.remove(IMAGE_COLLECTION, rkey); }
+
+  // --- Private files ---
+  listPrivateFiles() { return this.listAll(PRIVATE_FILE_COLLECTION); }
+  putPrivateFile(rkey: string, record: Record<string, unknown>) {
+    return this.put({ ...record, $type: PRIVATE_FILE_COLLECTION }, rkey);
+  }
+  async patchPrivateFile(rkey: string, patch: Record<string, unknown>) {
+    const latest = await this.get(PRIVATE_FILE_COLLECTION, rkey);
+    if (!latest) throw new Error('That file no longer exists.');
+    const record = applyPatch(latest, patch);
+    await this.putPrivateFile(rkey, record);
+    return record;
+  }
+  deletePrivateFile(rkey: string) { return this.remove(PRIVATE_FILE_COLLECTION, rkey); }
 
   // --- Folders and tags ---
   listFolders() { return this.listAll(FOLDER_COLLECTION); }

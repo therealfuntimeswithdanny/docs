@@ -2376,6 +2376,12 @@ textarea.deck-text { resize: vertical; }
 .image-upload__field { display: grid; font-weight: 600; gap: 4px; margin: 0 0 12px; }
 .image-upload__field :is(input, select) { background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); color: var(--ink); font: inherit; font-weight: 400; min-width: 0; padding: 9px 10px; width: 100%; }
 .image-upload__privacy { align-items: baseline; color: var(--muted); display: flex; font-size: 14px; gap: 9px; line-height: 1.45; margin: 4px 0 0; }
+.private-hint { color: var(--muted); font-size: 14px; line-height: 1.45; margin: -6px 0 12px; }
+.private-show { align-items: center; display: flex; gap: 8px; margin: 0 0 12px; }
+.private-warning { align-items: baseline; background: var(--paper-deep); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); display: flex; gap: 9px; line-height: 1.45; margin: 0 0 12px; padding: 10px 12px; }
+.private-unlock .doc-dialog__card { width: min(440px, calc(100vw - 32px)); }
+.private-unlock h1 { overflow-wrap: anywhere; }
+.private-unlock__status { color: var(--muted); font-size: 14px; line-height: 1.45; margin: 0; }
 .image-upload progress { accent-color: var(--accent); width: 100%; }
 .image-upload__failed { color: var(--muted); font-size: 14px; margin: 8px 0 0; max-height: 200px; overflow: auto; overflow-wrap: anywhere; padding-left: 20px; }
 .image-viewer { background: #111; border: 0; color: #f4f4f4; height: 100dvh; margin: 0; max-height: none; max-width: none; padding: 0; width: 100vw; }

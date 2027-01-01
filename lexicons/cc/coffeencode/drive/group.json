@@ -48,6 +48,10 @@
             "type": "boolean",
             "description": "Set when viewers can't see where the people editing point with their mouse."
           },
+          "atmosphere": {
+            "type": "boolean",
+            "description": "Set when the space belongs to an Atmosphere Group (https://atmospheregroups.org). Who is in it is then in the group's org.atgrp.members space, by the roles the space's policy names, and members is empty."
+          },
           "document": {
             "type": "string",
             "format": "record-key",

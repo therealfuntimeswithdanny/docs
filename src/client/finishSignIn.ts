@@ -13,6 +13,8 @@ export type SignInResult = {
   // Why it didn't, for someone who's still signed in as before. Not set when
   // they cancelled, since they know.
   failed?: string;
+  // Something else to tell them, in full.
+  notice?: string;
 };
 
 type Client = {

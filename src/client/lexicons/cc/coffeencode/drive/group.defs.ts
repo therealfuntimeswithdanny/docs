@@ -29,6 +29,11 @@ type Main = { $type: "cc.coffeencode.drive.group";"name":string;
   "hideCursors"?:boolean;
 
   /**
+   * Set when the space belongs to an Atmosphere Group (https://atmospheregroups.org). Who is in it is then in the group's org.atgrp.members space, by the roles the space's policy names, and members is empty.
+   */
+  "atmosphere"?:boolean;
+
+  /**
    * Set when this space holds one shared file rather than a group's files: its record key. The members are the people it's shared with.
    */
   "document"?:l.RecordKeyString;
@@ -41,7 +46,7 @@ type Main = { $type: "cc.coffeencode.drive.group";"name":string;
 export type { Main };
 
 /** A group's name and members, written by its creator in the group's space. */
-const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":800,"maxGraphemes":80}),"icon":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Icon>((() => icon) as any)),"members":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<Member>((() => member) as any), {"maxLength":100}),"createdAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"updatedAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"live":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Live>((() => live) as any)),"hideCursors":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"document":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"kind":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["sheet","form","deck"]}>())}));
+const main = /*#__PURE__*/ l.record<"literal:self", Main>("literal:self", $nsid, /*#__PURE__*/ l.object({"name":/*#__PURE__*/ l.string({"maxLength":800,"maxGraphemes":80}),"icon":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Icon>((() => icon) as any)),"members":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<Member>((() => member) as any), {"maxLength":100}),"createdAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"updatedAt":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"datetime"})),"live":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Live>((() => live) as any)),"hideCursors":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"atmosphere":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"document":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"kind":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"knownValues":["sheet","form","deck"]}>())}));
 
 export { main };
 

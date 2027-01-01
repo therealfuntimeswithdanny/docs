@@ -1,4 +1,4 @@
-import { loadProfile } from '../auth.ts';
+import { approveGroups, loadProfile } from '../auth.ts';
 import { hydrateIcons } from '../icons/kit.ts';
 import { documentToHtml, hydratePreviewImages } from '../editor/preview.ts';
 import { hydrateEmbeds } from '../editor/socialEmbed.ts';
@@ -23,6 +23,7 @@ import type { DocShape } from '../live/doc.ts';
 import type { Together } from '../live/open.ts';
 import type { Refused } from '../live/session.ts';
 import type { SheetShape } from '../sheets/live.ts';
+import { keepTelling, NeedsApproval, tellRoster } from './atmosphere.ts';
 import type { Hold, SharedDocument } from './chrome.ts';
 import { bringFiles } from './listed.ts';
 import { EditLock } from './lock.ts';
@@ -113,10 +114,14 @@ export async function mountGroupFile(options: GroupPageOptions) {
       kind = sharedKind(group);
     }
     role = roleOf(group, owner, store.did);
-    if (!role) { message(inGroup ? 'You aren\'t in this group. Ask the person who made it to add you.' : 'This file isn\'t shared with you. Ask whoever sent you the link to add you.', true); return; }
+    if (!role) { message(inGroup ? 'You aren\'t in this group. Ask whoever runs it to add you.' : 'This file isn\'t shared with you. Ask whoever sent you the link to add you.', true); return; }
     record = await (early ?? read());
     if (!record && !(fresh && canEdit(role))) { message(missing, !inGroup); return; }
-  } catch (error) { message(errorMessage(wrapGroup(error, space.what)), !inGroup); return; }
+  } catch (error) {
+    message(errorMessage(wrapGroup(error, space.what)), !inGroup);
+    if (error instanceof NeedsApproval) root.querySelector('main')!.append(button('Continue', () => approveGroups(store.did), 'button--primary'));
+    return;
+  }
 
   // --- A file shared one by one ---
   const mine = !inGroup && role === 'owner';
@@ -215,6 +220,13 @@ export async function mountGroupFile(options: GroupPageOptions) {
   let holder: string | undefined;
   // With nobody to edit it with, it isn't worth connecting.
   const keys = inGroup || group.members.length ? group.live?.keys : undefined;
+  // Its people are managed elsewhere, so the live editing server hears who they
+  // are from whoever opens a file. If it can't, this page isn't let in, and one
+  // person edits at a time.
+  if (keys && group.atmosphere) {
+    await tellRoster(store.oauthSession, owner, key).catch(() => { /* said when it's joined */ });
+    keepTelling(store.oauthSession, owner, key);
+  }
   if (canEdit(role) && keys) {
     try {
       const { openTogether } = await import('../live/open.ts');

@@ -13,6 +13,14 @@ export const APP_SCOPE: string = config.scope;
 export const PDS_URL: string = config.pds;
 // The scope a sign-in requests, including the authFull permission set.
 export const OAUTH_SCOPE: string = oauthScope(config.scope);
+// The same with what Atmosphere Groups need, for someone who uses one.
+export const GROUP_SCOPE: string = config.groupScope;
+export const DRIVE_AND_GROUPS_SCOPE: string = `${OAUTH_SCOPE} ${GROUP_SCOPE}`;
+// What signing in as an Atmosphere Group asks for, to set it up: making the
+// space for its files, its one record there, and telling the live editing
+// server who may edit.
+export const SET_UP_SCOPE: string = ['atproto', ...config.scope.split(' ')
+  .filter((part) => part.startsWith('space:cc.coffeencode.drive.groupSpace?') || part.startsWith('rpc:cc.coffeencode.drive.liveEditing?'))].join(' ');
 // What signing in only to answer a form asks for: read a form's questions,
 // write your own answer, upload files with it, show the server who you are when
 // a form hides its scores or they ask for an emailed copy, read the address to

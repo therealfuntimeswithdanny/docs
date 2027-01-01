@@ -1,8 +1,9 @@
-import { loadProfile } from '../auth.ts';
+import { approveGroups, loadProfile, signInAsGroup } from '../auth.ts';
 import { choiceDialog, confirmDialog, linkDialog, promptDialog, toast } from '../dialog.ts';
 import { featureOn } from '../features.ts';
 import { createTid, errorMessage, type DocsStore, type StoredRecord } from '../store.ts';
 import { canEdit, type Group, GROUP_FILE_ROUTE, type GroupRef, GROUP_ROUTE, GROUPS_PATH, groupFilePath, type GroupFileKind, groupPath, KIND_NOUNS, type MyRole, type Role, roleOf, sharedDocumentPath } from '../../shared/groups.ts';
+import type { Editors } from '../../shared/atmosphere.ts';
 import { iconFrom, type PlainIcon } from '../../shared/icons.ts';
 import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, type TemplateKind } from '../../shared/templates.ts';
 import { forgetLive } from '../live/manage.ts';
@@ -11,6 +12,7 @@ import { copyOfForm } from '../forms/model.ts';
 import { leftOf } from '../forms/place.ts';
 import { showIcon, wireIcon } from '../forms/icons.ts';
 import { hydrateIcons, iconHtml } from '../icons/kit.ts';
+import { findFiles, hostPage, NeedsApproval } from './atmosphere.ts';
 import { bringFiles } from './listed.ts';
 import { wireHeader } from './header.ts';
 import { didOf, peopleIn } from './people.ts';
@@ -58,6 +60,39 @@ export async function mountGroups(options: GroupPageOptions) {
     } catch (error) { status.textContent = errorMessage(wrapGroup(error)); }
   });
 
+  // An Atmosphere Group someone is already in. It opens if it has been set up
+  // for AT Drive; otherwise whoever runs it can do that here.
+  const use = async (handle: string) => {
+    status.textContent = 'Looking for the group…';
+    try {
+      const { did } = await didOf(handle);
+      const key = await findFiles(store.oauthSession, did);
+      if (key) { goTo(groupPath(did, key)); return; }
+      status.textContent = '';
+      const editors = await choiceDialog(`@${handle} isn't set up for AT Drive yet. If you run the group, you can do that now: you sign in as the group where it lives, and come back here as yourself. Who should be able to change its files? Everyone in the group can read them.`, [
+        { value: 'everyone', label: 'Everyone in the group' }, { value: 'admins', label: 'Only its admins' },
+      ], { title: 'Set up this group' });
+      if (!editors) return;
+      const name = (await promptDialog('What to call it in AT Drive', handle.split('.')[0], { title: 'Group name', confirmLabel: 'Continue' }))?.trim();
+      if (!name) return;
+      status.textContent = 'Opening the group\'s host…';
+      await signInAsGroup({ group: did, person: store.did, name: name.slice(0, 80), editors: editors as Editors });
+    } catch (error) {
+      if (!(error instanceof NeedsApproval)) { status.textContent = errorMessage(error); return; }
+      status.textContent = '';
+      if (await confirmDialog(`${error.message} You sign in again to approve that, and come back here.`, { title: 'One more permission', confirmLabel: 'Continue' })) {
+        await approveGroups(store.did, `${GROUPS_PATH}?${new URLSearchParams({ use: handle })}`).catch((reason) => { status.textContent = errorMessage(reason); });
+      }
+    }
+  };
+  if (featureOn('atmosphereGroups')) {
+    root.querySelector<HTMLElement>('[data-group-atmosphere]')!.hidden = false;
+    root.querySelector<HTMLButtonElement>('[data-group-use]')!.addEventListener('click', async () => {
+      const handle = (await promptDialog('The group\'s handle', '', { title: 'Use an Atmosphere Group', confirmLabel: 'Continue' }))?.trim().replace(/^@/, '').toLowerCase();
+      if (handle) await use(handle);
+    });
+  }
+
   const showRefs = (all: GroupRef[]) => {
     // Files shared one by one are with your files (home.ts).
     const refs = all.filter((ref) => !ref.document);
@@ -73,6 +108,11 @@ export async function mountGroups(options: GroupPageOptions) {
     const now = await listRefs(store);
     if (JSON.stringify(now) !== JSON.stringify(known)) showRefs(now);
   } catch (error) { status.textContent = errorMessage(error); }
+  // Back from approving the permission: carry on with the same group.
+  const again = new URLSearchParams(window.location.search).get('use');
+  if (!again) return;
+  window.history.replaceState(null, '', GROUPS_PATH);
+  await use(again);
 }
 
 // The groups opened on this page, as they were last read: shown while they're
@@ -122,7 +162,7 @@ export async function mountGroup(options: GroupPageOptions) {
   const enter = (found: Group) => {
     group = found;
     role = roleOf(found, owner, store.did);
-    if (!role) throw new Error('You aren\'t in this group. Ask the person who made it to add you.');
+    if (!role) throw new Error('You aren\'t in this group. Ask whoever runs it to add you.');
     heading.textContent = found.name;
     showLogo();
     document.title = `${found.name} – AT Drive`;
@@ -164,6 +204,7 @@ export async function mountGroup(options: GroupPageOptions) {
     pick = () => {};
     heading.textContent = 'Group';
     status.textContent = errorMessage(wrapGroup(error));
+    if (error instanceof NeedsApproval) { body.replaceChildren(button('Continue', () => approveGroups(store.did), 'button--primary')); return; }
     // A group that's gone, or one you were removed from, can leave your list.
     body.replaceChildren(button('Remove from my list', async () => {
       await forgetRef(store, owner, key);
@@ -340,9 +381,10 @@ export async function mountGroup(options: GroupPageOptions) {
   }
 
   async function people() {
-    const everyone = [{ did: owner, role: 'owner' as const }, ...group.members];
+    const everyone = [...(group.atmosphere ? [] : [{ did: owner, role: 'owner' as const }]), ...group.members];
     const names = await Promise.all(everyone.map(async ({ did }) => (await loadProfile(did)).handle));
     const mine = role === 'owner';
+    const managed = group.atmosphere ? await hostPage(owner) : undefined;
     const rows = everyone.map((member, i) => row(
       names[i] ? `@${names[i]}` : member.did,
       member.role === 'owner' ? 'Made this group' : member.role === 'editor' ? 'Editor' : 'Viewer',
@@ -359,11 +401,20 @@ export async function mountGroup(options: GroupPageOptions) {
           });
         }, 'button--danger'),
       ] : []),
+      // Nobody here hears of it when a group lets someone go, so what they
+      // saved last is copied by whoever asks for it, beforehand.
+      ...(group.atmosphere && canEdit(role) && member.role === 'editor' && member.did !== store.did ? [
+        button('Keep their files', async () => {
+          if (!await confirmDialog('Files they were the last to save are copied to your account, so the group still has them if this person leaves. Do this before they\'re removed.', { title: 'Keep their files?', confirmLabel: 'Copy' })) return;
+          await act('Copying…', async () => { await shared.adopt(member.did); toast('Copied. The group keeps these files if they leave.'); });
+        }),
+      ] : []),
     ));
     return [
       toolbar(
         ...(mine ? [button('Add a person', addPerson, 'button--primary')] : []),
-        button('Invite link', () => linkDialog('Only people who have been added can open it.', `${window.location.origin}${groupPath(owner, key)}`, { title: 'Group link' })),
+        button('Invite link', () => linkDialog(group.atmosphere ? 'Only people in the group can open it.' : 'Only people who have been added can open it.', `${window.location.origin}${groupPath(owner, key)}`, { title: 'Group link' })),
+        ...(managed ? [el('a', { class: 'button', href: managed, target: '_blank', rel: 'noopener' }, 'Manage people')] : []),
         mine
           ? button('Delete group', async () => {
             if (!await confirmDialog('Nobody can open the group or its files any more. Copies stay on members\' accounts. This cannot be undone.', { title: `Delete ${group.name}?`, confirmLabel: 'Delete', danger: true })) return;
@@ -373,6 +424,7 @@ export async function mountGroup(options: GroupPageOptions) {
       ),
       listOf(rows, ''),
       el('p', { class: 'group-empty' }, 'Each file is stored on the account of whoever last saved it. If they delete it there, or delete their account, the group goes back to an older copy or loses the file.'),
+      ...(group.atmosphere ? [el('p', { class: 'group-empty' }, 'People join and leave this group where it lives, not here. If someone leaves, files they were the last to save go back to an older copy, unless another editor saved or kept them first.')] : []),
     ];
   }
 

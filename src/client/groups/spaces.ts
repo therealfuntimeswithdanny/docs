@@ -3,6 +3,8 @@ import { memberspace, MemberspacePolicyManager, SpaceClient, SpaceManager } from
 import type { OAuthSession } from '@atproto/oauth-client-browser';
 import * as groupSpace from '../lexicons/cc/coffeencode/drive/groupSpace.ts';
 import { plainRecord } from '../plainRecord.ts';
+import { readMembers } from '../../shared/roster.ts';
+import { needsApproval, NeedsApproval, openRoster } from './atmosphere.ts';
 import type { PlainIcon } from '../../shared/icons.ts';
 import { canEdit, GROUP_COLLECTION, type Group, groupFrom, LOCK_COLLECTION, LOCK_MS, lockHolder, mergeRecords, type RepoRecord, roleOf, soloEditor, writtenAt, TOMBSTONE_COLLECTION } from '../../shared/groups.ts';
 
@@ -34,7 +36,8 @@ const isMissing = (error: unknown) => /RecordNotFound|RepoNotFound/i.test(errorT
 export type SpaceOf = 'group' | 'document';
 const SAID: Record<SpaceOf, { gone: string; scope: string; refused: string }> = {
   group: {
-    gone: 'This group no longer exists.',
+    // A host may say this to someone who was removed, too.
+    gone: 'This group no longer exists, or you aren\'t in it.',
     scope: 'AT Drive doesn\'t have permission for groups yet. Sign out, then sign in again and approve the permissions.',
     refused: 'You aren\'t in this group, or you can only view it.',
   },
@@ -46,7 +49,7 @@ const SAID: Record<SpaceOf, { gone: string; scope: string; refused: string }> = 
 };
 
 export const wrapGroup = (error: unknown, what: SpaceOf = 'group'): Error => {
-  if (error instanceof GroupError) return error;
+  if (error instanceof GroupError || error instanceof NeedsApproval) return error;
   const text = errorText(error);
   if (/SpaceNotFound|SpaceDeleted/i.test(text)) return goneError(what);
   if (/InsufficientScope|scope/i.test(text)) return new GroupError(SAID[what].scope);
@@ -101,8 +104,16 @@ export class GroupSpace {
     try {
       const record = await this.getFrom(this.owner, GROUP_COLLECTION, 'self');
       if (!record) throw goneError(this.what);
-      return groupFrom(record);
+      const group = groupFrom(record);
+      return group.atmosphere ? { ...group, members: await this.roster() } : group;
     } catch (error) { throw wrapGroup(error, this.what); }
+  }
+
+  // Who's in an Atmosphere Group, which keeps that itself.
+  private async roster() {
+    try {
+      return await readMembers(openRoster(this.session, this.owner), this.space, this.owner);
+    } catch (error) { throw needsApproval(error) ?? error; }
   }
 
   // Creator only, as are the member changes below.

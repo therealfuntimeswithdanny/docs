@@ -6,13 +6,17 @@
 // Every call is signed by the caller's own account (atproto service auth, as in
 // formLog.ts). Off where it isn't set up, and in preview deployments.
 
+import { SpaceReader } from '@atproto/lex-space';
 import { Hono, type MiddlewareHandler } from 'hono';
 import config from '../../app.config.json' with { type: 'json' };
+import { MEMBERSHIP_COLLECTION, membersFrom, policyFor, ROSTER_KEY } from '../shared/atmosphere.ts';
 import { logAudience } from '../shared/formLog.ts';
 import {
   DEFAULT_CAP_HOURS, DEFAULT_USER_HOURS, INCLUDED_HOURS, isOwnRoom, LIVE_ADMIN_API, LIVE_METHOD, LIVE_PROTOCOL, LIVE_REQUEST_PATH, LIVE_STATUS_PATH, LIVE_VERSION,
   type LiveOverview, type LiveRole, type LiveStatus, MAX_ASK_HOURS, MAX_MESSAGES, MAX_NOTE, monthOf, ownRoom,
 } from '../shared/live.ts';
+import { listAll, rosterType } from '../shared/roster.ts';
+import { outside } from './anonymousForm.ts';
 import { caller } from './formLog.ts';
 import type { LiveGroup } from './liveGroup.ts';
 import { secondsOf, useOf, useQuery } from './liveLimits.ts';
@@ -147,16 +151,61 @@ live.put('/api/live/:owner/:group', async (c) => {
     if (typeof m?.did !== 'string' || !DID.test(m.did)) return c.json({ error: 'InvalidRequest' }, 400);
     if (m.did !== owner) members.set(m.did, m.role === 'editor' ? 'editor' : 'viewer');
   }
+  return await keepMembers(env, owner, group, members) ? c.json({ ok: true }) : c.json({ error: 'TooMany' }, 409);
+});
+
+async function keepMembers(env: Ready, owner: string, group: string, members: Map<string, LiveRole>): Promise<boolean> {
   const before = (await env.LIVE_DB.prepare('SELECT did, role FROM live_members WHERE owner = ? AND grp = ?').bind(owner, group).all<{ did: string; role: string }>()).results;
-  if (before.length === members.size && before.every((m) => members.get(m.did) === m.role)) return c.json({ ok: true });
-  if (!before.length && !await hasRoom(env, owner)) return c.json({ error: 'TooMany' }, 409);
+  if (before.length === members.size && before.every((m) => members.get(m.did) === m.role)) return true;
+  if (!before.length && !await hasRoom(env, owner)) return false;
   const add = env.LIVE_DB.prepare('INSERT INTO live_members (owner, grp, did, role) VALUES (?, ?, ?, ?)');
   await env.LIVE_DB.batch([
     env.LIVE_DB.prepare('DELETE FROM live_members WHERE owner = ? AND grp = ?').bind(owner, group),
     ...[...members].map(([did, role]) => add.bind(owner, group, did, role)),
   ]);
   await groupObject(env, owner, group).setMembers([...members]);
+  return true;
+}
+
+// An Atmosphere Group has no creator to say who's in it. It says itself, once,
+// who may edit: this call is signed by the group's own account.
+live.put('/api/live/:owner/:group/editors', async (c) => {
+  const { LIVE_DB: db } = c.get('env');
+  const { owner, group } = c.req.param();
+  if (c.get('did') !== owner || !KEY.test(group) || isOwnRoom(group)) return c.json({ error: 'NotAllowed' }, 403);
+  const { editors } = await c.req.json().catch(() => ({})) as { editors?: unknown };
+  if (editors !== 'everyone' && editors !== 'admins') return c.json({ error: 'InvalidRequest' }, 400);
+  const held = await db.prepare('SELECT COUNT(*) AS n FROM live_editors WHERE owner = ?').bind(owner).first<{ n: number }>();
+  if (held!.n >= MAX_GROUPS) return c.json({ error: 'TooMany' }, 409);
+  await db.prepare('INSERT OR REPLACE INTO live_editors (owner, grp, editors) VALUES (?, ?, ?)').bind(owner, group, editors).run();
   return c.json({ ok: true });
+});
+
+// Who's in it is read from the group's host, with a pass that anyone in the
+// group can get for its list of members. Nothing the caller says counts, and
+// the pass doesn't open the files, or the key they're edited with.
+live.put('/api/live/:owner/:group/roster', async (c) => {
+  const env = c.get('env');
+  const { owner, group } = c.req.param();
+  const { pass } = await c.req.json().catch(() => ({})) as { pass?: unknown };
+  if (!DID.test(owner) || !KEY.test(group) || typeof pass !== 'string' || !pass || pass.length > 4096) return c.json({ error: 'InvalidRequest' }, 400);
+  const told = await env.LIVE_DB.prepare('SELECT editors FROM live_editors WHERE owner = ? AND grp = ?').bind(owner, group).first<{ editors: string }>();
+  if (!told) return c.json({ error: 'NotFound' }, 404);
+  let members: Map<string, LiveRole>;
+  try {
+    const roster = SpaceReader.openSpace(rosterType, { authority: owner as `did:plc:${string}`, skey: ROSTER_KEY }, { delegationTokenProvider: async () => pass, fetch: outside });
+    const found = membersFrom(await listAll(roster, owner, MEMBERSHIP_COLLECTION), { policy: policyFor(told.editors === 'everyone' ? 'everyone' : 'admins') });
+    if (found.length > MAX_MEMBERS) {
+      // Nobody, rather than whoever was in it when it was smaller.
+      await keepMembers(env, owner, group, new Map([[owner, 'editor']]));
+      return c.json({ error: 'TooMany' }, 409);
+    }
+    members = new Map([[owner, 'editor'], ...found.map(({ did, role }): [string, LiveRole] => [did, role])]);
+  } catch (error) {
+    console.error('live: roster not read', String(error));
+    return c.json({ error: 'NotRead' }, 502);
+  }
+  return await keepMembers(env, owner, group, members) ? c.json({ ok: true }) : c.json({ error: 'TooMany' }, 409);
 });
 
 live.delete('/api/live/:owner/:group', async (c) => {

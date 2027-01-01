@@ -18,7 +18,7 @@ Press your picture at the top of any page and choose **Settings** to pick a them
 | Stage | What to expect | Features |
 | --- | --- | --- |
 | Beta | Nearly finished | AT Sheets |
-| Alpha | May change a lot, break or lose work | AT Deck, Templates, Groups, Custom domains, Images |
+| Alpha | May change a lot, break or lose work | AT Deck, Templates, Groups, Atmosphere Groups, Custom domains, Images |
 
 > [!WARNING]
 > Keep a copy of anything important that you make with an alpha feature.

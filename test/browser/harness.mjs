@@ -181,7 +181,7 @@ const xrpc = (as, nsid, q, body, raw, type) => {
   if (db.fail.has(`${nsid} ${c}`)) return [403, { error: 'InsufficientScope', message: 'missing scope' }];
   const space = q.get('space') || body?.space || (body?.spaceType && `at:space/${as}/${body.spaceType}/${body.skey}`);
   const uri = `at://${as}/${c}/${r}`;
-  if (String(space).includes('cc.coffeencode.drive.groupSpace')) {
+  if (/cc\.coffeencode\.drive\.groupSpace|org\.atgrp\.members/.test(space)) {
     const answer = groupXrpc(as, nsid, q, body, space, c, r);
     if (answer) return answer;
   }
@@ -291,7 +291,7 @@ const xrpc = (as, nsid, q, body, raw, type) => {
 };
 // In a group's space an account has only the files it uploaded.
 const holds = (params, as) => !db.blobs || !(String(params.get('space')).includes('groupSpace') || (String(params.get('space')).includes('drive.formSpace') && db.uploadedBy.has(params.get('cid')))) || Boolean(db.uploadedBy.get(params.get('cid'))?.has(params.get('repo') ?? as));
-const kemKeys = new Map([ALICE, BOB, CAROL].map((did) => [did, P256Keypair.create()]));
+const kemKeys = new Map([ALICE, BOB, CAROL, 'did:plc:crewcrewcrewcrewcrewcrew'].map((did) => [did, P256Keypair.create()]));
 const didDocument = async (did) => {
   const key = await kemKeys.get(did);
   return {

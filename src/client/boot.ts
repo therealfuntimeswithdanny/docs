@@ -101,7 +101,7 @@ function sayFailedSignIn() {
     const failed = sessionStorage.getItem(FAILED_KEY);
     if (!failed) return;
     sessionStorage.removeItem(FAILED_KEY);
-    toast(`Signing in again didn't work: ${failed}`);
+    toast(failed);
   } catch { /* best effort */ }
 }
 
@@ -436,7 +436,7 @@ export async function boot(page: PageId) {
   }
   let signedIn = false;
   try {
-    const { session, returnTo, failed } = await initAuth();
+    const { session, returnTo, failed, notice } = await initAuth();
     if (!session) {
       if (isShared(page)) { await showShared(page); return; }
       if (page === 'respond') { await showRespond(); return; }
@@ -444,7 +444,8 @@ export async function boot(page: PageId) {
       goToSignIn();
       return;
     }
-    if (failed) { try { sessionStorage.setItem(FAILED_KEY, failed); } catch { /* best effort */ } }
+    const problem = notice ?? (failed && `Signing in again didn't work: ${failed}`);
+    if (problem) { try { sessionStorage.setItem(FAILED_KEY, problem); } catch { /* best effort */ } }
     if (returnTo) {
       // Back from signing in (always at /app): go where the sign-in was headed.
       const target = safeNext(returnTo);

@@ -7,6 +7,8 @@ menu: Groups
 
 A [group](../drive/groups.md) is a space on the account of whoever made it. A file shared with certain people is a space too, with only that file in it.
 
+In an [Atmosphere Group](../drive/groups.md#use-an-atmosphere-group) the space is on the group's own account. Its `group` record has `atmosphere` set and no members. Who's in it comes from the group's `org.atgrp.members` space, and what they may do from the space's policy.
+
 ## The space
 
 Members write to their own repos, so the same file can be in several. The copy saved last is the one to show.

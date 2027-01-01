@@ -3,7 +3,9 @@
 
 import { $nsid as authFullNsid } from '../client/lexicons/cc/coffeencode/docs/authFull.ts';
 
-export type AppConfig = { name: string; origin: string; scope: string };
+// `groupScope`: what only Atmosphere Groups need. It's declared here with the
+// rest, but asked for only when someone uses one (groups/atmosphere.ts).
+export type AppConfig = { name: string; origin: string; scope: string; groupScope: string };
 
 // Adds the app's own permission set (cc.coffeencode.docs.authFull) to the
 // requested scope, so the sign-in permissions always match the lexicon.
@@ -26,7 +28,7 @@ export function clientMetadata(config: AppConfig) {
     client_uri: config.origin,
     // The app (and its sign-in callback) lives under /app.
     redirect_uris: [`${config.origin}/app`],
-    scope: oauthScope(config.scope),
+    scope: `${oauthScope(config.scope)} ${config.groupScope}`,
     grant_types: ['authorization_code', 'refresh_token'],
     response_types: ['code'],
     application_type: 'web',

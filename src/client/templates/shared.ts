@@ -13,8 +13,8 @@ import { canSaveTemplates, confirmUnpublish, saveSharedTemplate, showFailure, us
 import { rememberUse, takeUse } from './resume.ts';
 import { type BlobUrl, TEMPLATE_FILES } from './view.ts';
 
-// A published template, at /app/templates/{did}/{rkey} (and sheet-templates and
-// form-templates). Anyone can see it; making a file from it or saving it to
+// A published template, at /app/document/template/{did}/{rkey} (and the
+// same for sheet, form and deck). Anyone can see it; making a file from it or saving it to
 // your own templates needs you to be signed in. Someone who signs in from here
 // to use it comes back to it being made. With ?view=og it lays out as
 // the link preview card, which the Worker screenshots. Each kind has its own

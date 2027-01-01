@@ -227,7 +227,7 @@ await step('templates', async () => {
   await p.waitForSelector('.app-toast a');
   const [template] = priv(ALICE, T);
   ok(template.value.form.settings.look.headingFont === 'Lora', 'a template keeps the look');
-  await p.goto(`${origin}/app/form-templates/${template.rkey}`);
+  await p.goto(`${origin}/app/form/template/${template.rkey}`);
   await p.waitForSelector('[data-template-article] .form-cover img');
   await p.waitForTimeout(500);
   await shot(p, 'd11-template');
@@ -239,7 +239,7 @@ await step('templates', async () => {
   await p.waitForSelector('.template-thumb.has-look .form-cover');
   await p.waitForTimeout(500);
   await shot(p, 'd12-row');
-  await p.goto(`${origin}/app/form-templates/${template.rkey}/edit`);
+  await p.goto(`${origin}/app/form/template/${template.rkey}/edit`);
   await p.waitForSelector('.form-panel.has-look');
   await design();
   await p.click('[data-theme="forest"]');
@@ -250,7 +250,7 @@ await step('templates', async () => {
     priv(ALICE, T)[0].value.form.settings.look.accent === '#2f6b3c' && pub(ALICE, S)[0].value.form.settings.look.accent === '#8a5a00',
     'a template can be dressed too, and its public copy waits to be updated',
   );
-  const url = `${origin}/app/form-templates/${ALICE}/${template.rkey}`;
+  const url = `${origin}/app/form/template/${ALICE}/${template.rkey}`;
   const v = await open('', { viewport: { width: 1200, height: 630 } });
   await v.goto(`${url}?view=og`);
   await v.waitForSelector('[data-shared-ready]');

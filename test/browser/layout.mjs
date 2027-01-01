@@ -16,11 +16,11 @@ const dark = { colorScheme: 'dark' },
 await Promise.all([
   one('sheets-dark', '/app/sheets', '.template-card', dark),
   one('forms-dark', '/app/forms', '.template-card', dark),
-  one('sheet-dark', '/app/sheet-templates/monthly-budget', '.sheet-grid td', dark),
-  one('form-dark', '/app/form-templates/event-rsvp', '.form-fill', dark),
+  one('sheet-dark', '/app/sheet/template/monthly-budget', '.sheet-grid td', dark),
+  one('form-dark', '/app/form/template/event-rsvp', '.form-fill', dark),
   one('sheets-phone', '/app/sheets', '.template-card', phone),
-  one('sheet-phone', '/app/sheet-templates/schedule-to-do', '.sheet-grid td', phone),
-  one('form-phone', '/app/form-templates/event-rsvp', '.form-fill', phone),
+  one('sheet-phone', '/app/sheet/template/schedule-to-do', '.sheet-grid td', phone),
+  one('form-phone', '/app/form/template/event-rsvp', '.form-fill', phone),
 ]);
 
 // On a phone the Sign in button is as wide as the field, with its label in the middle.

@@ -30,19 +30,19 @@ const cases: Array<[string, PageId]> = [
   [`/app/decks/${DID}/3lxyz`, 'shared-deck'],
   ['/app/document/3lxyz', 'document'],
   [`/app/document/${DID}/3lxyz`, 'shared-document'],
-  ['/app/templates/3lxyz', 'template'],
-  ['/app/templates/meeting-notes', 'template'],
-  ['/app/templates/3lxyz/edit', 'template-edit'],
-  [`/app/templates/${DID}/3lxyz`, 'shared-template'],
-  ['/app/sheet-templates/3lxyz', 'sheet-template'],
-  ['/app/sheet-templates/3lxyz/edit', 'sheet-template-edit'],
-  [`/app/sheet-templates/${DID}/3lxyz`, 'shared-sheet-template'],
-  ['/app/form-templates/3lxyz', 'form-template'],
-  ['/app/form-templates/3lxyz/edit', 'form-template-edit'],
-  [`/app/form-templates/${DID}/3lxyz`, 'shared-form-template'],
-  ['/app/deck-templates/3lxyz', 'deck-template'],
-  ['/app/deck-templates/3lxyz/edit', 'deck-template-edit'],
-  [`/app/deck-templates/${DID}/3lxyz`, 'shared-deck-template'],
+  ['/app/document/template/3lxyz', 'template'],
+  ['/app/document/template/meeting-notes', 'template'],
+  ['/app/document/template/3lxyz/edit', 'template-edit'],
+  [`/app/document/template/${DID}/3lxyz`, 'shared-template'],
+  ['/app/sheet/template/3lxyz', 'sheet-template'],
+  ['/app/sheet/template/3lxyz/edit', 'sheet-template-edit'],
+  [`/app/sheet/template/${DID}/3lxyz`, 'shared-sheet-template'],
+  ['/app/form/template/3lxyz', 'form-template'],
+  ['/app/form/template/3lxyz/edit', 'form-template-edit'],
+  [`/app/form/template/${DID}/3lxyz`, 'shared-form-template'],
+  ['/app/deck/template/3lxyz', 'deck-template'],
+  ['/app/deck/template/3lxyz/edit', 'deck-template-edit'],
+  [`/app/deck/template/${DID}/3lxyz`, 'shared-deck-template'],
   ['/app/settings', 'settings'],
   ['/marketplace', 'marketplace'],
   ['/app/login', 'login'],
@@ -64,7 +64,7 @@ test('every path of the app maps to its own page', () => {
 });
 
 test('unknown paths under /app go back to /app; other paths are not the app', () => {
-  for (const path of ['/app/nope', '/app/document', '/app/docs/extra', '/app/docs.html', '/app/document/a/b/c', '/app/templates', '/app/sheet-templates', '/app/deck-templates', '/app/form-templates/a/b', '/app/templates/3lxyz/nope']) {
+  for (const path of ['/app/nope', '/app/document', '/app/docs/extra', '/app/docs.html', '/app/document/a/b/c', '/app/document/template', '/app/sheet/template', '/app/deck/template', '/app/form/template/a/b', '/app/document/template/3lxyz/nope']) {
     assert.deepEqual(routeFor(path), { redirect: '/app' }, path);
   }
   assert.equal(routeFor('/'), undefined);
@@ -74,6 +74,13 @@ test('unknown paths under /app go back to /app; other paths are not the app', ()
   assert.equal(routeFor('/news'), undefined);
   assert.equal(routeFor('/demo/pricing'), undefined);
   assert.equal(routeFor('/demo/docs/extra'), undefined);
+});
+
+test('template pages have moved, and links to where they were still work', () => {
+  for (const [from, to] of [['templates', 'document/template'], ['sheet-templates', 'sheet/template'], ['form-templates', 'form/template'], ['deck-templates', 'deck/template']]) {
+    for (const rest of ['3lxyz', '3lxyz/edit', `${DID}/3lxyz`]) assert.deepEqual(routeFor(`/app/${from}/${rest}`), { redirect: `/app/${to}/${rest}` });
+    for (const path of [`/app/${from}`, `/app/${from}/a/b`, `/app/${to}`, `/app/${to}/`]) assert.deepEqual(routeFor(path), { redirect: '/app' }, path);
+  }
 });
 
 test('old /d/ links move to /app/document', () => {

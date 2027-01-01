@@ -147,9 +147,9 @@ ok(
 );
 await p.waitForTimeout(300);
 ok(!(await vis('[data-form-send-dialog]')) && (await vis('text=Private')), 'opens private, no Send dialog');
-await p.goto(origin + '/app/form-templates/3lzzzzzzzzzzz');
+await p.goto(origin + '/app/form/template/3lzzzzzzzzzzz');
 await p.waitForSelector('text=Template not found');
-await p.goto(origin + '/app/form-templates/3lzzzzzzzzzzz/edit');
+await p.goto(origin + '/app/form/template/3lzzzzzzzzzzz/edit');
 await p.waitForSelector('text=Could not open this template');
 await p.waitForTimeout(1000);
 ok(priv(ALICE, T).length === 1, 'editing a missing one creates nothing');
@@ -160,12 +160,12 @@ await p.waitForSelector('.template-card');
 await p.waitForTimeout(500);
 await shot(p, 'f6-row-own');
 for (const id of ['feedback-survey', 'event-rsvp', 'contact-form']) {
-  await p.goto(origin + '/app/form-templates/' + id);
+  await p.goto(origin + '/app/form/template/' + id);
   await p.waitForSelector('.form-fill');
   await p.waitForTimeout(200);
   await shot(p, `f7-${id}`);
 }
-const url = `${origin}/app/form-templates/${ALICE}/${tpl.rkey}`;
+const url = `${origin}/app/form/template/${ALICE}/${tpl.rkey}`;
 const v = await open('');
 await v.goto(url);
 await v.waitForSelector('.form-fill');
@@ -195,7 +195,7 @@ await b.goto(url);
 await b.click('[data-template-save]');
 await b.waitForSelector('[data-template-source-wrap]:not([hidden])');
 ok(priv(BOB, T)[0].value.source.includes(ALICE), 'saved with credit');
-await p.goto(`${origin}/app/form-templates/${tpl.rkey}/edit`);
+await p.goto(`${origin}/app/form/template/${tpl.rkey}/edit`);
 await p.waitForSelector('.form-item');
 await p.click('.doc-menubar__item >> nth=0');
 await p.click('text=Delete template…');

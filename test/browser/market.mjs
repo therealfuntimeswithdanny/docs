@@ -104,7 +104,7 @@ await step('liking and using', async () => {
   await p.click('dialog button:has-text("Not now")');
   db.fail.clear();
   await p.click('[data-template-use]');
-  await p.waitForURL('**/app/document/**');
+  await p.waitForURL('**/app/document/*');
   ok(await until(async () => (await (await fetch(`${origin}/api/market/templates?sort=used`)).json()).templates[0].uses === 1), 'using it is counted');
 });
 
@@ -113,7 +113,7 @@ await step('publishing, and how it is listed', async () => {
   const T = TEMPLATE_KINDS.document.collection, S = TEMPLATE_KINDS.document.shareCollection;
   db.space.set(key(ALICE, T, K(9)), { $type: T, createdAt: now, updatedAt: now, title: 'House rules', document: STARTERS[0].body });
   const p = await open(ALICE);
-  await p.goto(`${origin}/app/templates/${K(9)}`);
+  await p.goto(`${origin}/app/document/template/${K(9)}`);
   await p.click('button:has-text("Publish as template")');
   await p.waitForSelector('dialog select');
   await p.selectOption('dialog select', 'community');

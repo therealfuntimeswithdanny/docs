@@ -23,7 +23,7 @@ const K = (i) =>
     .padStart(11, 'a')
     .replace(/\d/g, (c) => 'bcdefghijk'[c]);
 db.repo.set(key(ALICE, S, K(1)), { $type: S, ...tpl('Shared one', 10) });
-const url = `${origin}/app/sheet-templates/${ALICE}/${K(1)}`,
+const url = `${origin}/app/sheet/template/${ALICE}/${K(1)}`,
   F = 'cc.coffeencode.drive.form';
 db.repo.set(key(ALICE, 'cc.coffeencode.drive.formTemplateShare', K(1)), {
   createdAt: now,
@@ -31,7 +31,7 @@ db.repo.set(key(ALICE, 'cc.coffeencode.drive.formTemplateShare', K(1)), {
   title: 'Shared form',
   form: { description: '', items: [{ id: 'q1', type: 'short', title: 'Q' }], settings: {} },
 });
-const furl = `${origin}/app/form-templates/${ALICE}/${K(1)}`;
+const furl = `${origin}/app/form/template/${ALICE}/${K(1)}`;
 const as = (did) => (did === ALICE ? 'A' : 'B');
 
 const rows = async () => {

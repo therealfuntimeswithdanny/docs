@@ -74,7 +74,7 @@ import { ensureFonts, workbookFonts } from './webFonts.ts';
 // version every minute (every ten, once it's large) and, while shared, updates
 // the public copy.
 //
-// It also edits templates, at /app/sheet-templates/{rkey}/edit. Those have no
+// It also edits templates, at /app/sheet/template/{rkey}/edit. Those have no
 // sharing, versions, folder, tags or form.
 //
 // Shared with others, several people can change it at once. Then what's on

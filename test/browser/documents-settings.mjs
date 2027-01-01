@@ -48,7 +48,7 @@ const tpl = { value: { $type: T, createdAt: now, updatedAt: now, title: 'Monday 
 // delete both, from the editor
 db.space.set(key(ALICE, T, '3lbbbbbbbbbbb'), tpl.value);
 db.repo.set(key(ALICE, S, '3lbbbbbbbbbbb'), s.value);
-await p.goto(origin + '/app/templates/3lbbbbbbbbbbb/edit');
+await p.goto(origin + '/app/document/template/3lbbbbbbbbbbb/edit');
 await p.waitForSelector('.doc-page__editor');
 await p.click('.doc-menubar__item >> nth=0');
 await shot(p, '18-edit-menu');
@@ -77,7 +77,7 @@ await p.goto(origin + '/app/document/3laaaaaaaaaaa');
 await p.waitForSelector('.doc-page__editor');
 await p.click('.doc-menubar__item >> nth=0');
 ok((await p.locator('text=Save as template…').count()) === 0 && (await p.locator('text=Make a copy').count()) === 1, 'off: menu item hidden');
-await p.goto(origin + '/app/templates/resume');
+await p.goto(origin + '/app/document/template/resume');
 await p.waitForSelector('text=Templates are off');
 await p.goto(origin + '/app/settings');
 await p.waitForSelector('#feature-templates');
@@ -92,7 +92,7 @@ await m.waitForSelector('.template-card');
 await m.waitForTimeout(500);
 await shot(m, '20-phone');
 ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'phone: no sideways page scroll');
-await m.goto(origin + '/app/templates/project-plan');
+await m.goto(origin + '/app/document/template/project-plan');
 await m.waitForSelector('[data-template-article] p');
 await m.waitForTimeout(300);
 await shot(m, '21-phone-template');

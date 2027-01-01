@@ -27,7 +27,7 @@ p.on('dialog', (d) => {
 });
 await step('sign-in return', async () => {
   const v = await open('');
-  const u = `${origin}/app/templates/${ALICE}/3lccccccccccc`;
+  const u = `${origin}/app/document/template/${ALICE}/3lccccccccccc`;
   await v.goto(u);
   await v.click('[data-shared-signin]');
   await v.waitForSelector('.signin input');
@@ -73,7 +73,7 @@ await step('save refused', async () => {
 });
 await step('publish refused', async () => {
   db.fail.add(`com.atproto.repo.putRecord ${S}`);
-  await p.goto(origin + '/app/templates/3lbbbbbbbbbbb');
+  await p.goto(origin + '/app/document/template/3lbbbbbbbbbbb');
   await p.click('button:has-text("Publish as template")');
   await p.click('.app-dialog .button--primary');
   await p.waitForTimeout(700);
@@ -87,7 +87,7 @@ await step('publish refused', async () => {
   db.fail.clear();
 });
 await step('Done with failing save', async () => {
-  await p.goto(origin + '/app/templates/3lbbbbbbbbbbb/edit');
+  await p.goto(origin + '/app/document/template/3lbbbbbbbbbbb/edit');
   await p.waitForSelector('.doc-page__editor');
   db.fail.add(`com.atproto.space.putRecord ${T}`);
   await p.click('.doc-page__editor p >> nth=0');
@@ -102,14 +102,14 @@ await step('Done with failing save', async () => {
   await shot(p, 'c3');
   db.fail.clear();
   await p.click('[data-doc-template-done]');
-  await p.waitForURL('**/app/templates/3lbbbbbbbbbbb');
+  await p.waitForURL('**/app/document/template/3lbbbbbbbbbbb');
   const t = priv(ALICE, T).find((x) => x.rkey === '3lbbbbbbbbbbb').value;
   ok(JSON.stringify(t).includes('KEEPME') && t.description === 'd', 'and saves once it can');
 });
 await step('delete both, public refused', async () => {
   db.repo.set(key(ALICE, S, '3lbbbbbbbbbbb'), { $type: S, ...rec('Tpl', 'body') });
   db.fail.add(`com.atproto.repo.deleteRecord ${S}`);
-  await p.goto(origin + '/app/templates/3lbbbbbbbbbbb');
+  await p.goto(origin + '/app/document/template/3lbbbbbbbbbbb');
   await p.waitForSelector('[data-template-state="public"]:not([hidden])');
   await p.click('[data-template-more]');
   await p.click('text=Delete…');

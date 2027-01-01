@@ -31,6 +31,18 @@ test('links between files become links between pages', () => {
   for (const link of ['<a href="/help">a</a>', '<a href="/help/docs/b#two-words">b</a>', '<a href="/app">c</a>', '<a href="/help/docs#save-it">d</a>']) assert.ok(html.includes(link), link);
 });
 
+test('the menu opens only the section and page you are on', () => {
+  const html = render({
+    'docs/index.md': '# Docs\n\nOne.', 'docs/a.md': '# A\n\nx\n\n## First & last\n\n### Small', 'docs/b.md': '# B\n\nx\n\n## Other',
+    'forms/index.md': '# Forms\n\nOne.', 'forms/c.md': '# C\n\nx',
+  }).get('docs/a.md')!;
+  const menu = html.match(/<nav class="help__menu"[\s\S]*?<\/nav>/)![0];
+  assert.match(menu, /aria-current="page">A<\/a><ul class="help__headings"><li><a href="#first--last">First &#38; last<\/a><\/li><\/ul>/);
+  assert.match(menu, /\/help\/docs\/b">B</);
+  assert.match(menu, /\/help\/forms">Forms</);
+  assert.doesNotMatch(menu, /Small|Other|\/help\/forms\/c/);
+});
+
 test('the menu follows order, then title', () => {
   const html = render({ 'docs/index.md': '# Docs\n\nOne.', 'docs/a.md': '# A\n\nx', 'docs/z.md': '---\norder: 1\nmenu: Zed\n---\n\n# Z\n\nx' }).get('docs/a.md')!;
   assert.match(html, /\/help\/docs">Docs<.*\/help\/docs\/z">Zed<.*\/help\/docs\/a" aria-current="page">A</);

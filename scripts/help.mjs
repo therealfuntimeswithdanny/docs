@@ -42,7 +42,7 @@ export function renderHelp({ files, pictures, shell }) {
     if (about.order && Number.isNaN(Number(about.order))) problems.push(`${file}: order has to be a number, not “${about.order}”.`);
     if (file.split('/').length > 2) problems.push(`${file}: pages can only be one folder deep.`);
 
-    const links = [], ids = new Set();
+    const links = [], ids = new Set(), headings = [];
     let title = '', description = '', first = true;
     const marked = new Marked({
       renderer: {
@@ -53,6 +53,7 @@ export function renderHelp({ files, pictures, shell }) {
           let id = slug;
           for (let n = 1; ids.has(id); n += 1) id = `${slug}-${n}`;
           ids.add(id);
+          if (depth === 2) headings.push({ id, text: plain(html) });
           return `<h${depth} id="${esc(id)}">${html}</h${depth}>\n`;
         },
         paragraph({ tokens }) {
@@ -94,7 +95,7 @@ export function renderHelp({ files, pictures, shell }) {
     });
     const html = marked.parse(body);
     if (!title) problems.push(`${file}: it needs a title, a line that starts with “# ”.`);
-    pages.set(file, { file, html, title, description, links, ids, url: urlOf(file), section: sectionOf(file), menu: about.menu ?? title, order: Number(about.order ?? Infinity) });
+    pages.set(file, { file, html, title, description, links, ids, headings, url: urlOf(file), section: sectionOf(file), menu: about.menu ?? title, order: Number(about.order ?? Infinity) });
   }
 
   for (const { file, links } of pages.values()) {
@@ -116,12 +117,15 @@ export function renderHelp({ files, pictures, shell }) {
 
   const nav = header.replaceAll(' aria-current="page"', '').replace('<a href="/help">', '<a href="/help" aria-current="page">');
   const inOrder = sections.flatMap((section) => section.pages);
+  // Only the section you're in lists its pages, and only the page you're on lists
+  // its headings. The rest are a link each.
+  const headingsOf = ({ headings }) => (headings.length ? `<ul class="help__headings">${headings.map(({ id, text }) => `<li><a href="#${esc(id)}">${esc(text)}</a></li>`).join('')}</ul>` : '');
   const menuFor = (current) => `<nav class="help__menu" id="topics" aria-label="Help topics">
-        <a class="help__home" href="/help"${current.file === 'index.md' ? ' aria-current="page"' : ''}>All help</a>
-${sections.map(({ index, pages: list }) => `        <section${list.includes(current) ? ' class="is-open"' : ''}>
+        <a class="help__home" href="/help">All help</a>
+${sections.map(({ index, pages: list }) => (list.includes(current) ? `        <section>
           <h2>${esc(index.title)}</h2>
-          <ul>${list.map((page) => `<li><a href="${page.url}"${page === current ? ' aria-current="page"' : ''}>${esc(page.menu)}</a></li>`).join('')}</ul>
-        </section>`).join('\n')}
+          <ul>${list.map((page) => `<li><a href="${page.url}"${page === current ? ' aria-current="page"' : ''}>${esc(page.menu)}</a>${page === current ? headingsOf(page) : ''}</li>`).join('')}</ul>
+        </section>` : `        <a class="help__section" href="${index.url}">${esc(index.title)}</a>`)).join('\n')}
       </nav>`;
   const cards = `<div class="help__cards">${sections.map(({ index, pages: list }) => `<section${TOOLS.includes(index.section) ? ` class="help__card--${index.section}"` : ''}><h2><a href="${index.url}">${esc(index.title)}</a></h2><ul>${list.slice(1).map((page) => `<li><a href="${page.url}">${esc(page.menu)}</a></li>`).join('')}</ul></section>`).join('')}</div>\n`;
 

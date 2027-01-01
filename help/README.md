@@ -6,7 +6,7 @@ Every page at https://docs.coffeencode.cc/help is a Markdown file in this folder
 
 - A folder is a section: `docs/` is `/help/docs`, and `docs/spelling.md` is `/help/docs/spelling`.
 - `index.md` is a folder's first page. Its heading names the section.
-- To add a page, add a file. It appears in the menu by itself. To remove one, delete the file.
+- To add a page, add a file. It appears in the menu by itself. The menu lists the pages of the section you're in, and the `##` headings of the page you're on. To remove one, delete the file.
 - This `README.md` isn't published.
 
 ## What a page looks like

@@ -29,6 +29,15 @@ for (const menu of menus) {
   });
 }
 
+// The help menu scrolls by itself. In a short window, start it where the page
+// you're on can be seen.
+const helpMenu = document.querySelector('.help__menu');
+const helpPage = helpMenu?.querySelector('[aria-current]');
+if (helpPage) {
+  const below = helpPage.parentElement.getBoundingClientRect().bottom - helpMenu.getBoundingClientRect().bottom;
+  if (below > 0) helpMenu.scrollTop = Math.min(below + 24, helpPage.offsetTop - helpMenu.offsetTop);
+}
+
 // A short silent video that explains itself. It plays while it's on screen,
 // over and over. Someone who asked for less motion, or to save data, sees a
 // still picture with a play button instead, and so does anyone whose browser

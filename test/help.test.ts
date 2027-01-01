@@ -67,3 +67,36 @@ test('everything wrong is said at once, with the file it’s in', () => {
     return true;
   });
 });
+
+test('a lexicon block says what is in its file', () => {
+  const lexicon = (id: string, main: object, defs = {}) => [id, { id, defs: { main, ...defs } }] as const;
+  const [a, b, space] = ['a', 'b', 'space'].map((name) => `cc.coffeencode.docs.${name}`);
+  const lexicons = new Map([
+    lexicon(a, { type: 'record', key: 'tid', description: `Like ${b}#part, <or> not.`, record: { type: 'object', required: ['name'], properties: { name: { type: 'string', maxGraphemes: 1500 }, parts: { type: 'array', items: { type: 'ref', ref: '#part' } } } } }, { part: { type: 'object', properties: { n: { type: 'integer', minimum: 1, description: `${'Long. '.repeat(90)}The end.` } } } }),
+    lexicon(b, { type: 'record', key: 'literal:self', record: { type: 'object', properties: {} } }, { part: { type: 'object' } }),
+    lexicon(space, { type: 'space', key: 'tid', collections: [b] }),
+  ]);
+  const block = (id: string) => `\n\n\`\`\`lexicon\n${id}\n\`\`\``;
+  const files = (...ids: string[]) => new Map([['index.md', '# Help\n\nHi.'], ['lexicons/index.md', `# Lexicons\n\nOne. [x](#${a}-part)${ids.map(block).join('')}`]]);
+  const html = renderHelp({ shell: help.shell, pictures: new Map(), lexicons, files: files(a, b, space) }).get('lexicons/index.md')!;
+  for (const part of [
+    `<a href="/help/lexicons#${b}-part"><code>${b}#part</code></a>, &#60;or&#62; not.`, 'text, at most 1,500 characters</span>', `list of <a href="/help/lexicons#${a}-part">`, '(optional)',
+    'whole number, 1 or more', '<details>', 'Kept in:</strong> A public repo', `Kept in:</strong> <a href="/help/lexicons#${space}">`,
+  ]) assert.ok(html.includes(part), part);
+  assert.throws(() => renderHelp({ shell: help.shell, pictures: new Map(), lexicons, files: files(a, a, 'cc.coffeencode.docs.gone') }), (error: Error) => {
+    for (const part of [`no page describes ${b}`, `${a} is described twice`, 'no lexicon called cc.coffeencode.docs.gone']) assert.ok(error.message.includes(part), `${part}\n${error.message}`);
+    return true;
+  });
+});
+
+test('the sample code for reading large files opens what the app saves', async () => {
+  const { packedWorkbook } = await import('../src/shared/packedSheet.ts');
+  const code = help.files.get('lexicons/reading.md')!.match(/async function unpack[\s\S]*?\n}/)![0];
+  const unpack = new Function(`return ${code}`)() as (packed: string) => Promise<{ v: number; tabs: unknown[] }>;
+  const cells = Object.fromEntries(Array.from({ length: 20_000 }, (_, n) => [`A${n + 1}`, { v: `Row ${n}` }]));
+  const stored = packedWorkbook({ tabs: [{ id: 't', name: 'T', cells }] }) as { packed: string };
+  assert.ok(stored.packed);
+  const { v, tabs } = await unpack(stored.packed);
+  assert.equal(v, 1);
+  assert.equal(tabs.length, 1);
+});

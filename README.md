@@ -27,7 +27,9 @@ The pages at `/help` are the Markdown files in [`help/`](help/README.md), one fi
 for each page. `npm run build` turns them into HTML (`scripts/help.mjs`), so a change
 merged on GitHub is live after the next deploy. The build stops, and lists what to
 fix, when a link leads nowhere or a picture is missing. When a feature changes, change
-its help page in the same pull request. The header and footer come from
+its help page in the same pull request. The reference at `/help/lexicons`
+comes from the files in `lexicons/` (`scripts/lexiconDocs.mjs`), and a new lexicon needs
+a block on one of its pages. The header and footer come from
 `public/landing/pricing.html`.
 
 ## Feature flags and Settings

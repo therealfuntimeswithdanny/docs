@@ -1,6 +1,7 @@
 import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, posix, relative, sep } from 'node:path';
 import { Marked } from 'marked';
+import { lexiconDocs } from './lexiconDocs.mjs';
 
 // Turns the Markdown in help/ into the help section's pages, as part of the
 // build: help/docs/spelling.md is /help/docs/spelling. How to write one is in
@@ -26,11 +27,22 @@ const sectionOf = (file) => (file.includes('/') ? file.slice(0, file.indexOf('/'
 
 // `files`: each page's Markdown, by its path in help/. `pictures`: the bytes of
 // each picture, by its path from the top of the repository. `shell`: a page of the
-// site, whose header and footer these have too. Gives each page's HTML, by its path
+// site, whose header and footer these have too. `lexicons`: what's in lexicons/, by
+// ID, for the pages that describe them. Each has to be on one page. Gives each page's HTML, by its path
 // in help/. Throws one error that lists everything that's wrong.
-export function renderHelp({ files, pictures, shell }) {
+export function renderHelp({ files, pictures, shell, lexicons = new Map() }) {
   const problems = [];
   const pages = new Map();
+  const pageOf = new Map();
+  for (const [file, source] of files) {
+    for (const [, id] of source.replace(/\r\n/g, '\n').matchAll(/^```lexicon\n\s*(\S+)\s*\n```$/gm)) {
+      if (!lexicons.has(id)) problems.push(`${file}: there's no lexicon called ${id}.`);
+      else if (pageOf.has(id)) problems.push(`${file}: ${id} is described twice.`);
+      pageOf.set(id, urlOf(file));
+    }
+  }
+  for (const id of lexicons.keys()) if (!pageOf.has(id)) problems.push(`lexicons: no page describes ${id}. Add a \`\`\`lexicon block with its name to one.`);
+  const reference = lexiconDocs({ lexicons, pageOf });
   for (const [file, source] of files) {
     const [, front = '', body] = source.replace(/\r\n/g, '\n').match(/^(?:---\n([\s\S]*?)\n---\n)?([\s\S]*)$/);
     const about = {};
@@ -61,6 +73,12 @@ export function renderHelp({ files, pictures, shell }) {
           if (first && title) { first = false; description = plain(html); return `<p class="help__lede">${html}</p>\n`; }
           // A picture by itself isn't text.
           return tokens.length === 1 && tokens[0].type === 'image' ? `${html}\n` : `<p>${html}</p>\n`;
+        },
+        // What a lexicon holds comes from its file. Any other code is code.
+        code({ text, lang }) {
+          if (lang === 'lexicons') return reference.list();
+          if (lang === 'lexicon') return lexicons.has(text.trim()) ? reference.block(text.trim(), ids) : '';
+          return false;
         },
         blockquote({ tokens }) {
           const html = this.parser.parse(tokens);
@@ -190,7 +208,12 @@ export async function readHelp(root) {
     else pictures.set(path, await readFile(join(root, path)));
   }
   for (const path of await under(root, 'public/screenshots')) pictures.set(path, await readFile(join(root, path)));
-  return { files, pictures, shell: await readFile(join(root, 'public/landing/pricing.html'), 'utf8') };
+  const lexicons = new Map();
+  for (const path of (await under(root, 'lexicons')).filter((name) => name.endsWith('.json')).sort()) {
+    const lexicon = JSON.parse(await readFile(join(root, path), 'utf8'));
+    lexicons.set(lexicon.id, lexicon);
+  }
+  return { files, pictures, lexicons, shell: await readFile(join(root, 'public/landing/pricing.html'), 'utf8') };
 }
 
 export async function buildHelp(root, dist) {

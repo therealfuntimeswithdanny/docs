@@ -351,6 +351,17 @@ body.landing:not(.landing--docs):not(.landing--sheets):not(.landing--forms):not(
 .help__table { margin: 20px 0; overflow-x: auto; }
 .help__table table { border-collapse: collapse; width: 100%; }
 .help__table th, .help__table td { border-bottom: 1px solid var(--line); padding: 10px 16px 10px 0; text-align: left; vertical-align: top; }
+/* A lexicon's fields, one under another: some descriptions are too long for a table. */
+.lexicon { scroll-margin-top: 20px; }
+.lexicon__id { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.lexicon__fields { border-top: 1px solid var(--line); margin: 20px 0; }
+.lexicon__fields > div { border-bottom: 1px solid var(--line); padding: 12px 0; scroll-margin-top: 20px; }
+.lexicon__fields dt code { font-weight: 700; }
+.lexicon__fields dt span { color: var(--muted); font-size: 15px; margin-left: 6px; }
+.lexicon__fields dd { margin: 0; overflow-wrap: anywhere; }
+.help .lexicon__fields dd p { margin: 6px 0 0; }
+.lexicon__list code { white-space: nowrap; }
+.lexicon summary { cursor: pointer; margin-top: 6px; }
 .help__note { background: var(--paper-deep); border-radius: var(--radius-lg); display: flex; gap: 14px; margin: 24px 0; padding: 14px 18px; }
 .help__note > i { color: var(--accent); margin-top: 6px; }
 .help__note--warning > i { color: var(--danger); }

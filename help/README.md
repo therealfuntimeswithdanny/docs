@@ -40,6 +40,18 @@ Text with **bold**, a [link to another page](../drive/sharing.md), and a list:
 
 If a link or a picture leads nowhere, the build stops and names the file, and the site stays as it was. A pull request shows this as a failed check before you merge.
 
+## Lexicons
+
+The pages in `lexicons/` describe what the app saves, for developers. A block like this becomes the lexicon's description and fields, taken from its file in [`lexicons/`](../lexicons):
+
+````markdown
+```lexicon
+cc.coffeencode.docs.folder
+```
+````
+
+To change what it says about a field, change the `description` in that file. The text around the block is yours to edit here. Each lexicon has to be on one page, so a new one stops the build until you add its block. A `lexicons` block lists them all.
+
 ## Pictures
 
 Pictures are in `images/`. One named `something-light.png` is swapped for `something-dark.png` for people who use dark mode, if there is one. Any other name works too, and is shown to everyone.

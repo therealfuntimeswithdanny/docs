@@ -16,10 +16,10 @@ const request = (name) => alice.locator('[data-live-requests] .group-row', { has
 await step('set someone\'s limit by handle', async () => {
   await alice.goto(`${origin}/app/settings`);
   await alice.locator('[data-live-manage] a').click();
-  await alice.getByText('Nobody has used it this month.').waitFor();
+  await alice.getByText('Nobody has used it yet.').waitFor();
   await alice.getByText('Nobody is waiting.').waitFor();
   await alice.fill('#live-handle', 'nobody.test');
-  await alice.fill('.live-admin__hours', '10');
+  await alice.fill('[data-live-person] .live-admin__hours', '10');
   await alice.press('#live-handle', 'Enter');
   await alice.getByText('No account found for @nobody.test').waitFor();
   await alice.fill('#live-handle', '@Bob.test');
@@ -73,6 +73,29 @@ await step('answer requests', async () => {
   await bob.goto(`${origin}/app/settings`);
   await bob.getByText('You asked for 300 hours a month. That wasn\'t approved this time.').waitFor();
   await bob.getByRole('button', { name: 'Ask again' }).waitFor();
+});
+
+await step('the default, and everyone on it', async () => {
+  await live.worker.call(BOB, 'PUT', '/api/live/request', { hours: 8 });
+  await alice.reload();
+  await request('@bob.test').waitFor();
+  ok(!await alice.locator('[data-live-said]').isVisible(), 'the other pages are right about 6');
+  await alice.fill('#live-default', '9');
+  await alice.click('[data-live-default] button');
+  await alice.getByText('The default is 9 hours a month now.').waitFor();
+  await person('@bob.test').getByText('2.5 of 9 hours').waitFor();
+  await person('@carol.test').getByText('5.9 of 20 hours, set by you').waitFor();
+  await alice.getByText('Nobody is waiting.').waitFor();
+  ok(await alice.locator('[data-live-said]').isVisible(), 'it says the other pages need changing');
+  await shot(alice, 'live-admin-default');
+  await alice.getByRole('button', { name: 'Put everyone on the default' }).click();
+  await dialog.getByRole('button', { name: 'Put everyone on it' }).click();
+  await person('@carol.test').getByText('5.9 of 9 hours').waitFor();
+  ok(!await alice.locator('[data-live-reset-all]').isVisible(), 'nobody has their own any more');
+  await alice.fill('#live-default', '0');
+  await alice.click('[data-live-default] button');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  ok((await has(BOB)).hours === 9, 'turning it off asks first');
 });
 
 await step('the limit for everyone', async () => {

@@ -64,7 +64,10 @@ export const sealPart = (method: Method, own: Bytes, index: number, count: numbe
 // --- Opening ---
 // The file's own key, or undefined if the password isn't the one.
 export async function unlock(file: PrivateFile, password: string): Promise<Bytes | undefined> {
-  const key = await keyFrom(password, fromText(file.salt), file.cost);
+  return reopen(file, { key: await keyFrom(password, fromText(file.salt), file.cost) });
+}
+// The same, with what the password made.
+export async function reopen(file: PrivateFile, { key }: Pick<Lock, 'key'>): Promise<Bytes | undefined> {
   try { return await open(file.method, key, aboutKey(file.method), fromText(file.key)); } catch { return undefined; }
 }
 export const openPart = (method: Method, own: Bytes, index: number, count: number, sealed: Bytes) => open(method, own, aboutPart(method, index, count), sealed);

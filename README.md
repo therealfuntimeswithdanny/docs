@@ -573,7 +573,8 @@ All files leaves out the ones in a folder unless you search or filter.
 With **Private files** turned on (alpha), **Upload private files** in All files
 and Folders takes files of any kind, or a folder of them, up to 100 MB each, and
 locks them with a password (`src/client/privateFiles/`). Opening one asks for the
-password and downloads it.
+password and downloads it. The lock button on a document, spreadsheet,
+presentation, image or folder encrypts what's already there.
 
 - **Encryption.** Each file has a random 32-byte key, and is encrypted with it in
   the browser by the method the person picks: AES-256-GCM (the browser's own) or
@@ -590,7 +591,17 @@ password and downloads it.
 - Files uploaded together share a salt, so it shows that they have the same
   password. Uploading a file again adds another copy, since the one that's there
   may have a different password.
-- There's no preview, password change, sharing or copying yet.
+- **Files already here** (`existing.ts`). One goes into a private file whole, as a
+  zip of its record, saved versions and blobs. The original and its versions are
+  deleted only after the encrypted copy has been read back from the account and is
+  the same, and the original hasn't changed meanwhile. Unlocking puts it back under
+  its own key, unencrypted: nothing can be edited while it's locked. The host may
+  have kept older copies.
+- Forms, files shared with people or by link, and a spreadsheet that a form fills
+  in can't be encrypted, as others have to read them. A folder's files are done one
+  by one with one password. The folder itself stays as it was.
+- There's no preview, password change, sharing or copying yet, and no unlocking a
+  whole folder at once.
 - Deploying: run `npm run publish-lexicons` first (`space` changed and
   `privateFile` is new), then people sign out and in again.
 

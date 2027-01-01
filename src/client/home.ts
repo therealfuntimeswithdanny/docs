@@ -1,4 +1,4 @@
-import { confirmDialog, confirmSignOut, promptDialog } from './dialog.ts';
+import { confirmDialog, confirmSignOut, promptDialog, toast } from './dialog.ts';
 import { wireAccountMenu } from './accountMenu.ts';
 import { mountBell } from './notices/bell.ts';
 import { APP_NAME } from './config.ts';
@@ -22,7 +22,7 @@ import { copyOfRecord } from './copy.ts';
 import { createFileThumbs } from './fileThumbs.ts';
 import { imageFrom, pickedFromDrop, type Picked, sortPicked, UNTITLED_IMAGE } from './images/files.ts';
 import { createImageThumbs } from './images/transfer.ts';
-import { fileName, privateFileFrom } from './privateFiles/files.ts';
+import { fileName, type Holds, holdsOf, HOLDS, privateFileFrom } from './privateFiles/files.ts';
 import { featureOn, stageTag } from './features.ts';
 import type { FeatureId } from '../shared/features.ts';
 import { type GroupRef, KIND_NOUNS, sharedDocumentPath, sharedKind } from '../shared/groups.ts';
@@ -92,7 +92,7 @@ const imageRowFrom = ({ rkey, value }: StoredRecord): Row => ({
 });
 
 const privateRowFrom = ({ rkey, value }: StoredRecord): Row => ({
-  kind: 'private', rkey, title: fileName(value),
+  kind: 'private', rkey, title: fileName(value), ...(holdsOf(value) ? { label: `Encrypted ${HOLDS[holdsOf(value)!]}` } : {}),
   updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : '', record: value, folder: docFolder(value), tags: docTags(value),
 });
 
@@ -480,7 +480,34 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const openPrivate = async (row: Row) => {
     const file = privateFileFrom(row.record);
     if (!file) throw new Error('This file is damaged, or was locked in a way this page doesn\'t know.');
-    (await import('./privateFiles/unlock.ts')).openPrivateFile(store, file);
+    (await import('./privateFiles/unlock.ts')).openPrivateFile(store, file, row, ({ kind, record }) => {
+      rows = [ROW_FROM[kind](record), ...rows.filter((other) => other !== row)];
+      notice = '';
+      render();
+      toast(`“${row.title}” is an ordinary ${NOUNS[kind]} again.`);
+    });
+  };
+  // Encrypting what's already here: one file, or everything in a folder. A form
+  // has to be read by whoever answers it, and a shared file by others.
+  const canLock = (row: Row) => privateOn && !row.ref && !row.place && row.kind !== 'form' && row.kind !== 'private';
+  const lockRows = async (title: string, among: Row[], folder = false) => {
+    const { openLock } = await import('./privateFiles/lockDialog.ts');
+    const items = among.filter(canLock);
+    const left = kindCounts(among.filter((row) => !canLock(row) && row.kind !== 'private'));
+    openLock({
+      store, title, folder, items: items.map((row) => ({ kind: row.kind as Holds, rkey: row.rkey, title: row.title })), counts: kindCounts(items), left,
+      before: (index) => items[index].saving,
+      onLocked: (index, record, deleted) => {
+        if (deleted) {
+          rows = rows.filter((row) => row !== items[index]);
+          const key = backupKeyOf(store.did, items[index]);
+          try { for (const kept of [key, `${key}:conflict`, `${key}:tried`]) localStorage.removeItem(kept); } catch { /* best effort */ }
+        }
+        rows.unshift(privateRowFrom(record));
+        notice = '';
+        render();
+      },
+    });
   };
 
   mountBell($('[data-home-account]'), store.oauthSession);
@@ -572,7 +599,8 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         <button type="button" class="doc-list__action" data-move title="Move to folder" aria-label="Move ${esc(row.title)} to a folder" aria-haspopup="dialog"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i></button>
         <button type="button" class="doc-list__action" data-tags title="Tags" aria-label="Tags for ${esc(row.title)}" aria-haspopup="dialog"><i class="fa-solid fa-tag" aria-hidden="true"></i></button>
         ${row.ref || row.place ? '' : `<button type="button" class="doc-list__action" data-rename title="Rename" aria-label="Rename ${esc(row.title)}"><i class="fa-solid fa-i-cursor" aria-hidden="true"></i></button>`}
-        ${row.kind === 'image' || row.kind === 'private' ? `<button type="button" class="doc-list__action" data-download title="Download" aria-label="Download ${esc(row.title)}"><i class="fa-solid fa-download" aria-hidden="true"></i></button>` : row.ref && !kindOn[row.kind] ? '' : `<button type="button" class="doc-list__action" data-copy title="Make a copy" aria-label="Make a copy of ${esc(row.title)}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>`}
+        ${row.kind === 'image' || row.kind === 'private' ? `<button type="button" class="doc-list__action" data-download title="${row.kind === 'private' ? 'Unlock' : 'Download'}" aria-label="${row.kind === 'private' ? 'Unlock' : 'Download'} ${esc(row.title)}"><i class="fa-solid ${row.kind === 'private' ? 'fa-lock-open' : 'fa-download'}" aria-hidden="true"></i></button>` : row.ref && !kindOn[row.kind] ? '' : `<button type="button" class="doc-list__action" data-copy title="Make a copy" aria-label="Make a copy of ${esc(row.title)}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>`}
+        ${canLock(row) ? `<button type="button" class="doc-list__action" data-lock title="Encrypt with a password" aria-label="Encrypt ${esc(row.title)} with a password" aria-haspopup="dialog"><i class="fa-solid fa-lock" aria-hidden="true"></i></button>` : ''}
         ${row.place ? '' : `<button type="button" class="doc-list__action doc-list__action--danger" data-delete title="${gives(row)}" aria-label="${gives(row)}: ${esc(row.title)}"><i class="fa-solid ${row.ref && row.ref.owner !== store.did ? 'fa-xmark' : 'fa-trash'}" aria-hidden="true"></i></button>`}
       </span>`;
     const labels = item.querySelector<HTMLElement>('[data-labels]')!;
@@ -643,6 +671,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         onError: showError,
       });
     });
+    item.querySelector('[data-lock]')?.addEventListener('click', () => void lockRows(row.title, [row]).catch(showError));
     item.querySelector('[data-rename]')?.addEventListener('click', () => void rename(row));
     // Not there when its feature is off: the copy wouldn't be listed.
     item.querySelector('[data-copy]')?.addEventListener('click', (event) => void makeCopy(row, event.currentTarget as HTMLButtonElement));
@@ -664,6 +693,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       <span class="folder-card__actions">
         <button type="button" class="doc-list__action" data-move title="Move folder" aria-label="Move folder ${esc(folder.name)}" aria-haspopup="dialog"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i></button>
         <button type="button" class="doc-list__action" data-rename title="Rename folder" aria-label="Rename folder ${esc(folder.name)}"><i class="fa-solid fa-i-cursor" aria-hidden="true"></i></button>
+        ${contained.some(canLock) ? `<button type="button" class="doc-list__action" data-lock title="Encrypt what's in it" aria-label="Encrypt what's in ${esc(folder.name)} with a password" aria-haspopup="dialog"><i class="fa-solid fa-lock" aria-hidden="true"></i></button>` : ''}
         <button type="button" class="doc-list__action doc-list__action--danger" data-delete title="Delete folder" aria-label="Delete folder ${esc(folder.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </span>`;
     item.querySelector<HTMLElement>('[data-move]')!.addEventListener('click', (event) => {
@@ -674,6 +704,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         saveFolder(store, folder).catch((error) => { folder.parent = previous; render(); showError(error); });
       }, folderDescendants(folders, folder.rkey), 'Move folder to');
     });
+    item.querySelector('[data-lock]')?.addEventListener('click', () => void lockRows(folder.name, contained, true).catch(showError));
     item.querySelector('[data-rename]')!.addEventListener('click', async () => {
       const name = (await promptDialog('Enter a new name.', folder.name, { title: 'Rename folder', confirmLabel: 'Rename' }))?.trim();
       if (!name || name === folder.name) return;

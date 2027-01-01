@@ -452,6 +452,7 @@ export class DocsStore {
   putImage(rkey: string, record: Record<string, unknown>) {
     return this.put({ ...record, $type: IMAGE_COLLECTION }, rkey);
   }
+  getImage(rkey: string) { return this.get(IMAGE_COLLECTION, rkey); }
   async patchImage(rkey: string, patch: Record<string, unknown>) {
     const latest = await this.get(IMAGE_COLLECTION, rkey);
     if (!latest) throw new Error('That image no longer exists.');
@@ -466,6 +467,7 @@ export class DocsStore {
   putPrivateFile(rkey: string, record: Record<string, unknown>) {
     return this.put({ ...record, $type: PRIVATE_FILE_COLLECTION }, rkey);
   }
+  getPrivateFile(rkey: string) { return this.get(PRIVATE_FILE_COLLECTION, rkey); }
   async patchPrivateFile(rkey: string, patch: Record<string, unknown>) {
     const latest = await this.get(PRIVATE_FILE_COLLECTION, rkey);
     if (!latest) throw new Error('That file no longer exists.');
@@ -519,6 +521,16 @@ export class DocsStore {
   listAllVersions() { return this.listAll(VERSION_COLLECTION); }
   putVersion(rkey: string, record: Record<string, unknown>) {
     return this.put({ ...record, $type: VERSION_COLLECTION }, rkey);
+  }
+
+  // One file's own, whichever kind it is.
+  async versionsOf(kind: VersionedKind, rkey: string): Promise<StoredRecord[]> {
+    if (kind === 'sheet') return this.sheetVersionsOf(rkey);
+    return (await (kind === 'deck' ? this.listAllDeckVersions() : this.listAllVersions())).filter(({ value }) => value[kind] === rkey);
+  }
+  // Unlike when a file is deleted, one that can't be removed is an error.
+  async removeVersions(kind: VersionedKind, rkeys: string[]) {
+    await eachOf(rkeys, (rkey) => this.remove({ document: VERSION_COLLECTION, sheet: SHEET_VERSION_COLLECTION, deck: DECK_VERSION_COLLECTION }[kind], rkey));
   }
 
   // --- Spelling dictionary ---
@@ -674,6 +686,7 @@ export async function eachOf<T>(items: T[], work: (item: T) => Promise<unknown>,
   }));
 }
 
+export type VersionedKind = 'document' | 'sheet' | 'deck';
 export type ShareKind = 'document' | 'sheet' | 'deck' | TemplateShareKind;
 type ShareInfo = { collection: string; image: (did: string, rkey: string) => string };
 const SHARES: Record<ShareKind, ShareInfo> = {

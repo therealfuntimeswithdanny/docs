@@ -117,7 +117,7 @@ export const FEATURES: Feature[] = [
     id: 'privateFiles',
     name: 'Private files',
     icon: 'fa-solid fa-file-shield',
-    description: 'Upload files of any kind, locked with a password you choose. They\'re encrypted in your browser, and only the password opens them, so not even your account\'s host can. A forgotten password can\'t be recovered.',
+    description: 'Upload files of any kind, or encrypt ones already here, with a password you choose. They\'re encrypted in your browser, and only the password opens them, so not even your account\'s host can. A forgotten password can\'t be recovered.',
   },
 ];
 

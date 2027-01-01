@@ -1,6 +1,7 @@
 import { createFolder, flattenFolders, folderChildren, type Folder } from '../organize.ts';
 import { eachOf, errorMessage, PermissionError, type DocsStore, type StoredRecord } from '../store.ts';
-import { DEFAULT_METHOD, type Method, METHODS, MIN_PASSWORD, withoutLitter } from '../privateFiles/files.ts';
+import { withoutLitter } from '../privateFiles/files.ts';
+import { PASSWORD_FIELDS, passwordFields } from '../privateFiles/password.ts';
 import type { Lock } from '../privateFiles/seal.ts';
 import { formatBytes, insideOne, type Picked, pickedFrom, pickedFromDrop, sortPicked } from './files.ts';
 import { sendImage } from './transfer.ts';
@@ -33,14 +34,6 @@ const isLimit = (error: unknown) => /RateLimit|Too Many|\b429\b/i.test(errorMess
 
 const PRIVACY = 'Private to you. Each image is encrypted in your browser before it\'s uploaded, and nothing is shared or listed publicly. Your account\'s host keeps the key with your other private files, so whoever runs it could technically open them.';
 const LOCKED_PRIVACY = 'Each file is encrypted in your browser before it\'s uploaded, and your password never leaves this page. Your account\'s host can\'t open the files, but it can see their names, sizes and folders.';
-const PASSWORD = `
-        <label class="image-upload__field">Password <input type="password" autocomplete="new-password" required minlength="${MIN_PASSWORD}" aria-describedby="image-upload-strength" data-password></label>
-        <p class="private-hint" id="image-upload-strength">At least ${MIN_PASSWORD} characters. Longer is safer: try a few words that don't belong together.</p>
-        <label class="image-upload__field">Password again <input type="password" autocomplete="new-password" required data-again></label>
-        <label class="private-show"><input type="checkbox" data-show> Show password</label>
-        <label class="image-upload__field">Encryption method <select data-method aria-describedby="image-upload-method">${Object.entries(METHODS).map(([id, { name }]) => `<option value="${id}">${name}${id === DEFAULT_METHOD ? ' (recommended)' : ''}</option>`).join('')}</select></label>
-        <p class="private-hint" id="image-upload-method">Both are strong. AES is the most widely used, and usually faster. You won't need to remember which you chose.</p>
-        <p class="private-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <span><strong>Don't lose the password.</strong> Nobody can reset it or recover it, us included. Without it, these files can't ever be opened.</span></p>`;
 
 export function openUpload({ store, locked = false, folders, current, picked: dropped, has, onFolder, onSent, onDone }: UploadOptions) {
   const noun = locked ? 'file' : 'image';
@@ -60,7 +53,7 @@ export function openUpload({ store, locked = false, folders, current, picked: dr
         <input type="file" ${locked ? '' : 'accept="image/*,.heic,.heif"'} multiple hidden data-files-input>
         <input type="file" webkitdirectory multiple hidden data-directory-input>
         <label class="image-upload__field">Save in <select data-where></select></label>
-        <label class="image-upload__field" data-name-field>Folder name <input type="text" maxlength="100" autocomplete="off" placeholder="${locked ? 'Private' : 'Science fair'}" data-name></label>${locked ? PASSWORD : ''}
+        <label class="image-upload__field" data-name-field>Folder name <input type="text" maxlength="100" autocomplete="off" placeholder="${locked ? 'Private' : 'Science fair'}" data-name></label>${locked ? PASSWORD_FIELDS : ''}
         <p class="image-upload__privacy"><i class="fa-solid fa-lock" aria-hidden="true"></i> <span>${locked ? LOCKED_PRIVACY : PRIVACY}</span></p>
       </div>
       <div data-progress hidden>
@@ -112,13 +105,7 @@ export function openUpload({ store, locked = false, folders, current, picked: dr
   where.addEventListener('change', () => { refresh(); if (where.value === NEW) name.focus(); });
   name.addEventListener('input', refresh);
 
-  const password = dialog.querySelector<HTMLInputElement>('[data-password]'), again = dialog.querySelector<HTMLInputElement>('[data-again]');
-  const match = () => again?.setCustomValidity(again.value === password!.value ? '' : 'The two passwords aren\'t the same.');
-  password?.addEventListener('input', match);
-  again?.addEventListener('input', match);
-  dialog.querySelector('[data-show]')?.addEventListener('change', (event) => {
-    for (const input of [password!, again!]) input.type = (event.currentTarget as HTMLInputElement).checked ? 'text' : 'password';
-  });
+  const fields = locked ? passwordFields(dialog) : undefined;
 
   // --- Sending ---
   let sending = false, stopped = false, sent = 0;
@@ -152,10 +139,7 @@ export function openUpload({ store, locked = false, folders, current, picked: dr
     let done = 0, already = 0, halt = '';
     const before = sent;
     try {
-      if (locked) {
-        const { lockFrom } = await import('../privateFiles/seal.ts');
-        lock ??= await lockFrom(password!.value, $<HTMLSelectElement>('[data-method]').value as Method);
-      }
+      lock ??= await fields?.lock();
       const chosen = where.value;
       target = chosen === TOP ? undefined : chosen === NEW ? await folderNamed(name.value.trim(), parent?.rkey) : chosen.slice('folder:'.length);
       // From now on it's a folder that exists, so trying again uses it too.

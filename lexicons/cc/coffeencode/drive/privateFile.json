@@ -20,6 +20,12 @@
             "items": { "type": "string", "format": "record-key" },
             "description": "Record keys of its cc.coffeencode.docs.tag records."
           },
+          "holds": {
+            "type": "string",
+            "maxLength": 64,
+            "knownValues": ["document", "sheet", "deck", "image"],
+            "description": "Set when this was a file in AT Drive that was locked later. What is encrypted is then a zip: record.json has its kind, rkey, title and record, versions.json its version records ({ rkey, value }), blobs/{cid} each blob they use, and image the bytes of an image."
+          },
           "size": { "type": "integer", "minimum": 0, "description": "Bytes in the file before it was encrypted." },
           "method": {
             "type": "string",

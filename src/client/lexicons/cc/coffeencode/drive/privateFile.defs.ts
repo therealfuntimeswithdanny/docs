@@ -29,6 +29,11 @@ type Main = { $type: "cc.coffeencode.drive.privateFile";"createdAt":l.DatetimeSt
   "tags"?:(l.RecordKeyString)[];
 
   /**
+   * Set when this was a file in AT Drive that was locked later. What is encrypted is then a zip: record.json has its kind, rkey, title and record, versions.json its version records ({ rkey, value }), blobs/{cid} each blob they use, and image the bytes of an image.
+   */
+  "holds"?:"document" | "sheet" | "deck" | "image" | l.UnknownString;
+
+  /**
    * Bytes in the file before it was encrypted.
    */
   "size":number;
@@ -61,7 +66,7 @@ type Main = { $type: "cc.coffeencode.drive.privateFile";"createdAt":l.DatetimeSt
 export type { Main };
 
 /** A file of any kind in a person's private AT Drive space, locked with a password. It is encrypted before it is uploaded, with a key of its own, and that key is here only in a form the password opens. The password is kept nowhere, so neither the account's host nor anyone else can open the file without it. The name, size, folder and tags are not encrypted. */
-const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"name":/*#__PURE__*/ l.string({"maxLength":2000,"maxGraphemes":255}),"folder":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"record-key"}), {"maxLength":100})),"size":/*#__PURE__*/ l.integer({"minimum":0}),"method":/*#__PURE__*/ l.string<{"maxLength":64,"knownValues":["aes-256-gcm","xchacha20-poly1305"]}>({"maxLength":64}),"salt":/*#__PURE__*/ l.string({"minLength":22,"maxLength":86}),"cost":/*#__PURE__*/ l.integer({"minimum":15,"maximum":20}),"key":/*#__PURE__*/ l.string({"minLength":80,"maxLength":128}),"parts":/*#__PURE__*/ l.array(/*#__PURE__*/ l.blob(), {"minLength":1,"maxLength":100})}));
+const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"name":/*#__PURE__*/ l.string({"maxLength":2000,"maxGraphemes":255}),"folder":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"record-key"})),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"record-key"}), {"maxLength":100})),"holds":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"maxLength":64,"knownValues":["document","sheet","deck","image"]}>({"maxLength":64})),"size":/*#__PURE__*/ l.integer({"minimum":0}),"method":/*#__PURE__*/ l.string<{"maxLength":64,"knownValues":["aes-256-gcm","xchacha20-poly1305"]}>({"maxLength":64}),"salt":/*#__PURE__*/ l.string({"minLength":22,"maxLength":86}),"cost":/*#__PURE__*/ l.integer({"minimum":15,"maximum":20}),"key":/*#__PURE__*/ l.string({"minLength":80,"maxLength":128}),"parts":/*#__PURE__*/ l.array(/*#__PURE__*/ l.blob(), {"minLength":1,"maxLength":100})}));
 
 export { main };
 

@@ -1,12 +1,12 @@
 import { MAX_IMAGE_BYTES, MAX_PARTS, partSize } from '../images/files.ts';
 import { nextTid } from '../images/transfer.ts';
 import type { DocsStore } from '../store.ts';
-import { addedBy, type PrivateFile } from './files.ts';
+import { addedBy, nameFor, type PrivateFile } from './files.ts';
 import { type Lock, newFileKey, openPart, sealPart } from './seal.ts';
 
 // Sending private files to the account and reading them back.
 
-export async function sendPrivateFile(store: DocsStore, file: File, folder: string | undefined, limit: number, lock: Lock): Promise<{ rkey: string; value: Record<string, unknown> }> {
+export async function sendPrivateFile(store: DocsStore, file: File, folder: string | undefined, limit: number, lock: Lock, more: Record<string, unknown> = {}): Promise<{ rkey: string; value: Record<string, unknown> }> {
   if (!file.size) throw new Error('It\'s empty.');
   const step = partSize(limit, addedBy(lock.method));
   const count = Math.ceil(file.size / step);
@@ -19,7 +19,7 @@ export async function sendPrivateFile(store: DocsStore, file: File, folder: stri
   }
   const now = new Date().toISOString();
   const rkey = nextTid();
-  const value = { createdAt: now, updatedAt: now, name: file.name.slice(0, 255), size: file.size, ...fields, parts, ...(folder ? { folder } : {}) };
+  const value = { createdAt: now, updatedAt: now, name: nameFor(file.name), size: file.size, ...fields, parts, ...(folder ? { folder } : {}), ...more };
   await store.putPrivateFile(rkey, value);
   return { rkey, value };
 }

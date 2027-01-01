@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 // @ts-expect-error A script of the build, without types.
-import { readHelp, renderHelp } from '../scripts/help.mjs';
+import { helpIndex, readHelp, renderHelp } from '../scripts/help.mjs';
+// @ts-expect-error A script of the site, without types.
+import { pieces, search, wordsOf } from '../public/help-search.js';
 
 const help = await readHelp(fileURLToPath(new URL('..', import.meta.url)));
 const png = (width: number, height: number) => {
@@ -99,4 +101,34 @@ test('the sample code for reading large files opens what the app saves', async (
   const { v, tabs } = await unpack(stored.packed);
   assert.equal(v, 1);
   assert.equal(tabs.length, 1);
+});
+
+test('search has every page, and each part of it', () => {
+  const index = helpIndex(render({ 'docs/index.md': '# Docs & more\n\nOne.\n\nTwo.\n\n## Save it\n\n- a\n- b', 'docs/b.md': '# B\n\nx' }));
+  assert.deepEqual(index, [
+    { url: '/help', page: 'Help', section: '', text: 'Hi.' },
+    { url: '/help/docs', page: 'Docs & more', section: 'Docs & more', text: 'One. Two.' },
+    { url: '/help/docs#save-it', page: 'Docs & more', section: 'Docs & more', heading: 'Save it', text: 'a b' },
+    { url: '/help/docs/b', page: 'B', section: 'Docs & more', text: 'x' },
+  ]);
+});
+
+test('search finds the page that answers', () => {
+  const index = helpIndex(renderHelp(help));
+  const first = (query: string) => (search(index, query)[0]?.url ?? '').split('#')[0];
+  for (const [query, url] of Object.entries({
+    'How do I share a file?': '/help/drive/sharing', shar: '/help/drive/sharing', 'keyboard shortcuts docs': '/help/docs/shortcuts',
+    formula: '/help/sheets/formulas', 'version history': '/help/drive/version-history', 'custom domain': '/help/drive/custom-domains',
+    SPELLING: '/help/docs/spelling', templates: '/help/drive/templates', groups: '/help/drive/groups', formSpace: '/help/lexicons/forms', collaborate: '/help/drive/working-together',
+  })) assert.equal(first(query), url, query);
+  assert.deepEqual(search(index, 'xyzzy'), []);
+  assert.deepEqual(search(index, ' ?! '), []);
+});
+
+test('search marks the words it found', () => {
+  assert.deepEqual(wordsOf('How do I add the Files?'), ['add', 'file']);
+  assert.deepEqual(wordsOf('how to'), ['how', 'to']);
+  assert.deepEqual(pieces('Profile: a Café file', ['cafe', 'file']), [['Profile: a ', false], ['Café', true], [' ', false], ['file', true]]);
+  const long = pieces(`${'word '.repeat(60)}needle ${'more '.repeat(60)}`, ['needle'], 60).map(([text]: [string]) => text).join('');
+  assert.ok(long.startsWith('… ') && long.endsWith(' …') && long.includes('needle') && long.length < 70, long);
 });

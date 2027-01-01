@@ -30,7 +30,8 @@ fix, when a link leads nowhere or a picture is missing. When a feature changes, 
 its help page in the same pull request. The reference at `/help/lexicons`
 comes from the files in `lexicons/` (`scripts/lexiconDocs.mjs`), and a new lexicon needs
 a block on one of its pages. The header and footer come from
-`public/landing/pricing.html`.
+`public/landing/pricing.html`. Search (`public/help-search.js`) looks through
+`/help/search.json`, which the build makes from the pages, in the browser.
 
 ## Feature flags and Settings
 

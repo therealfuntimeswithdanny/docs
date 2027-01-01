@@ -145,6 +145,12 @@ ${sections.map(({ index, pages: list }) => (list.includes(current) ? `        <s
           <ul>${list.map((page) => `<li><a href="${page.url}"${page === current ? ' aria-current="page"' : ''}>${esc(page.menu)}</a>${page === current ? headingsOf(page) : ''}</li>`).join('')}</ul>
         </section>` : `        <a class="help__section" href="${index.url}">${esc(index.title)}</a>`)).join('\n')}
       </nav>`;
+  const search = `<form class="help__search" role="search">
+        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        <input type="search" role="combobox" aria-label="Search help" placeholder="Search help" aria-expanded="false" aria-controls="help-results" aria-autocomplete="list" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+        <div class="help__results" id="help-results" role="listbox" aria-label="Results" hidden></div>
+        <p role="status"></p>
+      </form>\n`;
   const cards = `<div class="help__cards">${sections.map(({ index, pages: list }) => `<section${TOOLS.includes(index.section) ? ` class="help__card--${index.section}"` : ''}><h2><a href="${index.url}">${esc(index.title)}</a></h2><ul>${list.slice(1).map((page) => `<li><a href="${page.url}">${esc(page.menu)}</a></li>`).join('')}</ul></section>`).join('')}</div>\n`;
 
   return new Map([...pages.values()].map((page) => {
@@ -156,8 +162,8 @@ ${sections.map(({ index, pages: list }) => (list.includes(current) ? `        <s
     const description = esc(page.description);
     const url = `${ORIGIN}${page.url}`;
     const step = (to, label, rel) => (to ? `<a rel="${rel}" href="${to.url}"><small>${label}</small>${esc(to.menu)}</a>` : '<span></span>');
-    // The first page shows every topic after its opening words.
-    const html = home ? page.html.replace(/(<h2|$)/, () => `${cards}<h2`).replace(/<h2$/, '') : page.html;
+    // The first page has search and every topic after its opening words.
+    const html = home ? page.html.replace(/(<p class="help__lede">[\s\S]*?<\/p>\n)/, (lede) => lede + search).replace(/(<h2|$)/, () => `${cards}<h2`).replace(/<h2$/, '') : page.html;
     return [page.file, `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -179,7 +185,7 @@ ${head}</head>
 
   <div class="help">
     <main class="help__main">
-      <a class="help__topics" href="#topics"><i class="fa-solid fa-list" aria-hidden="true"></i> Help topics</a>
+      ${home ? '' : search}<a class="help__topics" href="#topics"><i class="fa-solid fa-list" aria-hidden="true"></i> Help topics</a>
       <article>
 ${html}      </article>
       ${home ? '' : `<nav class="help__steps" aria-label="More help">${step(before, 'Previous', 'prev')}${step(after, 'Next', 'next')}</nav>`}
@@ -190,10 +196,29 @@ ${html}      </article>
 
   ${footer}
   <script src="/landing.js" defer></script>
+  <script type="module" src="/help-search.js"></script>
 </body>
 </html>
 `];
   }));
+}
+
+// What search looks through (public/help-search.js), from the pages renderHelp made:
+// each page's opening, and each part of it under a heading.
+export function helpIndex(pages) {
+  const titleOf = (html) => plain(html.match(/<h1>([\s\S]*?)<\/h1>/)[1]);
+  // Blocks end in a space, so that their words don't run together.
+  const textOf = (html) => plain(html.replace(/<\/(?:p|li|dt|dd|td|th|summary|pre)>|<br>/g, ' $&'));
+  return [...pages].flatMap(([file, html]) => {
+    const section = sectionOf(file);
+    const about = { page: titleOf(html), section: section ? titleOf(pages.get(`${section}/index.md`)) : '', ...(section === 'lexicons' ? { developers: true } : {}) };
+    const article = html.slice(html.indexOf('</h1>') + '</h1>'.length, html.indexOf('</article>')).replace(/<form class="help__search"[\s\S]*?<\/form>|<div class="help__cards">[\s\S]*?<\/div>/g, '');
+    const [opening, ...parts] = article.split(/(?=<h[23] id=")/);
+    return [{ url: urlOf(file).replace(/\/index$/, ''), ...about, text: textOf(opening) }, ...parts.map((part) => {
+      const [, id, heading, rest] = part.match(/^<h[23] id="([^"]*)">([\s\S]*?)<\/h[23]>([\s\S]*)$/);
+      return { url: `${urlOf(file)}#${plain(id)}`, ...about, heading: plain(heading), text: textOf(rest) };
+    })];
+  });
 }
 
 // Every file under a folder, by its path from `root`, with slashes on any system.
@@ -218,11 +243,13 @@ export async function readHelp(root) {
 
 export async function buildHelp(root, dist) {
   const help = await readHelp(root);
-  for (const [file, html] of renderHelp(help)) {
+  const pages = renderHelp(help);
+  for (const [file, html] of pages) {
     // help/docs/index.md is /help/docs, so it's help/docs.html.
     const to = join(dist, `${urlOf(file).slice(1)}.html`);
     await mkdir(dirname(to), { recursive: true });
     await writeFile(to, html);
   }
+  await writeFile(join(dist, 'help/search.json'), JSON.stringify(helpIndex(pages)));
   for (const path of help.pictures.keys()) if (path.startsWith('help/')) await cp(join(root, path), join(dist, path), { recursive: true });
 }

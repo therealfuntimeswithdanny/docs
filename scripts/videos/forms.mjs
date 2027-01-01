@@ -81,7 +81,7 @@ export const STORIES = {
     // Sam fills in the answers.
     say('Write it together', take.clock);
     await startAt(sam.page, made, 200);
-    sam.in(0).move(`${made} .form-edit-option__input`, { over: 0.5, x: 0.2 }).click().press('Meta+A', { same: undefined }).type(Q.shift.options.join('\n'), { each: 0.07 });
+    sam.in(0).move(`${made} .form-edit-option__input`, { over: 0.5, x: 0.2 }).click().press('Meta+A').type(Q.shift.options.join('\n'), { each: 0.07 });
     await finish(take, 0.4);
     say('Make it yours', take.clock);
     take.away(0.6);
@@ -90,25 +90,27 @@ export const STORIES = {
     await take.move('#form-design [data-kit]', { over: 0.6 });
     await take.click({ settle: 1500, fade: 0.35 });
     const still = take.clock + 0.4;
-    take.wait(0.9);
+    take.wait(0.8);
     say('Send a link', take.clock);
     await take.move('[data-form-send]', { over: 0.5 });
     await page.waitForTimeout(2200);
     await take.click({ act: async () => { await page.mouse.down(); await page.mouse.up(); await page.click('[data-send-publish]'); await page.waitForSelector('[data-send-published]:not([hidden])'); }, settle: 700, fade: 0.2 });
     await take.look('.form-send .doc-dialog__card', { width: 800, over: 0.6 });
-    take.wait(1.1);
-    await page.close();
+    take.wait(0.8);
+    await Promise.all([page.close(), sam.page.close()]);
 
+    // The same form on another day, with nothing left of the one above.
+    await begin(scheme);
     putForm(CLEANUP, { items: [Q.shift], settings: { look } });
     const phone = await answering(HELPERS[1], scheme);
     await startAt(phone, FIRST, 230);
     const ines = new Take(phone, take.clock, PHONE);
     await ines.picture();
     say('People answer as themselves', ines.clock + 0.3);
-    ines.wait(1);
+    ines.wait(0.8);
     await tap(ines, option('Early, 7:30'), { over: 0.5 });
     await tap(ines, '[data-fill-next]', { over: 0.5 }, { settle: 1300, fade: 0.25 });
-    ines.wait(0.7);
+    ines.wait(0.6);
     await phone.close();
 
     putForm(CLEANUP, { items, settings: { look } });
@@ -126,7 +128,7 @@ export const STORIES = {
     await last.scroll('html', 230, 0.9);
     last.wait(1);
     await results.close();
-    return { takes: [take, ines, last], words: until(last.clock), length: last.clock, still, most: 20 };
+    return { takes: [take, ines, last], words: until(last.clock), length: last.clock, still, most: 15 };
   },
 
   async questions(scheme) {
@@ -135,23 +137,23 @@ export const STORIES = {
     const { say, until } = captions();
     await take.picture();
     say('Add a question', 0.1);
-    take.wait(0.3);
+    take.wait(0.2);
     await take.move('[data-add="choice"]', { over: 0.8 });
     await take.jump(0.6);
     const made = `[data-item="${await page.locator('.form-item').first().getAttribute('data-item')}"]`;
     await take.look(made, { width: 800, y: 0.42, over: 0.8 });
-    take.wait(0.3);
+    take.wait(0.15);
     await take.type('How would you like to help?', { each: 0.035 });
     // Sam writes the answers.
     await startAt(sam.page, made, 200);
-    sam.in(0).move(`${made} .form-edit-option__input`, { over: 0.4, x: 0.2 }).click().press('Meta+A', { same: undefined }).type('Pick up litter\nSort and weigh it\nDonate instead', { each: 0.05 });
+    sam.in(0).move(`${made} .form-edit-option__input`, { over: 0.4, x: 0.2 }).click().press('Meta+A').type('Pick up litter\nSort and weigh it\nDonate instead', { each: 0.05 });
     await finish(take, 0.2);
     say('Pick from eight kinds', take.clock);
     const as = (which, type) => ({ act: () => page.selectOption(`${which} select.form-item__type, ${which} .form-item__type select`, type), settle: 150 });
     await take.move(`${made} .form-item__type`, { over: 0.6 });
     for (const [type, stay] of [['checkboxes', 0.6], ['dropdown', 0.6], ['choice', 0.2]]) { await take.click(as(made, type)); take.wait(stay); }
     await tap(take, `${made} .form-switch`, { over: 0.6, x: 0.2 });
-    take.wait(0.2);
+    take.wait(0.1);
     say('Dates, long answers and files too', take.clock);
     take.away(0.6);
     await take.move('[data-add="choice"]', { over: 0.6 });
@@ -162,9 +164,9 @@ export const STORIES = {
     await take.move(`${second} .form-item__type`, { over: 0.45 });
     for (const [type, stay] of [['date', 0.45], ['paragraph', 0.45], ['file', 0]]) { await take.click(as(second, type)); take.wait(stay); }
     const still = take.clock + 0.4;
-    take.wait(1.5);
+    take.wait(1.1);
     await page.close();
-    return { takes: [take], words: until(take.clock), length: take.clock, still, most: 17 };
+    return { takes: [take], words: until(take.clock), length: take.clock, still, most: 15 };
   },
 
   async answering(scheme) {
@@ -262,10 +264,12 @@ export const STORIES = {
       { id: 'yourgift', type: 'section', title: 'Your donation' }, { id: 'give', type: 'choice', title: 'What would you like to give?', options: ['Bags and gloves', 'Coffee for everyone'], optionIds: ['bags', 'coffee'] },
     ];
     const after = [{ from: 'yourshift', ending: '@default' }];
-    const { page, take, sam } = await withSam(scheme, { items: items.map((one) => (one.id === 'shift' ? { ...one, title: '' } : one)), settings: { look, logic: { rules: [], after } } });
+    const { page, take, sam } = await withSam(scheme, { items, settings: { look, logic: { rules: [], after } } });
     for (const one of [page, sam.page]) await startAt(one, item('help'), 110);
     const { say, until } = captions();
-    titles(sam.from(1.4), 'shift', Q.shift.title, { each: 0.12 });
+    // Sam says a little more under the same question.
+    const hint = 'Pick one for now.';
+    sam.from(0.2).move(`${item('help')} [data-field="description"]`, { over: 0.5, x: 0.25 }).click().type(hint, { each: 0.07 });
     await take.picture();
     say('Give a question a rule', 0.1);
     take.wait(0.4);
@@ -290,7 +294,7 @@ export const STORIES = {
     take.wait(1.7);
     await page.close();
 
-    putForm(CLEANUP, { items, settings: { look, logic: { after, rules: [{ id: 'gives', match: 'all', when: [{ question: 'help', op: 'any', options: ['give'] }], then: 'go', page: 'yourgift' }] } } });
+    putForm(CLEANUP, { items: items.map((one) => (one.id === 'help' ? { ...one, description: hint } : one)), settings: { look, logic: { after, rules: [{ id: 'gives', match: 'all', when: [{ question: 'help', op: 'any', options: ['give'] }], then: 'go', page: 'yourgift' }] } } });
     const pair = [];
     for (const [who, at] of [[HELPERS[1], 0], [HELPERS[2], 0]]) {
       const phone = await answering(who, scheme);
@@ -325,10 +329,10 @@ export const STORIES = {
     ];
     const quiz = { title: 'How well do you know the tide?', description: 'A quick quiz before the cleanup.', items };
     const settings = { look, thanksHeading: 'You know your tides!', confirmation: 'See you at the north steps on Saturday.' };
-    const { page, take, sam } = await withSam(scheme, { ...quiz, items: [items[0], { ...items[1], title: '' }], settings }, { rkey: QUIZ });
-    await startAt(sam.page, item('many'), 200);
+    const { page, take, sam } = await withSam(scheme, { ...quiz, items: [{ ...items[0], title: '' }, items[1]], settings }, { rkey: QUIZ });
+    await startAt(sam.page, item('moon'), 200);
     const { say, until } = captions();
-    titles(sam.from(0.1), 'many', items[1].title, { each: 0.06, over: 0.3 });
+    titles(sam.from(0.1), 'moon', items[0].title, { each: 0.06, over: 0.4 });
     await take.picture();
     say('Turn a form into a quiz', 0.1);
     take.wait(0.4);
@@ -455,16 +459,7 @@ export const STORIES = {
     const still = take.clock - 0.1;
     await take.type('The old boathouse', { each: 0.03 });
     take.wait(0.3);
-    // Shared meanwhile, and Sam is in it too.
-    await home.waitForTimeout(2500);
-    const sam = await join(home, scheme, take);
-    say('Finish it together', take.clock);
-    await take.picture(0.3);
-    take.away(0.6);
-    const last = '.form-items .form-edit-option__input >> nth=1';
-    sam.in(0.1).move(last, { over: 0.5, x: 0.6 }).click().press('End', { same: undefined }).type('\nI’ll bring dessert', { each: 0.08 });
-    await finish(take, 0.5);
-    say('Or save any form as one', take.clock);
+    say('Save your own as a template', take.clock);
     take.away(0.8);
     await tap(take, '.doc-menubar__item >> nth=0', { over: 0.8 });
     await take.look('.doc-menu', { width: 760, over: 0.6 });
@@ -472,7 +467,19 @@ export const STORIES = {
     take.wait(0.15);
     await take.click({ settle: 400, fade: 0.2 });
     await take.look('.app-dialog .doc-dialog__card', { width: 900, over: 0.7 });
-    take.wait(1.9);
+    take.wait(1.4);
+    await take.press('Escape', { settle: 300, fade: 0.2 });
+    take.away(0.6);
+    // Shared meanwhile, and Sam is in it too.
+    await home.waitForTimeout(2500);
+    const coming = '.form-items > li:has(.form-edit-option__input)';
+    const sam = await join(home, scheme, take, (his) => startAt(his, coming, 260));
+    await startAt(home, coming, 260);
+    say('Or finish it together', take.clock);
+    await take.picture(0.3);
+    const last = '.form-items .form-edit-option__input >> nth=1';
+    sam.in(0.1).move(last, { over: 0.5, x: 0.6 }).click().press('End').type('\nI’ll bring dessert', { each: 0.08 });
+    await finish(take, 1.4);
     await home.close();
     return { takes: [take], words: until(take.clock), length: take.clock, still, most: 17 };
   },
@@ -582,7 +589,7 @@ export const STORIES = {
     take.wait(0.3);
     await find('[data-form-icon]', 'umbrella beach');
     const mine = `${item('help')} [data-item-icon]`;
-    sam.in(0.1).move(mine, { over: 0.6 }).click().does(async (his) => { await his.waitForSelector(PICKER); await his.waitForTimeout(250); await his.keyboard.type('recycle'); await found(his); await his.waitForTimeout(300); }, { same: undefined })
+    sam.in(0.1).move(mine, { over: 0.6 }).click().does(async (his) => { await his.waitForSelector(PICKER); await his.waitForTimeout(250); await his.keyboard.type('recycle'); await found(his); await his.waitForTimeout(300); })
       .move(ICON, { over: 0.4 }).does(async (his) => { await his.mouse.click(sam.spot.x, sam.spot.y); await his.waitForTimeout(700); });
     await find(`${item('who')} [data-item-icon]`, 'people group');
     await finish(take, 0.3);
@@ -637,10 +644,9 @@ export const STORIES = {
 
   async sending(scheme) {
     const blobs = await begin(scheme);
-    const { page, take, sam } = await withSam(scheme, { items: [Q.help, { ...Q.shift, title: '' }], settings: { look: lookOf(blobs) } }, { address: ADDRESS });
-    await startAt(sam.page, item('shift'), 300);
+    const { page, take, sam } = await withSam(scheme, { items: [{ ...Q.help, title: '' }, Q.shift], settings: { look: lookOf(blobs) } }, { address: ADDRESS });
     const { say, until } = captions();
-    titles(sam.from(0), 'shift', Q.shift.title, { each: 0.07, over: 0.2 });
+    titles(sam.from(0), 'help', Q.help.title, { each: 0.05, over: 0.3 });
     await take.picture();
     say('Send it with a link', 0.1);
     take.wait(0.5);
@@ -670,10 +676,11 @@ export const STORIES = {
     const blobs = await begin(scheme);
     const look = lookOf(blobs, { cover: undefined });
     const ask = { id: 'photo', type: 'file', title: 'Share your photos from last year', files: { types: ['image', 'video', 'document'], max: 1 } };
-    const { page, take, sam } = await withSam(scheme, { items: [ask, { ...Q.note, title: '' }], settings: { look } });
-    await startAt(sam.page, item('note'), 300);
+    const { page, take, sam } = await withSam(scheme, { items: [ask, Q.note], settings: { look } });
+    await startAt(sam.page, item('photo'), 200);
     const { say, until } = captions();
-    titles(sam.from(0.2), 'note', Q.note.title);
+    const hint = 'Seals, sunsets, muddy boots.';
+    sam.from(0.2).move(`${item('photo')} [data-field="description"]`, { over: 0.5, x: 0.25 }).click().type(hint, { each: 0.06 });
     await take.picture();
     say('Ask for photos or files', 0.1);
     take.wait(0.5);
@@ -686,7 +693,7 @@ export const STORIES = {
     take.wait(1);
     await page.close();
 
-    putForm(CLEANUP, { items: [{ ...ask, files: { types: ['image', 'video'], max: 5 } }, Q.note], settings: { look } });
+    putForm(CLEANUP, { items: [{ ...ask, description: hint, files: { types: ['image', 'video'], max: 5 } }, Q.note], settings: { look } });
     const phone = await answering(HELPERS[1], scheme);
     await startAt(phone, FIRST, 60);
     const ines = new Take(phone, take.clock, PHONE);
@@ -847,11 +854,12 @@ export const STORIES = {
     take.wait(1.2);
     // Shared with Sam meanwhile, who writes beside them.
     await page.waitForTimeout(2500);
-    const { sam } = await joinSheet(page, scheme, take, 'I2');
+    const { sam } = await joinSheet(page, scheme, take, 'G5');
     say('Add your own columns, together', take.clock);
     await take.picture(0.3);
-    sam.in(0.1).move(cell('I2'), { over: 0.4 }).click().type('Has a van\n', { each: 0.08, same: undefined });
-    await finish(take, 0.6);
+    await take.look(cell('C6'), { width: 960, x: 0.35, over: 0.6 });
+    sam.in(0).move(cell('G1'), { over: 0.4 }).click().type('Ride there\nIn Sam’s van\nBy bike\n', { each: 0.07 });
+    await finish(take, 0.9);
     // Ines's comes in while the sheet is closed.
     putAnswers([HELPERS[1]]);
     await page.waitForTimeout(500);

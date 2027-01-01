@@ -14,7 +14,7 @@ const PLAIN = {};
 // The film as it was made, once everyone in it is done.
 const film = (take, until, more) => ({ takes: [take], words: until(take.clock), length: take.clock, ...more });
 // Sam goes to a cell and fills in what's there, and the ones after it.
-const fills = (sam, ref, text, { each = 0.1, over = 0.5 } = {}) => sam.move(at(ref), { over }).click().type(`${text}\n`, { each });
+const fills = (sam, ref, text, { over = 0.5, ...how } = {}) => sam.move(at(ref), { over }).click('same' in how ? { same: how.same } : {}).type(`${text}\n`, { each: 0.1, ...how });
 const SHARE = '.doc-bar__share[data-action="share"], .doc-bar [data-action="share"]';
 
 export const STORIES = {
@@ -96,7 +96,7 @@ export const STORIES = {
     await tap(take, SUM, { over: 0.5, most: 60 }, { settle: 120 });
     await sweep(take, 'E2', 'E8', 0.45);
     await take.press('Enter', { settle: 120, after: 0.9 });
-    say('Sam changes one number, and the rest follow', take.clock);
+    say('Change a number, and the rest follow', take.clock);
     fills(sam.in(0.1), 'C2', '60', { each: 0.14 });
     await finish(take, 1.1);
     say('Select cells to see their total', take.clock);
@@ -189,7 +189,8 @@ export const STORIES = {
     await tap(take, '.doc-menu__item:has-text("Insert row above")', { over: 0.5 }, { settle: 200, fade: 0.25 });
     const still = take.clock + 0.4;
     take.wait(0.5);
-    fills(sam.in(0), 'A5', 'Posters\tSupplies\t20\t$0.75', { each: 0.06 });
+    // Maya sees formulas where Sam sees what they come to.
+    fills(sam.in(0), 'A5', 'Posters\tSupplies\t20\t$0.75', { each: 0.06, same: null });
     await finish(take);
     await go(take, 'E5', 0.4);
     await take.press('Meta+d', { settle: 120, after: 0.35 });
@@ -220,7 +221,7 @@ export const STORIES = {
     await take.press('Enter', { settle: 120, after: 0 });
     const still = take.clock + 0.4;
     take.wait(0.5);
-    sam.in(0).move(at('D7'), { over: 0.3 }).click().type('90', { each: 0.12, same: undefined }).press('Enter', { same: undefined });
+    sam.in(0).move(at('D7'), { over: 0.3 }).click().type('90', { each: 0.12 }).press('Enter');
     await finish(take, 0.8);
     say('Add, rename or copy them', take.clock);
     take.away(0.7);
@@ -336,7 +337,7 @@ export const STORIES = {
     take.wait(0.3);
     await take.press('Enter', { settle: 120, after: 0.2 });
     await take.press('Meta+d', { settle: 120, after: 0.2 });
-    sam.in(0).move(at('F6'), { over: 0.3 }).click().type('Best day yet!', { each: 0.07, same: undefined }).press('Enter', { same: undefined });
+    sam.in(0).move(at('F6'), { over: 0.3 }).click().type('Best day yet!', { each: 0.07 }).press('Enter');
     await finish(take, 0.4);
     await saved(page);
     answer(PEOPLE.slice(0, 3));
@@ -541,7 +542,7 @@ export const STORIES = {
     say('Put an icon in any cell', 0.1);
     take.wait(0.3);
     await find('A2', 'mitten');
-    sam.in(0.1).move(at('A7'), { over: 0.5 }).click().does(async (his) => { await his.locator(button('icon')).click(); await his.waitForSelector(PICKER); }, { same: undefined }).wait(0.3).does(async (his) => { await his.keyboard.type('mug'); await found(his); await his.waitForTimeout(300); }, { same: undefined })
+    sam.in(0.1).move(at('A7'), { over: 0.5 }).click().does(async (his) => { await his.locator(button('icon')).click(); await his.waitForSelector(PICKER); }).wait(0.3).does(async (his) => { await his.keyboard.type('mug'); await found(his); await his.waitForTimeout(300); })
       .move(ICON, { over: 0.4 }).does(async (his) => { await his.mouse.click(sam.spot.x, sam.spot.y); await his.waitForTimeout(700); })
       .wait(0.5).move(at('C11'), { over: 0.5 }).click();
     await find('A6', 'van');
@@ -633,13 +634,13 @@ export const STORIES = {
     take.wait(0.9);
     say('Jump straight to any cell', take.clock);
     await tap(take, '[data-sheet-name-box]', { over: 0.7 }, { settle: 150 });
-    await take.type('A200', { each: 0.12 });
+    await take.type('A210', { each: 0.12 });
     take.wait(0.2);
     await take.press('Enter', { settle: 300, fade: 0.2, after: 0.15 });
     await frame(take, 0, 190, 780, 0.8);
     // Where Sam is working.
-    sam.in(0.3).move(at('D202'), { over: 0.3 }).click().type('Bottles', { each: 0.1, same: undefined }).press('Enter', { same: undefined });
-    await finish(take, 1.1);
+    sam.in(0.3).move(at('D202'), { over: 0.3 }).click().type('Bottles', { each: 0.1 }).press('Enter');
+    await finish(take, 1.3);
     await page.close();
     return { takes: [take], words: until(take.clock), length: take.clock, still, most: 17 };
   },
@@ -682,21 +683,23 @@ export const STORIES = {
     await take.scroll('[data-sheet-grid]', 215, 0.7);
     const still = take.clock + 0.3;
     take.wait(0.7);
+    say('Save your own as a template', take.clock);
+    take.away(0.7);
+    await menu(take, 'File', 'Save as template');
+    await take.click({ settle: 400, fade: 0.2 });
+    await take.look('.app-dialog .doc-dialog__card', { width: 1060, over: 0.6 });
+    take.wait(1.4);
+    await take.press('Escape', { settle: 300, fade: 0.2 });
+    take.away(0.6);
     // Shared meanwhile, and Sam is in it too.
     await saved(home);
     const { sam } = await join(home, scheme, take);
     await home.locator('[data-sheet-grid]').evaluate((grid) => { grid.scrollTop = 215; });
     await home.waitForTimeout(300);
-    say('Finish it together', take.clock);
+    say('Or finish it together', take.clock);
     await take.picture(0.3);
     fills(sam.in(0), 'A13', 'Posters\t20\t3', { each: 0.09 });
-    await finish(take, 0.5);
-    say('Save any sheet as your own', take.clock);
-    take.away(0.7);
-    await menu(take, 'File', 'Save as template');
-    await take.click({ settle: 400, fade: 0.2 });
-    await take.look('.app-dialog .doc-dialog__card', { width: 1060, over: 0.6 });
-    take.wait(1.9);
+    await finish(take, 1.4);
     await home.close();
     return { takes: [take], words: until(take.clock), length: take.clock, still, most: 20 };
   },

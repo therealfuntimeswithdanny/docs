@@ -156,6 +156,9 @@ export async function visit(did, path, scheme, { spelling = false, sharp = 3, si
     db.repo.set(key(did, collection, '3lcommentaaaa'), record);
     return json(route, { uri: `at://${did}/${collection}/3lcommentaaaa`, cid: 'bafyreicomment' });
   });
+  // A page at a public address needs leave to reach a server on this computer,
+  // and what isn't named here is refused.
+  if (address !== origin) await page.context().grantPermissions(['local-network-access', 'clipboard-read', 'clipboard-write'], { origin: address });
   // Live editing goes to the server itself: a route can't pass a socket on.
   if (address !== origin) await page.addInitScript(([there, here]) => {
     const Socket = window.WebSocket;

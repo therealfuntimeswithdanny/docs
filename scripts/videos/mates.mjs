@@ -18,7 +18,12 @@ export async function share(page, handles, ready) {
   for (const handle of handles) {
     await page.locator('[data-share-handle]').last().fill(handle);
     await page.locator('[data-share-add] button[type="submit"]').last().click();
-    await page.waitForSelector(`.share-people .share-person:has-text("${handle}")`, { timeout: 20000 });
+    // For a spreadsheet of a form's answers, it asks first.
+    const added = page.locator(`.share-people .share-person:has-text("${handle}")`).first();
+    const sure = page.locator('dialog[open] button:has-text("Add them")').first();
+    await added.or(sure).first().waitFor({ timeout: 20000 });
+    if (await sure.isVisible()) await sure.click();
+    await added.waitFor({ timeout: 20000 });
   }
   await page.waitForURL('**/app/shared/**', { timeout: 20000 });
   await page.waitForTimeout(300);
@@ -72,7 +77,7 @@ export class Mate {
       if (await check()) return;
       await this.page.waitForTimeout(25);
     }
-    throw new Error('What someone else did never arrived');
+    throw new Error(`What someone else did never arrived${this.same?.differs ? `: ${await this.same.differs(this.take.page, this.page)}` : ''}`);
   }
 
   // Their mouse goes somewhere. `where` is a selector or a function that says
@@ -110,11 +115,11 @@ export class Mate {
   }
   click(options = {}) {
     this.wait(0.12);
-    return this.does(async (page) => { await page.mouse.click(this.spot.x, this.spot.y, { clickCount: options.twice ? 2 : 1 }); }, { same: undefined, ...options });
+    return this.does(async (page) => { await page.mouse.click(this.spot.x, this.spot.y, { clickCount: options.twice ? 2 : 1 }); }, { ...options });
   }
   // With the mouse down, from where it is.
   drag(where, { over = 0.8 } = {}) {
-    this.wait(0.12).does((page) => page.mouse.down(), { same: undefined, settle: 0 });
+    this.wait(0.12).does((page) => page.mouse.down(), { settle: 0 });
     this.move(where, { over });
     return this.wait(0.05).does((page) => page.mouse.up());
   }

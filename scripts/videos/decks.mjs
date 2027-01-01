@@ -298,7 +298,7 @@ export const STORIES = {
       sam.in(0.2).move(tool('icon'), { over: 0.6 }).click().does(async (his) => {
         await his.keyboard.type('mitten');
         await his.waitForTimeout(1200);
-      }, { same: undefined }).move(found, { over: 0.5 }).does(async (his) => { await his.mouse.click(sam.spot.x, sam.spot.y); await his.waitForTimeout(700); }).move(on(1250, 200), { over: 0.7 });
+      }).move(found, { over: 0.5 }).does(async (his) => { await his.mouse.click(sam.spot.x, sam.spot.y); await his.waitForTimeout(700); }).move(on(1250, 200), { over: 0.7 });
       await find('bottle water', 2, { slow: 0.85 });
       await finish(take, 0.3);
       const still = take.clock + 1.2;
@@ -659,7 +659,7 @@ export const STORIES = {
       const { say, until } = captions();
       await take.picture();
       say('Something went missing?', 0.1);
-      sam.from(0.2).move(on(700, 640), { over: 0.6 }).click().press('Backspace').wait(0.2).move(on(1480, 420), { over: 0.4 }).click().press('Escape', { same: undefined }).press('Backspace').move(on(1250, 560), { over: 0.5 });
+      sam.from(0.2).move(on(700, 640), { over: 0.6 }).click().press('Backspace').wait(0.2).move(on(1480, 420), { over: 0.4 }).click().press('Escape').press('Backspace').move(on(1250, 560), { over: 0.5 });
       await finish(take, 0.2);
       await tap(take, '.doc-bar__actions [data-action="versionHistory"]', { over: 0.7 }, { settle: 600, fade: 0.2 });
       say('Versions are saved as you work', take.clock);

@@ -71,7 +71,7 @@ export const donations = (options = {}) => tab('Donations', [
 
 // Who does what on the day.
 export const HELPERS = [
-  ['Sam Okafor', 'Early', 'Litter', 'His van'], ['Ines Duarte', 'Late', 'Litter', 'Gloves'], ['Tom Birch', 'Early', 'Sorting', 'Buckets'],
+  ['Sam Okafor', 'Early', 'Litter', 'A van'], ['Ines Duarte', 'Late', 'Litter', 'Gloves'], ['Tom Birch', 'Early', 'Sorting', 'Buckets'],
   ['Priya Nair', 'Early', 'Litter', 'Coffee'], ['Leo Hart', 'Late', 'Donations', ''], ['Aiko Mori', 'Early', 'Litter', 'Two pickers'],
   ['Ben Clarke', 'Late', 'Sorting', 'Buckets'], ['Zoe Lind', 'Early', 'Litter', 'The big thermos'], ['Omar Haddad', 'Early', 'Weighing', 'A scale'],
   ['Ruth Adler', 'Late', 'Litter', 'Gloves'],
@@ -124,8 +124,8 @@ export async function join(page, scheme, take, his) {
   const theirs = await visit(BOB, address, scheme, { sharp: 1 });
   await ready(theirs);
   await together([page, theirs]);
-  // Sam's name stays beside the cell.
-  await page.addStyleTag({ content: '.live-cell-name[hidden] { display: block !important; }' });
+  // Sam's name stays beside the cell, as long as that's on the sheet that's open.
+  await page.addStyleTag({ content: 'body:has(.sheet-tab[aria-selected="true"] .sheet-tab__people i) .live-cell-name[hidden] { display: block !important; }' });
   if (his) await theirs.click(at(his));
   await page.waitForTimeout(500);
   return { theirs, sam: new Mate(theirs, take, { same: alike }) };

@@ -8,8 +8,9 @@ import {
   changedSincePublished, TEMPLATE_KINDS, type TemplateKind, templateEditPath, templateFrom, templatePath, type Template,
 } from '../../shared/templates.ts';
 import {
-  askTemplateDetails, canSaveTemplates, confirmPublish, confirmUnpublish, deleteTemplate, forgetBackup, publishTemplate, renameTemplate, showFailure, showPublicLink, useTemplate,
+  askTemplateDetails, canSaveTemplates, changeListing, confirmPublish, confirmUnpublish, deleteTemplate, forgetBackup, publishTemplate, renameTemplate, showFailure, showPublicLink, useTemplate,
 } from './actions.ts';
+import type { Listing } from '../../shared/listing.ts';
 import { wireCardMenu } from './cardMenu.ts';
 import { finishDelete, type PendingDelete, pendingDeletes, undoDelete } from './pendingDelete.ts';
 import { emptyThumb, TEMPLATE_FILES } from './view.ts';
@@ -178,7 +179,7 @@ export function mountTemplateRow(section: HTMLElement, store: DocsStore): () => 
     };
     const showItems = () => {
       const visible: Record<string, boolean> = {
-        publish: !own.published, update: isChanged(own), link: Boolean(own.published), unpublish: Boolean(own.published),
+        publish: !own.published, update: isChanged(own), link: Boolean(own.published), listing: Boolean(own.published), unpublish: Boolean(own.published),
       };
       menuEl.querySelectorAll<HTMLElement>('[data-card-show]').forEach((element) => { element.hidden = !visible[element.dataset.cardShow!]; });
       menuEl.querySelector<HTMLAnchorElement>('[data-card-action="edit"]')!.href = templateEditPath(kind, own.rkey);
@@ -207,9 +208,9 @@ export function mountTemplateRow(section: HTMLElement, store: DocsStore): () => 
       }
     };
     const working = () => { item.classList.add('is-busy'); };
-    const publish = async () => {
+    const publish = async (listing?: Listing) => {
       working();
-      Object.assign(own, await publishTemplate(store, kind, own.rkey));
+      Object.assign(own, await publishTemplate(store, kind, own.rkey, listing));
       redraw();
     };
     const actions: Record<string, () => Promise<void> | void> = {
@@ -221,8 +222,9 @@ export function mountTemplateRow(section: HTMLElement, store: DocsStore): () => 
         redraw();
       }),
       publish: () => attempt('Your template wasn\'t published', async () => {
-        if (!await canSaveTemplates(store, kind) || !await confirmPublish(kind, template.title)) return;
-        await publish();
+        const listing = await canSaveTemplates(store, kind) && await confirmPublish(kind, template.title);
+        if (!listing) return;
+        await publish(listing);
         await showPublicLink(kind, store.did, own.rkey);
       }),
       update: () => attempt('The public template wasn\'t updated', async () => {
@@ -230,6 +232,12 @@ export function mountTemplateRow(section: HTMLElement, store: DocsStore): () => 
         toast('The public template is up to date.');
       }),
       link: () => showPublicLink(kind, store.did, own.rkey),
+      listing: () => attempt('The listing wasn\'t changed', async () => {
+        const published = await changeListing(store, kind, own.rkey);
+        if (!published) return;
+        own.published = published;
+        toast('Listing saved.');
+      }),
       unpublish: () => attempt('Your template is still public', async () => {
         if (!await confirmUnpublish(kind, template.title)) return;
         working();

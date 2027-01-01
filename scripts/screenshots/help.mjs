@@ -5,6 +5,11 @@
 //
 // `demo` opens one of the site's own demos; the rest open the demo files in
 // demo.ts. Use one in a page by its light picture's name: ![What it shows](../images/sheets-filter-light.png).
+import { FORM_STARTERS } from '../../src/client/templates/formStarters.ts';
+import { SHEET_STARTERS } from '../../src/client/templates/sheetStarters.ts';
+import { STARTERS } from '../../src/client/templates/starters.ts';
+import { TEMPLATE_KINDS, templateShareUri } from '../../src/shared/templates.ts';
+
 const size = [1100, 720].map((shot) => (shot.demo ? { ...shot, act: async (page) => { await plain(page); await shot.act?.(page); } } : shot));
 const ALL = 'features=docSharing,sheets,forms,decks,templates,groups,images';
 const menu = (name) => (page) => page.click(`.doc-menubar__item >> text="${name}"`);
@@ -12,6 +17,34 @@ const pick = async (page, name, item) => { await menu(name)(page); await page.cl
 // The demos say what they are; the help section's pictures needn't.
 const plain = (page) => page.addStyleTag({ content: '.doc-bar__demo, .doc-bar__start { display: none !important; }' });
 const goTo = async (page, cells) => { await page.fill('[data-sheet-name-box]', cells); await page.press('[data-sheet-name-box]', 'Enter'); };
+
+// The marketplace, listing some of the built-in starters as if people had
+// published them.
+const marketplace = async (page) => {
+  const all = [['sheet', SHEET_STARTERS[0], 'robin', 48, 210], ['document', STARTERS[0], 'sam', 31, 164], ['form', FORM_STARTERS[0], 'robin', 22, 97], ['document', STARTERS[1], 'noor', 17, 80]]
+    .map(([kind, { title, description, body }, who, likes, uses], i) => {
+      const did = `did:plc:${who.padEnd(24, 'a')}`, rkey = `3demo2222222${i + 2}`;
+      return {
+        who, record: { title, description, [TEMPLATE_KINDS[kind].field]: body, createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z' },
+        listed: { uri: templateShareUri(kind, did, rkey), kind, did, rkey, title, description, category: '', tags: [], createdAt: 0, updatedAt: 0, likes, uses },
+      };
+    });
+  const headers = { 'access-control-allow-origin': '*' };
+  await page.route('**/api/market/templates*', (route) => route.fulfill({ json: { templates: all.map(({ listed }) => listed), more: false, tags: ['meetings', 'budget', 'team', 'feedback', 'home'] } }));
+  await page.route('https://plc.directory/**', (route) => {
+    const id = decodeURIComponent(new URL(route.request().url()).pathname.slice(1)), { who } = all.find(({ listed }) => listed.did === id);
+    return route.fulfill({ headers, json: { id, alsoKnownAs: [`at://${who}.example.com`], service: [{ id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: 'https://pds.example' }] } });
+  });
+  await page.route('https://public.api.bsky.app/**', (route) => {
+    const did = new URL(route.request().url()).searchParams.get('actor'), { who } = all.find(({ listed }) => listed.did === did);
+    return route.fulfill({ headers, json: { did, handle: `${who}.example.com` } });
+  });
+  await page.route('https://pds.example/**', (route) => {
+    const asked = new URL(route.request().url()).searchParams;
+    const found = all.find(({ listed }) => listed.did === asked.get('repo') && listed.rkey === asked.get('rkey'));
+    return route.fulfill({ headers, json: { uri: found.listed.uri, cid: 'bafyreiabcdefghijklmnop', value: found.record } });
+  });
+};
 
 export const helpShots = ({ slide, panel }) => [
   { name: 'drive-files', home: '/app', size, query: ALL },
@@ -29,6 +62,7 @@ export const helpShots = ({ slide, panel }) => [
     await page.locator('[data-version-list] button').nth(1).click();
   } },
   { name: 'drive-templates', shell: 'demo-docs', home: '/app/docs', size, query: ALL },
+  { name: 'drive-marketplace', at: '/app/marketplace', size, before: marketplace, act: (page) => page.waitForFunction(() => document.querySelectorAll('.market-card .template-thumb > *').length >= 4) },
 
   { name: 'docs-editor', doc: 'field-notes', size },
   { name: 'docs-menu', doc: 'field-notes', size, act: async (page) => {

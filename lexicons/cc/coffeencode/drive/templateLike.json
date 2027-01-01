@@ -1,0 +1,47 @@
+{
+  "lexicon": 1,
+  "id": "cc.coffeencode.drive.templateLike",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "A like of a published template. An ordinary public repo record, on the account of whoever likes it. Its rkey is the first 16 bytes of the SHA-256 of the template's at:// URI, in hex, so each account has one for each template.",
+      "record": {
+        "type": "object",
+        "required": [
+          "subject",
+          "createdAt"
+        ],
+        "properties": {
+          "subject": {
+            "type": "ref",
+            "ref": "#subject",
+            "description": "The public template record that is liked."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    },
+    "subject": {
+      "type": "object",
+      "description": "A strong reference to the template (the same shape as com.atproto.repo.strongRef).",
+      "required": [
+        "uri",
+        "cid"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "at-uri"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        }
+      }
+    }
+  }
+}

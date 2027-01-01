@@ -2501,3 +2501,39 @@ button.sheet-filter:hover { border-color: var(--accent); color: var(--ink); }
 .rules__link { background: none; border: 0; color: var(--accent); cursor: pointer; flex: none; font: 600 13px var(--ui-font); padding: 6px 2px; }
 .rules__note, .rules__problem { color: var(--muted); font-size: 13px; margin: 0; }
 .rules__problem { color: var(--danger); margin-top: 10px; min-height: 18px; }
+
+/* The template marketplace (public/app/marketplace.html), and liking a template. */
+.market__lede { color: var(--muted); margin: 0 0 18px; }
+.market__filters { align-items: center; display: flex; flex-wrap: wrap; gap: 10px 18px; }
+.market__kinds, .market__row { display: flex; flex-wrap: wrap; gap: 8px; }
+.market__kinds { margin-right: auto; }
+.market__tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.market__tags:not(:has(button)), .market__row:empty { display: none; }
+.market-chip { align-items: center; background: transparent; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--ink); cursor: pointer; display: inline-flex; font: 600 13px var(--ui-font); gap: 7px; max-width: 100%; overflow-wrap: anywhere; padding: 6px 12px; }
+.market__row .market-chip { border-color: var(--line); font-weight: 400; }
+.market-chip:hover { background: var(--paper-deep); }
+.market-chip[aria-pressed="true"], .market__row .market-chip.is-on { background: var(--accent); border-color: var(--accent); color: var(--paper); }
+.market__pick { align-items: center; color: var(--muted); display: inline-flex; font-size: 14px; gap: 8px; }
+.market__pick select { background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--ink); font: 14px var(--ui-font); padding: 6px 8px; }
+.market__grid { display: grid; gap: 26px 20px; grid-template-columns: repeat(auto-fill, 176px); justify-content: space-between; list-style: none; margin: 20px 0 0; padding: 0; transition: opacity .15s; }
+.market__grid.is-loading { opacity: .5; }
+.market__more { margin: 28px 0 0; text-align: center; }
+.market [data-market-review] { border-bottom: 1px solid var(--line); margin-bottom: 22px; padding-bottom: 22px; }
+.market__authors { list-style: none; margin: 10px 0 0; padding: 0; }
+.market-card .template-card__link { flex: 0 1 auto; }
+.market-card .template-card__foot { margin-top: auto; padding-top: 4px; }
+.market-card.is-missing { opacity: .5; }
+.market-card__by { align-self: flex-start; background: none; border: 0; color: var(--muted); cursor: pointer; font: 13px var(--ui-font); max-width: 100%; overflow: hidden; padding: 4px 0 0; text-overflow: ellipsis; white-space: nowrap; }
+.market-card__by:hover { color: var(--accent); text-decoration: underline; }
+.market-card__uses { color: var(--muted); font-size: 13px; }
+.market-card__review { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.market-card__review .button { font-size: 12px; padding: 4px 8px; }
+.like-button[aria-pressed="true"] i { color: var(--danger); }
+.market-card .like-button { align-items: center; background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--muted); cursor: pointer; display: inline-flex; font: 600 13px var(--ui-font); gap: 6px; margin-left: -6px; padding: 5px 6px; }
+.market-card .like-button:hover:not(:disabled) { background: var(--paper-deep); color: var(--ink); }
+.market-card .like-button:disabled { cursor: default; }
+@media (max-width: 640px) {
+  .market .home__brand span { display: none; }
+  .market .home__bar > .button { margin-left: auto; }
+  .market__grid { gap: 22px 14px; grid-template-columns: repeat(2, minmax(0, 176px)); justify-content: space-evenly; }
+}

@@ -69,6 +69,7 @@ const LOADS = {
   groups: ['src/client/groups/pages.ts'],
   group: ['src/client/groups/pages.ts'],
   settings: ['src/client/settings.ts'],
+  marketplace: ['src/client/market/page.ts'],
   new: ['src/client/newPage.ts'],
   signup: ['src/client/signup.ts'],
   respond: ['src/client/forms/respond.ts'],

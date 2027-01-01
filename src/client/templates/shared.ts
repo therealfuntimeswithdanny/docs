@@ -6,7 +6,9 @@ import { loginPath } from '../routes.ts';
 import { DocsStore, errorMessage, PermissionError } from '../store.ts';
 import { cdnBlobUrl } from '../../shared/cdn.ts';
 import { publicBlobUrl } from '../../shared/share.ts';
-import { fetchSharedTemplate, sharedTemplatePath, TEMPLATE_KINDS, type TemplateKind, templatePath, type SharedTemplate } from '../../shared/templates.ts';
+import { fetchSharedTemplate, sharedTemplatePath, TEMPLATE_KINDS, type TemplateKind, templatePath, templateShareUri, type SharedTemplate } from '../../shared/templates.ts';
+import { templateNumbers } from '../market/api.ts';
+import { type LikeState, showLike, toggleLike } from '../market/likes.ts';
 import { canSaveTemplates, confirmUnpublish, saveSharedTemplate, showFailure, useSharedTemplate } from './actions.ts';
 import { rememberUse, takeUse } from './resume.ts';
 import { type BlobUrl, TEMPLATE_FILES } from './view.ts';
@@ -30,6 +32,24 @@ async function sharedTemplate(kind: TemplateKind, did: string, rkey: string): Pr
     } catch { /* fall back to the PDS */ }
   }
   return fetchSharedTemplate(kind, did, rkey).catch(() => undefined);
+}
+
+// How many like it and have used it, and the button to like it. Without the
+// marketplace's server the page does without them.
+async function showNumbers({ root, kind, shared, store, signIn }: { root: HTMLElement; kind: TemplateKind; shared: SharedTemplate; store?: DocsStore; signIn: string }) {
+  const uri = templateShareUri(kind, shared.did, shared.rkey);
+  const [numbers, liked] = await Promise.all([templateNumbers(uri).catch(() => undefined), store?.likes(uri).catch(() => false)]);
+  if (!numbers) return;
+  const uses = root.querySelector<HTMLElement>('[data-template-uses]')!;
+  uses.textContent = `· ${pageText(numbers.uses === 1 ? 'used-once' : 'uses', { count: numbers.uses.toLocaleString() })}`;
+  uses.hidden = !numbers.uses;
+  const like = root.querySelector<HTMLButtonElement>('[data-template-like]')!;
+  const state: LikeState = { uri, likes: liked ? Math.max(1, numbers.likes) : numbers.likes, liked: Boolean(liked) };
+  showLike(like, state);
+  like.hidden = false;
+  if (!store) like.addEventListener('click', () => window.location.assign(signIn));
+  else if (store.did === shared.did) { like.disabled = true; like.title = pageText('own-like'); }
+  else like.addEventListener('click', () => void toggleLike(store, like, state, async () => shared.cid));
 }
 
 export async function mountSharedTemplate({ root, kind, did, rkey, session, og = false }: { root: HTMLElement; kind: TemplateKind; did: string; rkey: string; session?: OAuthSession; og?: boolean }) {
@@ -79,6 +99,7 @@ export async function mountSharedTemplate({ root, kind, did, rkey, session, og =
   const signIn = $<HTMLAnchorElement>('[data-shared-signin]');
   signIn.href = loginPath(path);
   signIn.hidden = Boolean(store);
+  void showNumbers({ root, kind, shared, store, signIn: signIn.href });
   // Before anything else, so it can only ever count once.
   const carryOn = takeUse(path);
   signIn.addEventListener('click', (event) => {

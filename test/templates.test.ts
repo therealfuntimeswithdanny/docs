@@ -16,6 +16,7 @@ import {
   renamedTemplateRecord, sharedTemplatePath, TEMPLATE_KIND_IDS, TEMPLATE_KINDS, templateEditPath, templateFrom, templatePath, templateRoute, templateShareDescription, templateShareUri,
   fileBody,
 } from '../src/shared/templates.ts';
+import { cleanTags, listingFrom } from '../src/shared/listing.ts';
 import { previewImagePrefix, previewTags } from '../src/worker/share.ts';
 
 const ME = 'did:plc:me';
@@ -289,4 +290,20 @@ test('a file of one’s own is read as a template’s contents, for its picture'
   assert.equal(form.description, 'Friday');
   assert.equal((form.items as unknown[]).length, 1);
   assert.deepEqual(fileBody('form', { items: 'nonsense', settings: 4 }).items, []);
+});
+
+test('how a public template is listed stays when its contents are updated', () => {
+  const plain = publicTemplateRecord('document', privateRecord, ME, NOW);
+  assert.deepEqual(listingFrom(plain), { listed: true, category: '', tags: [] });
+  const listed = publicTemplateRecord('document', privateRecord, ME, NOW, undefined, { listed: false, category: 'work', tags: ['Team'] });
+  assert.deepEqual([listed.unlisted, listed.category, listed.tags], [true, 'work', ['team']]);
+  const updated = publicTemplateRecord('document', { ...privateRecord, title: 'New' }, ME, LATER, listed);
+  assert.deepEqual([updated.title, updated.unlisted, updated.category, updated.tags], ['New', true, 'work', ['team']]);
+  const back = publicTemplateRecord('document', privateRecord, ME, LATER, updated, { listed: true, category: 'nonsense', tags: [] });
+  assert.ok(!['unlisted', 'category', 'tags'].some((key) => key in back));
+});
+
+test('tags are tidied', () => {
+  assert.deepEqual(cleanTags(['#Home', ' home ', '', 3, 'two  words', 'x'.repeat(50), 'a', 'b', 'c']), ['home', 'two words', 'x'.repeat(30), 'a', 'b']);
+  assert.deepEqual(cleanTags('home'), []);
 });

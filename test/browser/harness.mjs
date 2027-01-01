@@ -309,8 +309,8 @@ const proved = async (url, accept, out) => {
 // Live editing runs the real Worker, for tests that ask for it. Its WebSockets
 // pass through here, where they can be cut.
 export const live = { worker: undefined, sockets: new Set(), down: false };
-export async function startLive(admin) {
-  live.worker = await startWorker({ admin, dids: [ALICE, BOB, CAROL], times: JSON.parse(process.env.LIVE_TIMES || '{}') });
+export async function startLive(admin, more = {}) {
+  live.worker = await startWorker({ ...more, admin, dids: [ALICE, BOB, CAROL], times: JSON.parse(process.env.LIVE_TIMES || '{}') });
 }
 const passOn = (req, socket, head) => {
   const to = new URL(live.worker?.url ?? 'http://127.0.0.1:1');
@@ -374,7 +374,7 @@ const server = createServer(async (req, res) => {
     res.end(JSON.stringify(out));
     return;
   }
-  if (url.pathname.startsWith('/api/live') || url.pathname.startsWith('/api/notices')) {
+  if (url.pathname.startsWith('/api/live') || url.pathname.startsWith('/api/notices') || url.pathname.startsWith('/api/market')) {
     if (!live.worker || live.down) { res.writeHead(503).end('{}'); return; }
     // Pages go on asking while a test ends and the Worker stops.
     const answer = await fetch(new URL(req.url, live.worker.url), { method: req.method, headers: { authorization: req.headers.authorization ?? '' }, ...(raw.length ? { body: raw } : {}) }).catch(() => undefined);

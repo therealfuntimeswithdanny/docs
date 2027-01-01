@@ -3,6 +3,7 @@
 // browser's: confirmDialog gives true or false, promptDialog gives the text or
 // null, and alertDialog resolves once it is closed. Escape, the Cancel button
 // and a click on the backdrop all count as cancelling.
+import { CATEGORIES, cleanTags, type Listing, TAGS_MAX } from '../shared/listing.ts';
 
 type DialogOptions = {
   title?: string;
@@ -178,6 +179,54 @@ export function detailsDialog(message: string, value: { title: string; descripti
     form.setAttribute('aria-describedby', ids.message);
     card.append(form);
     return name;
+  }, message);
+}
+
+// How a published template shows in the marketplace (shared/templates.ts).
+// Resolves with null if cancelled.
+export function listingDialog(message: string, value: Listing, options: DialogOptions = {}): Promise<Listing | null> {
+  return open<Listing | null>(null, options, (card, finish) => {
+    const form = make('form', 'app-dialog__form');
+    const list = optionRow('checkbox', { label: 'List it in the template marketplace', hint: 'People can find it there. Without this, they need its link.' });
+    list.input.checked = value.listed;
+    const box = make('div', 'app-dialog__options');
+    box.append(list.row);
+    const field = (label: string, input: HTMLElement) => {
+      const row = make('label', 'app-dialog__field');
+      input.className = 'app-dialog__input';
+      row.append(make('span', '', label), input);
+      return row;
+    };
+    const category = make('select', '');
+    for (const [id, name] of [['', 'None'], ...Object.entries(CATEGORIES)]) {
+      const option = make('option', '', name);
+      option.value = id;
+      category.append(option);
+    }
+    category.value = value.category;
+    const tags = make('input', '');
+    tags.type = 'text';
+    tags.autocomplete = 'off';
+    tags.maxLength = 300;
+    tags.placeholder = 'meeting, weekly, team';
+    tags.value = value.tags.join(', ');
+    const about = make('div', '');
+    about.append(field('Category', category), field(`Tags, up to ${TAGS_MAX}, with commas between`, tags));
+    const show = () => { about.hidden = !list.input.checked; };
+    list.input.addEventListener('change', show);
+    show();
+    const actions = make('div', 'doc-dialog__actions');
+    const cancel = button(options.cancelLabel ?? 'Cancel', '');
+    const confirm = button(options.confirmLabel ?? 'Save', 'button--primary', 'submit');
+    cancel.addEventListener('click', () => finish(null));
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      finish({ listed: list.input.checked, category: category.value, tags: cleanTags(tags.value.split(',')) });
+    });
+    actions.append(cancel, confirm);
+    form.append(box, about, actions);
+    card.append(form);
+    return confirm;
   }, message);
 }
 

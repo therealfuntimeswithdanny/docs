@@ -14,6 +14,8 @@ import { GROUP_REF_COLLECTION } from '../shared/groups.ts';
 import { type LiveKey, liveKeysFrom, newKey } from '../shared/live.ts';
 import { storedSheetRecord } from '../shared/packedSheet.ts';
 import { previewImagePath, SHARE_COLLECTION } from '../shared/share.ts';
+import { LIKE_COLLECTION, likeKey } from '../shared/market.ts';
+import { tellMarket } from './market/api.ts';
 import { SHEET_SHARE_COLLECTION, sheetPreviewImagePath } from '../shared/sheetShare.ts';
 import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, type TemplateKind, templatePreviewImagePath, type TemplateShareKind } from '../shared/templates.ts';
 
@@ -526,12 +528,15 @@ export class DocsStore {
     return value && typeof value === 'object' ? value as Record<string, unknown> : undefined;
   }
   // Every public copy of one kind, by key.
-  async listShares(kind: ShareKind): Promise<Map<string, Record<string, unknown>>> {
+  listShares(kind: ShareKind): Promise<Map<string, Record<string, unknown>>> {
+    return this.listPublic(shareCollection(kind));
+  }
+  private async listPublic(collection: string): Promise<Map<string, Record<string, unknown>>> {
     const all = new Map<string, Record<string, unknown>>();
     let cursor = '';
     do {
       const page = await this.repoCall('GET', 'com.atproto.repo.listRecords', {
-        repo: this.did, collection: shareCollection(kind), limit: '100', ...(cursor ? { cursor } : {}),
+        repo: this.did, collection, limit: '100', ...(cursor ? { cursor } : {}),
       });
       const records = (page?.records ?? []) as Array<{ uri?: string; value?: unknown }>;
       for (const { uri, value } of records) {
@@ -548,11 +553,36 @@ export class DocsStore {
       repo: this.did, collection: shareCollection(kind), rkey, validate: false,
       record: { ...(kind === 'sheet' || kind === 'sheetTemplate' ? storedSheetRecord(record) : record), $type: shareCollection(kind) },
     });
+    if (isTemplate(kind)) void tellMarket(`at://${this.did}/${shareCollection(kind)}/${rkey}`);
   }
   async deleteShare(rkey: string, kind: ShareKind = 'document') {
     await this.repoCall('POST', 'com.atproto.repo.deleteRecord', { repo: this.did, collection: shareCollection(kind), rkey });
     // Ask the AT Drive server to drop its link preview images too (best effort).
     void fetch(SHARES[kind].image(this.did, rkey), { method: 'DELETE' }).catch(() => {});
+    if (isTemplate(kind)) void tellMarket(`at://${this.did}/${shareCollection(kind)}/${rkey}`);
+  }
+
+  // --- Liking templates ---
+  // A like is a public record, one for each template (see shared/market.ts).
+  async like(uri: string, cid: string) {
+    const rkey = await likeKey(uri);
+    await this.repoCall('POST', 'com.atproto.repo.putRecord', {
+      repo: this.did, collection: LIKE_COLLECTION, rkey, validate: false,
+      record: { $type: LIKE_COLLECTION, subject: { uri, cid }, createdAt: new Date().toISOString() },
+    });
+    void tellMarket(`at://${this.did}/${LIKE_COLLECTION}/${rkey}`);
+  }
+  async unlike(uri: string) {
+    const rkey = await likeKey(uri);
+    await this.repoCall('POST', 'com.atproto.repo.deleteRecord', { repo: this.did, collection: LIKE_COLLECTION, rkey });
+    void tellMarket(`at://${this.did}/${LIKE_COLLECTION}/${rkey}`);
+  }
+  async likes(uri: string): Promise<boolean> {
+    return Boolean(await this.repoCall('GET', 'com.atproto.repo.getRecord', { repo: this.did, collection: LIKE_COLLECTION, rkey: await likeKey(uri) }));
+  }
+  // The keys of all of them.
+  async allLikes(): Promise<Set<string>> {
+    return new Set((await this.listPublic(LIKE_COLLECTION)).keys());
   }
 
   // --- Blobs ---
@@ -670,6 +700,7 @@ const SHARES: Record<ShareKind, ShareInfo> = {
   }])) as Record<TemplateShareKind, ShareInfo>,
 };
 const shareCollection = (kind: ShareKind) => SHARES[kind].collection;
+const isTemplate = (kind: ShareKind) => TEMPLATE_KIND_IDS.some((id) => TEMPLATE_KINDS[id].share === kind);
 
 function applyPatch(latest: Record<string, unknown>, patch: Record<string, unknown>) {
   const record: Record<string, unknown> = { ...latest };

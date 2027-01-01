@@ -8,6 +8,8 @@ A template is a file you can start new ones from. Use one of ours, or save your 
 
 ## Start from a template
 
+Looking for more? People publish theirs in [the template marketplace](marketplace.md).
+
 Open the tab for a kind of file, such as **Documents**. Press **Use template** on one in the row at the top.
 
 ![The Templates row above a list of documents](../images/drive-templates-light.png)
@@ -22,6 +24,6 @@ To change, rename or delete a template, use the **…** menu on its card. You ha
 
 ## Publish one
 
-Choose **Publish as template** from the **…** menu on its card to get a link that lets anyone make their own file from it. This makes a public record on your account.
+Choose **Publish as template** from the **…** menu on its card to get a link that lets anyone make their own file from it. This makes a public record on your account. Unless you say otherwise, it's also listed in [the template marketplace](marketplace.md), where you can give it a category and tags.
 
 Later changes to your template stay private until you choose **Update public template**. You can unpublish it at any time, but copies people have made remain.

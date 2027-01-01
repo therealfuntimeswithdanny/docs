@@ -78,7 +78,8 @@ in `src/shared/features.ts`.
   versions you can view and restore.
 - Templates (alpha): save a document, spreadsheet or form as a private
   template, start new ones from it or from a built-in starter, and publish it by link (see
-  [Templates](#templates)).
+  [Templates](#templates)). People find published ones in the
+  [template marketplace](#template-marketplace).
 - Import Markdown or Word files. Download as PDF (through the print dialog),
   Word, Markdown or a standalone web page.
 
@@ -788,6 +789,7 @@ record, outside the private space, to your ordinary repo:
 | `cc.coffeencode.drive.formTemplateShare` | the template's rkey | The same for a form template |
 | `cc.coffeencode.drive.deckShare` | the presentation's rkey | Title and slides of a shared presentation, and whether its speaker notes are in it (`notes`), `allowComments`, `hiddenComments` |
 | `cc.coffeencode.drive.deckTemplateShare` | the template's rkey | The same as `templateShare`, for a presentation template |
+| `cc.coffeencode.drive.templateLike` | a hash of the template's address | That you like a published template: its address (`subject`) |
 
 Every save updates it while sharing is on. Choosing **Restricted**, or deleting
 the document, deletes it. Version history stays private. Before sharing, the
@@ -927,10 +929,51 @@ and that message has the same button.
 chooses **Update public template**. Public records are built from a fixed list of
 fields (`src/shared/templates.ts`), so undo history and the like can't leak.
 `title`, `description`, `createdAt` and `updatedAt` are at the top of the record
-so an indexer can list templates without reading their content; there is no
-gallery yet. Images are copied to the account of whoever uses or saves a
+so an indexer can list templates without reading their content. How it's listed
+(`category`, `tags`, `unlisted`) is there too, and only there
+(`src/shared/listing.ts`). Images are copied to the account of whoever uses or saves a
 template. The preview image is `/og/template/{did}/{rkey}.png` (or
 `/og/sheet-template/…`, `/og/form-template/…`).
+
+## Template marketplace
+
+`/app/marketplace` lists every published template of all four kinds, with
+search, filters, likes and uses. Anyone can look, and anyone who publishes a
+template is in it unless they turn that off.
+
+The Worker keeps its own index (`src/worker/marketIndex.ts`) in D1, with a
+template's title, description and listing but never its contents:
+
+- **Once, everything there is**: an export from
+  [backfill.atmo.tools](https://backfill.atmo.tools), which keeps copies of
+  public records. It's used again only if the index falls more than 30 hours
+  behind. `EXPORT` is its address; any service that answers with the same lines
+  can replace it, and if it's down the rest carries on and it's tried again
+  every hour.
+- **Every five minutes, what changed**: a cron trigger reads
+  [Jetstream](https://github.com/bluesky-social/jetstream) from where it last
+  stopped, then hangs up.
+- **At once, our own changes**: a page that writes one of these records tells
+  `POST /api/market/refresh`, which reads it from its account.
+
+**Likes** are public records on the liker's account, one for each template, as
+the key is a hash of its address. An account's like of its own template isn't
+counted. **Uses** (a file made, or a copy saved) are counted by the Worker, once
+per account, and only a hash of the account and template is kept. Unlike the
+rest, they can't be counted again if the database is lost.
+
+| API | What |
+| --- | --- |
+| `GET /api/market/templates` | A page of templates: `q`, `kind`, `category`, `tag`, `by` (a DID), `sort` (`popular`, `new`, `liked`, `used`), `offset` |
+| `GET /api/market/template?uri=` | One template's details and counts |
+
+**Hiding**: the account in `LIVE_ADMIN_DID` can hide a template, or everything by
+someone, at `/app/marketplace?review=1` (also linked from `/app/live-admin`).
+It only leaves the marketplace. The record and its link are its author's.
+
+To start it: apply the migrations (`npx wrangler d1 migrations apply docs-forms
+--remote`), publish the lexicons, then `npm run deploy`. The first listing
+appears within about five minutes. Previews have no marketplace.
 
 ## Hiding scores
 
@@ -1210,6 +1253,10 @@ AT Drive: Docs deploys as its own Cloudflare Worker with static assets.
    scope: publish the lexicons, then deploy. People who are already signed in
    have to sign out and in again before versions of their forms are saved, and
    the form editor says so. Everything else keeps working until they do.
+   The template marketplace adds `cc.coffeencode.drive.templateLike`, with a
+   scope of its own, and optional `category`, `tags` and `unlisted` to the four
+   template shares: publish the lexicons, then deploy. People who are already
+   signed in are asked to sign in again the first time they like a template.
    Comments on presentations add optional fields to `cc.coffeencode.docs.comment`
    (`slide`) and `cc.coffeencode.drive.deckShare` (`allowComments`,
    `hiddenComments`). Publish the lexicons before deploying them. They need no
@@ -1236,6 +1283,7 @@ src/client/        browser app (every page starts in boot.ts)
   templates/       templates: row.ts (the row on each tab), page.ts, shared.ts
                    (the public page), actions.ts, view.ts (what differs by
                    kind), and a view and starters for each kind
+  market/          the template marketplace: page.ts, api.ts and likes.ts
   sheets/          AT Drive: Sheets: engine.ts (formulas), grid.ts, editor.ts,
                    ops.ts (rows, columns, tabs, paste), xlsx.ts and csv.ts,
                    shared.ts (the public page for a shared spreadsheet)
@@ -1261,7 +1309,8 @@ src/client/        browser app (every page starts in boot.ts)
                    cursors.ts (mouse pointers), follow.ts (viewers), admin.ts
   auth.ts          atproto OAuth in the browser
 src/worker/        Cloudflare Worker (Hono); share.ts writes link previews,
-                   range.ts sends the site's videos in parts
+                   range.ts sends the site's videos in parts, market.ts and
+                   marketIndex.ts are the template marketplace
 src/shared/        code used by both
 lexicons/          lexicon definitions
 help/              the help pages, in Markdown, and their pictures

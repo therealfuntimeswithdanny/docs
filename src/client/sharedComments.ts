@@ -6,7 +6,9 @@ import { hiddenCommentsOf, shareUri, sharedPath, type SharedDocument } from '../
 import {
   authorName, deleteComment, listComments, MAX_COMMENT_LENGTH, postComment, withMyName, type DocComment,
 } from './comments.ts';
+import { commentTextHtml, wireCommentIcons } from './commentIcons.ts';
 import { draftEscapeHtml as esc } from './html.ts';
+import { hydrateIcons } from './icons/kit.ts';
 import { loginPath } from './routes.ts';
 import { DocsStore, errorMessage } from './store.ts';
 
@@ -91,6 +93,7 @@ export function mountSharedComments({ shared, article, column, session, isOwner 
   const list = $('[data-comments-list]');
   const composer = $<HTMLFormElement>('[data-comment-composer]');
   const composerText = $<HTMLTextAreaElement>('[data-composer-text]');
+  const icons = wireCommentIcons(composer, composerText);
   const statusEl = $('[data-comments-status]');
   const setStatus = (text: string) => { statusEl.textContent = text; };
 
@@ -140,7 +143,7 @@ export function mountSharedComments({ shared, article, column, session, isOwner 
             : isOwner ? '<button type="button" class="comment-card__action" data-comment-hide title="Remove this comment from your document" aria-label="Remove comment"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>' : ''}
         </header>
         ${comment.anchor ? `<blockquote class="comment-card__quote${start < 0 ? ' is-orphaned' : ''}"${start < 0 ? ' title="This text has since changed or been removed."' : ''}>${esc(comment.anchor.quote)}</blockquote>` : ''}
-        <p class="comment-card__text">${esc(comment.text)}</p>`;
+        <p class="comment-card__text">${commentTextHtml(comment)}</p>`;
       card.addEventListener('click', (event) => {
         if ((event.target as HTMLElement).closest('button')) return;
         focusComment(comment.uri);
@@ -150,6 +153,7 @@ export function mountSharedComments({ shared, article, column, session, isOwner 
       card.querySelector('[data-comment-hide]')?.addEventListener('click', () => void remove(comment, 'hide'));
       list.append(card);
     }
+    void hydrateIcons(list);
   };
 
   const remove = async (comment: DocComment, how: 'delete' | 'hide') => {
@@ -214,7 +218,7 @@ export function mountSharedComments({ shared, article, column, session, isOwner 
     composer.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
 
-  const closeComposer = () => { composer.hidden = true; composerText.value = ''; draft = undefined; };
+  const closeComposer = () => { composer.hidden = true; composerText.value = ''; draft = undefined; icons.clear(); };
   $('[data-composer-cancel]').addEventListener('click', closeComposer);
   composerText.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); composer.requestSubmit(); }
@@ -222,12 +226,12 @@ export function mountSharedComments({ shared, article, column, session, isOwner 
   });
   composer.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (!session || !shared.cid) return;
     const submit = $<HTMLButtonElement>('[data-composer-submit]');
+    if (!session || !shared.cid || submit.disabled) return;
     submit.disabled = true;
     setStatus('Posting…');
     try {
-      const comment = await postComment(session, { uri: shareUri(shared.did, shared.rkey), cid: shared.cid }, composerText.value, { anchor: draft });
+      const comment = await postComment(session, { uri: shareUri(shared.did, shared.rkey), cid: shared.cid }, composerText.value, { anchor: draft }, icons.find);
       comments.push(await withMyName(comment));
       closeComposer();
       render();

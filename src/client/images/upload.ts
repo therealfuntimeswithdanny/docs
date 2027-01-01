@@ -1,19 +1,26 @@
 import { createFolder, flattenFolders, folderChildren, type Folder } from '../organize.ts';
 import { eachOf, errorMessage, PermissionError, type DocsStore, type StoredRecord } from '../store.ts';
+import { withoutLitter } from '../privateFiles/files.ts';
+import { PASSWORD_FIELDS, passwordFields } from '../privateFiles/password.ts';
+import type { Lock } from '../privateFiles/seal.ts';
 import { formatBytes, insideOne, type Picked, pickedFrom, pickedFromDrop, sortPicked } from './files.ts';
 import { sendImage } from './transfer.ts';
 
 // The Upload images dialog: pick images or a folder of them, say where they go,
-// and watch them being sent.
+// and watch them being sent. Upload private files is the same dialog, for files
+// of any kind, with a password to lock them with.
 
 export type UploadOptions = {
   store: DocsStore;
+  // Private files rather than images.
+  locked?: boolean;
   folders: Map<string, Folder>;
   // The folder that's open, if one is.
   current: string | undefined;
   // Dropped on the page.
   picked?: Picked[];
-  // Whether a folder already has this file, as after an upload that was stopped.
+  // Whether a folder already has this image, as after an upload that was stopped.
+  // Not asked of private files: one that's there may have another password.
   has: (folder: string | undefined, name: string, size: number) => boolean;
   onFolder: (folder: Folder) => void;
   onSent: (record: StoredRecord) => void;
@@ -22,28 +29,32 @@ export type UploadOptions = {
 };
 
 const NEW = 'new', TOP = 'top';
-const count = (n: number) => `${n} image${n === 1 ? '' : 's'}`;
 // Nothing after one of these would go any better.
 const isLimit = (error: unknown) => /RateLimit|Too Many|\b429\b/i.test(errorMessage(error));
 
-export function openUpload({ store, folders, current, picked: dropped, has, onFolder, onSent, onDone }: UploadOptions) {
+const PRIVACY = 'Private to you. Each image is encrypted in your browser before it\'s uploaded, and nothing is shared or listed publicly. Your account\'s host keeps the key with your other private files, so whoever runs it could technically open them.';
+const LOCKED_PRIVACY = 'Each file is encrypted in your browser before it\'s uploaded, and your password never leaves this page. Your account\'s host can\'t open the files, but it can see their names, sizes and folders.';
+
+export function openUpload({ store, locked = false, folders, current, picked: dropped, has, onFolder, onSent, onDone }: UploadOptions) {
+  const noun = locked ? 'file' : 'image';
+  const count = (n: number) => `${n} ${noun}${n === 1 ? '' : 's'}`;
   const dialog = document.createElement('dialog');
   dialog.className = 'doc-dialog image-upload';
   dialog.setAttribute('aria-labelledby', 'image-upload-title');
   dialog.innerHTML = `
     <form class="doc-dialog__card" data-form>
-      <h1 id="image-upload-title">Upload images</h1>
+      <h1 id="image-upload-title">Upload ${locked ? 'private files' : 'images'}</h1>
       <div data-setup>
         <div class="image-upload__pick" data-drop>
-          <p data-chosen>Drop images or a folder here, or choose them.</p>
-          <span><button type="button" class="button" data-files><i class="fa-solid fa-images" aria-hidden="true"></i> Choose images</button>
+          <p data-chosen>Drop ${noun}s or a folder here, or choose them.</p>
+          <span><button type="button" class="button" data-files><i class="fa-solid fa-${locked ? 'file' : 'images'}" aria-hidden="true"></i> Choose ${noun}s</button>
           <button type="button" class="button" data-directory><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Choose a folder</button></span>
         </div>
-        <input type="file" accept="image/*,.heic,.heif" multiple hidden data-files-input>
+        <input type="file" ${locked ? '' : 'accept="image/*,.heic,.heif"'} multiple hidden data-files-input>
         <input type="file" webkitdirectory multiple hidden data-directory-input>
         <label class="image-upload__field">Save in <select data-where></select></label>
-        <label class="image-upload__field" data-name-field>Folder name <input type="text" maxlength="100" autocomplete="off" placeholder="Science fair" data-name></label>
-        <p class="image-upload__privacy"><i class="fa-solid fa-lock" aria-hidden="true"></i> <span>Private to you. Each image is encrypted in your browser before it's uploaded, and nothing is shared or listed publicly. Your account's host keeps the key with your other private files, so whoever runs it could technically open them.</span></p>
+        <label class="image-upload__field" data-name-field>Folder name <input type="text" maxlength="100" autocomplete="off" placeholder="${locked ? 'Private' : 'Science fair'}" data-name></label>${locked ? PASSWORD_FIELDS : ''}
+        <p class="image-upload__privacy"><i class="fa-solid fa-lock" aria-hidden="true"></i> <span>${locked ? LOCKED_PRIVACY : PRIVACY}</span></p>
       </div>
       <div data-progress hidden>
         <progress data-bar aria-labelledby="image-upload-title"></progress>
@@ -65,7 +76,7 @@ export function openUpload({ store, folders, current, picked: dropped, has, onFo
   where.append(option(NEW, parent ? `New folder in ${parent.name}` : 'New folder'), option(TOP, 'No folder'));
   // Names may be the same, or start with spaces a browser would drop.
   for (const { folder, depth } of flattenFolders(folders)) where.append(option(`folder:${folder.rkey}`, `${'\u2003'.repeat(depth)}${folder.name}`));
-  where.value = current ? `folder:${current}` : NEW;
+  where.value = current ? `folder:${current}` : locked ? TOP : NEW;
 
   let images: Picked[] = [];
   const refresh = () => {
@@ -74,14 +85,14 @@ export function openUpload({ store, folders, current, picked: dropped, has, onFo
     go.disabled = !images.length || (fresh && !name.value.trim());
   };
   const choose = (picked: Picked[]) => {
-    const { images: found, others } = sortPicked(picked);
+    const { images: found, others } = locked ? { images: withoutLitter(picked), others: 0 } : sortPicked(picked);
     const one = insideOne(found);
     images = one?.picked ?? found;
     // A folder stays one, under its own name.
     if (one) { where.value = NEW; name.value = one.name.slice(0, 100); }
     const size = images.reduce((sum, { file }) => sum + file.size, 0);
     const left = others ? ` ${others} other file${others === 1 ? ' isn\'t an image and is' : 's aren\'t images and are'} left out.` : '';
-    $('[data-chosen]').textContent = images.length ? `${count(images.length)}, ${formatBytes(size)}.${left}` : `There are no images there.${left}`;
+    $('[data-chosen]').textContent = images.length ? `${count(images.length)}, ${formatBytes(size)}.${left}` : `There are no ${noun}s there.${left}`;
     refresh();
     if (images.length && where.value === NEW && !name.value) name.focus();
   };
@@ -94,9 +105,14 @@ export function openUpload({ store, folders, current, picked: dropped, has, onFo
   where.addEventListener('change', () => { refresh(); if (where.value === NEW) name.focus(); });
   name.addEventListener('input', refresh);
 
+  const fields = locked ? passwordFields(dialog) : undefined;
+
   // --- Sending ---
   let sending = false, stopped = false, sent = 0;
   let target: string | undefined;
+  // What the password makes, kept for trying again, and the private files that went.
+  let lock: Lock | undefined;
+  const gone = new Set<Picked>();
 
   // The folder of this name, made if there isn't one yet.
   const folderNamed = async (label: string, inside: string | undefined) => {
@@ -123,6 +139,7 @@ export function openUpload({ store, folders, current, picked: dropped, has, onFo
     let done = 0, already = 0, halt = '';
     const before = sent;
     try {
+      lock ??= await fields?.lock();
       const chosen = where.value;
       target = chosen === TOP ? undefined : chosen === NEW ? await folderNamed(name.value.trim(), parent?.rkey) : chosen.slice('folder:'.length);
       // From now on it's a folder that exists, so trying again uses it too.
@@ -138,19 +155,24 @@ export function openUpload({ store, folders, current, picked: dropped, has, onFo
         }
       }
       const limit = await store.uploadLimit();
+      const sendLocked = lock && (await import('../privateFiles/transfer.ts')).sendPrivateFile;
       const tell = () => { bar.value = done; status.textContent = `${done} of ${batch.length} done. Keep this page open.`; };
       tell();
       await eachOf(batch, async (one) => {
         if (stopped || halt) return;
         const folder = places.get(JSON.stringify(one.path));
         try {
-          if (has(folder, one.file.name, one.file.size)) already += 1;
-          else { onSent(await sendImage(store, one.file, folder, limit)); sent += 1; }
+          if (locked ? gone.has(one) : has(folder, one.file.name, one.file.size)) already += 1;
+          else {
+            onSent(await (sendLocked ? sendLocked(store, one.file, folder, limit, lock!) : sendImage(store, one.file, folder, limit)));
+            gone.add(one);
+            sent += 1;
+          }
           done += 1;
           tell();
         } catch (error) {
           if (error instanceof PermissionError) halt = errorMessage(error);
-          else if (isLimit(error)) halt = 'Your account\'s host only takes so many files at a time, and that\'s all for now. Try the rest later, in a few hours or tomorrow: images already here are skipped.';
+          else if (isLimit(error)) halt = 'Your account\'s host only takes so many files at a time, and that\'s all for now. Try the rest later, in a few hours or tomorrow' + (locked ? '.' : ': images already here are skipped.');
           failed.push({ one, why: errorMessage(error) });
         }
       }, 3);

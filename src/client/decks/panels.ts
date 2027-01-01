@@ -1,5 +1,6 @@
-import { EFFECTS, type Anim, type ChartItem, CHART_KINDS, type Color, type Deck, type DiagramItem, type Direction, type EffectClass, type Fill, type ImageItem, type Item, type Layout, type LineEnd, type LineItem,
+import { EFFECTS, type Anim, type ChartItem, CHART_KINDS, type Color, type Deck, type DiagramItem, type Direction, type EffectClass, type Fill, type ImageItem, isIcon, type Item, type Layout, type LineEnd, type LineItem,
   type MediaItem, newId, PATTERNS, type ShapeItem, type Slide, type Stroke, type TableItem, type Transition, TRANSITIONS, type TransitionType } from './model.ts';
+import { featureOn } from '../features.ts';
 import { PATHS } from './animate.ts';
 import { rangeOf, type Cells } from './arrange.ts';
 import { button, check, color, h, iconButton, number, row, section, segments, select, slider, text } from './controls.ts';
@@ -183,6 +184,7 @@ function formatPanel(ed: EditorApi): Node[] {
 
   const shapes = same('shape');
   if (shapes) {
+    if (chosen.length === 1 && isIcon(first) && featureOn('icons')) out.push(section('Icon', button('Change icon', () => ed.run('changeIcon'), { icon: 'fa-brands fa-font-awesome' })));
     out.push(fillFields(ed, 'Shape', shapes[0].fill, (fill) => ed.change((item) => { const next = { ...item, fill } as ShapeItem; if (!fill) delete next.fill; return next; }, 'fill')));
     if (chosen.length === 1 && shapes[0].geom !== 'custom') out[out.length - 1].appendChild(row('Kind', select(geomOf(shapes[0].geom).id, GEOMS.map((g) => [g.id, g.name] as const), (geom) => ed.change((item) => { const next = { ...item, geom } as ShapeItem; delete next.adj; return next; }))));
   }

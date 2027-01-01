@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { browser, origin } from '../../test/browser/harness.mjs';
 
-// The look the videos on /docs, /forms and /sheets share: the app is a window on its own
+// The look all the videos on the site share: the app is a window on its own
 // color, the camera goes in on what's happening, and a caption under it says
 // what that is. A page as narrow as a phone is drawn as one, tapped rather than
 // clicked.
@@ -25,7 +25,7 @@ export const PHONE = { width: 330, height: 532 };
 const BITS = 1_500_000;
 // In seconds. A film can ask for longer, up to MOST.
 const LENGTH = [10, 15];
-const MOST = 50;
+const MOST = 80;
 const MOST_BYTES = 5_000_000;
 
 // What differs between the sets: where the files go, and the colors.
@@ -47,10 +47,23 @@ const SETS = {
     light: { back: '#188038', shape: '#239046', words: '#ffffff', key: '#ffffff', keyEdge: '#a8dab5', keyWords: '#0d652d', edge: 'rgba(4, 56, 22, .26)', shade: 'rgba(3, 48, 18, .5)' },
     dark: { back: '#12402a', shape: '#184d33', words: '#e6f7ea', key: '#e6f7ea', keyEdge: '#8fcfa3', keyWords: '#12402a', edge: 'rgba(255, 255, 255, .16)', shade: 'rgba(0, 0, 0, .55)' },
   },
+  // And decks-<name>.
+  decks: {
+    video: 'decks-', still: 'decks-video-', ripple: '180, 48, 111', dim: '58, 10, 34',
+    light: { back: '#b4306f', shape: '#c23f7e', words: '#ffffff', key: '#ffffff', keyEdge: '#efb6d0', keyWords: '#8a1f52', edge: 'rgba(92, 14, 52, .26)', shade: 'rgba(74, 8, 40, .5)' },
+    dark: { back: '#4f1a35', shape: '#5e2341', words: '#ffe9f2', key: '#ffe9f2', keyEdge: '#e59bbd', keyWords: '#4f1a35', edge: 'rgba(255, 255, 255, .16)', shade: 'rgba(0, 0, 0, .55)' },
+  },
 };
 
 // For a quick look at a few stills, whatever moves is photographed less often.
 export const pace = { rough: false };
+
+// A suite film goes from app to app, and each take says whose colors it has (`set`).
+SETS.suite = {
+  video: 'suite-', still: 'suite-video-', ripple: '120, 92, 10', dim: '12, 12, 14',
+  light: { back: '#2f3033', shape: '#3a3b3f', words: '#ffffff', key: '#fdd663', keyEdge: '#c9a53c', keyWords: '#2f3033', edge: 'rgba(0, 0, 0, .3)', shade: 'rgba(0, 0, 0, .5)' },
+  dark: { back: '#242529', shape: '#2e2f34', words: '#fff4d1', key: '#fdd663', keyEdge: '#b9973a', keyWords: '#242529', edge: 'rgba(255, 255, 255, .16)', shade: 'rgba(0, 0, 0, .55)' },
+};
 
 // Always the same "random" numbers, so a video comes out the same each time.
 const numbers = (seed) => () => {
@@ -60,10 +73,10 @@ const numbers = (seed) => () => {
 
 export class Take {
   // `more`: whose window it is (`who`), where it sits (`place`, and see `go`),
-  // and a folder to keep the pictures in, when there are too many to hold.
+  // whose colors it has if the film goes from app to app (`set`), and a folder to keep the pictures in, when there are too many to hold.
   constructor(page, at, size = WINDOW, more = {}) {
     Object.assign(this, {
-      page, size, ...more, clock: at, from: at, pictures: [], clicks: [], hidden: [], carried: [], random: numbers(7),
+      page, size, ...more, clock: at, from: at, pictures: [], clicks: [], hidden: [], carried: [], mates: [], random: numbers(7),
       cursor: [{ at, x: size.width * 0.62, y: size.height * 0.8 }],
       camera: [{ at, x: 0, y: 0, width: size.width, over: 0 }],
     });
@@ -81,6 +94,23 @@ export class Take {
     const file = join(this.folder, `${mark}.png`);
     await writeFile(file, bytes);
     this.pictures.push({ at, fade, bytes: file });
+  }
+
+  // What others did in the same file since the last picture (mates.mjs), each
+  // photographed when it happened. Before anything this page does itself, or
+  // that would be in their pictures too early.
+  async catchUp() {
+    if (!this.mates.length) return;
+    const now = this.clock;
+    for (;;) {
+      const mate = this.mates.filter(({ beats }) => beats.length && beats[0].at <= now).sort((a, b) => a.beats[0].at - b.beats[0].at)[0];
+      if (!mate) break;
+      const beat = mate.beats.shift();
+      this.clock = Math.max(beat.at, this.pictures.at(-1)?.at ?? this.from);
+      await beat.act();
+      await this.picture(beat.fade ?? 0);
+    }
+    this.clock = now;
   }
 
   // The window itself moves or changes size: `x` is its middle, `y` its top.
@@ -112,18 +142,23 @@ export class Take {
 
   async box(target) {
     if (typeof target !== 'string') return target;
-    const box = await this.page.locator(target).first().boundingBox();
-    if (!box) throw new Error(`Nothing on the page is ${target}`);
-    return box;
+    const box = await this.page.locator(target).first().boundingBox({ timeout: 8000 }).catch(() => undefined);
+    if (box) return box;
+    // What was there instead.
+    const seen = join(fileURLToPath(new URL('../../', import.meta.url)), `test/browser/.out/lost-${process.pid}.png`);
+    await this.page.screenshot({ path: seen });
+    throw new Error(`Nothing on the page is ${target}: see ${seen}`);
   }
 
   // The cursor goes to something, a little off its middle, as people do.
   async move(target, { over = 0.65, x = 0.55, y = 0.6, most = 90 } = {}) {
+    await this.catchUp();
     const box = await this.box(target);
     const to = { x: box.x + Math.min(box.width * x, most), y: box.y + box.height * y };
     this.show();
     this.cursor.push({ at: this.clock, ...this.where() }, { at: this.clock + over, ...to });
     this.clock += over;
+    await this.catchUp();
     await this.page.mouse.move(to.x, to.y);
     await this.page.waitForTimeout(200);
     await this.picture();
@@ -131,6 +166,7 @@ export class Take {
 
   async click({ act, settle = 320, fade = 0.12 } = {}) {
     this.wait(0.1);
+    await this.catchUp();
     this.clicks.push(this.clock);
     const { x, y } = this.where();
     if (act) await act(); else await this.page.mouse.click(x, y);
@@ -144,6 +180,7 @@ export class Take {
   show() { const last = this.hidden.at(-1); if (last && last.to === undefined) last.to = this.clock; }
 
   async press(key, { settle = 250, fade = 0.08, after = 0.1 } = {}) {
+    await this.catchUp();
     this.hide();
     await this.page.keyboard.press(key);
     await this.page.waitForTimeout(settle);
@@ -155,9 +192,10 @@ export class Take {
   async type(text, { each = 0.05, settle = 0 } = {}) {
     this.hide();
     for (const letter of text) {
+      this.wait(each * (0.65 + 0.7 * this.random()) * (letter === ' ' ? 1.25 : /[.,]/.test(letter) ? 2 : 1));
+      await this.catchUp();
       await this.page.keyboard.type(letter);
       if (settle) await this.page.waitForTimeout(settle);
-      this.wait(each * (0.65 + 0.7 * this.random()) * (letter === ' ' ? 1.25 : /[.,]/.test(letter) ? 2 : 1));
       await this.picture(0);
     }
   }
@@ -174,8 +212,9 @@ export class Take {
     for (let step = 1; step <= 14; step += 1) {
       const n = step / 14;
       const eased = n < 0.5 ? 4 * n ** 3 : 1 - (-2 * n + 2) ** 3 / 2;
-      await this.page.mouse.move(start.x + (end.x - start.x) * eased, start.y + (end.y - start.y) * eased);
       this.clock = began + over * n;
+      await this.catchUp();
+      await this.page.mouse.move(start.x + (end.x - start.x) * eased, start.y + (end.y - start.y) * eased);
       await this.picture(0);
     }
     await this.page.mouse.up();
@@ -203,14 +242,16 @@ export class Take {
 
   // Moves something that scrolls, a frame at a time.
   async scroll(selector, by, over = 0.8) {
+    await this.catchUp();
     const start = await this.page.locator(selector).first().evaluate((box) => box.scrollTop);
     const steps = Math.round(over * (pace.rough ? 5 : 30));
     const began = this.clock;
     for (let step = 1; step <= steps; step += 1) {
       const n = step / steps;
       const eased = n < 0.5 ? 4 * n ** 3 : 1 - (-2 * n + 2) ** 3 / 2;
-      await this.page.locator(selector).first().evaluate((box, top) => { box.scrollTop = top; }, start + by * eased);
       this.clock = began + n * over;
+      await this.catchUp();
+      await this.page.locator(selector).first().evaluate((box, top) => { box.scrollTop = top; }, start + by * eased);
       await this.picture(0);
     }
   }
@@ -246,6 +287,53 @@ export class Take {
     this.clock = at + seconds;
   }
 
+  // Drags something from one place to another, with the mouse down.
+  async carry(from, to, { over = 0.8, reach = 0.6, steps = pace.rough ? 5 : Math.round(over * 30), settle = 250 } = {}) {
+    await this.move({ ...from, width: 0, height: 0 }, { over: reach });
+    this.wait(0.08);
+    await this.catchUp();
+    await this.page.mouse.down();
+    this.clicks.push(this.clock);
+    const began = this.clock;
+    this.cursor.push({ at: began, ...from }, { at: began + over, ...to });
+    for (let step = 1; step <= steps; step += 1) {
+      const n = step / steps;
+      const eased = n < 0.5 ? 4 * n ** 3 : 1 - (-2 * n + 2) ** 3 / 2;
+      this.clock = began + over * n;
+      await this.catchUp();
+      await this.page.mouse.move(from.x + (to.x - from.x) * eased, from.y + (to.y - from.y) * eased);
+      await this.picture(0);
+    }
+    await this.page.mouse.up();
+    await this.page.waitForTimeout(settle);
+    this.wait(0.05);
+    await this.picture();
+  }
+
+  // Draws a line through some points, with the mouse down.
+  async trace(points, { over = 1.2, reach = 0.5, settle = 200 } = {}) {
+    await this.move({ ...points[0], width: 0, height: 0 }, { over: reach });
+    await this.page.mouse.down();
+    const began = this.clock;
+    const way = along(points);
+    const steps = pace.rough ? 12 : Math.round(over * 40);
+    for (let step = 1; step <= steps; step += 1) {
+      const to = way(step / steps);
+      this.clock = began + (over * step) / steps;
+      await this.catchUp();
+      this.cursor.push({ at: this.clock, ...to });
+      await this.page.mouse.move(to.x, to.y);
+      await this.picture(0);
+    }
+    await this.page.mouse.up();
+    await this.page.waitForTimeout(settle);
+    this.wait(0.05);
+    await this.picture();
+  }
+
+  // Something the page animates by itself, a picture at a time (see `play`).
+  play(seconds, options) { return play([this], seconds, options); }
+
   // The camera goes to part of the page: around something, `width` wide, never
   // past the page's edges.
   async look(target, { width, over = 0.9, x = 0.5, y = 0.5, at = this.clock } = {}) {
@@ -261,6 +349,44 @@ export class Take {
   }
 
   away(over = 0.9, at = this.clock) { this.camera.push({ at, over, x: 0, y: 0, width: this.size.width }); }
+}
+
+// Where something is on its way through some points, from 0 to 1, slow at both ends.
+export function along(points) {
+  const ends = points.reduce((all, { x, y }, i) => [...all, i ? all[i - 1] + Math.hypot(x - points[i - 1].x, y - points[i - 1].y) : 0], []);
+  return (n) => {
+    const far = ends.at(-1) * (n < 0.5 ? 2 * n * n : 1 - (-2 * n + 2) ** 2 / 2);
+    const next = Math.max(1, ends.findIndex((end) => end >= far - 0.01));
+    const part = (far - ends[next - 1]) / (ends[next] - ends[next - 1] || 1);
+    const [a, b] = [points[next - 1], points[next]];
+    return { x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part };
+  };
+}
+
+// Pages keep time by `filmClock` while they play: nothing in them moves until
+// it's told how much later it is. So what they animate is as smooth in the video
+// as on a screen, however long each picture takes. `act` is what starts it, and
+// `same` waits until every page has heard of it.
+export async function play(takes, seconds, { act, same, during, tick = 1 / FPS, also = [] } = {}) {
+  if (pace.rough) tick = 0.15;
+  const pages = [...takes.map(({ page }) => page), ...also];
+  const each = (work, arg) => Promise.all(pages.map((page) => page.evaluate(work, arg)));
+  const from = Math.max(...takes.map(({ clock }) => clock));
+  for (const take of takes) { take.clock = from; await take.catchUp(); }
+  await each(() => window.filmClock.hold());
+  await act?.();
+  await same?.();
+  const steps = Math.max(1, Math.round(seconds / tick));
+  for (let step = 1; step <= steps; step += 1) {
+    await during?.(step / steps, from + (seconds * step) / steps);
+    await each((ms) => window.filmClock.step(ms), (seconds * 1000) / steps);
+    for (const take of takes) {
+      take.clock = from + (seconds * step) / steps;
+      await take.catchUp();
+    }
+    await Promise.all(takes.map((take) => take.picture(0)));
+  }
+  await each(() => window.filmClock.release());
 }
 
 // Brings takes of the same moment to the same time, and photographs them all.
@@ -325,13 +451,13 @@ export function captions() {
 
 // --- Drawing ---
 // Runs in a page of its own: returns a function that draws any moment.
-function stage({ film, scheme, size, set }) {
+function stage({ film, scheme, size, set, sets }) {
   const canvas = document.createElement('canvas');
   Object.assign(canvas, size);
   document.body.append(canvas);
   const paint = canvas.getContext('2d', { alpha: false });
   paint.imageSmoothingQuality = 'high';
-  const colors = set[scheme];
+  const lookOf = (take) => sets[take.set] ?? set;
   const FONT = '600 58px "Merriweather Sans"';
   // Where the window sits, and how much bigger it gets as the camera goes in.
   const HOME = { width: 1384, top: 46 };
@@ -385,35 +511,40 @@ function stage({ film, scheme, size, set }) {
   const HIGH = (HOME.width * 640) / 1120;
   const FRAME = 13;
   const isPhone = (take) => take.size.width < 480;
-  // Whose window it is, on its top edge.
+  // Whose window it is, or what it is, on its top edge.
   const faces = new Map();
-  const drawWho = async ({ name, avatar }, x, y) => {
-    if (!faces.has(name)) {
+  const drawWho = async ({ name, avatar }, x, y, colors) => {
+    if (avatar && !faces.has(name)) {
       const face = new Image();
       face.src = avatar;
       faces.set(name, face.decode().then(() => face));
     }
-    const face = await faces.get(name);
+    const face = avatar && await faces.get(name);
+    const room = face ? 56 : 24;
     const [back, words] = scheme === 'dark' ? [colors.key, colors.keyWords] : [colors.keyWords, colors.key];
     paint.save();
     paint.font = '700 27px Lato';
     paint.beginPath();
-    paint.roundRect(x, y - 25, paint.measureText(name).width + 78, 50, 25);
+    paint.roundRect(x, y - 25, paint.measureText(name).width + room + 22, 50, 25);
     paint.fillStyle = back;
     paint.fill();
     paint.fillStyle = words;
     paint.textAlign = 'left';
     paint.textBaseline = 'middle';
-    paint.fillText(name, x + 56, y + 1);
-    paint.beginPath();
-    paint.arc(x + 26, y, 20, 0, Math.PI * 2);
-    paint.clip();
-    paint.drawImage(face, x + 6, y - 20, 40, 40);
+    paint.fillText(name, x + room, y + 1);
+    if (face) {
+      paint.beginPath();
+      paint.arc(x + 26, y, 20, 0, Math.PI * 2);
+      paint.clip();
+      paint.drawImage(face, x + 6, y - 20, 40, 40);
+    }
     paint.restore();
   };
 
   // One window: the page and its cursor. `shift` is how far it is from the middle.
   const drawTake = async (take, time, shift = 0, dim = 0) => {
+    const look = lookOf(take);
+    const colors = look[scheme];
     const place = take.place && placeAt(take, time);
     const phone = isPhone(take);
     const view = cameraAt(take, time);
@@ -462,7 +593,7 @@ function stage({ film, scheme, size, set }) {
       if (age < 0 || age > 1) continue;
       paint.beginPath();
       paint.arc(spot.x, spot.y, (7 + 24 * settle(age)) / scale ** 0.45, 0, Math.PI * 2);
-      paint.fillStyle = `rgba(${set.ripple}, ${0.42 * (1 - age)})`;
+      paint.fillStyle = `rgba(${look.ripple}, ${0.42 * (1 - age)})`;
       paint.fill();
     }
     for (const { from, to, picture } of take.carried) {
@@ -522,15 +653,15 @@ function stage({ film, scheme, size, set }) {
     paint.restore();
     paint.beginPath();
     paint.roundRect(x, y, width, height, corner);
-    if (dim) { paint.fillStyle = `rgba(${set.dim}, ${dim})`; paint.fill(); }
+    if (dim) { paint.fillStyle = `rgba(${look.dim}, ${dim})`; paint.fill(); }
     paint.lineWidth = 2;
     paint.strokeStyle = colors.edge;
     paint.stroke();
-    if (take.who) await drawWho(take.who, x + 26, y - 11);
+    if (take.who) await drawWho(take.who, x + 26, y - 11, colors);
   };
 
   // Files that were downloaded, as they land on top of the window.
-  const drawFiles = (time) => {
+  const drawFiles = (time, colors) => {
     film.files?.forEach(({ at, name, kind, color, x, y, until }) => {
       const age = clamp((time - at) / 0.5);
       if (!age) return;
@@ -574,7 +705,7 @@ function stage({ film, scheme, size, set }) {
     const key = part.startsWith('{') && part.slice(1, -1);
     return key ? { key, width: Math.max(68, paint.measureText(key).width + 40) } : { text: part, width: paint.measureText(part).width };
   });
-  const drawWords = (time) => {
+  const drawWords = (time, colors) => {
     const middle = 920;
     for (const { text, from, to } of film.words) {
       if (time < from || time > to) continue;
@@ -610,8 +741,7 @@ function stage({ film, scheme, size, set }) {
     }
   };
 
-  const drawAt = async (time) => {
-    paint.globalAlpha = 1;
+  const drawBack = (colors) => {
     paint.fillStyle = colors.back;
     paint.fillRect(0, 0, size.width, size.height);
     // A sheet of paper behind the window, with its corner folded.
@@ -619,6 +749,9 @@ function stage({ film, scheme, size, set }) {
     paint.beginPath();
     paint.moveTo(1010, -80); paint.lineTo(1420, -80); paint.lineTo(1700, 200); paint.lineTo(1700, 1100); paint.lineTo(1010, 1100);
     paint.fill();
+  };
+  const drawAt = async (time) => {
+    paint.globalAlpha = 1;
     const at = Math.max(0, film.scenes.findLastIndex(([{ from }]) => from <= time));
     const scene = film.scenes[at];
     const before = film.scenes[at - 1];
@@ -630,10 +763,17 @@ function stage({ film, scheme, size, set }) {
     // One window slides over the other, or pushes it away if it wouldn't cover it.
     const n = at ? ease(clamp((time - scene[0].from) / 0.7)) : 1;
     const covers = before && ![...before, ...scene].some(isPhone);
+    const look = lookOf(scene[0]);
+    if (n < 1) drawBack(lookOf(before[0])[scheme]);
+    if (n === 1 || look !== lookOf(before[0])) {
+      paint.globalAlpha = n;
+      drawBack(look[scheme]);
+      paint.globalAlpha = 1;
+    }
     if (n < 1) await drawScene(before, covers ? -n * 260 : -n * (size.width + 40), covers ? n * 0.35 : 0);
     await drawScene(scene, (1 - n) * (size.width + 40));
-    drawFiles(time);
-    drawWords(time);
+    drawFiles(time, look[scheme]);
+    drawWords(time, look[scheme]);
   };
   const widest = () => film.words.map(({ text }) => ({ text, width: partsOf(text).reduce((sum, { width }) => sum + width, 0) })).sort((a, b) => b.width - a.width)[0];
   const draw = async (time) => {
@@ -665,8 +805,8 @@ export async function make(kind, name, scheme, { takes, ...film }, stills) {
   const bytesOf = (id) => (typeof pictures[id] === 'string' ? readFile(pictures[id]) : pictures[id]);
   const plain = {
     ...film,
-    scenes: takes.map((scene) => [scene].flat().map(({ size, from, cursor, camera, clicks, hidden, who, place, carried, pictures: taken }) => ({
-      size, from, cursor, camera, clicks, hidden, who, place, carried: carried.map((one) => ({ ...one, picture: pictures.push(one.picture) - 1 })),
+    scenes: takes.map((scene) => [scene].flat().map(({ size, from, cursor, camera, clicks, hidden, who, place, set: of, carried, pictures: taken }) => ({
+      size, from, cursor, camera, clicks, hidden, who, place, set: of, carried: carried.map((one) => ({ ...one, picture: pictures.push(one.picture) - 1 })),
       pictures: taken.map(({ at, fade, bytes }) => ({ at, fade, id: pictures.push(bytes) - 1 })),
     }))),
   };
@@ -682,7 +822,7 @@ export async function make(kind, name, scheme, { takes, ...film }, stills) {
     await page.goto(`${origin}/app/login`);
     await page.setContent('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:wght@700&family=Merriweather+Sans:wght@600&display=block"><p style="font: 600 58px Merriweather Sans">.</p><p style="font: 700 30px Lato">.</p>');
     await page.evaluate(() => Promise.all([document.fonts.load('600 58px "Merriweather Sans"'), document.fonts.load('700 30px Lato')]));
-    const widest = await page.evaluate(`(() => { const { draw, widest } = (${stage})(${JSON.stringify({ film: plain, scheme, size: SIZE, set })}); window.draw = draw; return widest; })()`);
+    const widest = await page.evaluate(`(() => { const { draw, widest } = (${stage})(${JSON.stringify({ film: plain, scheme, size: SIZE, set, sets: SETS })}); window.draw = draw; return widest; })()`);
     // Keeps captions clear of the edges.
     if (widest.width > 1120) throw new Error(`“${widest.text}” is ${Math.round(widest.width)} wide; a caption can be 1120`);
     const draw = async (time, file) => writeFile(file, Buffer.from(await page.evaluate((at) => window.draw(at), time), 'base64'));

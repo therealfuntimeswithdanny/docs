@@ -1,5 +1,6 @@
 import { alertDialog, confirmDialog, confirmSignOut, promptDialog, toast } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
+import { inDemo, saidInDemo } from '../demo/state.ts';
 import { loadProfile } from '../auth.ts';
 import { APP_NAME } from '../config.ts';
 import { buildMenubar, type Menu, templateMenus, withoutMenuItem } from '../editor/chrome.ts';
@@ -260,7 +261,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
 
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const statusEl = $('[data-form-status]');
-  const setStatus = (text: string) => { statusEl.textContent = text; statusEl.title = text; };
+  const setStatus = (said: string) => { const text = inDemo() ? saidInDemo(said) : said; statusEl.textContent = text; statusEl.title = text; };
   const titleInput = $<HTMLInputElement>('[data-form-title]');
   const headingInput = $<HTMLInputElement>('[data-form-heading]');
   const iconButton = $('[data-form-icon]');

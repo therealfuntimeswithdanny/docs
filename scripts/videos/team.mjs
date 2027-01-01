@@ -49,7 +49,7 @@ const shore = (time, inside) => {
     ${gull(520 - time * 26, 118 + 6 * Math.sin(time * 2), 0.6 + 0.6 * Math.sin(time * 7))}${gull(620 - time * 22, 150 + 5 * Math.sin(time * 2 + 1), 0.6 + 0.6 * Math.sin(time * 6 + 2))}${inside}</svg>`;
 };
 const COLORS = ['#2f9e44', '#1c7ed6', '#2b8a3e', '#f59f00'];
-const HAUL = shore(0.4, `${Array.from({ length: 9 }, (_, i) => bag(470 + i * 62, 398 - (i % 2) * 8, 0.86, COLORS[(i + 1) % 4])).join('')}
+export const HAUL = shore(0.4, `${Array.from({ length: 9 }, (_, i) => bag(470 + i * 62, 398 - (i % 2) * 8, 0.86, COLORS[(i + 1) % 4])).join('')}
   ${person(250, 440, 1.25, { ...SAM, step: 0.25 })}${person(385, 446, 1.2, { ...INES, step: -0.25, left: true })}
   ${Array.from({ length: 8 }, (_, i) => bag(500 + i * 74, 456 + (i % 2) * 8, 1.05, COLORS[i % 4])).join('')}
   <path d="M1100 380v84" stroke="#7a5230" stroke-width="12" stroke-linecap="round"/><rect x="1024" y="312" width="152" height="82" rx="10" fill="#7a5230"/><rect x="1032" y="320" width="136" height="66" rx="6" fill="#fff8e6"/><text x="1100" y="365" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="33" fill="#7a5230">42 bags</text>`);
@@ -88,9 +88,10 @@ async function film() {
   }
 }
 // What Ines and Sam have on their computers, made once for light and dark.
+export const photo = async () => ({ name: 'last-year.png', type: 'image/png', bytes: await png(browser, HAUL, 1), picture: await png(browser, HAUL, 0.4) });
 let kept;
 const files = async () => ({
-  photo: { name: 'last-year.png', type: 'image/png', bytes: await png(browser, HAUL, 1), picture: await png(browser, HAUL, 0.4) },
+  photo: await photo(),
   clip: { name: 'cleanup.mp4', type: 'video/mp4', bytes: await film(), picture: await png(browser, walking(1), 0.4) },
 });
 

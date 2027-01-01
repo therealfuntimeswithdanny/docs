@@ -12,6 +12,26 @@ the spreadsheet side, lists your spreadsheets at `/app/sheets` and opens one at
 `/app/forms/<rkey>`; people answer one at `/app/forms/<owner DID>/<rkey>`.
 **AT Deck** makes presentations, at `/app/decks` and `/app/decks/<rkey>`.
 
+## Demos
+
+`/demo/docs`, `/demo/sheets`, `/demo/decks` and `/demo/forms`, linked from the site's
+pages, open each app's real editor with a sample file in it, without signing in
+(`src/client/demo/`). Changes stay in that tab's memory and are gone when it's closed
+or reloaded: `DemoStore` stands in for `DocsStore` and has no account to reach. What
+needs an account, such as sharing or sending a form, offers to get started instead. A
+new menu item that needs one goes in `DEMO_HIDDEN` (`src/client/demo/state.ts`).
+
+## Help pages
+
+The pages at `/help` are the Markdown files in [`help/`](help/README.md), one file
+for each page. `npm run build` turns them into HTML (`scripts/help.mjs`), so a change
+merged on GitHub is live after the next deploy. The build stops, and lists what to
+fix, when a link leads nowhere or a picture is missing. When a feature changes, change
+its help page in the same pull request. The reference at `/help/lexicons`
+comes from the files in `lexicons/` (`scripts/lexiconDocs.mjs`), and a new lexicon needs
+a block on one of its pages. The header and footer come from
+`public/landing/pricing.html`.
+
 ## Feature flags and Settings
 
 Each feature that isn't finished has a stage in [`app.config.json`](app.config.json)
@@ -24,7 +44,7 @@ Each feature that isn't finished has a stage in [`app.config.json`](app.config.j
 | `beta` | The same, under "Beta features" |
 | `on` | Shipped to everyone; the toggle is gone |
 
-Today AT Sheets is beta; AT Deck, templates, groups, custom domains and images are alpha; and
+Today AT Sheets is beta; AT Deck, templates, groups, custom domains, images and private files are alpha; and
 everything else, AT Forms included, has shipped; the document editor itself has no flag. A feature that's off is hidden from its
 owner only: answering a form and opening a shared link always work, and
 nothing is deleted. A form that already has logic keeps its logic controls. Choices are saved in the `cc.coffeencode.docs.settings`
@@ -60,7 +80,8 @@ in `src/shared/features.ts`.
   versions you can view and restore.
 - Templates (alpha): save a document, spreadsheet or form as a private
   template, start new ones from it or from a built-in starter, and publish it by link (see
-  [Templates](#templates)).
+  [Templates](#templates)). People find published ones in the
+  [template marketplace](#template-marketplace).
 - Import Markdown or Word files. Download as PDF (through the print dialog),
   Word, Markdown or a standalone web page.
 
@@ -147,7 +168,8 @@ in `src/shared/features.ts`.
 - Font Awesome icons, from the Insert menu or the toolbar. Each becomes a shape
   with its own outline (`src/client/icons/outline.ts`), so it takes the theme's
   colors, animates and goes into PowerPoint files, and showing it never contacts
-  Font Awesome.
+  Font Awesome. Change icon, in the Format panel or the icon's menu, swaps it for
+  another and keeps its color, size and animation.
 - Slides with text, pictures, shapes, connectors, tables, drawings (pen,
   highlighter and eraser), video and sound. Ten themes, each light and dark,
   and an editor for the master and its layouts.
@@ -266,6 +288,7 @@ on your PDS. Its records:
 | `cc.coffeencode.drive.formTemplate` | TID | A form template: title, description, `form` (the form's own description, items and settings), and `source` |
 | `cc.coffeencode.drive.brandKit` | TID | A brand kit for forms: its name, `look` (in the shape of a form's `settings.look`) and `include`, what it sets besides the brand, logo, main color and fonts |
 | `cc.coffeencode.drive.image` | TID | An image: its name, type, size, `folder`, `tags`, the `key` it's encrypted with, and its encrypted files (`parts`, and `thumb` for the small picture) |
+| `cc.coffeencode.drive.privateFile` | TID | A file locked with a password: its name, size, `folder`, `tags`, the `method` it's encrypted with, the `salt` and `cost` for the password, its own `key` (encrypted) and its encrypted `parts` |
 | `cc.coffeencode.drive.deck` | TID | A presentation: title, `folder`, `tags` and the `deck` (its size, theme, master, layouts and slides), which is packed once it's over 90 KB, beside the `files` it uses |
 | `cc.coffeencode.drive.deckVersion` | TID | A saved version of one presentation |
 | `cc.coffeencode.drive.deckTemplate` | TID | A presentation template: title, description, `deck`, and `source` |
@@ -549,11 +572,51 @@ All files leaves out the ones in a folder unless you search or filter.
 
 **Not yet tried against a real account.**
 
+## Private files
+
+With **Private files** turned on (alpha), **Upload private files** in All files
+and Folders takes files of any kind, or a folder of them, up to 100 MB each, and
+locks them with a password (`src/client/privateFiles/`). Opening one asks for the
+password and downloads it. The lock button on a document, spreadsheet,
+presentation, image or folder encrypts what's already there.
+
+- **Encryption.** Each file has a random 32-byte key, and is encrypted with it in
+  the browser by the method the person picks: AES-256-GCM (the browser's own) or
+  XChaCha20-Poly1305 (`@noble/ciphers`). The password becomes another key with
+  scrypt (N=2^17, r=8, p=1, `@noble/hashes`), and the record keeps the file's key
+  encrypted with that one. The exact bytes are described in the
+  `cc.coffeencode.drive.privateFile` lexicon, so another app could open them.
+- **Who can open one.** Whoever has the password. It's never saved or sent, so
+  there's no way to reset it, and the host can't open the files. The host can see
+  names, sizes, folders, tags and the method, and could try guessing the password.
+  As with any web app, this trusts the code the site serves.
+- To offer another method, add it to `METHODS` in `files.ts` and to `seal.ts`.
+  Keep the old ones, or files locked with them can't be opened.
+- Files uploaded together share a salt, so it shows that they have the same
+  password. Uploading a file again adds another copy, since the one that's there
+  may have a different password.
+- **Files already here** (`existing.ts`). One goes into a private file whole, as a
+  zip of its record, saved versions and blobs. The original and its versions are
+  deleted only after the encrypted copy has been read back from the account and is
+  the same, and the original hasn't changed meanwhile. Unlocking puts it back under
+  its own key, unencrypted: nothing can be edited while it's locked. The host may
+  have kept older copies.
+- Forms, files shared with people or by link, and a spreadsheet that a form fills
+  in can't be encrypted, as others have to read them. A folder's files are done one
+  by one with one password. The folder itself stays as it was.
+- There's no preview, password change, sharing or copying yet, and no unlocking a
+  whole folder at once.
+- Deploying: run `npm run publish-lexicons` first (`space` changed and
+  `privateFile` is new), then people sign out and in again.
+
+**Not yet tried against a real account.**
+
 ## Groups
 
 A group is a `cc.coffeencode.drive.groupSpace` memberspace on its creator's
 account (alpha, `groups`). Editors have read and write, viewers read. The
-creator's `cc.coffeencode.drive.group/self` record holds its name and people.
+creator's `cc.coffeencode.drive.group/self` record holds its name, icon and people. Each
+member's `groupRef` has a copy of the name and icon, for the list of groups.
 
 - Everyone writes only to their own repo in the space, so a file can have a
   copy in several. The newest copy by the creator or an editor is the file.
@@ -770,6 +833,7 @@ record, outside the private space, to your ordinary repo:
 | `cc.coffeencode.drive.formTemplateShare` | the template's rkey | The same for a form template |
 | `cc.coffeencode.drive.deckShare` | the presentation's rkey | Title and slides of a shared presentation, and whether its speaker notes are in it (`notes`), `allowComments`, `hiddenComments` |
 | `cc.coffeencode.drive.deckTemplateShare` | the template's rkey | The same as `templateShare`, for a presentation template |
+| `cc.coffeencode.drive.templateLike` | a hash of the template's address | That you like a published template: its address (`subject`) |
 
 Every save updates it while sharing is on. Choosing **Restricted**, or deleting
 the document, deletes it. Version history stays private. Before sharing, the
@@ -787,6 +851,12 @@ one from its author's PDS. Authors can delete their own. The owner can remove
 any of them; since owners can't delete records in other repos, removed comments
 are listed in the share record's `hiddenComments` and AT Drive: Docs never shows them.
 The owner sees comments highlighted in the editor, with a Comments panel.
+
+A comment can have Font Awesome icons, in all three apps: from the button under
+the box, or by typing `:name:`. The text keeps the `:name:`, and a facet in the
+record's `facets` says it's an icon, as in a document (`src/shared/commentIcons.ts`,
+`src/client/commentIcons.ts`). A facet that covers anything but its icon's own
+name is ignored.
 
 The link is `/app/document/{did}/{rkey}`. Anyone can read it without signing
 in. Readers can download the document as PDF, Word or Markdown. Signed-in
@@ -909,10 +979,51 @@ and that message has the same button.
 chooses **Update public template**. Public records are built from a fixed list of
 fields (`src/shared/templates.ts`), so undo history and the like can't leak.
 `title`, `description`, `createdAt` and `updatedAt` are at the top of the record
-so an indexer can list templates without reading their content; there is no
-gallery yet. Images are copied to the account of whoever uses or saves a
+so an indexer can list templates without reading their content. How it's listed
+(`category`, `tags`, `unlisted`) is there too, and only there
+(`src/shared/listing.ts`). Images are copied to the account of whoever uses or saves a
 template. The preview image is `/og/template/{did}/{rkey}.png` (or
 `/og/sheet-template/…`, `/og/form-template/…`).
+
+## Template marketplace
+
+`/marketplace` lists every published template of all four kinds, with
+search, filters, likes and uses. Anyone can look, and anyone who publishes a
+template is in it unless they turn that off.
+
+The Worker keeps its own index (`src/worker/marketIndex.ts`) in D1, with a
+template's title, description and listing but never its contents:
+
+- **Once, everything there is**: an export from
+  [backfill.atmo.tools](https://backfill.atmo.tools), which keeps copies of
+  public records. It's used again only if the index falls more than 30 hours
+  behind. `EXPORT` is its address; any service that answers with the same lines
+  can replace it, and if it's down the rest carries on and it's tried again
+  every hour.
+- **Every five minutes, what changed**: a cron trigger reads
+  [Jetstream](https://github.com/bluesky-social/jetstream) from where it last
+  stopped, then hangs up.
+- **At once, our own changes**: a page that writes one of these records tells
+  `POST /api/market/refresh`, which reads it from its account.
+
+**Likes** are public records on the liker's account, one for each template, as
+the key is a hash of its address. An account's like of its own template isn't
+counted. **Uses** (a file made, or a copy saved) are counted by the Worker, once
+per account, and only a hash of the account and template is kept. Unlike the
+rest, they can't be counted again if the database is lost.
+
+| API | What |
+| --- | --- |
+| `GET /api/market/templates` | A page of templates: `q`, `kind`, `category`, `tag`, `by` (a DID), `sort` (`popular`, `new`, `liked`, `used`), `offset` |
+| `GET /api/market/template?uri=` | One template's details and counts |
+
+**Hiding**: the account in `LIVE_ADMIN_DID` can hide a template, or everything by
+someone, at `/marketplace?review=1` (also linked from `/app/live-admin`).
+It only leaves the marketplace. The record and its link are its author's.
+
+To start it: apply the migrations (`npx wrangler d1 migrations apply docs-forms
+--remote`), publish the lexicons, then `npm run deploy`. The first listing
+appears within about five minutes. Previews have no marketplace.
 
 ## Hiding scores
 
@@ -1126,10 +1237,12 @@ Other scripts:
 - `npm run test:browser`: opens the template pages in Chromium with a pretend PDS and a stand-in for signing in, so no account is used. Add names to run some (`npm run test:browser -- row blanks`). Needs `npx playwright install chromium` once; CI doesn't run it. Screenshots go in `test/browser/.out/`
 - `npm run build`: bundles the client into `dist/`
 - `npm run lex`: regenerates `src/client/lexicons/` from `lexicons/`
-- `npm run screenshots -- --post <bsky.app post link>`: retakes the landing page screenshots (light and dark) from the real editors with demo files; `--only decks-editor` retakes the named ones. The pictures on `/decks` use the presentation in `scripts/screenshots/demoDeck.ts`. It needs `npx playwright install chromium` once.
+- `npm run screenshots -- --post <bsky.app post link>`: retakes the landing page screenshots (light and dark) from the real editors with demo files; `--only decks-editor` retakes the named ones. The ones of AT Deck use the presentation in `scripts/screenshots/demoDeck.ts`. It needs `npx playwright install chromium` once.
+- `npm run help-screenshots`: the same for the pictures in the help pages (`help/images/`), with `--only` too. What's in each is in `scripts/screenshots/help.mjs`
 - `npm run docs-videos`: remakes the 13 videos on `/docs`, a tour (also on the homepage) and one for each feature, in light and dark (`public/videos/docs-*.mp4`, and a still of each), from the real app with the browser tests' pretend PDS. Needs a Mac and the network, and takes about a minute and a half for each file. Name some to make only those (`-- icons sharing dark`); `-- icons light --stills all` draws a picture every 0.75 seconds instead, to check it first. To go faster, run two at once with `--later`, then `npm run video-urls`. `live`, about a team editing together, runs the real live server (`test/liveWorker.mjs`) with three people's windows, is about 45 seconds long and takes longer to make; its story is in `scripts/videos/team.mjs`. What happens in the others is in `scripts/videos/docs.mjs`, the look they share in `film.mjs`, and the made-up people, posts and pictures in `coast.mjs`. Run it again for a feature whose look has changed.
-- `npm run forms-videos`: the same for the 16 videos on `/forms` (`public/videos/forms-*.mp4`), whose tour is on the homepage too. What happens in each one is in `scripts/videos/forms.mjs`, and the made-up form and answers in `cleanup.mjs`
-- `npm run sheets-videos`: the same for the 17 videos on `/sheets` (`public/videos/sheets-*.mp4`), whose tour is on the homepage too. What happens in each one is in `scripts/videos/sheets.mjs`, and the made-up budget in `budget.mjs`
+- `npm run forms-videos`: the same for the 19 videos on `/forms` (`public/videos/forms-*.mp4`), whose tour is on the homepage too. What happens in each one is in `scripts/videos/forms.mjs`, and the made-up form and answers in `cleanup.mjs`
+- `npm run sheets-videos`: the same for the 21 videos on `/sheets` (`public/videos/sheets-*.mp4`), whose tour is on the homepage too. What happens in each one is in `scripts/videos/sheets.mjs`, and the made-up budget in `budget.mjs`
+- `npm run decks-videos`: the same for the 16 videos on `/decks` (`public/videos/decks-*.mp4`), whose tour is on the homepage too. What happens in each one is in `scripts/videos/decks.mjs`, and the made-up presentation in `talk.mjs`. A teammate who works in a file while it's filmed is a `Mate` (`mates.mjs`), and the films with three people begin with `crew.mjs`
 - `npm run og-images`: remakes the link previews of the site pages (`public/social/`) from the light screenshots
 - `npm run video-urls`: refreshes the `?v=` hash in the URL of each video on the site pages. The commands above run it
 
@@ -1190,6 +1303,10 @@ AT Drive: Docs deploys as its own Cloudflare Worker with static assets.
    scope: publish the lexicons, then deploy. People who are already signed in
    have to sign out and in again before versions of their forms are saved, and
    the form editor says so. Everything else keeps working until they do.
+   The template marketplace adds `cc.coffeencode.drive.templateLike`, with a
+   scope of its own, and optional `category`, `tags` and `unlisted` to the four
+   template shares: publish the lexicons, then deploy. People who are already
+   signed in are asked to sign in again the first time they like a template.
    Comments on presentations add optional fields to `cc.coffeencode.docs.comment`
    (`slide`) and `cc.coffeencode.drive.deckShare` (`allowComments`,
    `hiddenComments`). Publish the lexicons before deploying them. They need no
@@ -1216,6 +1333,7 @@ src/client/        browser app (every page starts in boot.ts)
   templates/       templates: row.ts (the row on each tab), page.ts, shared.ts
                    (the public page), actions.ts, view.ts (what differs by
                    kind), and a view and starters for each kind
+  market/          the template marketplace: page.ts, api.ts and likes.ts
   sheets/          AT Drive: Sheets: engine.ts (formulas), grid.ts, editor.ts,
                    ops.ts (rows, columns, tabs, paste), xlsx.ts and csv.ts,
                    shared.ts (the public page for a shared spreadsheet)
@@ -1235,15 +1353,21 @@ src/client/        browser app (every page starts in boot.ts)
                    pages.ts and file.ts (opening a file); shareDocument.ts,
                    people.ts, peopleList.ts and refs.ts (sharing one document
                    with people, and your list of them)
+  images/          images: files.ts (the record and its encryption), transfer.ts,
+                   upload.ts (the dialog, for private files too), viewer.ts
+  privateFiles/    files locked with a password: files.ts (the record and the
+                   methods), seal.ts (the encryption), transfer.ts, unlock.ts
   live/            editing together: open.ts, own.ts (your own files, on two
                    devices), session.ts (the connection and who saves),
                    doc.ts (merging changes), presence.ts,
                    cursors.ts (mouse pointers), follow.ts (viewers), admin.ts
   auth.ts          atproto OAuth in the browser
 src/worker/        Cloudflare Worker (Hono); share.ts writes link previews,
-                   range.ts sends the site's videos in parts
+                   range.ts sends the site's videos in parts, market.ts and
+                   marketIndex.ts are the template marketplace
 src/shared/        code used by both
 lexicons/          lexicon definitions
+help/              the help pages, in Markdown, and their pictures
 test/              unit tests, and browser/ (templates in a real browser)
 ```
 

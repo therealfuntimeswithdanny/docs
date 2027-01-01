@@ -14,6 +14,8 @@ import { GROUP_REF_COLLECTION } from '../shared/groups.ts';
 import { type LiveKey, liveKeysFrom, newKey } from '../shared/live.ts';
 import { storedSheetRecord } from '../shared/packedSheet.ts';
 import { previewImagePath, SHARE_COLLECTION } from '../shared/share.ts';
+import { LIKE_COLLECTION, likeKey } from '../shared/market.ts';
+import { tellMarket } from './market/api.ts';
 import { SHEET_SHARE_COLLECTION, sheetPreviewImagePath } from '../shared/sheetShare.ts';
 import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, type TemplateKind, templatePreviewImagePath, type TemplateShareKind } from '../shared/templates.ts';
 
@@ -41,6 +43,8 @@ export { DECK_COLLECTION, DECK_VERSION_COLLECTION };
 export const BRAND_KIT_COLLECTION = 'cc.coffeencode.drive.brandKit';
 // Images, encrypted before they're uploaded (images/files.ts).
 export const IMAGE_COLLECTION = 'cc.coffeencode.drive.image';
+// Files of any kind, locked with a password (privateFiles/).
+export const PRIVATE_FILE_COLLECTION = 'cc.coffeencode.drive.privateFile';
 // The person's settings (theme, alpha and beta features): one record, rkey self.
 export const SETTINGS_COLLECTION = 'cc.coffeencode.docs.settings';
 export const SPACE_TYPE = docsSpace.$spaceType;
@@ -450,6 +454,7 @@ export class DocsStore {
   putImage(rkey: string, record: Record<string, unknown>) {
     return this.put({ ...record, $type: IMAGE_COLLECTION }, rkey);
   }
+  getImage(rkey: string) { return this.get(IMAGE_COLLECTION, rkey); }
   async patchImage(rkey: string, patch: Record<string, unknown>) {
     const latest = await this.get(IMAGE_COLLECTION, rkey);
     if (!latest) throw new Error('That image no longer exists.');
@@ -458,6 +463,21 @@ export class DocsStore {
     return record;
   }
   deleteImage(rkey: string) { return this.remove(IMAGE_COLLECTION, rkey); }
+
+  // --- Private files ---
+  listPrivateFiles() { return this.listAll(PRIVATE_FILE_COLLECTION); }
+  putPrivateFile(rkey: string, record: Record<string, unknown>) {
+    return this.put({ ...record, $type: PRIVATE_FILE_COLLECTION }, rkey);
+  }
+  getPrivateFile(rkey: string) { return this.get(PRIVATE_FILE_COLLECTION, rkey); }
+  async patchPrivateFile(rkey: string, patch: Record<string, unknown>) {
+    const latest = await this.get(PRIVATE_FILE_COLLECTION, rkey);
+    if (!latest) throw new Error('That file no longer exists.');
+    const record = applyPatch(latest, patch);
+    await this.putPrivateFile(rkey, record);
+    return record;
+  }
+  deletePrivateFile(rkey: string) { return this.remove(PRIVATE_FILE_COLLECTION, rkey); }
 
   // --- Folders and tags ---
   listFolders() { return this.listAll(FOLDER_COLLECTION); }
@@ -505,6 +525,16 @@ export class DocsStore {
     return this.put({ ...record, $type: VERSION_COLLECTION }, rkey);
   }
 
+  // One file's own, whichever kind it is.
+  async versionsOf(kind: VersionedKind, rkey: string): Promise<StoredRecord[]> {
+    if (kind === 'sheet') return this.sheetVersionsOf(rkey);
+    return (await (kind === 'deck' ? this.listAllDeckVersions() : this.listAllVersions())).filter(({ value }) => value[kind] === rkey);
+  }
+  // Unlike when a file is deleted, one that can't be removed is an error.
+  async removeVersions(kind: VersionedKind, rkeys: string[]) {
+    await eachOf(rkeys, (rkey) => this.remove({ document: VERSION_COLLECTION, sheet: SHEET_VERSION_COLLECTION, deck: DECK_VERSION_COLLECTION }[kind], rkey));
+  }
+
   // --- Spelling dictionary ---
   // The public record every app shares (dictionary.ts). Older AT Drive: Docs
   // accounts kept theirs in the private space: that is read, never written.
@@ -526,12 +556,15 @@ export class DocsStore {
     return value && typeof value === 'object' ? value as Record<string, unknown> : undefined;
   }
   // Every public copy of one kind, by key.
-  async listShares(kind: ShareKind): Promise<Map<string, Record<string, unknown>>> {
+  listShares(kind: ShareKind): Promise<Map<string, Record<string, unknown>>> {
+    return this.listPublic(shareCollection(kind));
+  }
+  private async listPublic(collection: string): Promise<Map<string, Record<string, unknown>>> {
     const all = new Map<string, Record<string, unknown>>();
     let cursor = '';
     do {
       const page = await this.repoCall('GET', 'com.atproto.repo.listRecords', {
-        repo: this.did, collection: shareCollection(kind), limit: '100', ...(cursor ? { cursor } : {}),
+        repo: this.did, collection, limit: '100', ...(cursor ? { cursor } : {}),
       });
       const records = (page?.records ?? []) as Array<{ uri?: string; value?: unknown }>;
       for (const { uri, value } of records) {
@@ -548,11 +581,36 @@ export class DocsStore {
       repo: this.did, collection: shareCollection(kind), rkey, validate: false,
       record: { ...(kind === 'sheet' || kind === 'sheetTemplate' ? storedSheetRecord(record) : record), $type: shareCollection(kind) },
     });
+    if (isTemplate(kind)) void tellMarket(`at://${this.did}/${shareCollection(kind)}/${rkey}`);
   }
   async deleteShare(rkey: string, kind: ShareKind = 'document') {
     await this.repoCall('POST', 'com.atproto.repo.deleteRecord', { repo: this.did, collection: shareCollection(kind), rkey });
     // Ask the AT Drive server to drop its link preview images too (best effort).
     void fetch(SHARES[kind].image(this.did, rkey), { method: 'DELETE' }).catch(() => {});
+    if (isTemplate(kind)) void tellMarket(`at://${this.did}/${shareCollection(kind)}/${rkey}`);
+  }
+
+  // --- Liking templates ---
+  // A like is a public record, one for each template (see shared/market.ts).
+  async like(uri: string, cid: string) {
+    const rkey = await likeKey(uri);
+    await this.repoCall('POST', 'com.atproto.repo.putRecord', {
+      repo: this.did, collection: LIKE_COLLECTION, rkey, validate: false,
+      record: { $type: LIKE_COLLECTION, subject: { uri, cid }, createdAt: new Date().toISOString() },
+    });
+    void tellMarket(`at://${this.did}/${LIKE_COLLECTION}/${rkey}`);
+  }
+  async unlike(uri: string) {
+    const rkey = await likeKey(uri);
+    await this.repoCall('POST', 'com.atproto.repo.deleteRecord', { repo: this.did, collection: LIKE_COLLECTION, rkey });
+    void tellMarket(`at://${this.did}/${LIKE_COLLECTION}/${rkey}`);
+  }
+  async likes(uri: string): Promise<boolean> {
+    return Boolean(await this.repoCall('GET', 'com.atproto.repo.getRecord', { repo: this.did, collection: LIKE_COLLECTION, rkey: await likeKey(uri) }));
+  }
+  // The keys of all of them.
+  async allLikes(): Promise<Set<string>> {
+    return new Set((await this.listPublic(LIKE_COLLECTION)).keys());
   }
 
   // --- Blobs ---
@@ -658,6 +716,7 @@ export async function eachOf<T>(items: T[], work: (item: T) => Promise<unknown>,
   }));
 }
 
+export type VersionedKind = 'document' | 'sheet' | 'deck';
 export type ShareKind = 'document' | 'sheet' | 'deck' | TemplateShareKind;
 type ShareInfo = { collection: string; image: (did: string, rkey: string) => string };
 const SHARES: Record<ShareKind, ShareInfo> = {
@@ -670,6 +729,7 @@ const SHARES: Record<ShareKind, ShareInfo> = {
   }])) as Record<TemplateShareKind, ShareInfo>,
 };
 const shareCollection = (kind: ShareKind) => SHARES[kind].collection;
+const isTemplate = (kind: ShareKind) => TEMPLATE_KIND_IDS.some((id) => TEMPLATE_KINDS[id].share === kind);
 
 function applyPatch(latest: Record<string, unknown>, patch: Record<string, unknown>) {
   const record: Record<string, unknown> = { ...latest };

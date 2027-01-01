@@ -24,7 +24,7 @@ import type { Shape } from './live/turns.ts';
 import type { SheetShape } from './sheets/live.ts';
 import type { FeatureId } from '../shared/features.ts';
 import { SHARED_DOCUMENT_ROUTE } from '../shared/groups.ts';
-import { isFileList, type PageId, TEMPLATE_PAGES } from '../shared/pages.ts';
+import { isDemo, isFileList, type PageId, TEMPLATE_PAGES } from '../shared/pages.ts';
 import type { DomainPage } from '../shared/domains.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
 import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
@@ -36,7 +36,7 @@ import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, templateRoute } from '../shared/temp
 // page's id (see shared/pages.ts). boot() restores the session (or finishes
 // signing in), then mounts that one page. Without a session, every page sends
 // you to the sign-in page at /app/login, except shared documents,
-// spreadsheets and templates (anyone can read them) and the page for answering a form,
+// spreadsheets and templates, and the template marketplace (anyone can read them) and the page for answering a form,
 // which has its own sign-in.
 //
 // The OAuth callback always comes back to /app, so whichever page that is
@@ -111,6 +111,11 @@ function goToSignIn() {
 }
 
 async function showShared(page: PageId, session?: OAuthSession) {
+  if (page === 'marketplace') {
+    const { mountMarket } = await import('./market/page.ts');
+    await mountMarket({ root, session });
+    return;
+  }
   const og = new URLSearchParams(window.location.search).get('view') === 'og';
   if (page === 'shared-sheet') {
     const match = here().match(SHARED_SHEET_ROUTE);
@@ -139,7 +144,8 @@ async function showShared(page: PageId, session?: OAuthSession) {
   await mountShared({ root, did: match[1], rkey: decodeURIComponent(match[2]), session, og });
 }
 
-const isShared = (page: PageId) => page === 'shared-document' || page === 'shared-sheet' || page === 'shared-deck' || SHARED_TEMPLATE_PAGES.includes(page);
+// The pages anyone can read, signed in or not.
+const isShared = (page: PageId) => page === 'marketplace' || page === 'shared-document' || page === 'shared-sheet' || page === 'shared-deck' || SHARED_TEMPLATE_PAGES.includes(page);
 
 // The page for answering a form. It has its own sign-in, which asks for less
 // than AT Drive does.
@@ -402,6 +408,12 @@ export async function boot(page: PageId) {
   const domain = document.getElementById('docs-domain');
   if (domain) {
     await showOnDomain(JSON.parse(domain.textContent!) as DomainPage);
+    return;
+  }
+  // Nobody is signed in to a demo, whoever is signed in here.
+  if (isDemo(page)) {
+    const { mountDemo } = await import('./demo/index.ts');
+    await mountDemo(page, root);
     return;
   }
   // The link preview screenshot never signs in.

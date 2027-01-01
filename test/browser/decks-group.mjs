@@ -47,6 +47,19 @@ await step('one person edits, the other reads', async () => {
   await shot(bob, 'decks-group-reading');
 });
 
+await step('downloading it', async () => {
+  for (const kind of ['pptx', 'html']) {
+    await alice.click('.doc-menubar__item:has-text("File")');
+    await alice.click('.doc-menu__item:has-text("Download")');
+    await alice.check(`dialog[open] input[value="${kind}"]`);
+    const [saved] = await Promise.all([alice.waitForEvent('download', { timeout: 15000 }).catch(() => undefined), alice.click('dialog[open] .button--primary')]);
+    const name = saved?.suggestedFilename() ?? 'nothing';
+    ok(name.endsWith(`.${kind}`) && !/^[0-9a-f]{8}-/.test(name), `the ${kind} file has the presentation's name`, name);
+  }
+  await alice.waitForTimeout(1000);
+  ok(alice.url().split('?')[0] === file && await bob.getByText('@alice.test is editing').isVisible(), 'and they are still editing it', alice.url());
+});
+
 await step('once they leave, the other can edit', async () => {
   await alice.click('.doc-bar__home');
   await alice.waitForURL(group);

@@ -77,6 +77,8 @@ test('the landing page sits at the root and the app under /app', async () => {
 test('sign-in only returns to pages inside the app', async () => {
   const { safeNext, loginPath } = await import('../src/client/routes.ts');
   assert.equal(safeNext('/app/document/3abc'), '/app/document/3abc');
+  assert.equal(safeNext('/marketplace?kind=sheet'), '/marketplace?kind=sheet');
+  assert.equal(safeNext('/marketplacex'), '/app');
   assert.equal(safeNext(undefined), '/app');
   assert.equal(safeNext('/app'), '/app');
   assert.equal(safeNext('https://evil.example/app/x'), '/app');

@@ -127,6 +127,27 @@ await step('blocks', async () => {
   await until(async () => (await titles(bob)).length === 2, 'a question deleted by one is gone for the other');
 });
 
+// Nobody else has a rule until something in it is chosen.
+await step('a rule one of them is still writing', async () => {
+  const rule = alice.locator('#form-logic .logic-rule.is-open');
+  await card(alice, 'name').click();
+  await card(alice, 'name').locator('[data-item-logic]').click();
+  await until(async () => await rule.count() === 1, 'she starts a rule');
+  await title(bob, 'notes').fill('Anything we should know? Pets?');
+  await until(async () => /Pets\?$/.test(await title(alice, 'notes').inputValue()), 'he types a question meanwhile');
+  ok(await rule.count() === 1, 'her rule is still there, and open');
+  await rule.locator('[data-logic-target]').selectOption({ index: 1 });
+  await until(() => copies(F)[0]?.settings.logic?.rules.length === 1, 'what she chooses in it is saved for both');
+  await title(bob, 'notes').fill('Anything we should know? Pets? Kids?');
+  await until(async () => /Kids\?$/.test(await title(alice, 'notes').inputValue()), 'he types on');
+  ok(await rule.count() === 1, 'it stays, now that they both have it');
+  await rule.locator('[data-logic-delete]').click();
+  await until(() => !copies(F)[0]?.settings.logic?.rules?.length, 'deleted, it is gone for both');
+  await alice.click('[data-logic-close]');
+  await title(bob, 'notes').fill('Anything we should know? Allergies?!');
+  await until(async () => await title(alice, 'notes').inputValue() === 'Anything we should know? Allergies?!', 'and he takes his words back');
+});
+
 await step('settings and the look', async () => {
   await bob.click('[data-form-tab="settings"]');
   await until(async () => !await pointing(alice, BOB), 'he is not on this tab any more');

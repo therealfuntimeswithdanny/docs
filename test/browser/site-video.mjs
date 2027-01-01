@@ -1,4 +1,4 @@
-// The videos on the homepage, /forms and /docs, served by the Worker's own code
+// The videos on the homepage and each app's page, served by the Worker's own code
 // from public/: when they load, play and stop, and that they're sent in parts.
 
 import { readFile, stat } from 'node:fs/promises';
@@ -67,7 +67,7 @@ const moves = async (page, at = 0) => {
 };
 const see = (page, at = 0) => page.locator('[data-video]').nth(at).evaluate((box) => box.scrollIntoView({ block: 'center', behavior: 'instant' }));
 
-for (const [path, at, name] of [['/forms', 0, 'forms-tour'], ['/', 0, 'docs-tour'], ['/', 1, 'sheets-tour'], ['/', 2, 'forms-tour']]) {
+for (const [path, at, name, least = 10, most = 15] of [['/forms', 0, 'forms-tour'], ['/', 0, 'suite-tour', 60, 80], ['/', 1, 'docs-tour'], ['/', 2, 'sheets-tour'], ['/', 3, 'forms-tour'], ['/', 4, 'decks-tour']]) {
   await step(`${name} on ${path}`, async () => {
     const page = await visit(path);
     const parts = () => sent.filter(({ url }) => url.startsWith(`/videos/${name}-`));
@@ -78,7 +78,7 @@ for (const [path, at, name] of [['/forms', 0, 'forms-tour'], ['/', 0, 'docs-tour
     await see(page, at);
     ok(await moves(page, at), 'then it plays by itself');
     const { currentSrc, duration, loop } = await video(page, at);
-    ok(new RegExp(`/${name}-light\\.mp4\\?v=\\w{10}$`).test(currentSrc) && duration >= 9.9 && duration <= 15.1 && loop, 'the light one, 10 to 15 seconds, over and over', JSON.stringify([currentSrc, duration, loop]));
+    ok(new RegExp(`/${name}-light\\.mp4\\?v=\\w{10}$`).test(currentSrc) && duration >= least - 0.1 && duration <= most + 0.1 && loop, `the light one, ${least} to ${most} seconds, over and over`, JSON.stringify([currentSrc, duration, loop]));
     ok(parts().some(({ status, range }) => range && status === 206) && sent.every(({ status }) => status === 206 || status === 200), 'sent in parts', JSON.stringify(sent));
     const picture = `${path === '/' ? 'home' : 'forms'}-${name}`;
     await shot(page, `v1-site-${picture}`);
@@ -130,16 +130,17 @@ await step('without scripts', async () => {
   ok(await page.locator('[data-video] img').first().isVisible() && !(await page.locator('.landing__video-button').count()), 'there is the picture');
 });
 
-// /docs, /forms and /sheets have one for each feature, in groups with a menu. The hard
-// ones may take longer.
+// Each app's page has one for each feature, in groups with a menu. The hard ones
+// may take longer.
 const PAGES = [
   { path: '/docs', count: 13, last: 'docs-finding', groups: [['Write', 'write'], ['Share', 'share'], ['Stay organized', 'organize']] },
-  { path: '/forms', count: 16, last: 'forms-sheet', groups: [['Build', 'build'], ['Brand', 'brand'], ['Collect', 'collect']] },
-  { path: '/sheets', count: 17, last: 'sheets-folders', groups: [['Calculate', 'calculate'], ['Format', 'format'], ['Share', 'share']] },
+  { path: '/forms', count: 19, last: 'forms-history', groups: [['Build', 'build'], ['Brand', 'brand'], ['Collect', 'collect']] },
+  { path: '/sheets', count: 21, last: 'sheets-folders', groups: [['Calculate', 'calculate'], ['Format', 'format'], ['Share', 'share']] },
+  { path: '/decks', count: 16, last: 'decks-folders', groups: [['Make', 'make'], ['Present', 'present'], ['Share', 'share']] },
 ];
-const LONGER = ['forms-logic', 'forms-scores', 'sheets-functions'];
-// And this one is longer still.
-const LONGEST = 'docs-live';
+const LONGER = ['forms-logic', 'forms-scores', 'sheets-functions', 'sheets-rules'];
+// And the ones about a team are longer still.
+const LONGEST = ['docs-live', 'sheets-live', 'forms-live', 'decks-live'];
 const boxes = (page) => page.locator('[data-video]').evaluateAll((all) => all.map((box) => {
   const video = box.querySelector('video');
   return { light: box.dataset.light, dark: box.dataset.dark, loaded: Boolean(video?.currentSrc), playing: Boolean(video && !video.paused), duration: video?.duration, still: box.querySelector('img').getAttribute('src') };
@@ -168,7 +169,7 @@ for (const { path, count, last, groups } of PAGES) await step(`every video on ${
     const now = await boxes(page);
     const { duration } = now[index];
     const name = all[index].light.split(/[?/]/)[2];
-    const [least, most] = name.startsWith(LONGEST) ? [30, 47] : [10, LONGER.some((one) => name.startsWith(one)) ? 20 : 15];
+    const [least, most] = LONGEST.some((one) => name.startsWith(one)) ? [30, 50] : [10, LONGER.some((one) => name.startsWith(one)) ? 20 : 15];
     ok(played && duration >= least - 0.1 && duration <= most + 0.1, `${name} plays, ${least} to ${most} seconds`, String(duration));
     ok(now.filter(({ playing }) => playing).length <= 2 && now.slice(index + 2).every(({ loaded }) => !loaded), 'with the ones off screen stopped', JSON.stringify(now.map(({ playing, loaded }) => [playing, loaded])));
   }

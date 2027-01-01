@@ -40,6 +40,35 @@
           "document": {
             "type": "unknown",
             "description": "The template's body, in the same pub.leaflet.document shape as cc.coffeencode.docs.document#document. Images are blobs referenced from the blocks."
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 100,
+            "knownValues": [
+              "work",
+              "school",
+              "personal",
+              "planning",
+              "money",
+              "events",
+              "creative",
+              "community"
+            ],
+            "description": "Where it goes in the template marketplace."
+          },
+          "tags": {
+            "type": "array",
+            "maxLength": 5,
+            "items": {
+              "type": "string",
+              "maxLength": 300,
+              "maxGraphemes": 30
+            },
+            "description": "Words to find it by in the template marketplace, in lower case."
+          },
+          "unlisted": {
+            "type": "boolean",
+            "description": "Keeps it out of the template marketplace. It's still public, and its link still works."
           }
         }
       }

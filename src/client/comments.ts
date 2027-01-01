@@ -2,6 +2,7 @@ import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { cdnAvatar } from '../shared/cdn.ts';
 import type { TextAnchor } from '../shared/anchors.ts';
 import { cellAnchorFrom, type CellAnchor } from '../shared/cellAnchor.ts';
+import { iconFacets, type PlacedIcon, placedIcons } from '../shared/commentIcons.ts';
 import { type SlideAnchor, slideAnchorFrom } from '../shared/slideAnchor.ts';
 import { COMMENT_COLLECTION, resolvePds } from '../shared/share.ts';
 import { PermissionError } from './store.ts';
@@ -21,6 +22,8 @@ export type DocComment = {
   did: string;
   rkey: string;
   text: string;
+  // The ":name:"s in the text that are icons.
+  icons?: PlacedIcon[];
   anchor?: TextAnchor;
   // On a spreadsheet, the cell it's on.
   cell?: CellAnchor;
@@ -70,13 +73,14 @@ async function readComment(did: string, rkey: string, subject: string): Promise<
   const response = await fetch(`${pds}/xrpc/com.atproto.repo.getRecord?${query}`).catch(() => undefined);
   if (!response?.ok) return undefined;
   const { value } = await response.json() as { value?: Record<string, unknown> };
-  const text = str(value?.text).trim();
+  const text = str(value?.text).trim().slice(0, MAX_COMMENT_LENGTH);
   if (!value || !text || str((value.subject as { uri?: unknown } | undefined)?.uri) !== subject) return undefined;
   return {
     uri: `at://${did}/${COMMENT_COLLECTION}/${rkey}`,
     did,
     rkey,
-    text: text.slice(0, MAX_COMMENT_LENGTH),
+    text,
+    icons: placedIcons(str(value.text), value.facets, text),
     anchor: parseAnchor(value.anchor),
     cell: cellAnchorFrom(value.cell),
     slide: slideAnchorFrom(value.slide),
@@ -138,18 +142,22 @@ export async function postComment(
   subject: { uri: string; cid: string },
   text: string,
   on: { anchor?: TextAnchor; cell?: CellAnchor; slide?: SlideAnchor } = {},
+  // Says which icons the text has (commentIcons.ts).
+  findIcons?: (text: string) => Promise<PlacedIcon[]>,
 ): Promise<DocComment> {
   const trimmed = text.trim().slice(0, MAX_COMMENT_LENGTH);
   if (!trimmed) throw new Error('Write a comment first.');
+  const icons = await findIcons?.(trimmed) ?? [];
   const createdAt = new Date().toISOString();
   const record: Record<string, unknown> = { $type: COMMENT_COLLECTION, subject, text: trimmed, createdAt };
+  if (icons.length) record.facets = iconFacets(trimmed, icons);
   if (on.anchor) record.anchor = on.anchor;
   if (on.cell) record.cell = on.cell;
   if (on.slide) record.slide = on.slide;
   const result = await call(session, 'com.atproto.repo.createRecord', { repo: session.did, collection: COMMENT_COLLECTION, record, validate: false });
   const uri = str(result.uri);
   return {
-    uri, did: session.did, rkey: uri.split('/').pop() || '', text: trimmed, ...on, createdAt, author: { did: session.did },
+    uri, did: session.did, rkey: uri.split('/').pop() || '', text: trimmed, icons, ...on, createdAt, author: { did: session.did },
   };
 }
 

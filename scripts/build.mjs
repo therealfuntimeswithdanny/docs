@@ -2,6 +2,7 @@ import { copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { isFileList, pageFile, pageScript, PAGES, TEMPLATE_PAGES } from '../src/shared/pages.ts';
+import { buildHelp } from './help.mjs';
 import { themeCssPlugin } from './theme-css.mjs';
 
 // Builds the browser app into dist/: the static HTML file of each page of the
@@ -32,6 +33,8 @@ await cp(path('public'), path('dist'), { recursive: true });
 // the root: /, /docs, /sheets, /forms and /pricing.
 await cp(path('public/landing'), path('dist'), { recursive: true });
 await rm(path('dist/landing'), { recursive: true });
+// The help section, from the Markdown in help/: /help and the pages under it.
+await buildHelp(path('.'), path('dist'));
 await copyFile(path('node_modules/harper.js/dist/harper_wasm_slim_bg.wasm'), path('dist/assets/harper_wasm_slim_bg.wasm'));
 
 const { metafile } = await build({
@@ -66,6 +69,7 @@ const LOADS = {
   groups: ['src/client/groups/pages.ts'],
   group: ['src/client/groups/pages.ts'],
   settings: ['src/client/settings.ts'],
+  marketplace: ['src/client/market/page.ts'],
   new: ['src/client/newPage.ts'],
   signup: ['src/client/signup.ts'],
   respond: ['src/client/forms/respond.ts'],
@@ -78,6 +82,7 @@ for (const [kind, editor] of Object.entries(EDITORS)) {
   LOADS[kind] = [editor, LIVE];
   // The page is the same for a file shared with people, whatever kind it is.
   LOADS[`group-${kind}`] = ['src/client/groups/file.ts', ...(kind === 'document' ? [] : [editor])];
+  LOADS[`demo-${kind}`] = ['src/client/demo/index.ts', editor, `src/client/demo/${kind}.ts`];
   const view = `src/client/templates/${kind}View.ts`;
   LOADS[TEMPLATE_PAGES[kind].own] = ['src/client/templates/page.ts', view];
   LOADS[TEMPLATE_PAGES[kind].edit] = [editor];

@@ -44,10 +44,16 @@ const cases: Array<[string, PageId]> = [
   ['/app/deck-templates/3lxyz/edit', 'deck-template-edit'],
   [`/app/deck-templates/${DID}/3lxyz`, 'shared-deck-template'],
   ['/app/settings', 'settings'],
+  ['/marketplace', 'marketplace'],
   ['/app/login', 'login'],
   ['/app/signup', 'signup'],
   ['/new', 'new'],
   ['/new/', 'new'],
+  ['/demo/docs', 'demo-document'],
+  ['/demo/sheets', 'demo-sheet'],
+  ['/demo/sheets/', 'demo-sheet'],
+  ['/demo/decks', 'demo-deck'],
+  ['/demo/forms', 'demo-form'],
 ];
 
 test('every path of the app maps to its own page', () => {
@@ -66,9 +72,12 @@ test('unknown paths under /app go back to /app; other paths are not the app', ()
   assert.equal(routeFor('/appendix'), undefined);
   assert.equal(routeFor('/new/extra'), undefined);
   assert.equal(routeFor('/news'), undefined);
+  assert.equal(routeFor('/demo/pricing'), undefined);
+  assert.equal(routeFor('/demo/docs/extra'), undefined);
 });
 
 test('old /d/ links move to /app/document', () => {
+  assert.deepEqual(routeFor('/app/marketplace'), { redirect: '/marketplace' });
   assert.deepEqual(routeFor('/d/3lxyz'), { redirect: '/app/document/3lxyz' });
 });
 

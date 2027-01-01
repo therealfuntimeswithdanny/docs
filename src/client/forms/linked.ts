@@ -20,6 +20,8 @@ export const ANONYMOUS_NAME = 'Anonymous';
 
 // Profiles for many accounts at once, from the public Bluesky AppView.
 const profileCache = new Map<string, Profile>();
+// Someone whose name needn't be looked up.
+export const knowProfile = (did: string, profile: Profile) => { profileCache.set(did, profile); };
 export async function loadProfiles(dids: string[]): Promise<Map<string, Profile>> {
   const account = (await anonymousStatus())?.account;
   if (account) profileCache.set(account, { displayName: ANONYMOUS_NAME, anonymous: true });

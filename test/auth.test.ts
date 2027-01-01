@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { auth } from '../src/worker/auth/index.ts';
 import { numbered, suggestHandle } from '../src/worker/auth/signup.ts';
+import { destination } from '../src/worker/auth/util.ts';
 
 const ORIGIN = 'https://docs.coffeencode.cc';
 const PDS = 'https://account.coffeencode.cc';
@@ -87,6 +88,11 @@ async function throughGoogle(query = '') {
   const start = await call(`/auth/google/start${query}`);
   return call(`/auth/google/callback?code=c&state=${stateOf(start.headers.get('Location')!)}`);
 }
+
+test('signing in from the marketplace goes back to it', () => {
+  assert.equal(destination('/marketplace?kind=sheet', undefined).next, '/marketplace?kind=sheet');
+  assert.equal(destination('/marketplace.evil', undefined).next, '/app');
+});
 
 test('a linked Google account is handed to the sign-in page, once', async () => {
   env.LINKS.data.set('google-signup:sam@example.com', JSON.stringify({ did: DID, handle: 'sam' }));

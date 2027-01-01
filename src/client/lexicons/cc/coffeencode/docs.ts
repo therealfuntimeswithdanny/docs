@@ -4,10 +4,6 @@
 
 export * as authFull from "./docs/authFull.ts";
 export * as comment from "./docs/comment.ts";
-export * as dictionary from "./docs/dictionary.ts";
-export * as document from "./docs/document.ts";
-export * as folder from "./docs/folder.ts";
-export * as icon from "./docs/icon.ts";
 export * as settings from "./docs/settings.ts";
 export * as share from "./docs/share.ts";
 export * as sheet from "./docs/sheet.ts";
@@ -16,6 +12,10 @@ export * as sheetTemplate from "./docs/sheetTemplate.ts";
 export * as sheetTemplateShare from "./docs/sheetTemplateShare.ts";
 export * as sheetVersion from "./docs/sheetVersion.ts";
 export * as space from "./docs/space.ts";
+export * as dictionary from "./docs/dictionary.ts";
+export * as document from "./docs/document.ts";
+export * as folder from "./docs/folder.ts";
+export * as icon from "./docs/icon.ts";
 export * as tag from "./docs/tag.ts";
 export * as template from "./docs/template.ts";
 export * as templateShare from "./docs/templateShare.ts";

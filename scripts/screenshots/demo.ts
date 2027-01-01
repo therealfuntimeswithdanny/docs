@@ -13,7 +13,7 @@
 import { DOMParser } from 'prosemirror-model';
 import { schema } from '../../src/client/editor/schema.ts';
 import { leafletBlocksFromDoc } from '../../src/client/editor/leaflet.ts';
-import { demoDeck } from './demoDeck.ts';
+import { demoDeck } from '../../src/client/demo/deck.ts';
 import type { DocsStore, ListPage, StoredRecord } from '../../src/client/store.ts';
 import type { TemplateKind } from '../../src/shared/templates.ts';
 
@@ -286,6 +286,7 @@ const store = {
   async listForms() { return home === '/app/forms' ? forms : []; },
   async listOwnForms() { return this.listForms(); },
   async listImages() { return []; },
+  async listPrivateFiles() { return []; },
   async listGroupRefs() { return []; },
   async getForm(rkey: string) { return forms.find((form) => form.rkey === rkey)?.value; },
   async putForm() { /* demo */ },

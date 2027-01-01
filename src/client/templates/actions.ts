@@ -1,4 +1,4 @@
-import { alertDialog, choiceDialog, confirmDialog, detailsDialog, type DetailsOptions, linkDialog, toast } from '../dialog.ts';
+import { alertDialog, choiceDialog, confirmDialog, detailsDialog, type DetailsOptions, linkDialog, listingDialog, toast } from '../dialog.ts';
 import { signedInForLatest, signInOutdated } from '../access.ts';
 import { signInAgain } from '../auth.ts';
 import { copyBlobsFrom } from '../blobs.ts';
@@ -7,6 +7,8 @@ import {
   DESCRIPTION_MAX, fileFromTemplate, newTemplateRecord, publicTemplateRecord, renamedTemplateRecord, sharedTemplatePath,
   TEMPLATE_KINDS, type TemplateKind, templateEditPath, templatePath, templateShareUri, TITLE_MAX, type SharedTemplate, type Template,
 } from '../../shared/templates.ts';
+import { type Listing, listingFrom, withListing } from '../../shared/listing.ts';
+import { countUse } from '../market/api.ts';
 import { rememberFill } from './fill.ts';
 import { addPendingDelete, dropPendingDelete, type PendingDelete, stampOf } from './pendingDelete.ts';
 import { TEMPLATE_FILES } from './view.ts';
@@ -131,8 +133,11 @@ export async function useTemplate(store: DocsStore, kind: TemplateKind, template
 }
 
 // The same from someone's public template: its images are copied to you first.
-export const useSharedTemplate = async (store: DocsStore, kind: TemplateKind, shared: SharedTemplate) =>
-  useTemplate(store, kind, { title: shared.title, body: await copyBlobsFrom(shared.body, shared, store) });
+export async function useSharedTemplate(store: DocsStore, kind: TemplateKind, shared: SharedTemplate): Promise<string> {
+  const path = await useTemplate(store, kind, { title: shared.title, body: await copyBlobsFrom(shared.body, shared, store) });
+  await countUse(store.oauthSession, templateShareUri(kind, shared.did, shared.rkey));
+  return path;
+}
 
 // Saves someone's public template as your own private one. Returns its key.
 export async function saveSharedTemplate(store: DocsStore, kind: TemplateKind, shared: SharedTemplate): Promise<string> {
@@ -143,6 +148,7 @@ export async function saveSharedTemplate(store: DocsStore, kind: TemplateKind, s
     body: await copyBlobsFrom(shared.body, shared, store),
     source: templateShareUri(kind, shared.did, shared.rkey),
   }, store.did, new Date().toISOString()));
+  await countUse(store.oauthSession, templateShareUri(kind, shared.did, shared.rkey));
   return rkey;
 }
 
@@ -174,20 +180,36 @@ const PUBLIC_PARTS: Record<TemplateKind, string> = {
   form: 'its name, description, questions, images and settings',
   deck: 'its name, description, and everything on its slides. Speaker notes and skipped slides are left out',
 };
-export const confirmPublish = (kind: TemplateKind, title: string) => confirmDialog(
+// Says what becomes public, and asks how it's listed. Null if they'd rather not.
+export const confirmPublish = (kind: TemplateKind, title: string) => listingDialog(
   `Anyone will be able to see this template and make ${nouns(kind)} from it: ${PUBLIC_PARTS[kind]}. `
   + 'It is saved as a public record on your account, so other apps and search engines can find it too.\n\n'
   + 'You can unpublish it later, but copies people have made will remain. Changes you make to the template stay private until you update the public one.',
+  { listed: true, category: '', tags: [] },
   { title: `Publish “${title}”?`, confirmLabel: 'Publish as template' },
 );
 
 // Publishes a template, or brings its public copy up to date. Returns the
-// private record and the public one, as saved.
-export async function publishTemplate(store: DocsStore, kind: TemplateKind, rkey: string): Promise<{ record: Rec; published: Rec }> {
+// private record and the public one, as saved. Without `listing` it stays listed
+// as it was.
+export async function publishTemplate(store: DocsStore, kind: TemplateKind, rkey: string, listing?: Listing): Promise<{ record: Rec; published: Rec }> {
   const [record, existing] = await Promise.all([latest(store, kind, rkey), store.getShare(rkey, TEMPLATE_KINDS[kind].share)]);
-  const published = publicTemplateRecord(kind, record, store.did, new Date().toISOString(), existing);
+  const published = publicTemplateRecord(kind, record, store.did, new Date().toISOString(), existing, listing);
   await store.putShare(rkey, published, TEMPLATE_KINDS[kind].share);
   return { record, published };
+}
+
+// How a public one is listed. Only that changes: later edits to the private one
+// stay private. Returns the public record if it did.
+export async function changeListing(store: DocsStore, kind: TemplateKind, rkey: string): Promise<Rec | undefined> {
+  const { share } = TEMPLATE_KINDS[kind];
+  const before = await store.getShare(rkey, share);
+  if (!before) throw new Error('This template isn\'t public any more.');
+  const listing = await listingDialog('This is how people find your public template. Changes show in a moment.', listingFrom(before), { title: 'Marketplace listing' });
+  if (!listing) return undefined;
+  const published = withListing(before, listing);
+  await store.putShare(rkey, published, share);
+  return published;
 }
 
 export const showPublicLink = (kind: TemplateKind, did: string, rkey: string) =>

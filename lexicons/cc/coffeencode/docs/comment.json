@@ -24,6 +24,12 @@
             "maxLength": 30000,
             "maxGraphemes": 3000
           },
+          "facets": {
+            "type": "array",
+            "maxLength": 1000,
+            "items": { "type": "ref", "ref": "#facet" },
+            "description": "The icons in the text."
+          },
           "anchor": {
             "type": "ref",
             "ref": "#anchor"
@@ -43,6 +49,28 @@
             "format": "datetime"
           }
         }
+      }
+    },
+    "facet": {
+      "type": "object",
+      "description": "An icon drawn in place of part of the text, which reads \":name:\".",
+      "required": ["index", "features"],
+      "properties": {
+        "index": { "type": "ref", "ref": "#byteSlice" },
+        "features": {
+          "type": "array",
+          "maxLength": 5,
+          "items": { "type": "union", "refs": ["cc.coffeencode.docs.icon"] }
+        }
+      }
+    },
+    "byteSlice": {
+      "type": "object",
+      "description": "Where it is in the text's UTF-8 bytes. byteEnd is the first byte after it.",
+      "required": ["byteStart", "byteEnd"],
+      "properties": {
+        "byteStart": { "type": "integer", "minimum": 0 },
+        "byteEnd": { "type": "integer", "minimum": 0 }
       }
     },
     "anchor": {

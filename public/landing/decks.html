@@ -40,6 +40,7 @@
         </ul>
       </details>
       <a href="/pricing">Pricing</a>
+      <a href="/help">Help</a>
       <a class="button button--primary" href="/app">Login</a>
     </nav>
   </header>
@@ -51,14 +52,17 @@
       <p class="landing__lede">There are 15 ways to get from one slide to the next, including Morph, and you can animate anything on them. AT Deck is free and independent, and it opens the PowerPoint file you already have.</p>
       <div class="landing__ctas">
         <a class="button button--primary button--large" href="/app/decks">Open AT Deck <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+        <a class="button button--large" href="/demo/decks"><i class="fa-solid fa-flask" aria-hidden="true"></i> Try the demo</a>
         <a class="button button--large" href="#features">See what it does</a>
       </div>
       <p class="landing__fine landing__alpha"><i class="fa-solid fa-flask" aria-hidden="true"></i> AT Deck is in alpha, so it may change or lose work. Turn it on in <a href="/app/settings">Settings</a>.</p>
       <figure class="landing__shot">
-        <picture>
-          <source srcset="/screenshots/decks-editor-dark.png" media="(prefers-color-scheme: dark)">
-          <img src="/screenshots/decks-editor-light.png" width="1280" height="800" alt="The slide editor. Small pictures of six slides run down the left. The open slide has a column chart of litter found in spring and autumn, the number 704 in large type, and a short note. Speaker notes are below it.">
-        </picture>
+        <div class="landing__video" data-video data-light="/videos/decks-tour-light.mp4?v=87d98119b1" data-dark="/videos/decks-tour-dark.mp4?v=3043e52172">
+          <picture>
+            <source srcset="/screenshots/decks-video-tour-dark.png" media="(prefers-color-scheme: dark)">
+            <img src="/screenshots/decks-video-tour-light.png" width="1600" height="1000" alt="A silent video. Maya and Sam work on the same presentation, “Coast cleanup day”. Sam finishes a note beside a chart while Maya moves a large number into place. Maya picks another theme, and every slide changes. Then the slides play full screen, and with Morph the labels move from a list to their places on the map.">
+          </picture>
+        </div>
       </figure>
     </section>
 
@@ -78,10 +82,12 @@
             <h3>Start from a theme</h3>
             <p>Pick one of ten themes, each in light and dark. To change every slide at once, edit the master and its layouts.</p>
           </div>
-          <picture class="landing__showcase-shot">
-            <source srcset="/screenshots/decks-themes-dark.png" media="(prefers-color-scheme: dark)">
-            <img src="/screenshots/decks-themes-light.png" width="1100" height="720" loading="lazy" alt="The Design panel beside a title slide. It shows small pictures of the themes, with Harbor picked.">
-          </picture>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/decks-themes-light.mp4?v=f4ef84bc59" data-dark="/videos/decks-themes-dark.mp4?v=1287ba2d12">
+            <picture>
+              <source srcset="/screenshots/decks-video-themes-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/decks-video-themes-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. The Design panel is open beside a title slide. Maya tries one theme after another, then switches between light and dark, and looks at other slides in the new theme. Meanwhile Sam finishes the line under the title.">
+            </picture>
+          </div>
         </article>
 
         <article class="landing__showcase landing__showcase--flip reveal" id="templates">
@@ -90,10 +96,12 @@
             <h3>Start with the slides already there</h3>
             <p>There's a pitch, a lesson, a project update and a portfolio, and each one shows you what to write where. You can save any presentation as a private template, with all its slides or only its theme and layouts. If you publish a template and share its link, others can make their own presentations from it. Turn templates on in <a href="/app/settings">Settings</a>.</p>
           </div>
-          <picture class="landing__showcase-shot">
-            <source srcset="/screenshots/decks-templates-dark.png" media="(prefers-color-scheme: dark)">
-            <img src="/screenshots/decks-templates-light.png" width="1100" height="720" loading="lazy" alt="The list of presentations, with a row of templates above it: Pitch, Lesson, Project update and Portfolio.">
-          </picture>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/decks-templates-light.mp4?v=a09fe411e5" data-dark="/videos/decks-templates-dark.mp4?v=b5da6e57bf">
+            <picture>
+              <source srcset="/screenshots/decks-video-templates-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/decks-video-templates-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Maya picks the Pitch template from a row of four, and it opens as a new presentation. Maya fills in the name, a line about it and the problem, moving between the blanks with Tab. Then Sam is in it too, and finishes a title while Maya changes the theme.">
+            </picture>
+          </div>
         </article>
 
         <article class="landing__showcase reveal" id="charts">
@@ -102,57 +110,99 @@
             <h3>Show numbers and steps</h3>
             <p>Type numbers in for a chart, or link one to a spreadsheet in AT Sheets and update it when the numbers change. There are also tables, and diagrams for things like steps, cycles and timelines.</p>
           </div>
-          <picture class="landing__showcase-shot">
-            <source srcset="/screenshots/decks-charts-dark.png" media="(prefers-color-scheme: dark)">
-            <img src="/screenshots/decks-charts-light.png" width="1100" height="720" loading="lazy" alt="A column chart is selected on a slide. The Format panel has its type, title, data, series colors and size.">
-          </picture>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/decks-charts-light.mp4?v=925af22f18" data-dark="/videos/decks-charts-dark.mp4?v=0fcdb9fc30">
+            <picture>
+              <source srcset="/screenshots/decks-video-charts-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/decks-video-charts-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Maya adds a column chart to a slide, types in last year’s numbers and shows them on the columns, while Sam finishes the title. On the next slide Maya picks a diagram and types the steps of the day, and each line becomes a box.">
+            </picture>
+          </div>
         </article>
 
-        <article class="landing__showcase landing__showcase--wide reveal" id="icons">
+        <article class="landing__showcase landing__showcase--flip reveal" id="icons">
           <div class="landing__showcase-text">
             <p class="landing__kicker"><i class="fa-solid fa-icons" aria-hidden="true"></i> Icons</p>
             <h3>Put icons on your slides</h3>
             <p>Search Font Awesome's free icons and add them to a slide. Each one is a shape in your theme's colors, so you can resize it, recolor it and animate it, and it stays a shape in PowerPoint.</p>
           </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/decks-icons-light.mp4?v=2f79c8f962" data-dark="/videos/decks-icons-dark.mp4?v=e098f3b925">
+            <picture>
+              <source srcset="/screenshots/decks-video-icons-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/decks-video-icons-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. A slide has three cards of what to bring. Maya searches for icons, and adds a shoe to one card and a bottle to another, while Sam adds a mitten to the one between them. Then Maya gives an icon another of the theme’s colors.">
+            </picture>
+          </div>
         </article>
 
-        <article class="landing__showcase landing__showcase--flip reveal" id="drawing">
+        <article class="landing__showcase reveal" id="drawing">
           <div class="landing__showcase-text">
             <p class="landing__kicker"><i class="fa-solid fa-pencil" aria-hidden="true"></i> Drawing</p>
             <h3>Draw on your slides</h3>
             <p>Use the pen, highlighter and eraser on any slide. Add shapes and join them with connectors, which stay attached when you move things.</p>
           </div>
-          <picture class="landing__showcase-shot">
-            <source srcset="/screenshots/decks-drawing-dark.png" media="(prefers-color-scheme: dark)">
-            <img src="/screenshots/decks-drawing-light.png" width="1100" height="720" loading="lazy" alt="The pen’s colors and thickness are open above a slide. The slide has a hand-drawn coastline, and three labels joined by arrows.">
-          </picture>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/decks-drawing-light.mp4?v=9d2243873c" data-dark="/videos/decks-drawing-dark.mp4?v=31115f14f4">
+            <picture>
+              <source srcset="/screenshots/decks-video-drawing-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/decks-video-drawing-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Maya draws a coastline on a slide with the pen, and a beach with the highlighter. Then Sam moves two labels, and the arrows between them follow.">
+            </picture>
+          </div>
         </article>
       </section>
 
       <section class="landing__group" id="present" aria-labelledby="present-title">
         <h2 class="landing__group-title" id="present-title">Present</h2>
-        <article class="landing__showcase reveal" id="animations">
+        <article class="landing__showcase reveal" id="transitions">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-right-left" aria-hidden="true"></i> Transitions</p>
+            <h3>Choose how each slide arrives</h3>
+            <p>There are 15 ways to go from one slide to the next, and you can try each one out before you pick it. With Morph, things that are on both slides move to their new places.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/decks-transitions-light.mp4?v=a28033f919" data-dark="/videos/decks-transitions-dark.mp4?v=77574abec9">
+            <picture>
+              <source srcset="/screenshots/decks-video-transitions-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/decks-video-transitions-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Maya tries out how a slide arrives: it turns in like a cube, opens like blinds, then zooms in. Sam adds to the title meanwhile. On another slide Maya picks Morph, and three labels move from a list to their places on a map.">
+            </picture>
+          </div>
+        </article>
+
+        <article class="landing__showcase landing__showcase--flip reveal" id="animations">
           <div class="landing__showcase-text">
             <p class="landing__kicker"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Animations</p>
             <h3>Bring things in one at a time</h3>
-            <p>Choose how each slide arrives. With Morph, things that are on both slides move to their new places. You can also animate anything on a slide, on a click or by itself, and have it follow a path.</p>
+            <p>Animate anything on a slide. It can come in, stand out, move along a path or leave, on a click or by itself.</p>
           </div>
-          <picture class="landing__showcase-shot">
-            <source srcset="/screenshots/decks-animations-dark.png" media="(prefers-color-scheme: dark)">
-            <img src="/screenshots/decks-animations-light.png" width="1100" height="720" loading="lazy" alt="The Transitions and animations panel. The slide pushes in from the side, and the chart, a number and two pieces of text then come in one after another.">
-          </picture>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/decks-animations-light.mp4?v=b68d57293e" data-dark="/videos/decks-animations-dark.mp4?v=9c9295d180">
+            <picture>
+              <source srcset="/screenshots/decks-video-animations-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/decks-video-animations-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Maya has a chart wipe in and a large number zoom in, while Sam works on a note beside them. Then the slide plays full screen, and the chart, the note and the number come in one at a time.">
+            </picture>
+          </div>
         </article>
 
-        <article class="landing__showcase landing__showcase--flip reveal" id="presenter">
+        <article class="landing__showcase reveal" id="presenter">
           <div class="landing__showcase-text">
             <p class="landing__kicker"><i class="fa-solid fa-person-chalkboard" aria-hidden="true"></i> Presenter view</p>
             <h3>Keep your notes to yourself</h3>
             <p>Presenter view opens in a second window with your notes, the next slide and a timer. You can point with a laser, or draw on the slide while you talk.</p>
           </div>
-          <picture class="landing__showcase-shot">
-            <source srcset="/screenshots/decks-presenter-dark.png" media="(prefers-color-scheme: dark)">
-            <img src="/screenshots/decks-presenter-light.png" width="1100" height="720" loading="lazy" alt="Presenter view. It has the current slide, the next slide, speaker notes, a timer, and buttons for the laser, pen, highlighter and eraser.">
-          </picture>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/decks-presenter-light.mp4?v=b24f7f22ad" data-dark="/videos/decks-presenter-dark.mp4?v=cb8bf8f330">
+            <picture>
+              <source srcset="/screenshots/decks-video-presenter-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/decks-video-presenter-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Two windows side by side. In what you see are the slide, the next one, your notes and a timer. What everyone sees is only the slide. The slides move on in both, and then a laser points along a map.">
+            </picture>
+          </div>
+        </article>
+
+        <article class="landing__showcase landing__showcase--flip reveal" id="following">
+          <div class="landing__showcase-text">
+            <p class="landing__kicker"><i class="fa-solid fa-tower-broadcast" aria-hidden="true"></i> Following along</p>
+            <h3>Present to people on their own screens</h3>
+            <p>When you present, the people you've added can follow along. Their slides change when yours do, and they see your laser pointer. They can stop following whenever they like.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/decks-following-light.mp4?v=85a9cc9087" data-dark="/videos/decks-following-dark.mp4?v=ea10293314">
+            <picture>
+              <source srcset="/screenshots/decks-video-following-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/decks-video-following-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Two windows, Maya’s and Sam’s. Maya starts presenting, and Sam presses Follow. When Maya goes to the next slide, both screens change together, and Sam sees Maya’s laser pointer move along a map.">
+            </picture>
+          </div>
         </article>
       </section>
 
@@ -164,63 +214,83 @@
             <h3>Open and download PowerPoint files</h3>
             <p>Bring in a PowerPoint file and keep working on it here. If something had to be made simpler, AT Deck tells you what. You can download your slides as PowerPoint, a PDF, a picture or a web page that plays offline.</p>
           </div>
-          <picture class="landing__showcase-shot">
-            <source srcset="/screenshots/decks-download-dark.png" media="(prefers-color-scheme: dark)">
-            <img src="/screenshots/decks-download-light.png" width="1100" height="720" loading="lazy" alt="The Download window, with PowerPoint, PDF, web page, PNG and SVG to choose from, and a box to include speaker notes.">
-          </picture>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/decks-files-light.mp4?v=753075f853" data-dark="/videos/decks-files-dark.mp4?v=761a41e85f">
+            <picture>
+              <source srcset="/screenshots/decks-video-files-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/decks-video-files-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Maya imports a PowerPoint file from the list of presentations, and it opens with its charts. Sam joins and adds to a slide’s title. Then Maya downloads it as a PowerPoint file again.">
+            </picture>
+          </div>
         </article>
 
         <article class="landing__showcase landing__showcase--flip reveal" id="sharing">
           <div class="landing__showcase-text">
             <p class="landing__kicker"><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> Sharing</p>
-            <h3>Send a link people can view</h3>
-            <p>Your presentation is private until you share it. Anyone with the link can watch it, on a phone too, but not change it. Slides you've skipped are left out, and so are your speaker notes unless you add them.</p>
+            <h3>Choose who can see it</h3>
+            <p>Your presentation is private until you share it. Add people by their handles to work on it with you, or let anyone with the link watch it, on a phone too. People with the link don't see the slides you've skipped, or your speaker notes unless you add them.</p>
           </div>
-          <picture class="landing__showcase-shot">
-            <source srcset="/screenshots/decks-sharing-dark.png" media="(prefers-color-scheme: dark)">
-            <img src="/screenshots/decks-sharing-light.png" width="1100" height="720" loading="lazy" alt="The Share window for a presentation. It has a box to add people by their handles, a menu for who can open the link, and buttons to copy the link or get a QR code.">
-          </picture>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/decks-sharing-light.mp4?v=d17e887b5b" data-dark="/videos/decks-sharing-dark.mp4?v=ef0e682488">
+            <picture>
+              <source srcset="/screenshots/decks-video-sharing-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/decks-video-sharing-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Maya opens the Share window and adds Sam by handle, then lets anyone with the link view the presentation and copies the link. Sam adds to a title in it. Then the slides are open on a phone, going from one to the next.">
+            </picture>
+          </div>
         </article>
 
-        <article class="landing__showcase landing__showcase--wide reveal" id="comments">
+        <article class="landing__showcase reveal" id="comments">
           <div class="landing__showcase-text">
             <p class="landing__kicker"><i class="fa-solid fa-comment" aria-hidden="true"></i> Comments</p>
             <h3>Hear what people think</h3>
             <p>You decide whether people with the link can comment. A comment can be about a whole slide or one thing on it, and it stays with that thing when you move it or put your slides in a different order.</p>
           </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/decks-comments-light.mp4?v=a25cd2e86c" data-dark="/videos/decks-comments-dark.mp4?v=6a3523aef9">
+            <picture>
+              <source srcset="/screenshots/decks-video-comments-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/decks-video-comments-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Ines, who has the link, clicks the number on a slide and asks which beach it was. Maya sees the comment beside the slide, and Sam adds the answer to the slide.">
+            </picture>
+          </div>
         </article>
 
-        <article class="landing__showcase reveal" id="history">
+        <article class="landing__showcase landing__showcase--flip reveal" id="history">
           <div class="landing__showcase-text">
             <p class="landing__kicker"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Version history</p>
             <h3>Go back to an earlier version</h3>
             <p>AT Deck saves a version about every minute while you work. You can name the ones that matter, look through the slides in any of them, and restore one with a click.</p>
           </div>
-          <picture class="landing__showcase-shot">
-            <source srcset="/screenshots/decks-history-dark.png" media="(prefers-color-scheme: dark)">
-            <img src="/screenshots/decks-history-light.png" width="1100" height="720" loading="lazy" alt="Version history beside the slides of an earlier version. Two of the four versions have names, “Sent to the volunteers” and “Before the map”, and a button restores the one that’s open.">
-          </picture>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/decks-history-light.mp4?v=e81bc6e060" data-dark="/videos/decks-history-dark.mp4?v=96bc2c3e81">
+            <picture>
+              <source srcset="/screenshots/decks-video-history-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/decks-video-history-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Sam deletes a few things from a slide by mistake. Maya opens the version history, looks at an earlier version called “Sent to Ines”, and restores it, and everything is back.">
+            </picture>
+          </div>
         </article>
 
         <article class="landing__showcase landing__showcase--wide reveal" id="live">
           <div class="landing__showcase-text">
             <p class="landing__kicker"><i class="fa-solid fa-user-group" aria-hidden="true"></i> Live editing</p>
             <h3>Build it with other people</h3>
-            <p>Add people by their handles and build it at the same time, even in the same text box. You see everyone's mouse pointer and what they've selected, and can hide both theirs and yours. While someone presents, the others can follow along on their own screens.</p>
+            <p>Add people by their handles and build it at the same time, even in the same text box. You see everyone's mouse pointer and what they've selected, and can hide both theirs and yours.</p>
             <p class="landing__fact">Everyone gets 6 hours a month, for live editing, the files you share with people and the groups you make. There's a limit because it costs us money to run, and you can ask for more in <a href="/app/settings">Settings</a>. The people you add use your hours, not theirs.</p>
+          </div>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/decks-live-light.mp4?v=4b917b3029" data-dark="/videos/decks-live-dark.mp4?v=702a23d82d">
+            <picture>
+              <source srcset="/screenshots/decks-video-live-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/decks-video-live-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Three windows, Maya’s, Sam’s and Ines’s, all on one presentation. Maya adds Sam and Ines by handle. Each works on a slide: Maya on the first line, Sam on a note beside a chart, and Ines on a title and a photo. Then all three work on one map. Sam turns a list into a diagram, and Maya changes the theme for everyone. At the end Maya presents, and the other two follow on their own screens.">
+            </picture>
           </div>
         </article>
 
-        <article class="landing__showcase landing__showcase--flip reveal" id="folders">
+        <article class="landing__showcase reveal" id="folders">
           <div class="landing__showcase-text">
             <p class="landing__kicker"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i> Folders and tags</p>
             <h3>Keep presentations in folders</h3>
             <p>Presentations use the same folders and colored tags as your documents, spreadsheets and forms. Filter by a tag to see only the ones you need.</p>
           </div>
-          <picture class="landing__showcase-shot">
-            <source srcset="/screenshots/decks-folders-dark.png" media="(prefers-color-scheme: dark)">
-            <img src="/screenshots/decks-folders-light.png" width="1100" height="720" loading="lazy" alt="A list of five presentations. Most are in the folder Garden project, and they have tags such as Council, Draft and Ideas.">
-          </picture>
+          <div class="landing__showcase-shot landing__video" data-video data-light="/videos/decks-folders-light.mp4?v=b976012ae0" data-dark="/videos/decks-folders-dark.mp4?v=a83985a2d2">
+            <picture>
+              <source srcset="/screenshots/decks-video-folders-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="/screenshots/decks-video-folders-light.png" width="1600" height="1000" loading="lazy" alt="A silent video. Maya puts a presentation in the folder “Coast cleanup” and gives it two colored tags. Then Maya picks a tag, and the list shows only the presentations that have it.">
+            </picture>
+          </div>
         </article>
       </section>
     </section>
@@ -265,13 +335,16 @@
 
     <section class="landing__cta reveal" aria-labelledby="cta-title">
       <h2 id="cta-title">Make your first presentation</h2>
-      <a class="button button--primary button--large" href="/app/decks">Open AT Deck <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+      <div class="landing__ctas">
+        <a class="button button--primary button--large" href="/app/decks">Open AT Deck <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+        <a class="button button--large" href="/demo/decks"><i class="fa-solid fa-flask" aria-hidden="true"></i> Try the demo</a>
+      </div>
     </section>
   </main>
 
   <footer class="landing__footer">
     <span>AT Drive is <a href="https://github.com/therealfuntimeswithdanny/docs">open source</a> under the MIT license.</span>
-    <span><a class="landing__footer-link" href="/pricing">Pricing</a> · <a href="/legal/privacy">Privacy policy</a> · <a href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener">Send feedback</a></span>
+    <span><a class="landing__footer-link" href="/pricing">Pricing</a> · <a href="/marketplace">Templates</a> · <a href="/help">Help</a> · <a href="/legal/privacy">Privacy policy</a> · <a href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener">Send feedback</a></span>
     <span>From the makers of <a href="https://coffeencode.cc">Coffee &amp; Code</a></span>
   </footer>
   <script src="/landing.js" defer></script>

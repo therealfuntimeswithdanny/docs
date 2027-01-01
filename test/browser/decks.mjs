@@ -73,14 +73,44 @@ await step('shapes, undo and drawing', async () => {
   await p.keyboard.press('Control+z');
   ok(await until(() => slides()[1]?.items.length === 1), 'and undo brings it back');
   await shot(p, 'decks-shape');
+  // A highlighter darkens a light slide, and lightens a dark one.
+  await p.keyboard.press('Escape');
+  const blend = () => p.locator('.deck-canvas__slide .ds-ink').first().evaluate((path) => getComputedStyle(path.closest('svg')).mixBlendMode);
+  await act('draw');
+  await p.click('.deck-ink button:has-text("Highlighter")');
+  await p.keyboard.press('Escape');
+  await drag(300, 800, 900, 820);
+  ok(await until(() => slides()[1]?.items.some((item) => item.marker)) && await blend() === 'multiply', 'a highlighter darkens a light slide');
+  await p.keyboard.press('Escape');
+  await p.keyboard.press('Escape');
+  const { deck: before } = saved();
+  const dark = p.locator('.deck-panel .deck-segments [aria-label="Dark"]');
+  if (!await dark.isVisible()) await act('panel:design');
+  await dark.click();
+  ok(await until(() => JSON.stringify(saved().deck.theme) !== JSON.stringify(before.theme)) && await blend() === 'screen', 'and lightens a dark one, where it would hardly show', await blend());
+  await shot(p, 'decks-highlighter-dark');
+  await p.click('.deck-panel .deck-segments [aria-label="Light"]');
+  await until(() => JSON.stringify(saved().deck.theme) === JSON.stringify(before.theme));
 });
 
 await step('animations and transitions, played', async () => {
   await p.mouse.click(...(await at(500, 450)));
   await act('panel:animate');
+  // How long it's tried out for, over the slide.
+  await p.evaluate(() => {
+    let began;
+    new MutationObserver(() => {
+      const there = Boolean(document.querySelector('.deck-preview'));
+      if (there) began ??= performance.now();
+      else if (began) window.triedFor ??= performance.now() - began;
+    }).observe(document.body, { childList: true });
+  });
   await p.selectOption('.deck-select--add', 'in:fly');
+  await p.waitForFunction(() => window.triedFor, undefined, { timeout: 5000 });
+  const triedFor = await p.evaluate(() => window.triedFor);
   await p.selectOption('.deck-panel select >> nth=0', 'fade');
   ok(await until(() => slides()[1]?.anims?.[0]?.effect === 'fly' && slides()[1]?.transition?.type === 'fade'), 'both are saved', JSON.stringify([slides()[1]?.anims, slides()[1]?.transition]));
+  ok(triedFor >= slides()[1].anims[0].ms, 'choosing one plays it to its end', `${Math.round(triedFor)} of ${slides()[1].anims[0].ms} ms`);
   await p.waitForTimeout(800);
   await shot(p, 'decks-animate');
   await menu('View', 'Present from the start');
@@ -155,6 +185,11 @@ await step('a visitor can play it, and copy it once signed in', async () => {
   await shot(v, 'decks-visitor');
   ok(await v.locator('[data-shared-action="signin"]').isVisible(), 'without signing in');
   ok(!(await v.locator('[data-shared-notes]').isVisible()), 'and sees no notes');
+  for (const width of [320, 375]) {
+    await v.setViewportSize({ width, height: 700 });
+    const buttons = await v.locator('.shared-bar__actions .button:visible').evaluateAll((all) => all.map((one) => { const { left, right, height } = one.getBoundingClientRect(); return [Math.round(left), Math.round(right), Math.round(height)]; }));
+    ok(buttons.length === 3 && buttons.every(([left, right, height]) => left >= 0 && right <= width && height < 45), `its buttons fit at ${width} px, a line each`, JSON.stringify(buttons));
+  }
   ok(v.errors.length === 0, 'with no errors', v.errors);
   const b = await open(BOB);
   await b.goto(origin + link);

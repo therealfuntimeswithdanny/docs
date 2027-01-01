@@ -4,7 +4,7 @@ import { diagramParts } from './diagrams.ts';
 import { dashOf, endPath, geomOf, lineShape, segmentsOf, shapePath, strokePath, textBox } from './geom.ts';
 import {
   type Align, type Blob, type ChartItem, type Color, colorIn, type Deck, type DiagramItem, type DrawItem, type Fill, type ImageItem, isEmptyText, type Item, type Layout, layoutOf,
-  type LineItem, type MediaItem, mixed, para, type Para, pointsOf, PROMPTS, readableOn, resolved, type Run, type RunStyle, samePlaceholder, type ShapeItem, type Slide, type Stroke,
+  type LineItem, luminance, type MediaItem, mixed, para, type Para, pointsOf, PROMPTS, readableOn, resolved, type Run, type RunStyle, samePlaceholder, type ShapeItem, type Slide, type Stroke,
   type TableItem, type TextBody, type Theme,
 } from './model.ts';
 
@@ -288,7 +288,7 @@ export function lineMarkup(item: LineItem, theme: Theme): string {
 }
 function drawInto(root: HTMLElement, ctx: RenderContext, item: DrawItem) {
   const d = strokePath(pointsOf(item.pts), item.w / item.vw, item.h / item.vh);
-  root.append(svg(item.w, item.h, `${grab(d, item.line.w)}<path class="ds-ink" d="${d}" fill="none" ${strokeAttrs(item.line, ctx.deck.theme, true)}${item.marker ? ' stroke-opacity="0.42"' : ''}/>`, { ...mirrored(item), 'mix-blend-mode': item.marker ? 'multiply' : undefined, filter: shadowCss(item, ctx.deck.theme) }));
+  root.append(svg(item.w, item.h, `${grab(d, item.line.w)}<path class="ds-ink" d="${d}" fill="none" ${strokeAttrs(item.line, ctx.deck.theme, true)}${item.marker ? ' stroke-opacity="0.42"' : ''}/>`, { ...mirrored(item), 'mix-blend-mode': item.marker ? 'var(--marker, multiply)' : undefined, filter: shadowCss(item, ctx.deck.theme) }));
 }
 
 // How a cell looks before anything of its own: also what PowerPoint files get.
@@ -441,9 +441,17 @@ export function backItems(deck: Deck, slide: Pick<Slide, 'layout' | 'hideMaster'
 }
 export const slideFill = (deck: Deck, slide: Pick<Slide, 'layout' | 'bg'>): Fill => slide.bg ?? layoutOf(deck, slide)?.bg ?? deck.master.bg;
 
+// A highlighter darkens what's under it, which on a dark slide would hide it.
+function onDark(theme: Theme, fill: Fill): boolean {
+  if (fill.type === 'image') return false;
+  const back = fill.type === 'solid' ? colorIn(theme, fill.color) : fill.type === 'pattern' ? colorIn(theme, fill.back) : mixed(colorIn(theme, fill.from), colorIn(theme, fill.to), 0.5);
+  return luminance(back) < 0.18;
+}
+
 function stage(ctx: RenderContext, fill: Fill): HTMLElement {
   const { size, theme } = ctx.deck;
   const root = el('div', { position: 'relative', width: `${size.w}px`, height: `${size.h}px`, overflow: 'hidden', background: theme.colors.bg, color: theme.colors.text, 'text-align': 'left', 'font-kerning': 'normal' }, 'ds-slide');
+  root.style.setProperty('--marker', onDark(theme, fill) ? 'screen' : 'multiply');
   const painted = paint(fill, theme);
   const back = svg(size.w, size.h, `<defs>${painted.defs}</defs><rect width="${size.w}" height="${size.h}" ${painted.attrs}/>`);
   back.classList.add('ds-back');

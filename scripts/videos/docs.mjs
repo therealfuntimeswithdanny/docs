@@ -4,27 +4,78 @@
 
 import { browser } from '../../test/browser/harness.mjs';
 import {
-  ALICE, begin, BOB, BRING, db, fieldNotes, h, INTRO, leaflet, key, LINKS, minutesAgo, NOTES, openDocument, p, paste, picture, put, putDocument, TIDES, ul, visit,
+  ALICE, begin, BOB, BRING, CAROL, db, fieldNotes, h, INTRO, leaflet, key, LINKS, minutesAgo, NOTES, openDocument, p, paste, picture, put, putDocument, TEAM, TIDES, ul, visit, withOthers,
 } from './app.mjs';
 import { captions, endOf, Take } from './film.mjs';
+import { finish, Mate, share, together } from './mates.mjs';
 import { live } from './team.mjs';
 
-const EDITOR = '.doc-page__editor';
+export const EDITOR = '.doc-page__editor';
 const TRIP = { folder: 'travel', tags: ['t-ideas'] };
 const shelves = () => {
   put('folder', 'travel', { name: 'Travel' });
   put('tag', 't-ideas', { name: 'Ideas', color: 'blue' });
 };
 
+// --- Sam, who's in the document too ---
+const words = (page) => page.locator(EDITOR).evaluate((editor) => {
+  const copy = editor.cloneNode(true);
+  // The editor puts an empty picture beside someone's cursor.
+  copy.querySelectorAll('.live-cursor, .ProseMirror-separator').forEach((mark) => mark.remove());
+  return [copy.querySelectorAll('.doc-icon, img, iframe').length, ...[...copy.querySelectorAll('h1, h2, p, th, td')].map((line) => line.textContent)].join('\n');
+});
+export const same = async (one, other) => { const [a, b] = await Promise.all([one, other].map(words)); return a === b; };
+same.differs = async (one, other) => {
+  const [a, b] = (await Promise.all([one, other].map(words))).map((all) => all.split('\n'));
+  const at = a.findIndex((line, n) => line !== b[n]);
+  return `“${a[at]}” is “${b[at]}” for them`;
+};
+export const ready = async (page) => { await page.waitForSelector(EDITOR, { timeout: 20000 }); await page.addStyleTag({ content: CARET }); await page.waitForTimeout(700); };
+const CARET = '* { caret-animation: manual; } .ProseMirror, input, textarea { caret-color: #1a73e8; } ::-webkit-scrollbar { display: none; }';
+// Shares what's open in `page` with Sam, who comes in. `before` is what he does
+// before he's in the picture, such as putting his cursor somewhere.
+async function join(page, scheme, take, before) {
+  const address = await share(page, ['sam.example'], ready);
+  const theirs = await visit(BOB, address, scheme, { sharp: 1 });
+  await ready(theirs);
+  await together([page, theirs]);
+  await before?.(theirs);
+  await page.waitForTimeout(500);
+  return new Mate(theirs, take, { same });
+}
+// Maya's window on a document Sam is in already.
+async function withSam(scheme, document, { more = TRIP, before, into, ...options } = {}) {
+  putDocument(NOTES, document, more);
+  const page = await openDocument(scheme, NOTES, options);
+  const take = into ?? new Take(page, 0);
+  const sam = await join(page, scheme, take, before);
+  await page.evaluate(() => { document.activeElement?.blur(); scrollTo(0, 0); });
+  await page.mouse.move(take.where().x, take.where().y);
+  await page.waitForTimeout(200);
+  take.page = page;
+  return { page, take, sam };
+}
+// Where a line ends on his page, and his cursor put there.
+export const endOn = (selector) => async (his) => {
+  await his.locator(selector).first().scrollIntoViewIfNeeded();
+  return his.locator(selector).first().evaluate((line) => { const range = document.createRange(); range.selectNodeContents(line); const last = [...range.getClientRects()].at(-1) ?? line.getBoundingClientRect(); return { x: last.right + 2, y: last.top + last.height / 2 }; });
+};
+export const atEnd = (selector) => async (his) => {
+  const { x, y } = await endOn(selector)(his);
+  // Not ⌘→ as well: at the end of a line that selects a picture under it.
+  await his.mouse.click(x, y);
+};
+
 export const STORIES = {
   async icons(scheme) {
     await begin(browser, scheme);
     shelves();
-    putDocument(NOTES, fieldNotes(), TRIP);
-    const page = await openDocument(scheme);
     const { say, until } = captions();
-    const take = new Take(page, 0);
     const line = (n) => `${EDITOR} li:nth-child(${n}) p`;
+    const { page, take, sam } = await withSam(scheme, fieldNotes(), { before: atEnd(`${EDITOR} li:nth-child(3) p`) });
+    // Sam adds one more, with an icon of its own.
+    sam.from(0.15).type('\nBinoculars for the seals', { each: 0.05 }).wait(1.4).type(' :binoc', { each: 0.09 })
+      .does(async (his) => { await his.waitForSelector('.icon-suggest:not([hidden]) .icon-suggest__item svg'); await his.keyboard.press('Enter'); }, { settle: 400 });
     await take.picture();
     say('Type {:} and a name', 0.1);
     take.wait(0.5);
@@ -32,7 +83,7 @@ export const STORIES = {
     for (const [n, name] of [[3, 'coffee'], [2, 'map'], [1, 'shoe']]) {
       await endOf(take, line(n), { over: n === 3 ? 0.9 : 0.45 });
       await take.type(` :${name}`, { each: n === 3 ? 0.075 : 0.045 });
-      await page.waitForSelector('.icon-suggest:not([hidden]) .icon-suggest__item svg', { timeout: 4000 });
+      await page.waitForSelector('.icon-suggest:not([hidden]) .icon-suggest__item svg', { timeout: 20000 });
       await page.waitForTimeout(500);
       take.wait(0.12);
       await take.picture();
@@ -65,13 +116,12 @@ export const STORIES = {
   async sharing(scheme) {
     const blobs = await begin(browser, scheme);
     shelves();
-    putDocument(NOTES, fieldNotes({ picture: blobs.cove }), TRIP);
-    const page = await openDocument(scheme);
     const { say, until } = captions();
-    const owner = new Take(page, 0);
+    const { page, take: owner, sam } = await withSam(scheme, fieldNotes({ picture: blobs.cove }), { before: atEnd(`${EDITOR} > p`), people: TEAM });
+    sam.from(0.1).type(' Go for the seals.', { each: 0.07 });
     await owner.picture();
     say('Share it with a link', 0.1);
-    owner.wait(0.35);
+    owner.wait(0.9);
     await owner.move('.doc-bar__share[data-action="share"]', { over: 0.8 });
     await owner.click();
     await owner.look('.share-dialog__card', { width: 640, over: 0.8 });
@@ -93,7 +143,7 @@ export const STORIES = {
 
     // Wide enough for comments to sit beside the page.
     const size = { width: 1260, height: 720 };
-    const shared = await visit(BOB, `/app/document/${ALICE}/${NOTES}`, scheme, { size });
+    const shared = await visit(CAROL, `/app/document/${ALICE}/${NOTES}`, scheme, { size, people: TEAM });
     await shared.waitForSelector('[data-shared-ready]');
     await shared.waitForTimeout(1200);
     const reader = new Take(shared, owner.clock, size);
@@ -128,50 +178,47 @@ export const STORIES = {
     const take = new Take(page, 0);
     await take.picture();
     say('Write it', 0.1);
-    take.wait(0.4);
+    take.wait(0.3);
     await take.look(EDITOR, { width: 760, x: 0.45, y: 0, over: 1 });
     await take.move(`${EDITOR} > :first-child`, { over: 0.6, x: 0.2 });
     await take.click();
-    await take.type('Field notes', { each: 0.07 });
+    await take.type('Field notes', { each: 0.06 });
     await take.press('Enter', { after: 0.1 });
-    await take.type('Three days on the coast, and the tide tables were wrong twice.', { each: 0.034 });
-    take.wait(0.4);
-    // The same page, a few days of writing later.
+    await take.type('Three days on the coast, and the tide tables were wrong twice.', { each: 0.03 });
+    take.wait(0.3);
+    // The same page, a few days of writing later, with Sam in it.
     await page.waitForTimeout(2500);
-    putDocument(NOTES, leaflet('Field notes', p(INTRO), picture(blobs.cove, 'The southern cove at sunset'), h('What to bring next time'), ul(`${BRING[0]} :shoe-prints:`, `${BRING[1]} :map:`, `${BRING[2]} :mug-hot:`), h('Tide log'), TIDES, h('Next time'), p('Start at the north steps and finish at the southern cove.')), TRIP);
-    const full = await openDocument(scheme);
+    await page.close();
+    const last = `${EDITOR} > p:last-of-type`;
+    const { page: full, sam } = await withSam(scheme, leaflet('Field notes', p(INTRO), picture(blobs.cove, 'The southern cove at sunset'), h('What to bring next time'), ul(`${BRING[0]} :shoe-prints:`, `${BRING[1]} :map:`, `${BRING[2]} :mug-hot:`), h('Tide log'), TIDES, h('Next time'), p('Start at the north steps and finish at the southern cove.')), { into: take, before: atEnd(last) });
     await full.waitForSelector('.doc-icon svg');
-    take.page = full;
     say('Add pictures, tables and icons', take.clock);
     take.away(0.8);
     await take.picture(0.35);
-    take.wait(1);
+    take.wait(0.8);
     const still = take.clock - 0.1;
-    await take.scroll('html', 760, 1.7);
-    take.wait(0.9);
-    await take.scroll('html', -760, 0.9);
-    say('It stays private', take.clock);
-    await take.look('[data-doc-visibility]', { width: 480, x: 0.4, y: 0.5, over: 0.8 });
-    await take.move('[data-doc-visibility]', { over: 0.8 });
-    take.wait(1);
-    say('Share it when you’re ready', take.clock);
-    take.away(0.8);
-    await take.move('.doc-bar__share[data-action="share"]', { over: 0.8 });
+    await take.scroll('html', 760, 1.5);
+    say('Write it together', take.clock);
+    sam.in(0.1).type(' Leave by six, and stay for the sunset.', { each: 0.05 });
+    await finish(take, 0.3);
+    await take.scroll('html', -760, 0.8);
+    sam.in(0).move(endOn(`${EDITOR} > p`), { over: 0.4 }).click().type(' Seals, too!', { each: 0.07 });
+    await endOf(take, `${EDITOR} h1`, { over: 0.5 });
+    await take.type(', May', { each: 0.09 });
+    await finish(take, 0.4);
+    say('Add people, or share a link', take.clock);
+    await take.move('.doc-bar__share[data-action="share"], .doc-bar [data-action="share"]', { over: 0.7 });
     await take.click();
     await take.look('.share-dialog__card', { width: 780, over: 0.8 });
-    take.wait(1.3);
-    await page.close();
-    await full.close();
-    return { takes: [take], words: until(take.clock), length: take.clock, still };
+    take.wait(1.9);
+    return { takes: [take], words: until(take.clock), length: take.clock, still, most: 17 };
   },
 
   async writing(scheme) {
     await begin(browser, scheme);
     shelves();
-    putDocument(NOTES, leaflet('Field notes', h('Tide log'), p(''), p('')), TRIP);
-    const page = await openDocument(scheme);
     const { say, until } = captions();
-    const take = new Take(page, 0);
+    const { page, take, sam } = await withSam(scheme, leaflet('Field notes', h('Tide log'), p(''), p('')));
     await take.picture();
     say('Type {/} for any block', 0.1);
     take.wait(0.4);
@@ -190,13 +237,16 @@ export const STORIES = {
     await take.move('.doc-table-picker__grid > :nth-child(23)', { over: 0.7, x: 0.5, y: 0.5 });
     take.wait(0.2);
     await take.click();
-    say('Tables fill in with {tab}', take.clock);
+    say('Fill in tables together', take.clock);
     await take.look(`${EDITOR} table`, { width: 800, y: 0.5, over: 0.7 });
     take.wait(0.3);
-    for (const cell of ['Day', 'Low tide', 'Notes', 'Friday', '06:42', 'Rock pools', 'Saturday', '07:31', 'Seals at the point']) {
-      await take.type(cell, { each: 0.03 });
-      if (cell !== 'Seals at the point') await take.press('Tab', { settle: 30, fade: 0, after: 0.06 });
+    // Sam does the last row.
+    sam.in(0.1).move(`${EDITOR} tr:nth-child(3) td`, { over: 0.5 }).click().type('Saturday\t07:31\tSeals at the point', { each: 0.075 });
+    for (const cell of ['Day', 'Low tide', 'Notes', 'Friday', '06:42', 'Rock pools']) {
+      await take.type(cell, { each: 0.05 });
+      if (cell !== 'Rock pools') await take.press('Tab', { settle: 30, fade: 0, after: 0.08 });
     }
+    await finish(take);
     const still = take.clock + 0.15;
     take.wait(0.4);
     say('Markdown works too', take.clock);
@@ -240,9 +290,8 @@ export const STORIES = {
       await take.type(answer, { each: 0.038 });
       if (answer !== 'More coffee') await take.press('Tab', { settle: 60, fade: 0.05, after: 0.18 });
     }
-    const still = take.clock + 0.2;
-    take.wait(0.5);
-    say('Or save any document as one', take.clock);
+    take.wait(0.4);
+    say('Save your own as a template', take.clock);
     take.away(0.8);
     await take.move('.doc-menubar__item >> nth=0', { over: 0.7 });
     await take.click();
@@ -251,20 +300,28 @@ export const STORIES = {
     take.wait(0.2);
     await take.click({ settle: 400, fade: 0.2 });
     await take.look('.app-dialog .doc-dialog__card', { width: 980, over: 0.7 });
-    take.wait(2);
-    await home.close();
-    return { takes: [take], words: until(take.clock), length: take.clock, still };
+    take.wait(1.5);
+    await take.press('Escape', { settle: 300, fade: 0.2 });
+    take.away(0.6);
+    // Shared meanwhile, and Sam is in it too.
+    await home.waitForTimeout(2500);
+    const sam = await join(home, scheme, take, atEnd(`${EDITOR} p >> text=Seals, two of them`));
+    say('Or finish it together', take.clock);
+    await take.picture(0.3);
+    sam.in(0.1).type('. And one swimming!', { each: 0.07 });
+    await finish(take, 1.4);
+    const still = take.clock - 0.5;
+    return { takes: [take], words: until(take.clock), length: take.clock, still, most: 17 };
   },
 
   async spelling(scheme) {
     await begin(browser, scheme);
     shelves();
-    putDocument(NOTES, leaflet('Field notes', p('We definately left too late on Saturday, but the fog waited for us.'), p('It lifted from Skerrow Point at ten, and there were seals on every rock.')), TRIP);
-    const page = await openDocument(scheme, NOTES, { spelling: true });
+    const { page, take, sam } = await withSam(scheme, leaflet('Field notes', p('We definately left too late on Saturday, but the fog waited for us.'), p('It lifted from Skerrow Point at ten, and there were seals on every rock.')), { spelling: true, before: atEnd(`${EDITOR} > p >> nth=1`) });
     await page.waitForSelector('.doc-lint--spelling', { timeout: 20000 });
     await page.waitForTimeout(800);
     const { say, until } = captions();
-    const take = new Take(page, 0);
+    sam.from(0.3).type(' Even the small ones.', { each: 0.08 });
     await take.picture();
     say('It checks as you write', 0.1);
     take.wait(0.6);
@@ -298,10 +355,8 @@ export const STORIES = {
   async bluesky(scheme) {
     await begin(browser, scheme);
     shelves();
-    putDocument(NOTES, leaflet('Field notes', p(INTRO), h('Saturday'), p('')), TRIP);
-    const page = await openDocument(scheme);
     const { say, until } = captions();
-    const take = new Take(page, 0);
+    const { page, take, sam } = await withSam(scheme, leaflet('Field notes', p(INTRO), h('Saturday'), p('')), { before: atEnd(`${EDITOR} > p`) });
     await take.picture();
     say('Mention people with {@}', 0.1);
     take.wait(0.4);
@@ -315,6 +370,7 @@ export const STORIES = {
     await take.picture();
     take.wait(0.9);
     await take.press('Enter', { after: 0.15 });
+    sam.in(0.1).type(' I’m in!', { each: 0.08 });
     await take.type('to look for seals.', { each: 0.045 });
     take.wait(0.3);
     await take.press('Enter', { after: 0.15 });
@@ -341,10 +397,8 @@ export const STORIES = {
   async embeds(scheme) {
     await begin(browser, scheme);
     shelves();
-    putDocument(NOTES, leaflet('Field notes', p('Sam filmed the whole walk, from the headland down to the cove.'), p('')), TRIP);
-    const page = await openDocument(scheme);
     const { say, until } = captions();
-    const take = new Take(page, 0);
+    const { page, take, sam } = await withSam(scheme, leaflet('Field notes', p('Sam filmed the whole walk, from the headland down to the cove.'), p('')), { before: atEnd(`${EDITOR} > p`) });
     await take.picture();
     say('Paste a YouTube link', 0.1);
     take.wait(0.4);
@@ -371,10 +425,11 @@ export const STORIES = {
     await take.live(2);
     say('Add Mastodon, X or Facebook posts', take.clock);
     take.hide();
-    // A real click: the player has the keyboard now.
-    await page.click(last);
-    await page.waitForTimeout(100);
-    await paste(page, LINKS.mastodon);
+    // Sam adds one.
+    await sam.page.bringToFront();
+    await sam.page.locator(last).click();
+    await paste(sam.page, LINKS.mastodon);
+    await page.bringToFront();
     await page.waitForSelector('.social-embed--mastodon iframe');
     await page.waitForTimeout(1800);
     const down = await page.locator('.social-embed--mastodon').evaluate((post) => post.getBoundingClientRect().top + scrollY - 190);
@@ -388,10 +443,8 @@ export const STORIES = {
   async importing(scheme) {
     await begin(browser, scheme);
     shelves();
-    putDocument(NOTES, leaflet('', p('')));
-    const page = await openDocument(scheme);
     const { say, until } = captions();
-    const take = new Take(page, 0);
+    const { page, take, sam } = await withSam(scheme, leaflet('', p('')), { more: {} });
     await take.picture();
     say('Bring in Markdown or Word', 0.1);
     take.wait(0.3);
@@ -409,7 +462,10 @@ export const STORIES = {
       await page.evaluate(() => window.scrollTo(0, 0));
     }, settle: 500, fade: 0.35 });
     await take.look(EDITOR, { width: 860, x: 0.46, y: 0.35, over: 0.9 });
-    take.wait(1.9);
+    take.wait(0.5);
+    say('Then work on it together', take.clock);
+    sam.in(0).move(endOn(`${EDITOR} li:nth-child(3) p`), { over: 0.5 }).click().press('Meta+ArrowRight').type('\nBinoculars', { each: 0.09 });
+    await finish(take, 0.6);
     take.away(0.8);
     say('Download it any way you like', take.clock);
     const files = [];
@@ -428,27 +484,27 @@ export const STORIES = {
     const still = take.clock + 0.8;
     take.wait(2.1);
     await page.close();
-    return { takes: [take], words: until(take.clock), length: take.clock, still, files };
+    return { takes: [take], words: until(take.clock), length: take.clock, still, files, most: 17 };
   },
 
   async history(scheme) {
     const blobs = await begin(browser, scheme);
     shelves();
     const whole = fieldNotes({ picture: undefined });
-    putDocument(NOTES, leaflet('Field notes', p('Three days on the coast.'), h('What to bring next time'), ul(BRING[0])), TRIP);
     const version = (minutes, kind, content, name) => put('version', `3lversion${minutes}`, { document: NOTES, createdAt: minutesAgo(minutes), kind, title: 'Field notes', content, ...(name ? { name } : {}) });
-    version(3, 'auto', leaflet('Field notes', p('Three days on the coast.'), h('What to bring next time'), ul(...BRING)));
+    version(3, 'auto', whole);
     version(22, 'manual', whole, 'With the tide log');
     version(23, 'auto', whole);
     version(41, 'auto', leaflet('Field notes', p(INTRO), h('What to bring next time'), ul(...BRING)));
     version(1460, 'manual', leaflet('Field notes', p(INTRO), picture(blobs.fog, 'Seals in the fog')), 'First draft');
     version(1475, 'auto', leaflet('Field notes', p(INTRO)));
-    const page = await openDocument(scheme);
+    const { page, take, sam } = await withSam(scheme, whole, { before: atEnd(`${EDITOR} > p`) });
     const { say, until } = captions();
-    const take = new Take(page, 0);
+    // Sam cuts everything after the first paragraph.
+    sam.from(0.5).press('Meta+Shift+ArrowDown', { settle: 300 }).wait(0.7).press('Backspace', { fade: 0.15 });
     await take.picture();
-    say('Cut too much?', 0.1);
-    take.wait(1);
+    say('Someone cut too much?', 0.1);
+    take.wait(1.9);
     await take.move('.doc-bar__actions [data-action="versionHistory"]', { over: 0.9 });
     await take.click({ settle: 600, fade: 0.2 });
     say('Drafts are saved as you write', take.clock);
@@ -523,10 +579,10 @@ export const STORIES = {
   async finding(scheme) {
     await begin(browser, scheme);
     shelves();
-    putDocument(NOTES, leaflet('Field notes', p('Three days on the coast, from the north steps to the southern cove.'), h('Friday'), p('Rock pools by the north steps, and lunch out of the wind.'), h('Saturday'), p('Fog until ten, then seals at the point. The best chips are at the harbor.'), h('Sunday'), p('We left the north steps at six and had the southern cove to ourselves.'), h('What to bring next time'), ul(...BRING), h('Tide log'), TIDES, h('Next time'), p('Leave by six, and stay for the sunset.')), TRIP);
-    const page = await openDocument(scheme);
+    const { page, take, sam } = await withSam(scheme, leaflet('Field notes', p('Three days on the coast, from the north steps to the southern cove.'), h('Friday'), p('Rock pools by the north steps, and lunch out of the wind.'), h('Saturday'), p('Fog until ten, then seals at the point. The best chips are at the harbor.'), h('Sunday'), p('We left the north steps at six and had the southern cove to ourselves.'), h('What to bring next time'), ul(...BRING), h('Tide log'), TIDES, h('Next time'), p('Leave by six, and stay for the sunset.')), { before: atEnd(`${EDITOR} > p >> nth=2`) });
+    // The shortcut is for where the cursor is.
+    await page.locator(EDITOR).focus();
     const { say, until } = captions();
-    const take = new Take(page, 0);
     await take.picture();
     say('Find any word', 0.1);
     take.wait(0.7);
@@ -534,6 +590,7 @@ export const STORIES = {
     await take.look('[data-find-bar]', { width: 940, x: 0, y: 1.6, over: 0.9 });
     await take.type('north steps', { each: 0.07, settle: 30 });
     take.wait(0.9);
+    sam.in(0.3).type(' Save me some!', { each: 0.09 });
     say('Change it everywhere', take.clock);
     await take.move('[data-replace-input]', { over: 0.6 });
     await take.click({ settle: 100 });
@@ -559,3 +616,5 @@ export const STORIES = {
     return { takes: [take], words: until(take.clock), length: take.clock, still };
   },
 };
+// Sam works in these too, on the real live server.
+withOthers(STORIES, ['icons', 'sharing', 'tour', 'writing', 'templates', 'spelling', 'bluesky', 'embeds', 'importing', 'history', 'finding']);

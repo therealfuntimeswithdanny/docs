@@ -26,6 +26,7 @@
           <ul class="menu-wrap__menu account-menu" role="menu" hidden>
             <li class="account-menu__who" role="none" data-account-who hidden></li>
             <li role="none"><a role="menuitem" href="/app/settings"><i class="fa-solid fa-gear" aria-hidden="true"></i> Settings</a></li>
+            <li role="none"><a role="menuitem" href="/help" target="_blank" rel="noopener"><i class="fa-regular fa-circle-question" aria-hidden="true"></i> Help</a></li>
             <li role="none"><button type="button" role="menuitem" data-account-logout><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Log out</button></li>
           </ul>
         </span>
@@ -338,6 +339,15 @@
           <a class="settings-feature__feedback" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Send feedback</a>
         </div>
         <button type="button" class="switch" role="switch" aria-checked="false" data-feature="images" aria-labelledby="feature-images-name" aria-describedby="feature-images-desc"><span class="switch__thumb"></span></button>
+      </li>
+      <li class="settings-feature" id="feature-privateFiles" data-feature-card="privateFiles">
+        <i class="fa-solid fa-file-shield settings-feature__icon" aria-hidden="true"></i>
+        <div class="settings-feature__text">
+          <h3 id="feature-privateFiles-name">Private files <span data-stage="privateFiles"></span></h3>
+          <p id="feature-privateFiles-desc">Upload files of any kind, or encrypt ones already here, with a password you choose. They're encrypted in your browser, and only the password opens them, so not even your account's host can. A forgotten password can't be recovered.</p>
+          <a class="settings-feature__feedback" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Send feedback</a>
+        </div>
+        <button type="button" class="switch" role="switch" aria-checked="false" data-feature="privateFiles" aria-labelledby="feature-privateFiles-name" aria-describedby="feature-privateFiles-desc"><span class="switch__thumb"></span></button>
       </li>
   </template>
 </body>

@@ -10,7 +10,7 @@
 // and opening a shared link work for everyone, whatever the owner has chosen.
 
 export type Stage = 'off' | 'alpha' | 'beta' | 'on';
-export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'decks' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'responseCopy' | 'icons' | 'groups' | 'liveEditing' | 'ownDevices' | 'customDomains' | 'images';
+export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'decks' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'responseCopy' | 'icons' | 'groups' | 'liveEditing' | 'ownDevices' | 'customDomains' | 'images' | 'privateFiles';
 export type Theme = 'system' | 'light' | 'dark';
 
 export type Feature = { id: FeatureId; name: string; icon: string; description: string };
@@ -81,7 +81,7 @@ export const FEATURES: Feature[] = [
     id: 'icons',
     name: 'Icons',
     icon: 'fa-brands fa-font-awesome',
-    description: 'Put Font Awesome icons in documents, spreadsheets, forms and presentations. Searching for one, and opening a document, spreadsheet or form with icons, contacts Font Awesome.',
+    description: 'Put Font Awesome icons in documents, spreadsheets, forms, presentations and comments, and beside a group’s name. Searching for one, and opening anything with icons other than a presentation, contacts Font Awesome.',
   },
   {
     id: 'groups',
@@ -112,6 +112,12 @@ export const FEATURES: Feature[] = [
     name: 'Images',
     icon: 'fa-solid fa-images',
     description: 'Upload photos and other images, or whole folders of them, and look at them here. Each is encrypted in your browser first. Only your account can open them, though its host could too.',
+  },
+  {
+    id: 'privateFiles',
+    name: 'Private files',
+    icon: 'fa-solid fa-file-shield',
+    description: 'Upload files of any kind, or encrypt ones already here, with a password you choose. They\'re encrypted in your browser, and only the password opens them, so not even your account\'s host can. A forgotten password can\'t be recovered.',
   },
 ];
 

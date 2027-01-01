@@ -5,8 +5,9 @@ import {
   changedSincePublished, parseTemplateUri, sharedTemplatePath, TEMPLATE_KINDS, type TemplateKind, templateEditPath, templateFrom, type Template,
 } from '../../shared/templates.ts';
 import {
-  askTemplateDetails, canSaveTemplates, confirmPublish, confirmUnpublish, deleteTemplate, leaveDeleted, publishTemplate, renameTemplate, showFailure, showPublicLink, useTemplate,
+  askTemplateDetails, canSaveTemplates, changeListing, confirmPublish, confirmUnpublish, deleteTemplate, leaveDeleted, publishTemplate, renameTemplate, showFailure, showPublicLink, useTemplate,
 } from './actions.ts';
+import type { Listing } from '../../shared/listing.ts';
 import { TEMPLATE_FILES } from './view.ts';
 
 // One of your own templates, read-only, at /app/templates/{rkey} (and
@@ -97,6 +98,7 @@ export async function mountTemplate({ root, store, kind, rkey }: { root: HTMLEle
       update: outdated,
       link: Boolean(published) && !outdated,
       'menu-link': outdated,
+      listing: Boolean(published),
       unpublish: Boolean(published),
     };
     root.querySelectorAll<HTMLElement>('[data-template-show]').forEach((element) => { element.hidden = !visible[element.dataset.templateShow!]; });
@@ -121,8 +123,8 @@ export async function mountTemplate({ root, store, kind, rkey }: { root: HTMLEle
     }
   };
 
-  const publish = async () => {
-    ({ record, published } = await publishTemplate(store, kind, rkey));
+  const publish = async (listing?: Listing) => {
+    ({ record, published } = await publishTemplate(store, kind, rkey, listing));
     showDetails();
     showBody();
     showState();
@@ -130,8 +132,9 @@ export async function mountTemplate({ root, store, kind, rkey }: { root: HTMLEle
   const actions: Record<string, () => Promise<void> | void> = {
     use: () => attempt('creating', 'create-failed', async () => { window.location.assign(await useTemplate(store, kind, template)); await leaving(); }),
     publish: async () => {
-      if (!await canSaveTemplates(store, kind) || !await confirmPublish(kind, template.title)) return;
-      await attempt('publishing', 'publish-failed', publish);
+      const listing = await canSaveTemplates(store, kind) && await confirmPublish(kind, template.title);
+      if (!listing) return;
+      await attempt('publishing', 'publish-failed', () => publish(listing));
       if (published) await showPublicLink(kind, store.did, rkey);
     },
     update: () => attempt('updating', 'publish-failed', async () => { await publish(); return 'updated'; }),
@@ -147,6 +150,12 @@ export async function mountTemplate({ root, store, kind, rkey }: { root: HTMLEle
         return 'saved';
       });
     },
+    listing: () => attempt('', 'publish-failed', async () => {
+      const changed = await changeListing(store, kind, rkey);
+      if (!changed) return;
+      published = changed;
+      return 'saved';
+    }),
     unpublish: async () => {
       if (!await confirmUnpublish(kind, template.title)) return;
       await attempt('unpublishing', 'unpublish-failed', async () => {

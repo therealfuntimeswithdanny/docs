@@ -3,7 +3,9 @@ import type { CellAnchor } from '../../shared/cellAnchor.ts';
 import { sheetShareUri } from '../../shared/sheetShare.ts';
 import { authorName, deleteComment, listComments, type DocComment } from '../comments.ts';
 import { confirmDialog } from '../dialog.ts';
+import { commentTextHtml } from '../commentIcons.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
+import { hydrateIcons } from '../icons/kit.ts';
 import { errorMessage } from '../store.ts';
 import { relativeTime } from '../time.ts';
 import { findCells, type CellPlace } from './findCells.ts';
@@ -113,7 +115,7 @@ export function createSheetComments({ box, did, rkey, session, isOwner, hidden, 
         </header>
         ${!cell ? '' : now ? `<button type="button" class="comment-card__quote comment-card__cell" data-comment-go title="Go to this cell">${where}</button>`
     : `<blockquote class="comment-card__quote is-orphaned" title="This cell has since changed or been deleted.">${where}</blockquote>`}
-        <p class="comment-card__text">${esc(comment.text)}</p>`;
+        <p class="comment-card__text">${commentTextHtml(comment)}</p>`;
       card.addEventListener('click', (event) => {
         if ((event.target as HTMLElement).closest('[data-comment-remove]')) return;
         const to = places.get(comment.uri);
@@ -123,6 +125,7 @@ export function createSheetComments({ box, did, rkey, session, isOwner, hidden, 
       card.querySelector('[data-comment-remove]')?.addEventListener('click', () => void remove(comment, own));
       list.append(card);
     }
+    void hydrateIcons(list);
   };
 
   const show = () => { place(); render(); draw(); onCount?.(comments.length); };

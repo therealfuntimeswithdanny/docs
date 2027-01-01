@@ -87,6 +87,7 @@ a { color: var(--accent); }
 .landing__cta h2 { margin-bottom: 20px; }
 .landing__footer { border-top: 1px solid var(--line); color: var(--muted); display: flex; flex-wrap: wrap; font-size: 14px; gap: 8px 24px; justify-content: space-between; margin: 0 auto; max-width: 1120px; padding: 22px 24px 32px; }
 .landing__footer-link { margin-left: 12px; }
+.landing__footer-note { flex-basis: 100%; }
 
 /* Motion: lift on hover, fade up as sections scroll into view. Off for anyone
    who asks for reduced motion, and skipped where scroll timelines aren't

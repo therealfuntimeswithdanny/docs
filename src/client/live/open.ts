@@ -81,6 +81,7 @@ async function tryOpening<T extends Shape>({ space, shared, keys, rkey, fresh, q
       shared.shared = new Set();
       return undefined;
     }
+    shared.awaitBlobs = true;
     return { together: { session, ...agreed, hold: holdFile(space, rkey, session), uploads: heldUploads(space, rkey) } };
   } catch (error) {
     session.leave();

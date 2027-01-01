@@ -70,20 +70,45 @@ await step('undo takes back only what you did', async () => {
   await until(async () => !await has(alice, 'BOB '), 'and then his');
 });
 
-await step('an image from the person who isn\'t saving', async () => {
-  await bob.locator('.ProseMirror > p').last().click();
-  await bob.keyboard.press('End');
-  await bob.evaluate((data) => {
-    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+// An image pasted at the end, different for each `n`.
+const pasteImage = async (page, n = 0) => {
+  await page.locator('.ProseMirror > p').last().click();
+  await page.keyboard.press('End');
+  await page.evaluate((data) => {
     const transfer = new DataTransfer();
-    transfer.items.add(new File([bytes], 'dot.png', { type: 'image/png' }));
+    transfer.items.add(new File([new Uint8Array(data)], 'dot.png', { type: 'image/png' }));
     document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
-  }, png);
+  }, [...Buffer.from(png, 'base64'), ...Array(n).fill(0)]);
+};
+
+await step('an image from the person who isn\'t saving', async () => {
+  await pasteImage(bob);
   const loaded = (page, where) => page.locator(`${where} img:not(.doc-atom__empty img)`).evaluateAll((all) => all.some((img) => img.src.startsWith('blob:') && img.naturalWidth > 0));
   await until(() => loaded(alice, '.ProseMirror'), 'shows for the other editor');
   await until(() => loaded(carol, '.group-file__page'), 'and for the viewer');
   await until(() => /\$link/.test(JSON.stringify(saved(ALICE)[0]?.document)), 'is saved by the one who saves');
   await until(() => ![...db.group.keys()].some((k) => k.includes('groupUpload')), 'and the note that held it is gone');
+});
+
+await step('an image that can\'t be read straight away', async () => {
+  // Another account's host can take a moment to hand over what was just added.
+  const shown = (page, where) => page.locator(`${where} img:not(.doc-atom__empty img)`).evaluateAll((all) => all.filter((img) => img.naturalWidth > 0).length);
+  const before = await Promise.all([shown(alice, '.ProseMirror'), shown(carol, '.group-file__page')]);
+  const turnedAway = new Map([[alice, 0], [carol, 0]]);
+  let ready = false;
+  for (const page of turnedAway.keys()) {
+    await page.context().route('**/com.atproto.space.getBlob**', (route) => {
+      if (ready) return route.fallback();
+      turnedAway.set(page, turnedAway.get(page) + 1);
+      return route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, json: { error: 'BlobNotFound' } });
+    });
+  }
+  await pasteImage(bob, 1);
+  await until(() => [...turnedAway.values()].every(Boolean), 'both look for it too early');
+  ok((await alice.locator('.doc-atom--image .doc-atom__status').allTextContents()).includes('Loading…'), 'it says that it\'s loading');
+  ready = true;
+  await until(async () => await shown(alice, '.ProseMirror') === before[0] + 1, 'it shows for the other editor once it can be read');
+  await until(async () => await shown(carol, '.group-file__page') === before[1] + 1, 'and for the viewer');
 });
 
 await step('the server can\'t read any of it', async () => {

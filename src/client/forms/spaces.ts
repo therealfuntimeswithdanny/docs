@@ -1,3 +1,4 @@
+import { fileAddress } from '../svg.ts';
 import { Client } from '@atproto/lex';
 import { memberspace, MemberspacePolicyManager, SpaceClient, SpaceManager } from '@atproto/lex-space';
 import type { OAuthSession } from '@atproto/oauth-client-browser';
@@ -346,7 +347,7 @@ export class FormSpaces {
       pending = (async () => {
         try {
           const response = await fetchBlob() as { body: Uint8Array; encoding?: string };
-          return URL.createObjectURL(new Blob([response.body as BlobPart], { type: mime || response.encoding || 'application/octet-stream' }));
+          return await fileAddress(response.body, mime || response.encoding || 'application/octet-stream');
         } catch {
           this.blobUrls.delete(key);
           return undefined;

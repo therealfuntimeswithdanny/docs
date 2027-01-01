@@ -71,14 +71,15 @@ await step('undo takes back only what you did', async () => {
 });
 
 // An image pasted at the end, different for each `n`.
-const pasteImage = async (page, n = 0) => {
+const pasteImage = (page, n = 0) => pasteFile(page, [...Buffer.from(png, 'base64'), ...Array(n).fill(0)], 'dot.png', 'image/png');
+const pasteFile = async (page, bytes, name, type) => {
   await page.locator('.ProseMirror > p').last().click();
   await page.keyboard.press('End');
-  await page.evaluate((data) => {
+  await page.evaluate(({ bytes, name, type }) => {
     const transfer = new DataTransfer();
-    transfer.items.add(new File([new Uint8Array(data)], 'dot.png', { type: 'image/png' }));
+    transfer.items.add(new File([new Uint8Array(bytes)], name, { type }));
     document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
-  }, [...Buffer.from(png, 'base64'), ...Array(n).fill(0)]);
+  }, { bytes, name, type });
 };
 
 await step('an image from the person who isn\'t saving', async () => {
@@ -109,6 +110,15 @@ await step('an image that can\'t be read straight away', async () => {
   ready = true;
   await until(async () => await shown(alice, '.ProseMirror') === before[0] + 1, 'it shows for the other editor once it can be read');
   await until(async () => await shown(carol, '.group-file__page') === before[1] + 1, 'and for the viewer');
+});
+
+await step('an SVG that begins as any XML file does', async () => {
+  const svg = '<?xml version="1.0" encoding="UTF-8"?>\n<!-- drawn -->\n<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="red"/></svg>';
+  const shown = (page, where) => page.locator(`${where} img:not(.doc-atom__empty img)`).evaluateAll((all) => all.some((img) => img.naturalWidth === 40));
+  await pasteFile(bob, [...Buffer.from(svg)], 'drawing.svg', 'image/svg+xml');
+  await until(() => shown(alice, '.ProseMirror'), 'shows for the other editor');
+  await until(() => shown(carol, '.group-file__page'), 'and for the viewer');
+  await until(() => JSON.stringify(saved(ALICE)[0]?.document).includes('image/svg+xml'), 'and is saved as an image');
 });
 
 await step('the server can\'t read any of it', async () => {

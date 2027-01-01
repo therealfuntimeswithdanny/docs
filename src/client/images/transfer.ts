@@ -1,3 +1,4 @@
+import { showAddress } from '../svg.ts';
 import { createTid, type DocsStore } from '../store.ts';
 import { type ImageRecord, imageType, MAX_IMAGE_BYTES, MAX_PARTS, newImageKey, openPart, partSize, sealPart } from './files.ts';
 
@@ -72,19 +73,6 @@ export async function readImage(store: DocsStore, image: ImageRecord): Promise<B
 export async function readThumb(store: DocsStore, image: ImageRecord): Promise<Blob | undefined> {
   if (image.thumb) return new Blob([await openPart(image.key, 'thumb', 0, 1, await store.readBlob(image.thumb.ref.$link))], { type: 'image/jpeg' });
   return image.size <= SMALL ? readImage(store, image) : undefined;
-}
-
-// An address to show an image by. An SVG can hold a script, which would run as
-// this site if its blob: address were opened in a tab of its own; browsers don't
-// open data: addresses that way.
-export async function showAddress(blob: Blob): Promise<string> {
-  if (blob.type !== 'image/svg+xml') return URL.createObjectURL(blob);
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
 }
 
 export async function saveImage(store: DocsStore, image: ImageRecord) {

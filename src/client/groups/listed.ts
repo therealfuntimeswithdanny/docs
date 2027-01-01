@@ -50,6 +50,6 @@ export async function takeCopy(store: DocsStore, ref: ListedPlace): Promise<Reco
 export async function bringFiles(store: DocsStore, space: GroupSpace, record: Record<string, unknown>): Promise<void> {
   for (const [cid, mimeType] of blobsIn(record)) {
     const found = await space.blob(cid);
-    if (found && found.repo !== store.did) await store.uploadBlob(new File([found.bytes as BlobPart], 'file', { type: mimeType || found.type }));
+    if (found && found.repo !== store.did) await store.sendBlob(new File([found.bytes as BlobPart], 'file', { type: mimeType || found.type }));
   }
 }

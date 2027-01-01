@@ -144,7 +144,7 @@ export async function putBack(store: DocsStore, { rkey: from, value }: StoredRec
   } else {
     const versions = JSON.parse(strFromU8(files['versions.json'])) as StoredRecord[];
     for (const [cid, type] of blobsIn([record, versions])) {
-      const again = await store.uploadBlob(new File([files[`blobs/${cid}`]], 'file', { type })) as { ref?: { $link?: string } };
+      const again = await store.sendBlob(new File([files[`blobs/${cid}`]], 'file', { type })) as { ref?: { $link?: string } };
       if (again.ref?.$link !== cid) throw new Error('Your account\'s host changed one of its pictures or videos.');
     }
     // Its own key again, unless something has that now.

@@ -12,6 +12,15 @@ the spreadsheet side, lists your spreadsheets at `/app/sheets` and opens one at
 `/app/forms/<rkey>`; people answer one at `/app/forms/<owner DID>/<rkey>`.
 **AT Deck** makes presentations, at `/app/decks` and `/app/decks/<rkey>`.
 
+## Demos
+
+`/demo/docs`, `/demo/sheets`, `/demo/decks` and `/demo/forms`, linked from the site's
+pages, open each app's real editor with a sample file in it, without signing in
+(`src/client/demo/`). Changes stay in that tab's memory and are gone when it's closed
+or reloaded: `DemoStore` stands in for `DocsStore` and has no account to reach. What
+needs an account, such as sharing or sending a form, offers to get started instead. A
+new menu item that needs one goes in `DEMO_HIDDEN` (`src/client/demo/state.ts`).
+
 ## Feature flags and Settings
 
 Each feature that isn't finished has a stage in [`app.config.json`](app.config.json)

@@ -1,5 +1,6 @@
 import { alertDialog, confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog, toast } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
+import { inDemo, saidInDemo } from '../demo/state.ts';
 import { dropCursor } from 'prosemirror-dropcursor';
 import { gapCursor } from 'prosemirror-gapcursor';
 import { closeHistory, history, redoDepth, undoDepth } from 'prosemirror-history';
@@ -130,7 +131,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const printEl = $('[data-doc-print]')!;
 
   // The status line is cut off when long; its tooltip has the whole message.
-  const setStatus = (text: string) => { statusEl.textContent = text; statusEl.title = text; };
+  const setStatus = (said: string) => { const text = inDemo() ? saidInDemo(said) : said; statusEl.textContent = text; statusEl.title = text; };
   const barTitle = $<HTMLInputElement>('[data-doc-bar-title]');
   const outlineEl = $('[data-doc-outline]');
   const outlineList = $('[data-outline-list]');

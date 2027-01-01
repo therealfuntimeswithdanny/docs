@@ -1,7 +1,8 @@
-import { box, chart, come, deck, diagram, table } from '../../src/client/templates/deckStarters.ts';
-import { type Deck, type DrawItem, type LineItem, reconnected } from '../../src/client/decks/model.ts';
+import { box, chart, come, deck, diagram, table } from '../templates/deckStarters.ts';
+import { type Deck, type DrawItem, type LineItem, reconnected } from '../decks/model.ts';
 
-// The presentation in the website's pictures of AT Deck. Its numbers are made up.
+// The presentation in the AT Deck demo, and in the website's pictures of AT Deck.
+// Its numbers are made up.
 
 const pen = (id: string, x: number, y: number, w: number, h: number, pts: string, color: string, width: number, marker = false): DrawItem => ({ id, type: 'draw', x, y, w, h, vw: w, vh: h, pts, line: { color, w: width }, ...(marker ? { marker: true } : {}) });
 const arrow = (id: string, from: string, side: 0 | 1 | 2 | 3, to: string, end: 0 | 1 | 2 | 3): LineItem => ({ id, type: 'line', kind: 'curve', x: 0, y: 0, w: 10, h: 10, line: { color: 'text', w: 5 }, end: 'triangle', from: { item: from, side }, to: { item: to, side: end } });

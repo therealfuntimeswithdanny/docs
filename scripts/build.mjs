@@ -78,6 +78,7 @@ for (const [kind, editor] of Object.entries(EDITORS)) {
   LOADS[kind] = [editor, LIVE];
   // The page is the same for a file shared with people, whatever kind it is.
   LOADS[`group-${kind}`] = ['src/client/groups/file.ts', ...(kind === 'document' ? [] : [editor])];
+  LOADS[`demo-${kind}`] = ['src/client/demo/index.ts', editor, `src/client/demo/${kind}.ts`];
   const view = `src/client/templates/${kind}View.ts`;
   LOADS[TEMPLATE_PAGES[kind].own] = ['src/client/templates/page.ts', view];
   LOADS[TEMPLATE_PAGES[kind].edit] = [editor];

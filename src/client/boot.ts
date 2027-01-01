@@ -24,7 +24,7 @@ import type { Shape } from './live/turns.ts';
 import type { SheetShape } from './sheets/live.ts';
 import type { FeatureId } from '../shared/features.ts';
 import { SHARED_DOCUMENT_ROUTE } from '../shared/groups.ts';
-import { isFileList, type PageId, TEMPLATE_PAGES } from '../shared/pages.ts';
+import { isDemo, isFileList, type PageId, TEMPLATE_PAGES } from '../shared/pages.ts';
 import type { DomainPage } from '../shared/domains.ts';
 import { SHARED_ROUTE } from '../shared/share.ts';
 import { SHARED_SHEET_ROUTE } from '../shared/sheetShare.ts';
@@ -402,6 +402,12 @@ export async function boot(page: PageId) {
   const domain = document.getElementById('docs-domain');
   if (domain) {
     await showOnDomain(JSON.parse(domain.textContent!) as DomainPage);
+    return;
+  }
+  // Nobody is signed in to a demo, whoever is signed in here.
+  if (isDemo(page)) {
+    const { mountDemo } = await import('./demo/index.ts');
+    await mountDemo(page, root);
     return;
   }
   // The link preview screenshot never signs in.

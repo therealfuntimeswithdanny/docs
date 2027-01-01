@@ -1,6 +1,7 @@
 import { TextSelection } from 'prosemirror-state';
 import { alertDialog, confirmDialog, confirmSignOut, confirmUnsavedSignOut, promptDialog, toast } from '../dialog.ts';
 import { wireAccountMenu } from '../accountMenu.ts';
+import { inDemo, saidInDemo } from '../demo/state.ts';
 import { APP_NAME } from '../config.ts';
 import { buildMenubar, isMac, keyLabel, showContextMenu, showTablePicker, templateMenus, withoutMenuItem, type Menu, type MenuHandlers } from '../editor/chrome.ts';
 import { IMAGE_MAX_BYTES, imageDimensions, VIDEO_MAX_BYTES, videoDimensions } from '../editor/media.ts';
@@ -110,7 +111,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   const page = root.querySelector<HTMLElement>('[data-doc-editor]')!;
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => page.querySelector<T>(selector)!;
   const statusEl = $('[data-doc-status]');
-  const setStatus = (text: string) => { statusEl.textContent = text; statusEl.title = text; };
+  const setStatus = (said: string) => { const text = inDemo() ? saidInDemo(said) : said; statusEl.textContent = text; statusEl.title = text; };
   const titleInput = $<HTMLInputElement>('[data-deck-title]');
   const toolbar = $('[data-doc-toolbar]');
   const workspace = $('[data-doc-workspace]');

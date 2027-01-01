@@ -985,7 +985,7 @@ template. The preview image is `/og/template/{did}/{rkey}.png` (or
 
 ## Template marketplace
 
-`/app/marketplace` lists every published template of all four kinds, with
+`/marketplace` lists every published template of all four kinds, with
 search, filters, likes and uses. Anyone can look, and anyone who publishes a
 template is in it unless they turn that off.
 
@@ -1016,7 +1016,7 @@ rest, they can't be counted again if the database is lost.
 | `GET /api/market/template?uri=` | One template's details and counts |
 
 **Hiding**: the account in `LIVE_ADMIN_DID` can hide a template, or everything by
-someone, at `/app/marketplace?review=1` (also linked from `/app/live-admin`).
+someone, at `/marketplace?review=1` (also linked from `/app/live-admin`).
 It only leaves the marketplace. The record and its link are its author's.
 
 To start it: apply the migrations (`npx wrangler d1 migrations apply docs-forms

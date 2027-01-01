@@ -39,7 +39,7 @@ const until = async (check) => { for (let i = 0; i < 60; i += 1) { if (await che
 
 await step('looking, signed out', async () => {
   const p = await open('');
-  await p.goto(`${origin}/app/marketplace`);
+  await p.goto(`${origin}/marketplace`);
   await cards(p).first().waitFor();
   ok(await cards(p).count() === 5, 'all five kinds are listed', await cards(p).count());
   ok(await until(async () => await p.locator('.market-card .template-thumb > *').count() >= 5), 'their pictures are drawn');
@@ -71,7 +71,7 @@ await step('looking, signed out', async () => {
   ok(!p.errors.length, 'no errors', p.errors.join('; '));
   for (const [name, options] of [['market-dark', { colorScheme: 'dark' }], ['market-phone', { viewport: { width: 390, height: 800 } }]]) {
     const q = await open('', options);
-    await q.goto(`${origin}/app/marketplace`);
+    await q.goto(`${origin}/marketplace`);
     await cards(q).first().waitFor();
     await until(async () => await q.locator('.market-card .template-thumb > *').count() >= 2);
     ok(await q.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name}: nothing sticks out`);
@@ -82,7 +82,7 @@ await step('looking, signed out', async () => {
 await step('liking and using', async () => {
   set(BOB, ['templates', 'sheets']);
   const p = await open(BOB);
-  await p.goto(`${origin}/app/marketplace?kind=document`);
+  await p.goto(`${origin}/marketplace?kind=document`);
   const like = p.locator('.market-card:has-text("' + STARTERS[0].title + '") .like-button');
   await like.click();
   ok(await until(() => pub(BOB, LIKE_COLLECTION).length === 1), 'the like is on their account');
@@ -146,11 +146,11 @@ await step('publishing, and how it is listed', async () => {
 
 await step('hiding', async () => {
   const b = await open(BOB);
-  await b.goto(`${origin}/app/marketplace?review=1`);
+  await b.goto(`${origin}/marketplace?review=1`);
   await cards(b).first().waitFor();
   ok(!await b.locator('button:has-text("Hide author")').count() && !await b.isVisible('[data-market-review]'), 'only for whoever runs the site');
   const p = await open(CAROL);
-  await p.goto(`${origin}/app/marketplace?review=1`);
+  await p.goto(`${origin}/marketplace?review=1`);
   await cards(p).first().waitFor();
   await p.locator('.market-card:has-text("Pitch") button:text-is("Hide")').click();
   ok(await until(async () => await cards(p).count() === 4 && await p.locator('[data-market-hidden] .market-card').count() === 1), 'hidden');

@@ -120,7 +120,7 @@ export function pageFor(pathname: string): PageId | undefined {
   if (/^\/app\/decks\/?$/.test(pathname)) return 'decks';
   if (/^\/app\/settings\/?$/.test(pathname)) return 'settings';
   if (/^\/app\/live-admin\/?$/.test(pathname)) return 'live-admin';
-  if (/^\/app\/marketplace\/?$/.test(pathname)) return 'marketplace';
+  if (/^\/marketplace\/?$/.test(pathname)) return 'marketplace';
   if (/^\/app\/login\/?$/.test(pathname)) return 'login';
   if (/^\/app\/signup\/?$/.test(pathname)) return 'signup';
   if (/^\/new\/?$/.test(pathname)) return 'new';

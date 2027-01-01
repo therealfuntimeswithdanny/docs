@@ -68,7 +68,7 @@ export const helpShots = ({ slide, panel }) => [
     await page.locator('[data-version-list] button').nth(1).click();
   } },
   { name: 'drive-templates', shell: 'demo-docs', home: '/app/docs', size, query: ALL },
-  { name: 'drive-marketplace', at: '/app/marketplace', size, before: marketplace, act: (page) => page.waitForFunction(() => document.querySelectorAll('.market-card .template-thumb > *').length >= 4) },
+  { name: 'drive-marketplace', at: '/marketplace', size, before: marketplace, act: (page) => page.waitForFunction(() => document.querySelectorAll('.market-card .template-thumb > *').length >= 4) },
 
   { name: 'docs-editor', doc: 'field-notes', size },
   { name: 'docs-menu', doc: 'field-notes', size, act: async (page) => {

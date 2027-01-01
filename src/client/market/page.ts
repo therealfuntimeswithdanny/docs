@@ -14,7 +14,7 @@ import { fetchSharedTemplate, sharedTemplatePath, type SharedTemplate, TEMPLATE_
 import { hiddenTemplates, listTemplates, queryOf, setHidden, tellMarket } from './api.ts';
 import { type LikeState, showLike, toggleLike } from './likes.ts';
 
-// The template marketplace, at /app/marketplace: everyone's public templates,
+// The template marketplace, at /marketplace: everyone's public templates,
 // to search and filter without signing in. What's being looked at is in the
 // address, so it can be linked to. Cards link to the template's own page, which
 // is where it's used. Each one's picture is drawn here from the template itself,

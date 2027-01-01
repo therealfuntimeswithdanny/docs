@@ -4,7 +4,7 @@ import { type TemplateKind, TEMPLATE_KINDS, TEMPLATE_KIND_IDS, templateShareUri 
 // and the browser both need to know. What's in it is people's own public
 // template records; the server only keeps an index of them.
 
-export const MARKET_PATH = '/app/marketplace';
+export const MARKET_PATH = '/marketplace';
 export const MARKET_API = '/api/market';
 export const MARKET_PAGE = 24;
 

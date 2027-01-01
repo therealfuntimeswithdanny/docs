@@ -1,3 +1,5 @@
+import { MARKET_PATH } from '../shared/market.ts';
+
 // The app lives under /app; the site root is the landing page. Each kind of
 // page is its own HTML file (src/shared/pages.ts); the patterns here read the
 // record key from the address inside the page that stands for many paths.
@@ -16,7 +18,7 @@ export const SETTINGS_PATH = `${APP_PATH}/settings`;
 export function safeNext(value: string | null | undefined): string {
   if (!value) return APP_PATH;
   const path = value.split(/[?#]/)[0];
-  if (path === NEW_PATH) return value;
+  if (path === NEW_PATH || path === MARKET_PATH) return value;
   if (!value.startsWith(`${APP_PATH}/`)) return APP_PATH;
   return path === LOGIN_PATH || path === `${LOGIN_PATH}/` ? APP_PATH : value;
 }

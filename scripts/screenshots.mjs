@@ -51,7 +51,7 @@ const server = createServer(async (request, response) => {
   const asked = normalize(decodeURIComponent(new URL(request.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
   // The site's own demos, which need no stand-in, and the marketplace, which gets
   // one from its shot.
-  const path = asked.startsWith('/demo/') || asked === '/app/marketplace' ? `${pageAsset(pageFor(asked))}.html` : asked;
+  const path = asked.startsWith('/demo/') || asked === '/marketplace' ? `${pageAsset(pageFor(asked))}.html` : asked;
   for (const base of [demoDir, join(root, 'dist')]) {
     try {
       const body = await readFile(join(base, path));

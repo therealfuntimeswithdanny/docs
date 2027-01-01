@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import config from '../../../app.config.json' with { type: 'json' };
+import { MARKET_PATH } from '../../shared/market.ts';
 import { isPreview, signInOrigin } from '../../shared/metadata.ts';
 
 // Creating Coffee & Code accounts, signing in with Google or GitHub, and
@@ -105,7 +106,7 @@ export type Destination = { next: string; authType: 'full' | 'forms' };
 
 export function destination(next: unknown, authType: unknown): Destination {
   return {
-    next: typeof next === 'string' && next.length < 500 && (next === '/app' || next.startsWith('/app/') || next === '/new') ? next : '/app',
+    next: typeof next === 'string' && next.length < 500 && (next === '/app' || next.startsWith('/app/') || next === '/new' || next.split('?')[0] === MARKET_PATH) ? next : '/app',
     authType: authType === 'forms' ? 'forms' : 'full',
   };
 }

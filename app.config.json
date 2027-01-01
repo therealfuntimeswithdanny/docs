@@ -24,6 +24,7 @@
     "privateFiles": "alpha"
   },
   "blueEmoji": "https://moji.blue",
+  "imageProxy": "https://imrs.coffeencode.cc",
   "fontAwesome": {
     "kit": "https://kit.fontawesome.com/8f1701cd51.js",
     "version": "7.3.1",

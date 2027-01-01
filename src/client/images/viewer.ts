@@ -1,6 +1,7 @@
 import { errorMessage, type DocsStore } from '../store.ts';
 import type { ImageRecord } from './files.ts';
-import { readImage, saveImage, showAddress } from './transfer.ts';
+import { showAddress } from '../svg.ts';
+import { readImage, saveImage } from './transfer.ts';
 
 // One image at a time over the page, with the ones beside it in the list a
 // press or an arrow key away.

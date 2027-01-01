@@ -1,7 +1,7 @@
 // A document of your own on two devices, when something goes wrong or happens at
 // the same moment.
 import { bothTogether, device, DOCUMENT, documentOf, put, SET, stored, together, until, wait } from './live-own-setup.mjs';
-import { ALICE, BOB, db, finish, key, live, ok, open, origin, shot, step } from './harness.mjs';
+import { ALICE, BOB, cidOf, db, finish, key, live, ok, open, origin, shot, step } from './harness.mjs';
 
 const at = (rkey) => `/app/document/${rkey}`;
 const text = (page) => page.locator('.ProseMirror').evaluate((el) => [...el.children].map((c) => { const copy = c.cloneNode(true); copy.querySelectorAll('.live-cursor').forEach((x) => x.remove()); return copy.textContent; }).join('\n'));
@@ -63,6 +63,18 @@ await step('a picture that can\'t be read', async () => {
   await block.getByRole('button', { name: 'Try again' }).click();
   await until(() => block.locator('figure img').evaluate((img) => img.naturalWidth > 0), 'and shows after trying again');
   ok(!await block.getByText('This image couldn\'t be loaded.').count(), 'with nothing over it');
+  await done(page);
+});
+
+await step('an SVG added before, which the host keeps as XML', async () => {
+  const bytes = Buffer.from('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30"/></svg>');
+  const kept = structuredClone(stored(DOCUMENT, '3lpicturepic'));
+  const { block } = kept.document.pages[0].blocks.find((b) => b.block.image);
+  block.image = { ...block.image, ref: { $link: cidOf(bytes) }, mimeType: 'application/xml', size: bytes.length };
+  db.blobs.set(cidOf(bytes), bytes);
+  put(DOCUMENT, { title: kept.title, document: kept.document }, '3lsvgsvgsvgsv');
+  const page = await device(at('3lsvgsvgsvgsv'));
+  await until(() => page.locator('.doc-atom--image figure img').evaluate((img) => img.naturalWidth === 40), 'shows too');
   await done(page);
 });
 

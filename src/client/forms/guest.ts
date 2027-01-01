@@ -5,6 +5,7 @@
 import { anonymousPath, ANONYMOUS_PATH, type AnonymousAnswer, type AnonymousError, type AnonymousForm, type AnonymousStatus } from '../../shared/anonymousForm.ts';
 import { blobCid, blobMime } from './blobRef.ts';
 import { FormNotFoundError } from './spaces.ts';
+import { fileAddress } from '../svg.ts';
 
 const soon = () => AbortSignal.timeout(30_000);
 
@@ -48,7 +49,7 @@ export class GuestForm {
     if (!cid) return Promise.resolve(undefined);
     let url = this.images.get(cid);
     if (!url) {
-      url = ask(`${this.path}/image/${cid}`).then(async (response) => URL.createObjectURL(new Blob([await response.arrayBuffer()], { type: blobMime(blob) })));
+      url = ask(`${this.path}/image/${cid}`).then(async (response) => fileAddress(new Uint8Array(await response.arrayBuffer()), blobMime(blob)));
       url.catch(() => this.images.delete(cid));
       this.images.set(cid, url);
     }

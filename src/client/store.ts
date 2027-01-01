@@ -8,6 +8,7 @@ import * as docsSpace from './lexicons/cc/coffeencode/docs/space.ts';
 import { FormSpaces } from './forms/spaces.ts';
 import { eraseAnonymous, eraseLog } from './forms/formLogClient.ts';
 import { FormMoved, isPrivateField, placeOf } from './forms/place.ts';
+import { fileAddress, plainSvg } from './svg.ts';
 import { cdnBlobUrl, isPublicBlob } from '../shared/cdn.ts';
 import { DECK_COLLECTION, DECK_SHARE_COLLECTION, DECK_VERSION_COLLECTION, deckPreviewImagePath } from '../shared/deckShare.ts';
 import { GROUP_REF_COLLECTION } from '../shared/groups.ts';
@@ -616,7 +617,9 @@ export class DocsStore {
   // --- Blobs ---
   // Images and videos upload to the person's PDS like any blob, and are only
   // referenced from records inside the space. They are read back through it.
-  async uploadBlob(file: File): Promise<unknown> {
+  async uploadBlob(file: File): Promise<unknown> { return this.sendBlob(await plainSvg(file)); }
+  // The very same bytes, for a file that a record already names by its address.
+  async sendBlob(file: File): Promise<unknown> {
     const response = await this.session.fetchHandler('/xrpc/com.atproto.repo.uploadBlob', {
       method: 'POST',
       headers: { 'Content-Type': file.type || 'application/octet-stream' },
@@ -677,7 +680,7 @@ export class DocsStore {
     const response = await space.getBlob({ cid } as Parameters<typeof space.getBlob>[0]);
     const bytes = response.body as unknown as Uint8Array;
     const type = (response as unknown as { encoding?: string }).encoding || 'application/octet-stream';
-    return URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
+    return fileAddress(bytes, type);
   }
 
   // Whether your PDS already gives this blob to anyone who asks

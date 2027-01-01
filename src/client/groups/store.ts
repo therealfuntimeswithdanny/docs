@@ -3,6 +3,7 @@ import { forEveryone } from '../forms/place.ts';
 import { BRAND_KIT_COLLECTION, DECK_COLLECTION, DECK_VERSION_COLLECTION, DOCUMENT_COLLECTION, DocsStore, DICTIONARY_COLLECTION, FORM_COLLECTION, FORM_VERSION_COLLECTION, SHEET_COLLECTION, SHEET_VERSION_COLLECTION, VERSION_COLLECTION, type ListPage, SETTINGS_COLLECTION, type ShareKind, type StoredRecord } from '../store.ts';
 import { blobsIn, TOMBSTONE_COLLECTION, writtenAt } from '../../shared/groups.ts';
 import { TEMPLATE_KINDS } from '../../shared/templates.ts';
+import { fileAddress } from '../svg.ts';
 import type { GroupSpace } from './spaces.ts';
 
 // A group's files through the same store the editors use for your own: records
@@ -125,7 +126,7 @@ export class GroupStore extends DocsStore {
     for (const [cid, mimeType] of blobsIn(record)) {
       if (this.mine.has(cid)) continue;
       const found = await this.group.blob(cid);
-      if (found && found.repo !== this.did) await this.uploadBlob(new File([found.bytes as BlobPart], 'file', { type: mimeType || found.type }));
+      if (found && found.repo !== this.did) await this.sendBlob(new File([found.bytes as BlobPart], 'file', { type: mimeType || found.type }));
       if (found) this.mine.add(cid);
     }
   }
@@ -139,7 +140,7 @@ export class GroupStore extends DocsStore {
 
   protected override async readBlobUrl(cid: string): Promise<string | undefined> {
     const found = await this.group.blob(cid);
-    return found && URL.createObjectURL(new Blob([found.bytes as BlobPart], { type: found.type }));
+    return found && fileAddress(found.bytes, found.type);
   }
   override isPublicBlob(): Promise<boolean> { return Promise.resolve(false); }
   override imageUrl(cid: string) { return this.blobUrl(cid); }

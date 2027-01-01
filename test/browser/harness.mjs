@@ -76,11 +76,15 @@ const IMG = 'bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy',
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 // The address of some bytes, as a PDS gives it. The client checks what it reads
 // from a space against it.
-const cidOf = (bytes) => {
+export const cidOf = (bytes) => {
   const cid = Buffer.concat([Buffer.from([1, 0x55, 0x12, 0x20]), createHash('sha256').update(bytes).digest()]);
   const bits = [...cid].map((byte) => byte.toString(2).padStart(8, '0')).join('');
   return `b${bits.match(/.{1,5}/g).map((five) => 'abcdefghijklmnopqrstuvwxyz234567'[parseInt(five.padEnd(5, '0'), 2)]).join('')}`;
 };
+// What a PDS takes a file for when it goes by how it begins, as @atproto/pds does.
+const sniffed = (bytes) => (String(bytes.subarray(0, 6)) === '<?xml ' ? 'application/xml' : undefined);
+const uploadedTypes = new Map();
+const typeOf = (cid) => uploadedTypes.get(cid) ?? sniffed(db.blobs?.get(cid) ?? PNG) ?? 'image/png';
 // Set db.blobs to a Map to keep what is uploaded and serve it back, and to have
 // images go the way they do on a PDS: deleted once no record uses them, with
 // records that name a missing one refused. Without it, every upload is IMG2
@@ -277,7 +281,8 @@ const xrpc = (as, nsid, q, body, raw, type) => {
         const cid = cidOf(raw);
         db.blobs.set(cid, raw);
         db.uploadedBy.set(cid, (db.uploadedBy.get(cid) ?? new Set()).add(as));
-        return [200, { blob: { $type: 'blob', ref: { $link: cid }, mimeType: type, size: raw.length } }];
+        uploadedTypes.set(cid, sniffed(raw) ?? type);
+        return [200, { blob: { $type: 'blob', ref: { $link: cid }, mimeType: typeOf(cid), size: raw.length } }];
       }
       return [200, { blob: { $type: 'blob', ref: { $link: IMG2 }, mimeType: 'image/png', size: 70 } }];
     default:
@@ -341,7 +346,7 @@ const server = createServer(async (req, res) => {
         res.end('{"error":"BlobNotFound"}');
         return;
       }
-      res.writeHead(200, { 'content-type': 'image/png' });
+      res.writeHead(200, { 'content-type': typeOf(url.searchParams.get('cid')) });
       res.end(db.blobs?.get(url.searchParams.get('cid')) ?? PNG);
       return;
     }
@@ -522,7 +527,7 @@ export async function open(as, { spelling = false, ...opts } = {}) {
         if (u.pathname.endsWith('getBlob'))
           return db.blobGone || !holds(u.searchParams, '')
             ? route.fulfill({ status: 404, headers: cors, body: '' })
-            : route.fulfill({ headers: { ...cors, 'content-type': 'image/png' }, body: db.blobs?.get(u.searchParams.get('cid')) ?? PNG });
+            : route.fulfill({ headers: { ...cors, 'content-type': typeOf(u.searchParams.get('cid')) }, body: db.blobs?.get(u.searchParams.get('cid')) ?? PNG });
         // Someone else's repo in a space, by its owner's name.
         const [status, out] = xrpc(u.searchParams.get('repo') ?? '', u.pathname.slice(6), u.searchParams, route.request().postDataJSON());
         // The browser asks first whether it may send the header.

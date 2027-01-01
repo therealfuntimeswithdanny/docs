@@ -55,13 +55,20 @@
           </section>
           <section>
             <h2>People</h2>
-            <p class="group-empty">Everyone gets <span data-live-each></span> hours a month, for the groups they made and the documents they shared, whoever is writing in them. A limit you set stays until you change it.</p>
+            <p class="group-empty">Everyone gets <span data-live-each></span> hours a month, for the groups they made and the documents they shared, whoever is writing in them. This default counts for everyone without a limit of their own. A limit you set for someone stays until you change it.</p>
+            <form class="live-admin__row" data-live-default>
+              <label for="live-default">Default limit for each person, in hours a month</label>
+              <input class="live-admin__hours" id="live-default" type="number" min="0" max="10000" step="1" inputmode="numeric" required>
+              <button type="submit" class="button">Save</button>
+            </form>
+            <p class="group-empty" data-live-said hidden>The landing, pricing and help pages still say 6 hours. Change them too.</p>
             <form class="live-admin__row" data-live-person>
               <label for="live-handle">Set someone's limit</label>
               <input id="live-handle" type="text" placeholder="name.bsky.social" autocapitalize="none" autocomplete="off" spellcheck="false" aria-label="Handle" required>
               <input class="live-admin__hours" type="number" min="0" max="10000" step="1" inputmode="numeric" placeholder="Hours" aria-label="Hours a month" required>
               <button type="submit" class="button">Save</button>
             </form>
+            <button type="button" class="button" data-live-reset-all hidden>Put everyone on the default</button>
             <ul class="group-list" data-live-people></ul>
             <button type="button" class="button" data-live-more hidden>Show more</button>
           </section>

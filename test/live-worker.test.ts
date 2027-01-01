@@ -397,6 +397,31 @@ test('asking for more hours, and the answer', async () => {
   assert.equal(await ask(12), 400, 'no more than they have');
 });
 
+test('the default can be changed, and everyone put back on it', async () => {
+  const set = async (hours: unknown) => (await call(ADMIN, 'PUT', '/api/live-admin/default', { hours })).status;
+  const hoursOf = async (who: string) => (await (await call(who, 'GET', '/api/live')).json()).hours;
+  for (const hours of [-1, 2.5, '9', undefined, 1e9]) assert.equal(await set(hours), 400);
+  for (const [method, path] of [['PUT', 'default'], ['DELETE', 'people']]) assert.equal((await call(EVE, method, `/api/live-admin/${path}`, { hours: 9 })).status, 404);
+  await limit(ANN, null);
+  await limit(BOB, 20);
+  await limit(EVE, 0);
+  await call(ANN, 'PUT', '/api/live/request', { hours: 9 });
+  await call(BOB, 'PUT', '/api/live/request', { hours: 30 });
+  assert.equal(await set(10), 200);
+  assert.deepEqual(await Promise.all([ANN, BOB, EVE].map(hoursOf)), [10, 20, 0]);
+  const seen = await (await call(ADMIN, 'GET', '/api/live-admin')).json();
+  assert.equal(seen.each, 10);
+  assert.deepEqual(seen.requests.map((r: { did: string }) => r.did), [BOB], 'what the default covers is answered');
+  assert.ok(!seen.people.some((p: { did: string }) => p.did === '*'));
+  const told = await worker.db.prepare("SELECT hours FROM notices WHERE did = ? AND kind = 'hours-given' ORDER BY rowid DESC").bind(ANN).first();
+  assert.equal(told.hours, 10);
+  assert.equal((await call(ADMIN, 'DELETE', '/api/live-admin/people')).status, 200);
+  assert.deepEqual(await Promise.all([ANN, BOB, EVE].map(hoursOf)), [10, 10, 0], 'whoever it\'s off for stays off');
+  await call(ADMIN, 'DELETE', `/api/live-admin/requests/${BOB}`);
+  await limit(EVE, null);
+  await set(6);
+});
+
 test('one person\'s groups are kept track of up to a number', async () => {
   const add = worker.db.prepare("INSERT INTO live_members (owner, grp, did, role) VALUES (?1, ?2, ?1, 'editor')");
   await worker.db.batch(Array.from({ length: 499 }, (_, i) => add.bind(CAT, `g${i}`)));

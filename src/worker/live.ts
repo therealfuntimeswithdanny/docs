@@ -12,14 +12,14 @@ import config from '../../app.config.json' with { type: 'json' };
 import { MEMBERSHIP_COLLECTION, membersFrom, policyFor, ROSTER_KEY } from '../shared/atmosphere.ts';
 import { logAudience } from '../shared/formLog.ts';
 import {
-  DEFAULT_CAP_HOURS, DEFAULT_USER_HOURS, INCLUDED_HOURS, isOwnRoom, LIVE_ADMIN_API, LIVE_METHOD, LIVE_PROTOCOL, LIVE_REQUEST_PATH, LIVE_STATUS_PATH, LIVE_VERSION,
+  DEFAULT_CAP_HOURS, INCLUDED_HOURS, isOwnRoom, LIVE_ADMIN_API, LIVE_METHOD, LIVE_PROTOCOL, LIVE_REQUEST_PATH, LIVE_STATUS_PATH, LIVE_VERSION,
   type LiveOverview, type LiveRole, type LiveStatus, MAX_ASK_HOURS, MAX_MESSAGES, MAX_NOTE, monthOf, ownRoom,
 } from '../shared/live.ts';
 import { listAll, rosterType } from '../shared/roster.ts';
 import { outside } from './anonymousForm.ts';
 import { caller } from './formLog.ts';
 import type { LiveGroup } from './liveGroup.ts';
-import { secondsOf, useOf, useQuery } from './liveLimits.ts';
+import { defaultHours, EVERYONE, secondsOf, useOf, useQuery } from './liveLimits.ts';
 import { noticeRow } from './noticeRows.ts';
 
 export type LiveEnv = {
@@ -38,7 +38,8 @@ const MAX_MEMBERS = 100;
 // How many groups and shared documents of one person's are kept track of. Past
 // that, new ones are edited one person at a time.
 const MAX_GROUPS = 500;
-// The admin page shows whoever used the most, up to this many.
+// The admin page shows everyone who has used it or has a limit of their own,
+// whoever used the most first, up to this many.
 const MAX_PEOPLE = 1000;
 
 export const groupObject = (env: Ready, owner: string, group: string) => env.LIVE.getByName(`${owner}/${group}`);
@@ -222,22 +223,24 @@ live.use(`${LIVE_ADMIN_API}/*`, async (c, next) => (c.get('did') === c.get('env'
 
 live.get(LIVE_ADMIN_API, async (c) => {
   const { LIVE_DB: db } = c.get('env');
-  const month = monthOf(Date.now());
+  const month = monthOf(Date.now()), each = await defaultHours(db);
   const [total, settings, requests, people] = await db.batch<Record<string, unknown>>([
     db.prepare('SELECT COALESCE(SUM(seconds), 0) AS seconds, COALESCE(SUM(messages), 0) AS messages FROM live_usage WHERE month = ?').bind(month),
     db.prepare('SELECT cap_hours FROM live_settings WHERE id = 1'),
     db.prepare(`SELECT r.did, r.hours, r.note, r.asked_at AS askedAt, COALESCE(u.seconds, 0) AS seconds, COALESCE(u.messages, 0) AS messages, COALESCE(l.hours, ?2) AS has
       FROM live_requests r LEFT JOIN live_usage u ON u.month = ?1 AND u.owner = r.did LEFT JOIN live_limits l ON l.did = r.did
-      WHERE r.declined_at IS NULL ORDER BY r.asked_at LIMIT ?3`).bind(month, DEFAULT_USER_HOURS, MAX_PEOPLE),
+      WHERE r.declined_at IS NULL ORDER BY r.asked_at LIMIT ?3`).bind(month, each, MAX_PEOPLE),
     db.prepare(`SELECT did, MAX(seconds) AS seconds, MAX(messages) AS messages, MAX(hours) AS hours FROM (
         SELECT owner AS did, seconds, messages, NULL AS hours FROM live_usage WHERE month = ?1
-        UNION ALL SELECT did, 0, 0, hours FROM live_limits)
-      GROUP BY did ORDER BY 2 DESC, did LIMIT ?2`).bind(month, MAX_PEOPLE),
+        UNION ALL SELECT did, 0, 0, hours FROM live_limits WHERE did <> ?3
+        UNION ALL SELECT DISTINCT owner, 0, 0, NULL FROM live_usage
+        UNION ALL SELECT DISTINCT owner, 0, 0, NULL FROM live_members)
+      GROUP BY did ORDER BY 2 DESC, MAX(hours) IS NULL, did LIMIT ?2`).bind(month, MAX_PEOPLE, EVERYONE),
   ]);
   const { seconds, messages } = total.results[0] as { seconds: number; messages: number };
   const inTime = <T extends { seconds: number; messages: number }>({ messages: sent, ...rest }: T) => ({ ...rest, seconds: secondsOf(rest.seconds, sent) });
   return c.json({
-    month, seconds, messages, maxMessages: MAX_MESSAGES, included: INCLUDED_HOURS, each: DEFAULT_USER_HOURS,
+    month, seconds, messages, maxMessages: MAX_MESSAGES, included: INCLUDED_HOURS, each,
     cap: (settings.results[0]?.cap_hours as number | undefined) ?? DEFAULT_CAP_HOURS,
     requests: (requests.results as Array<LiveOverview['requests'][number] & { messages: number }>).map(inTime),
     people: (people.results as Array<{ did: string; seconds: number; messages: number; hours: number | null }>).map(inTime)
@@ -260,7 +263,7 @@ live.put(`${LIVE_ADMIN_API}/people/:did`, async (c) => {
   const { hours } = await c.req.json().catch(() => ({})) as { hours?: unknown };
   if (!DID.test(did) || (hours !== null && !isHours(hours, 0, 10_000))) return c.json({ error: 'InvalidRequest' }, 400);
   const [usage, groups] = (await db.batch<Record<string, unknown>>([
-    ...answer(env, did, 'hours-given', hours ?? DEFAULT_USER_HOURS),
+    ...answer(env, did, 'hours-given', hours ?? await defaultHours(db)),
     hours === null
       ? db.prepare('DELETE FROM live_limits WHERE did = ?').bind(did)
       : db.prepare('INSERT OR REPLACE INTO live_limits (did, hours) VALUES (?, ?)').bind(did, hours),
@@ -271,6 +274,38 @@ live.put(`${LIVE_ADMIN_API}/people/:did`, async (c) => {
   // Lowered to what they've used, anyone editing now gets a moment to save.
   const { stop } = useOf(usage);
   if (stop) await Promise.all(groups.results.map(({ grp }) => groupObject(env, did, String(grp)).end(stop)));
+  return c.json({ ok: true });
+});
+
+// Everyone on the default with no more than it in what they asked for has their
+// answer. `own`: whose limits of their own still count.
+async function covered(env: Ready, each: number, own: string): Promise<D1PreparedStatement[]> {
+  const where = `hours <= ?1 AND did NOT IN (SELECT did FROM live_limits WHERE ${own})`;
+  const { results } = await env.LIVE_DB.prepare(`SELECT did FROM live_requests WHERE declined_at IS NULL AND ${where}`).bind(each).all<{ did: string }>();
+  return [...results.flatMap(({ did }) => answer(env, did, 'hours-given', each)), env.LIVE_DB.prepare(`DELETE FROM live_requests WHERE ${where}`).bind(each)];
+}
+
+// The default, for everyone without a limit of their own. As with the limit for
+// everyone together, whoever is past a lower one is stopped when their use is
+// next counted (liveGroup.ts).
+live.put(`${LIVE_ADMIN_API}/default`, async (c) => {
+  const env = c.get('env'), db = env.LIVE_DB;
+  const { hours } = await c.req.json().catch(() => ({})) as { hours?: unknown };
+  if (!isHours(hours, 0, 10_000)) return c.json({ error: 'InvalidRequest' }, 400);
+  await db.batch([
+    ...await covered(env, hours, 'TRUE'),
+    db.prepare('INSERT OR REPLACE INTO live_limits (did, hours) VALUES (?, ?)').bind(EVERYONE, hours),
+  ]);
+  return c.json({ ok: true });
+});
+
+// Everyone back to the default, but for whoever it's turned off for.
+live.delete(`${LIVE_ADMIN_API}/people`, async (c) => {
+  const env = c.get('env'), db = env.LIVE_DB;
+  await db.batch([
+    ...await covered(env, await defaultHours(db), 'hours = 0'),
+    db.prepare('DELETE FROM live_limits WHERE hours > 0 AND did <> ?').bind(EVERYONE),
+  ]);
   return c.json({ ok: true });
 });
 

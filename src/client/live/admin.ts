@@ -1,4 +1,4 @@
-import { INCLUDED_HOURS, LIVE_ADMIN_API, type LiveOverview } from '../../shared/live.ts';
+import { DEFAULT_USER_HOURS, INCLUDED_HOURS, LIVE_ADMIN_API, type LiveOverview } from '../../shared/live.ts';
 import { loadProfile } from '../auth.ts';
 import { confirmDialog, promptDialog } from '../dialog.ts';
 import { mountDomainAdmin } from '../domains/admin.ts';
@@ -22,7 +22,7 @@ export async function mountLiveAdmin(options: GroupPageOptions) {
   wireHeader(options);
   const $ = <T extends HTMLElement>(name: string) => root.querySelector<T>(`[data-live-${name}]`)!;
   const status = $('status'), body = $('body');
-  const limit = $('limit').querySelector('input')!;
+  const limit = $('limit').querySelector('input')!, usual = $('default').querySelector('input')!;
   const [handle, amount] = $('person').querySelectorAll('input');
   let shown = AT_ONCE;
 
@@ -90,9 +90,12 @@ export async function mountLiveAdmin(options: GroupPageOptions) {
     $<HTMLProgressElement>('bar').value = share(seconds, cap);
     $('note').textContent = seconds >= cap * 3600 || all.messages >= all.maxMessages ? 'The limit is reached. Raise it to turn editing together back on now.' : '';
     if (document.activeElement !== limit) limit.value = String(cap);
+    if (document.activeElement !== usual) usual.value = String(each);
+    $('said').hidden = each === DEFAULT_USER_HOURS;
+    $('reset-all').hidden = !people.some(({ hours }) => hours);
     $('requests').replaceChildren(...(requests.length ? requests.map(request) : [el('li', { class: 'group-empty' }, 'Nobody is waiting.')]));
     const some = people.slice(0, shown);
-    $('people').replaceChildren(...(some.length ? some.map(person(each)) : [el('li', { class: 'group-empty' }, 'Nobody has used it this month.')]));
+    $('people').replaceChildren(...(some.length ? some.map(person(each)) : [el('li', { class: 'group-empty' }, 'Nobody has used it yet.')]));
     $('more').hidden = people.length <= shown;
     body.hidden = false;
     void loadNames([...requests, ...some].map(({ did }) => did));
@@ -113,6 +116,21 @@ export async function mountLiveAdmin(options: GroupPageOptions) {
       return true;
     }, 'Saved.');
   });
+  $('default').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const hours = Number(usual.value);
+    void act(async () => {
+      if (!hours && !await confirmDialog('Nobody can edit together then, except people you gave a limit of their own.', { title: 'Turn live editing off by default?', confirmLabel: 'Turn it off' })) return false;
+      await call('PUT', '/default', { hours });
+      usual.blur();
+      return true;
+    }, `The default is ${hours.toLocaleString()} hours a month now.`);
+  });
+  $('reset-all').addEventListener('click', () => void act(async () => {
+    if (!await confirmDialog('This removes every limit you set for someone, higher or lower. People you turned it off for stay off.', { title: 'Put everyone on the default?', confirmLabel: 'Put everyone on it' })) return false;
+    await call('DELETE', '/people');
+    return true;
+  }, 'Everyone has the default now.'));
   $('person').addEventListener('submit', (event) => {
     event.preventDefault();
     const name = handle.value.trim().replace(/^@/, '').toLowerCase(), hours = Number(amount.value);

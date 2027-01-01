@@ -70,7 +70,8 @@ export const KEEP_ENTRIES = 500;
 export const INCLUDED_HOURS = Math.floor(400_000 / 0.125 / 3600);
 export const DEFAULT_CAP_HOURS = 800;
 export const MAX_MESSAGES = 15_000_000;
-// What each person gets a month, unless the admin page says otherwise. Sending
+// What each person gets a month, until the admin page sets another default, or a
+// limit of someone's own. The landing, pricing and help pages say it too. Sending
 // more messages than this in an hour, far more than people writing do, counts as
 // more time, so one account can't use up everyone's.
 export const DEFAULT_USER_HOURS = 6;
@@ -92,7 +93,8 @@ export type LiveStatus = {
   request?: { hours: number; askedAt: number; declined: boolean };
   admin?: { waiting: number };
 };
-// And the admin page. `hours` is only there for people with a limit of their own.
+// And the admin page. `each` is the default, and `hours` is only there for people
+// with a limit of their own.
 export type LiveOverview = {
   month: string; cap: number; included: number; each: number; seconds: number; messages: number; maxMessages: number;
   requests: Array<{ did: string; hours: number; note: string; askedAt: number; seconds: number; has: number }>;

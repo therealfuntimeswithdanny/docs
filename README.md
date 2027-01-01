@@ -808,7 +808,8 @@ the hours below.
 It runs on a Durable Object, which costs money, so there are two limits, both in
 hours a UTC month (`src/worker/liveLimits.ts`):
 
-- Each person has 6 (`DEFAULT_USER_HOURS`), used up by whatever happens in the
+- Each person has 6 (`DEFAULT_USER_HOURS`) unless the admin page sets another
+  default, used up by whatever happens in the
   groups they made, the files they shared and their own files while they're open
   on two devices, whoever is writing. Settings
   shows how many they've used, and they can ask for more there.
@@ -817,8 +818,10 @@ hours a UTC month (`src/worker/liveLimits.ts`):
   bill, not everyone's hours.
 
 - `/app/live-admin` shows what everyone has used and who asked for more, gives
-  someone a limit of their own (0 turns it off for them), and sets the one for
-  everyone together. Only the account in the `LIVE_ADMIN_DID` secret can use it,
+  someone a limit of their own (0 turns it off for them), sets the default for
+  everyone else or puts everyone back on it, and sets the one for everyone
+  together. The default is the `*` row in `live_limits`; the landing, pricing and
+  help pages say 6 in their own text. Only the account in the `LIVE_ADMIN_DID` secret can use it,
   and gets to it from Settings, which says how many people are waiting; the
   bell tells them too. Changes count right away.
 - One `LiveGroup` object per group or shared file (`src/worker/liveGroup.ts`) puts changes in

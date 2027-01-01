@@ -18,6 +18,7 @@ const ITEMS = [moji('star_struck'), moji('happy'), moji('star_adult', { adultOnl
 let down = false;
 let gone = false;
 const contacted = [];
+const direct = [];
 const visit = async (did, options) => {
   const page = await open(did, options);
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
@@ -25,11 +26,18 @@ const visit = async (did, options) => {
     if (route.request().url().includes('api.')) return route.fulfill({ headers: cors, json: { data: { search: [{ id: 'star', label: 'Star', familyStylesByLicense: { free: [{ style: 'solid' }] } }].filter((icon) => icon.id.includes(route.request().postDataJSON()?.variables.query)) } } });
     return route.fulfill({ headers: { ...cors, 'content-type': 'text/javascript' }, body: 'window.FontAwesome = { findIconDefinition: ({ prefix, iconName }) => (prefix === "fas" && iconName === "star" ? { icon: [512, 512, [], "f005", "M0 0l512 0 0 512-512 0z"] } : undefined) };' });
   });
+  // The proxy gets pictures from moji.blue itself: a browser asking for one there is wrong.
+  await page.context().route('https://imrs.coffeencode.cc/**', (route) => {
+    const from = new URL(route.request().url()).searchParams.get('url') ?? '';
+    contacted.push(`proxy ${from}`);
+    if (down || !from.startsWith(`https://moji.blue/img/${encodeURIComponent(OWNER)}/bafkrei`)) return route.abort();
+    return route.fulfill({ headers: { ...cors, 'content-type': 'image/svg+xml' }, body: FACE });
+  });
   await page.context().route('https://moji.blue/**', (route) => {
     const url = new URL(route.request().url());
     contacted.push(url.pathname);
     if (down) return route.abort();
-    if (url.pathname.startsWith('/img/')) return route.fulfill({ headers: { ...cors, 'content-type': 'image/svg+xml' }, body: FACE });
+    if (url.pathname.startsWith('/img/')) { direct.push(url.href); return route.abort(); }
     if (url.pathname.endsWith('searchItems')) return route.fulfill({ headers: cors, json: { items: ITEMS.filter((item) => item.name.includes(url.searchParams.get('q'))) } });
     const item = gone ? undefined : ITEMS.find((one) => one.did === url.searchParams.get('repo') && one.name === `:${url.searchParams.get('name')}:`);
     return item ? route.fulfill({ headers: cors, json: { uri: item.uri, item } }) : route.fulfill({ status: 404, headers: cors, json: { error: 'NotFound' } });
@@ -208,5 +216,6 @@ await step('without moji.blue', async () => {
   await c.close();
 });
 
+ok(!direct.length, 'no picture was asked of moji.blue itself', direct.join());
 ok(!p.errors.length, 'no errors', p.errors.join(' | '));
 await finish();

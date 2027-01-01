@@ -6,13 +6,18 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { pageAsset, pageFor } from '../src/shared/pages.ts';
+import { helpShots } from './screenshots/help.mjs';
 
 // Takes the landing page screenshots, in light and dark, from the real editor
 // running against demo documents (scripts/screenshots/demo.ts).
 //
 //   npm run screenshots
 //   npm run screenshots -- --post https://bsky.app/profile/<handle>/post/<id>
+//   npm run help-screenshots
 //
+// The last takes the help section's (scripts/screenshots/help.mjs) instead,
+// into help/images/.
 // The --post link fills the Bluesky demo with a real post and mentions its
 // author. Output goes to public/screenshots/<name>-<light|dark>.png.
 
@@ -43,7 +48,9 @@ for (const [file, id, shellName] of [['app/all.html', 'all', 'demo.html'], ['app
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.png': 'image/png' };
 const server = createServer(async (request, response) => {
-  const path = normalize(decodeURIComponent(new URL(request.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
+  const asked = normalize(decodeURIComponent(new URL(request.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
+  // The site's own demos, which need no stand-in.
+  const path = asked.startsWith('/demo/') ? `${pageAsset(pageFor(asked))}.html` : asked;
   for (const base of [demoDir, join(root, 'dist')]) {
     try {
       const body = await readFile(join(base, path));
@@ -171,28 +178,34 @@ async function panel(page, index, name) {
   await page.click(`.doc-toolbar [data-action="panel:${name}"]`);
 }
 
-const shots = only ? allShots.filter((shot) => only.has(shot.name)) : allShots;
+const forHelp = args.includes('--help-pages');
+const set = forHelp ? helpShots({ slide, panel }) : allShots;
+const shots = only ? set.filter((shot) => only.has(shot.name)) : set;
 
 const browser = await chromium.launch();
 try {
-  for (const scheme of ['light', 'dark']) {
+  await Promise.all(['light', 'dark'].map(async (scheme) => {
     for (const shot of shots) {
       const context = await browser.newContext({ viewport: { width: shot.size[0], height: shot.size[1] }, deviceScaleFactor: 1.5, colorScheme: scheme });
       // Spelling marks on demo text are noise in a screenshot.
       if (!shot.spell) await context.addInitScript(() => localStorage.setItem('docs:spellcheck', 'off'));
       const page = await context.newPage();
-      await page.goto(`${origin}/${shot.shell || 'demo'}.html?${shot.home ? `home=${encodeURIComponent(shot.home)}` : shot.deck ? `deck=${shot.deck}&features=${shot.features || 'decks'}` : shot.sheet ? `sheet=${shot.sheet}` : shot.form ? `form=${shot.form}` : shot.settings ? 'settings' : `doc=${shot.doc}`}${shot.query ? `&${shot.query}` : ''}`);
-      await page.waitForSelector('body[data-ready="true"]');
+      await page.goto(shot.demo ? `${origin}/demo/${shot.demo}` : `${origin}/${shot.shell || 'demo'}.html?${shot.home ? `home=${encodeURIComponent(shot.home)}` : shot.deck ? `deck=${shot.deck}&features=${shot.features || 'decks'}` : shot.sheet ? `sheet=${shot.sheet}` : shot.form ? `form=${shot.form}` : shot.settings ? 'settings' : `doc=${shot.doc}`}${shot.query ? `&${shot.query}` : ''}`);
+      if (shot.demo) {
+        await page.waitForSelector('.doc-bar__demo');
+        await page.click('.app-toast__close');
+      } else await page.waitForSelector('body[data-ready="true"]');
       await page.evaluate(() => document.fonts.ready);
       await page.mouse.click(5, shot.size[1] - 10);
-      const shown = (shot.act && await shot.act(page)) || page;
+      const opened = shot.act && await shot.act(page);
+      const shown = opened?.screenshot ? opened : page; // a window of its own, as the presenter view has
       await page.waitForTimeout(600);
-      const file = join(root, `public/screenshots/${shot.name}-${scheme}.png`);
+      const file = join(root, `${forHelp ? 'help/images' : 'public/screenshots'}/${shot.name}-${scheme}.png`);
       await shown.screenshot({ path: file });
       console.log(`wrote ${file}`);
       await context.close();
     }
-  }
+  }));
 } finally {
   await browser.close();
   server.close();

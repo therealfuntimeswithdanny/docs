@@ -15,6 +15,7 @@
     "test:browser": "node test/browser/index.mjs",
     "publish-lexicons": "node scripts/publish-lexicons.mjs",
     "screenshots": "node scripts/screenshots.mjs",
+    "help-screenshots": "node scripts/screenshots.mjs --help-pages",
     "og-images": "node scripts/og-images.mjs",
     "docs-videos": "node scripts/site-videos.mjs docs",
     "forms-videos": "node scripts/site-videos.mjs forms",

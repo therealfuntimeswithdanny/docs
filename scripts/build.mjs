@@ -2,6 +2,7 @@ import { copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { isFileList, pageFile, pageScript, PAGES, TEMPLATE_PAGES } from '../src/shared/pages.ts';
+import { buildHelp } from './help.mjs';
 import { themeCssPlugin } from './theme-css.mjs';
 
 // Builds the browser app into dist/: the static HTML file of each page of the
@@ -32,6 +33,8 @@ await cp(path('public'), path('dist'), { recursive: true });
 // the root: /, /docs, /sheets, /forms and /pricing.
 await cp(path('public/landing'), path('dist'), { recursive: true });
 await rm(path('dist/landing'), { recursive: true });
+// The help section, from the Markdown in help/: /help and the pages under it.
+await buildHelp(path('.'), path('dist'));
 await copyFile(path('node_modules/harper.js/dist/harper_wasm_slim_bg.wasm'), path('dist/assets/harper_wasm_slim_bg.wasm'));
 
 const { metafile } = await build({

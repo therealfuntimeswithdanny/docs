@@ -29,6 +29,7 @@ export function wireAccountMenu(button: HTMLElement, { accountLabel, onSignOut }
     menu.insertAdjacentHTML('beforeend', `
       <li class="account-menu__who" role="none" data-account-who hidden></li>
       <li role="none"><a role="menuitem" href="${SETTINGS_PATH}"><i class="fa-solid fa-gear" aria-hidden="true"></i> Settings</a></li>
+      <li role="none"><a role="menuitem" href="/help" target="_blank" rel="noopener"><i class="fa-regular fa-circle-question" aria-hidden="true"></i> Help</a></li>
       <li role="none"><button type="button" role="menuitem" data-account-logout><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Log out</button></li>`);
     button.replaceWith(wrap);
     wrap.append(button, menu);

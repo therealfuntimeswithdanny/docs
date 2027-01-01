@@ -27,7 +27,8 @@ const cidOf = (blob: unknown): string | undefined => {
 };
 
 // An emoji as it's used here, or undefined if it can't be: it's for adults, has
-// a warning on it, or has no picture a browser can show (Lottie only).
+// a warning on it, has no picture a browser can show (Lottie only), or is kept
+// under a key that isn't its name, so it couldn't be found again by it.
 export function mojiFrom(item: ItemView | undefined): Moji | undefined {
   if (!item || item.adultOnly === true || warned(item.labels)) return undefined;
   const name = mojiName(item.name);
@@ -35,9 +36,14 @@ export function mojiFrom(item: ItemView | undefined): Moji | undefined {
   const blobs = (item.formats && typeof item.formats === 'object' ? item.formats : {}) as Record<string, unknown>;
   const formats = MOJI_FORMATS.flatMap((slot) => { const cid = cidOf(blobs[slot]); return cid ? [`${slot}:${cid}`] : []; }).join(' ');
   const icon = iconFrom({ style: MOJI_STYLE, name, did, alt: item.alt, formats });
-  if (!icon || !pictureOf(icon.formats)) return undefined;
+  if (!icon || !pictureOf(icon.formats) || !underItsName(item.uri, icon.name)) return undefined;
   return { name: icon.name, did: icon.did!, ...(icon.alt ? { alt: icon.alt } : {}), formats: icon.formats };
 }
+// The key of a name that isn't all ASCII is its Punycode.
+const underItsName = (uri: unknown, name: string) => {
+  const key = typeof uri === 'string' ? uri.split('/').at(-1)! : name;
+  return key === name || (/[^\x00-\x7f]/.test(name) && key.startsWith('xn--'));
+};
 // Labels are { val } in a list, or in the values of a com.atproto.label.defs#selfLabels.
 const warned = (labels: unknown): boolean => {
   const list = Array.isArray(labels) ? labels : (labels as { values?: unknown } | undefined)?.values;

@@ -70,6 +70,9 @@ test('only emoji that can be shown to anyone are offered', () => {
   assert.equal(mojiFrom(item({ formats: { lottie: blob(PNG) } })), undefined);
   // An old record's animation is bytes, which have no address.
   assert.equal(mojiFrom(item({ formats: { apng_128: { $bytes: 'AAAA' } } })), undefined);
+  // Asking for it by name would find nothing.
+  assert.equal(mojiFrom(item({ uri: `at://${DID}/blue.moji.collection.item/other_1f2e` })), undefined);
+  assert.equal(mojiFrom(item({ name: '猫', uri: `at://${DID}/blue.moji.collection.item/xn--z7x` }))?.name, '猫');
   assert.equal(mojiFrom(undefined), undefined);
 });
 

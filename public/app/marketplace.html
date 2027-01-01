@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Free templates for documents, spreadsheets, presentations and forms, made by people who use AT Drive.">
+  <title>Template marketplace – AT Drive</title>
+  <link rel="canonical" href="https://docs.coffeencode.cc/app/marketplace">
+  <meta property="og:title" content="Template marketplace – AT Drive">
+  <meta property="og:description" content="Free templates for documents, spreadsheets, presentations and forms, made by people who use AT Drive.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://docs.coffeencode.cc/app/marketplace">
+  <meta property="og:site_name" content="AT Drive">
+  <meta property="og:image" content="https://docs.coffeencode.cc/social/home.png">
+  <link rel="icon" href="/favicons/drive.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;1,400&family=Merriweather+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/pages/marketplace.js"></script>
+</head>
+<body class="app-shell">
+  <div id="app">
+    <div class="app-loading" data-part="loading"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Loading…</div>
+    <div class="home market" data-part="market" hidden>
+      <header class="home__bar">
+        <a class="home__brand" href="/"><i class="fa-solid fa-hard-drive" aria-hidden="true"></i> <span>AT Drive</span></a>
+        <label class="home__search"><span class="visually-hidden">Search templates</span><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" data-market-search placeholder="Search templates" autocomplete="off" maxlength="200"></label>
+        <a class="button" data-market-files href="/app" hidden>Your files</a>
+        <a class="button button--primary" data-market-signin href="/app/login" hidden>Sign in</a>
+      </header>
+      <main>
+        <div class="home__head"><h1>Template marketplace</h1></div>
+        <p class="market__lede">Templates people have made and published, free to use. <a href="/help/drive/marketplace">How to publish yours</a></p>
+        <section data-market-review hidden>
+          <h2>Hidden from the marketplace</h2>
+          <p class="templates__note">Only you see this. Hidden templates still open from their own link, because they're on their author's account.</p>
+          <p class="templates__note" data-market-none-hidden>Nothing is hidden.</p>
+          <ul class="market__authors" data-market-authors aria-label="Hidden authors"></ul>
+          <ul class="market__grid" data-market-hidden aria-label="Hidden templates"></ul>
+        </section>
+        <div class="market__filters">
+          <div class="market__kinds" role="group" aria-label="Kind of template">
+            <button type="button" class="market-chip" data-market-kind="" aria-pressed="true">All</button>
+            <button type="button" class="market-chip" data-market-kind="document" aria-pressed="false"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Documents</button>
+            <button type="button" class="market-chip" data-market-kind="sheet" aria-pressed="false"><i class="fa-solid fa-table" aria-hidden="true"></i> Sheets</button>
+            <button type="button" class="market-chip" data-market-kind="deck" aria-pressed="false"><i class="fa-solid fa-person-chalkboard" aria-hidden="true"></i> Decks</button>
+            <button type="button" class="market-chip" data-market-kind="form" aria-pressed="false"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Forms</button>
+          </div>
+          <label class="market__pick"><span>Category</span> <select data-market-category><option value="">Any</option></select></label>
+          <label class="market__pick"><span>Sort by</span> <select data-market-sort><option value="popular">Popular</option><option value="new">Newest</option><option value="liked">Most liked</option><option value="used">Most used</option></select></label>
+        </div>
+        <div class="market__tags"><span class="market__row" data-market-chips></span><span class="market__row" data-market-tags role="group" aria-label="Popular tags"></span></div>
+        <p class="group-empty" data-market-status role="status"></p>
+        <ul class="market__grid" data-market-grid aria-label="Templates"></ul>
+        <p class="market__more"><button type="button" class="button" data-market-more hidden>Show more</button></p>
+      </main>
+      <footer class="shared-footer">
+        Templates are public records on their authors' accounts, and AT Drive doesn't check them first.
+        · <a href="https://docs.coffeencode.cc/app/forms/did:plc:l37td5yhxl2irrzrgvei4qay/3n5gm65hedsee" target="_blank" rel="noopener noreferrer">Report a template</a>
+      </footer>
+    </div>
+  </div>
+  <template id="page-text">
+    <span data-text="loading">Loading…</span>
+    <span data-text="empty">No templates yet. Publish one of yours to be the first.</span>
+    <span data-text="none-found">No templates match. Try fewer words or filters.</span>
+    <span data-text="by-author">Show templates by this person</span>
+    <span data-text="remove-filter">Remove this filter</span>
+    <span data-text="used">{count} uses</span>
+    <span data-text="used-once">1 use</span>
+    <span data-text="own-like">This is your template.</span>
+    <span data-text="sign-in">Sign in</span>
+    <span data-text="sign-in-to-like">Sign in to like templates.</span>
+    <span data-text="hide">Hide</span>
+    <span data-text="hidden">Hidden from the marketplace.</span>
+    <span data-text="hide-author">Hide author</span>
+    <span data-text="hide-author-title">Hide everything by {name}?</span>
+    <span data-text="hide-author-message">All their templates leave the marketplace, and so will any they publish later. You can undo this here.</span>
+    <span data-text="show-again">Show again</span>
+    <span data-text="shown-again">Back in the marketplace.</span>
+  </template>
+</body>
+</html>

@@ -25,3 +25,4 @@ export * as groupTombstone from "./drive/groupTombstone.ts";
 export * as groupUpload from "./drive/groupUpload.ts";
 export * as image from "./drive/image.ts";
 export * as privateFile from "./drive/privateFile.ts";
+export * as templateLike from "./drive/templateLike.ts";

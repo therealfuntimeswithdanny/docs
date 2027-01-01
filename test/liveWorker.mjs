@@ -30,7 +30,7 @@ export const shorten = (times) => ({
 
 const b64 = (value) => Buffer.from(value).toString('base64url');
 
-export async function startWorker({ admin, dids, times = {}, bindings = {}, outside }) {
+export async function startWorker({ admin, dids, times = {}, bindings = {}, outside, pds }) {
   const keys = new Map(await Promise.all(dids.map(async (did) => [did, await P256Keypair.create()])));
   const { outputFiles } = await build({
     entryPoints: [`${ROOT}/src/worker/main.ts`], bundle: true, write: false, format: 'esm', platform: 'browser', target: 'es2022',
@@ -41,22 +41,27 @@ export async function startWorker({ admin, dids, times = {}, bindings = {}, outs
       name: 'docs', modules: true, script: outputFiles[0].text, compatibilityDate: '2026-12-01', compatibilityFlags: ['fetch_redirect_error'],
       bindings: { LIVE_ADMIN_DID: admin, ...bindings },
       durableObjects: { LIVE: { className: 'LiveGroup', useSQLite: true }, ANSWERS: { className: 'AnswerDesk', useSQLite: true } },
-      d1Databases: ['LIVE_DB'],
+      d1Databases: ['LIVE_DB', 'MARKET'],
       outboundService: async (request) => {
         const answer = await outside?.(request, keys);
         if (answer) return answer;
         const did = decodeURIComponent(new URL(request.url).pathname.slice(1));
         const key = keys.get(did);
         return key
-          ? Response.json({ id: did, verificationMethod: [{ id: `${did}#atproto`, type: 'Multikey', controller: did, publicKeyMultibase: key.did().slice('did:key:'.length) }] })
+          ? Response.json({ id: did, verificationMethod: [{ id: `${did}#atproto`, type: 'Multikey', controller: did, publicKeyMultibase: key.did().slice('did:key:'.length) }], ...(pds && { service: [{ id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: pds }] }) })
           : new Response('not found', { status: 404 });
       },
     }],
   }));
   const url = await mf.ready;
   const db = await mf.getD1Database('LIVE_DB');
-  const migrations = ['0003_live', '0004_live_limits', '0005_notices'].map((name) => readFileSync(`${ROOT}/migrations/${name}.sql`, 'utf8')).join('\n').replace(/^--.*$/gm, '');
-  for (const statement of migrations.split(';').map((s) => s.trim()).filter(Boolean)) await db.prepare(statement).run();
+  const migrate = async (to, names) => {
+    const sql = names.map((name) => readFileSync(`${ROOT}/migrations/${name}.sql`, 'utf8')).join('\n').replace(/^--.*$/gm, '');
+    for (const statement of sql.split(';').map((s) => s.trim()).filter(Boolean)) await to.prepare(statement).run();
+  };
+  const market = await mf.getD1Database('MARKET');
+  await migrate(db, ['0003_live', '0004_live_limits', '0005_notices']);
+  await migrate(market, ['0007_market']);
 
   // What an account's host gives the app to prove who it is.
   const token = async (did, { method = LIVE_METHOD, audience = logAudience(config.origin), by = did, life = 60 } = {}) => {
@@ -67,5 +72,5 @@ export async function startWorker({ admin, dids, times = {}, bindings = {}, outs
   const call = async (did, method, path, body) => fetch(new URL(path, url), {
     method, headers: { Authorization: `Bearer ${await token(did)}` }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  return { url, db, token, call, mf, stop: () => mf.dispose() };
+  return { url, db, market, token, call, mf, stop: () => mf.dispose() };
 }

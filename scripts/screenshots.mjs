@@ -49,8 +49,9 @@ for (const [file, id, shellName] of [['app/all.html', 'all', 'demo.html'], ['app
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.png': 'image/png' };
 const server = createServer(async (request, response) => {
   const asked = normalize(decodeURIComponent(new URL(request.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
-  // The site's own demos, which need no stand-in.
-  const path = asked.startsWith('/demo/') ? `${pageAsset(pageFor(asked))}.html` : asked;
+  // The site's own demos, which need no stand-in, and the marketplace, which gets
+  // one from its shot.
+  const path = asked.startsWith('/demo/') || asked === '/app/marketplace' ? `${pageAsset(pageFor(asked))}.html` : asked;
   for (const base of [demoDir, join(root, 'dist')]) {
     try {
       const body = await readFile(join(base, path));
@@ -190,11 +191,12 @@ try {
       // Spelling marks on demo text are noise in a screenshot.
       if (!shot.spell) await context.addInitScript(() => localStorage.setItem('docs:spellcheck', 'off'));
       const page = await context.newPage();
-      await page.goto(shot.demo ? `${origin}/demo/${shot.demo}` : `${origin}/${shot.shell || 'demo'}.html?${shot.home ? `home=${encodeURIComponent(shot.home)}` : shot.deck ? `deck=${shot.deck}&features=${shot.features || 'decks'}` : shot.sheet ? `sheet=${shot.sheet}` : shot.form ? `form=${shot.form}` : shot.settings ? 'settings' : `doc=${shot.doc}`}${shot.query ? `&${shot.query}` : ''}`);
+      await shot.before?.(page);
+      await page.goto(shot.at ? `${origin}${shot.at}` : shot.demo ? `${origin}/demo/${shot.demo}` : `${origin}/${shot.shell || 'demo'}.html?${shot.home ? `home=${encodeURIComponent(shot.home)}` : shot.deck ? `deck=${shot.deck}&features=${shot.features || 'decks'}` : shot.sheet ? `sheet=${shot.sheet}` : shot.form ? `form=${shot.form}` : shot.settings ? 'settings' : `doc=${shot.doc}`}${shot.query ? `&${shot.query}` : ''}`);
       if (shot.demo) {
         await page.waitForSelector('.doc-bar__demo');
         await page.click('.app-toast__close');
-      } else await page.waitForSelector('body[data-ready="true"]');
+      } else if (!shot.at) await page.waitForSelector('body[data-ready="true"]');
       await page.evaluate(() => document.fonts.ready);
       await page.mouse.click(5, shot.size[1] - 10);
       const opened = shot.act && await shot.act(page);

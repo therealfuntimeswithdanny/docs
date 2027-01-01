@@ -17,6 +17,7 @@ export type PageId =
   | 'template' | 'template-edit' | 'shared-template'
   | 'sheet-template' | 'sheet-template-edit' | 'shared-sheet-template'
   | 'form-template' | 'form-template-edit' | 'shared-form-template'
+  | 'marketplace'
   | 'decks' | 'deck' | 'shared-deck' | 'group-deck'
   | 'deck-template' | 'deck-template-edit' | 'shared-deck-template'
   | DemoPageId;
@@ -68,6 +69,7 @@ export const PAGES: Page[] = [
   { id: 'deck-template', title: 'Template – AT Deck', bodyClass: 'app-shell is-shared is-shared-deck' },
   { id: 'deck-template-edit', title: 'Edit template – AT Deck', bodyClass: 'app-shell is-editor is-deck' },
   { id: 'shared-deck-template', title: 'Template – AT Deck', bodyClass: 'app-shell is-shared is-shared-deck' },
+  { id: 'marketplace', title: 'Template marketplace – AT Drive', bodyClass: 'app-shell' },
   { id: 'demo-document', title: 'Try AT Docs – AT Drive', bodyClass: 'app-shell is-editor' },
   { id: 'demo-sheet', title: 'Try AT Sheets – AT Drive', bodyClass: 'app-shell is-editor is-sheet' },
   { id: 'demo-deck', title: 'Try AT Deck – AT Drive', bodyClass: 'app-shell is-editor is-deck' },
@@ -118,6 +120,7 @@ export function pageFor(pathname: string): PageId | undefined {
   if (/^\/app\/decks\/?$/.test(pathname)) return 'decks';
   if (/^\/app\/settings\/?$/.test(pathname)) return 'settings';
   if (/^\/app\/live-admin\/?$/.test(pathname)) return 'live-admin';
+  if (/^\/app\/marketplace\/?$/.test(pathname)) return 'marketplace';
   if (/^\/app\/login\/?$/.test(pathname)) return 'login';
   if (/^\/app\/signup\/?$/.test(pathname)) return 'signup';
   if (/^\/new\/?$/.test(pathname)) return 'new';

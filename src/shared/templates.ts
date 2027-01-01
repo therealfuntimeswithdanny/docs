@@ -1,6 +1,7 @@
 import { type Deck, deckFrom, publicDeck, storedDeck } from '../client/decks/model.ts';
 import { deckDescription } from './deckShare.ts';
 import { itemsFrom, settingsFrom, storedItems } from '../client/forms/model.ts';
+import { type Listing, listingFrom, withListing } from './listing.ts';
 import { workbookFrom } from '../client/sheets/model.ts';
 import { resolvePds, shareDescription } from './share.ts';
 import { isPacked } from './packedSheet.ts';
@@ -202,17 +203,18 @@ export function renamedTemplateRecord(kind: TemplateKind, record: Rec, details: 
 }
 
 // The public copy of a private template. `existing` is the one it replaces. A
-// deck's speaker notes and hidden slides stay private.
-export function publicTemplateRecord(kind: TemplateKind, record: Rec, did: string, now: string, existing?: Rec): Rec {
+// deck's speaker notes and hidden slides stay private. It's listed as the one it
+// replaces was, unless `listing` says how.
+export function publicTemplateRecord(kind: TemplateKind, record: Rec, did: string, now: string, existing?: Rec, listing: Listing = listingFrom(existing ?? {})): Rec {
   const template = templateFrom(kind, record);
   const body = bodyOf(kind, template.body, template.title, did);
-  return {
+  return withListing({
     createdAt: str(existing?.createdAt) || now,
     updatedAt: template.updatedAt || now,
     title: template.title,
     ...(template.description ? { description: template.description } : {}),
     [TEMPLATE_KINDS[kind].field]: storedBody(kind, kind === 'deck' ? publicDeck(body as unknown as Deck) as unknown as Rec : body),
-  };
+  }, listing);
 }
 
 // Whether a private template has changed since its public copy was made.

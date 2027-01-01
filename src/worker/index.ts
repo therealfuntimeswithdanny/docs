@@ -7,6 +7,8 @@ import { formCopy, type FormCopyEnv } from './formCopy.ts';
 import { canonicalFor, cleanUpDomains, customTarget, domains, type DomainsEnv, hostRole } from './domains.ts';
 import { formLog, type FormLogEnv } from './formLog.ts';
 import { live, type LiveEnv } from './live.ts';
+import { market, type MarketEnv } from './market.ts';
+import { syncMarket } from './marketIndex.ts';
 import { notices } from './notices.ts';
 import type { AuthEnv } from './auth/util.ts';
 import { withRanges } from './range.ts';
@@ -29,9 +31,12 @@ import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, templateRoute } from '../shared/temp
 // and saves the answers of people who don't sign in (anonymousForm.ts).
 // Shared documents and published templates are public records it reads to write link previews, and
 // their preview images are kept in R2 (see share.ts). People can serve their
-// shared files from their own domains too (see domains.ts).
+// shared files from their own domains too (see domains.ts). The template
+// marketplace lists published templates from an index kept here (see market.ts).
 
-type Env = ShareEnv & AuthEnv & FormLogEnv & FormCopyEnv & LiveEnv & DomainsEnv & AnonymousFormEnv;
+type Env = ShareEnv & AuthEnv & FormLogEnv & FormCopyEnv & LiveEnv & DomainsEnv & AnonymousFormEnv & MarketEnv;
+
+const DAILY = '17 4 * * *';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -112,6 +117,7 @@ app.route('/', anonymousForm);
 app.route('/', live);
 app.route('/', notices);
 app.route('/', domains);
+app.route('/', market);
 
 app.get('/og/:did/:file', (c) => {
   const did = c.req.param('did');
@@ -200,6 +206,10 @@ async function asset(env: Env, asked: Request, request: Request, respond = false
 }
 
 export default Object.assign(app, {
-  // Daily (see wrangler.toml): domains that never started working.
-  scheduled: (_event: unknown, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) => ctx.waitUntil(cleanUpDomains(env)),
+  // See wrangler.toml. Once a day: domains that never started working. Every few
+  // minutes: templates and likes that are new in the marketplace.
+  scheduled: (event: { cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) => {
+    if (event.cron === DAILY) ctx.waitUntil(cleanUpDomains(env));
+    else if (env.MARKET) ctx.waitUntil(syncMarket(env.MARKET));
+  },
 });

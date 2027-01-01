@@ -36,12 +36,27 @@ type Main = { $type: "cc.coffeencode.docs.templateShare";
   /**
    * The template's body, in the same pub.leaflet.document shape as cc.coffeencode.docs.document#document. Images are blobs referenced from the blocks.
    */
-  "document":l.LexMap };
+  "document":l.LexMap;
+
+  /**
+   * Where it goes in the template marketplace.
+   */
+  "category"?:"work" | "school" | "personal" | "planning" | "money" | "events" | "creative" | "community" | l.UnknownString;
+
+  /**
+   * Words to find it by in the template marketplace, in lower case.
+   */
+  "tags"?:(string)[];
+
+  /**
+   * Keeps it out of the template marketplace. It's still public, and its link still works.
+   */
+  "unlisted"?:boolean };
 
 export type { Main };
 
 /** A published document template: a public copy of a cc.coffeencode.docs.template that anyone can view and make documents from. It is an ordinary public repo record (not in the private space), and its rkey is the rkey of the private template. It changes only when its author updates it, and is deleted when they unpublish it. */
-const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500}),"description":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":3000,"maxGraphemes":300})),"document":/*#__PURE__*/ l.lexMap()}));
+const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"createdAt":/*#__PURE__*/ l.string({"format":"datetime"}),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"}),"title":/*#__PURE__*/ l.string({"maxLength":5000,"maxGraphemes":500}),"description":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":3000,"maxGraphemes":300})),"document":/*#__PURE__*/ l.lexMap(),"category":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string<{"maxLength":100,"knownValues":["work","school","personal","planning","money","events","creative","community"]}>({"maxLength":100})),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"maxLength":300,"maxGraphemes":30}), {"maxLength":5})),"unlisted":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean())}));
 
 export { main };
 

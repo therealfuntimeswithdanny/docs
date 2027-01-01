@@ -44,6 +44,7 @@ const cases: Array<[string, PageId]> = [
   ['/app/deck-templates/3lxyz/edit', 'deck-template-edit'],
   [`/app/deck-templates/${DID}/3lxyz`, 'shared-deck-template'],
   ['/app/settings', 'settings'],
+  ['/app/marketplace', 'marketplace'],
   ['/app/login', 'login'],
   ['/app/signup', 'signup'],
   ['/new', 'new'],

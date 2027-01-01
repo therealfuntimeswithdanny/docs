@@ -4,6 +4,7 @@ import { pageAsset, pageFor } from '../shared/pages.ts';
 // app is its own HTML file (see shared/pages.ts):
 // /                     the landing page (landing/index.html); /docs, /sheets,
 //                       /forms, /decks and /pricing are its neighbors there
+// /help, /help/docs, …   the help pages, made from help/*.md by scripts/help.mjs
 // /app                  all files (app/all.html)
 // /app/docs, /app/settings, /app/document/{rkey}, …  that page's file
 // /demo/docs, /demo/sheets, /demo/decks, /demo/forms  an editor to try without signing in

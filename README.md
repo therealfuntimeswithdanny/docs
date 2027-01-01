@@ -21,6 +21,15 @@ or reloaded: `DemoStore` stands in for `DocsStore` and has no account to reach. 
 needs an account, such as sharing or sending a form, offers to get started instead. A
 new menu item that needs one goes in `DEMO_HIDDEN` (`src/client/demo/state.ts`).
 
+## Help pages
+
+The pages at `/help` are the Markdown files in [`help/`](help/README.md), one file
+for each page. `npm run build` turns them into HTML (`scripts/help.mjs`), so a change
+merged on GitHub is live after the next deploy. The build stops, and lists what to
+fix, when a link leads nowhere or a picture is missing. When a feature changes, change
+its help page in the same pull request. The header and footer come from
+`public/landing/pricing.html`.
+
 ## Feature flags and Settings
 
 Each feature that isn't finished has a stage in [`app.config.json`](app.config.json)
@@ -1136,6 +1145,7 @@ Other scripts:
 - `npm run build`: bundles the client into `dist/`
 - `npm run lex`: regenerates `src/client/lexicons/` from `lexicons/`
 - `npm run screenshots -- --post <bsky.app post link>`: retakes the landing page screenshots (light and dark) from the real editors with demo files; `--only decks-editor` retakes the named ones. The ones of AT Deck use the presentation in `scripts/screenshots/demoDeck.ts`. It needs `npx playwright install chromium` once.
+- `npm run help-screenshots`: the same for the pictures in the help pages (`help/images/`), with `--only` too. What's in each is in `scripts/screenshots/help.mjs`
 - `npm run docs-videos`: remakes the 13 videos on `/docs`, a tour (also on the homepage) and one for each feature, in light and dark (`public/videos/docs-*.mp4`, and a still of each), from the real app with the browser tests' pretend PDS. Needs a Mac and the network, and takes about a minute and a half for each file. Name some to make only those (`-- icons sharing dark`); `-- icons light --stills all` draws a picture every 0.75 seconds instead, to check it first. To go faster, run two at once with `--later`, then `npm run video-urls`. `live`, about a team editing together, runs the real live server (`test/liveWorker.mjs`) with three people's windows, is about 45 seconds long and takes longer to make; its story is in `scripts/videos/team.mjs`. What happens in the others is in `scripts/videos/docs.mjs`, the look they share in `film.mjs`, and the made-up people, posts and pictures in `coast.mjs`. Run it again for a feature whose look has changed.
 - `npm run forms-videos`: the same for the 19 videos on `/forms` (`public/videos/forms-*.mp4`), whose tour is on the homepage too. What happens in each one is in `scripts/videos/forms.mjs`, and the made-up form and answers in `cleanup.mjs`
 - `npm run sheets-videos`: the same for the 21 videos on `/sheets` (`public/videos/sheets-*.mp4`), whose tour is on the homepage too. What happens in each one is in `scripts/videos/sheets.mjs`, and the made-up budget in `budget.mjs`
@@ -1254,6 +1264,7 @@ src/worker/        Cloudflare Worker (Hono); share.ts writes link previews,
                    range.ts sends the site's videos in parts
 src/shared/        code used by both
 lexicons/          lexicon definitions
+help/              the help pages, in Markdown, and their pictures
 test/              unit tests, and browser/ (templates in a real browser)
 ```
 

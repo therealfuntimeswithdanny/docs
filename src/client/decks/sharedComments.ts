@@ -2,6 +2,7 @@ import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { type SharedDeck, deckShareUri, sharedDeckPath } from '../../shared/deckShare.ts';
 import { hiddenCommentsOf } from '../../shared/share.ts';
 import type { SlideAnchor } from '../../shared/slideAnchor.ts';
+import { wireCommentIcons } from '../commentIcons.ts';
 import { MAX_COMMENT_LENGTH, postComment, withMyName } from '../comments.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
 import { loginPath } from '../routes.ts';
@@ -46,6 +47,7 @@ export function mountSharedDeckComments({ shared, deck, show, column, session }:
   const composer = $<HTMLFormElement>('[data-comment-composer]');
   const text = $<HTMLTextAreaElement>('[data-composer-text]');
   const what = $<HTMLSelectElement>('[data-composer-on]');
+  const icons = wireCommentIcons(composer, text);
   let hidden = shared.hiddenComments ?? [];
   let draft: SlideAnchor | undefined;
 
@@ -144,6 +146,7 @@ export function mountSharedDeckComments({ shared, deck, show, column, session }:
   const close = () => {
     composer.hidden = true;
     text.value = '';
+    icons.clear();
     draft = undefined;
     layer.classList.remove('is-picking');
     drawOutline();
@@ -164,7 +167,7 @@ export function mountSharedDeckComments({ shared, deck, show, column, session }:
     submit.disabled = true;
     comments.setStatus('Posting…');
     try {
-      const comment = await postComment(session, { uri: deckShareUri(shared.did, shared.rkey), cid: shared.cid }, text.value, { slide: draft });
+      const comment = await postComment(session, { uri: deckShareUri(shared.did, shared.rkey), cid: shared.cid }, text.value, { slide: draft }, icons.find);
       comments.add(await withMyName(comment));
       close();
       comments.setStatus('');

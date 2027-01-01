@@ -23,6 +23,11 @@
           "name": {
             "type": "string"
           },
+          "icon": {
+            "type": "ref",
+            "ref": "cc.coffeencode.drive.group#icon",
+            "description": "The group's icon, as it was when this account last opened it."
+          },
           "addedAt": {
             "type": "string",
             "format": "datetime"

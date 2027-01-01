@@ -3,11 +3,14 @@ import { choiceDialog, confirmDialog, linkDialog, promptDialog, toast } from '..
 import { featureOn } from '../features.ts';
 import { createTid, errorMessage, type DocsStore, type StoredRecord } from '../store.ts';
 import { canEdit, type Group, GROUP_FILE_ROUTE, type GroupRef, GROUP_ROUTE, GROUPS_PATH, groupFilePath, type GroupFileKind, groupPath, KIND_NOUNS, type MyRole, type Role, roleOf, sharedDocumentPath } from '../../shared/groups.ts';
+import { iconFrom, type PlainIcon } from '../../shared/icons.ts';
 import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, type TemplateKind } from '../../shared/templates.ts';
 import { forgetLive } from '../live/manage.ts';
 import { takeBackNotice } from '../notices/send.ts';
 import { copyOfForm } from '../forms/model.ts';
 import { leftOf } from '../forms/place.ts';
+import { showIcon, wireIcon } from '../forms/icons.ts';
+import { hydrateIcons, iconHtml } from '../icons/kit.ts';
 import { bringFiles } from './listed.ts';
 import { wireHeader } from './header.ts';
 import { didOf, peopleIn } from './people.ts';
@@ -21,6 +24,15 @@ import { button, el, type GroupPageOptions, icon } from './ui.ts';
 // its files, templates, brand kits and people.
 
 export { GROUP_FILE_ROUTE };
+
+// The icon someone gave a group, or the one they all have.
+const logoOf = (chosen: PlainIcon | undefined) => {
+  if (!chosen) return icon('fa-users');
+  const holder = el('span', { class: 'group-logo' });
+  holder.innerHTML = iconHtml(iconFrom(chosen)!, true);
+  void hydrateIcons(holder);
+  return holder;
+};
 
 const titleOf = (value: Record<string, unknown>) => String(value.title || value.name || 'Untitled');
 const dateOf = (value: Record<string, unknown>) => {
@@ -51,7 +63,7 @@ export async function mountGroups(options: GroupPageOptions) {
     const refs = all.filter((ref) => !ref.document);
     status.textContent = refs.length ? '' : 'You\'re not in any groups yet. Make one, or open the link someone sent you.';
     list.replaceChildren(...refs.map((ref) => el('li', { class: 'group-row' },
-      el('a', { href: groupPath(ref.owner, ref.key) }, icon('fa-users'), ' ', ref.name || 'Group'),
+      el('a', { href: groupPath(ref.owner, ref.key) }, logoOf(ref.icon), ' ', ref.name || 'Group'),
       el('small', {}, ref.owner === store.did ? 'You made this' : 'Member'),
     )));
   };
@@ -78,6 +90,7 @@ export async function mountGroup(options: GroupPageOptions) {
   const space = new GroupSpace(store.oauthSession, owner, key);
   const shared = new GroupStore(store.oauthSession, space);
   const heading = root.querySelector<HTMLElement>('[data-group-name]')!;
+  const logo = root.querySelector<HTMLElement>('[data-group-logo]')!;
   const status = root.querySelector<HTMLElement>('[data-group-status]')!;
   const body = root.querySelector<HTMLElement>('[data-group-body]')!;
 
@@ -105,12 +118,46 @@ export async function mountGroup(options: GroupPageOptions) {
 
   let group!: Group;
   let role: MyRole;
+  let logoButton: HTMLButtonElement | undefined;
   const enter = (found: Group) => {
     group = found;
     role = roleOf(found, owner, store.did);
     if (!role) throw new Error('You aren\'t in this group. Ask the person who made it to add you.');
     heading.textContent = found.name;
+    showLogo();
     document.title = `${found.name} – AT Drive`;
+  };
+  // Whoever made the group picks its icon. Everyone else just sees it.
+  const showLogo = () => {
+    if (logoButton) showIcon(logoButton, group.icon);
+    else if (role === 'owner' && featureOn('icons')) {
+      logoButton = el('button', { type: 'button', class: 'form-icon-button' });
+      logo.replaceChildren(logoButton);
+      wireIcon(logoButton, () => group.icon, saveIcon);
+    } else logo.replaceChildren(...(group.icon ? [logoOf(group.icon)] : []));
+  };
+  const saveIcon = (chosen: PlainIcon | undefined) => {
+    const { icon: was, ...rest } = group;
+    // Shown at once, and put back if it can't be saved.
+    const mine = group = { ...rest, ...(chosen ? { icon: chosen } : {}) };
+    void inTurn(async () => {
+      await members.prepare();
+      const saved = await space.setIcon(chosen);
+      // Another may have been picked meanwhile, whose own turn is next.
+      if (group === mine) group = saved;
+      seen.set(id, { ...seen.get(id), group: saved });
+      listIt();
+    }).catch((error) => {
+      if (group === mine) { group = { ...rest, ...(was ? { icon: was } : {}) }; if (logoButton) showIcon(logoButton, was); }
+      status.textContent = `The icon couldn't be saved: ${errorMessage(wrapGroup(error))}`;
+    });
+  };
+  // Changes to the group's own record, one after another: each writes all of it.
+  let turn: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = turn.then(work);
+    turn = next.catch(() => {});
+    return next;
   };
   const refuse = (error: unknown) => {
     seen.delete(id);
@@ -132,7 +179,7 @@ export async function mountGroup(options: GroupPageOptions) {
     seen.set(id, { ...before, group: found });
   } catch (error) { if (root.isConnected) refuse(error); return; }
   // Opening the link is how a member gets the group into their own list.
-  const listIt = () => void remember(store, { owner, key, name: group.name }).catch(() => {});
+  const listIt = () => void remember(store, { owner, key, name: group.name, ...(group.icon ? { icon: group.icon } : {}) }).catch(() => {});
   if (!before) listIt();
   const members = peopleIn(space, shared);
   if (role === 'owner') void members.prepare();
@@ -146,7 +193,7 @@ export async function mountGroup(options: GroupPageOptions) {
     coming = old = undefined;
     status.textContent = doing;
     try {
-      await work();
+      await inTurn(work);
       status.textContent = '';
       await show(tab);
     } catch (error) { status.textContent = errorMessage(wrapGroup(error)); } finally { busy = false; }

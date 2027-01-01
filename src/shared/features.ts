@@ -81,7 +81,7 @@ export const FEATURES: Feature[] = [
     id: 'icons',
     name: 'Icons',
     icon: 'fa-brands fa-font-awesome',
-    description: 'Put Font Awesome icons in documents, spreadsheets, forms and presentations. Searching for one, and opening a document, spreadsheet or form with icons, contacts Font Awesome.',
+    description: 'Put Font Awesome icons in documents, spreadsheets, forms, presentations and comments, and beside a group’s name. Searching for one, and opening anything with icons other than a presentation, contacts Font Awesome.',
   },
   {
     id: 'groups',

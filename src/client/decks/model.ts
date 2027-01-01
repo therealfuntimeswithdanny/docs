@@ -761,6 +761,9 @@ export function resizedDeck(deck: Deck, size: { w: number; h: number }, fit = tr
   };
 }
 
+// A Font Awesome icon someone put in: a shape with the icon's outline, named after it.
+export const isIcon = (item: Item): item is ShapeItem => item.type === 'shape' && item.geom === 'custom' && Boolean(item.name?.endsWith(' icon'));
+
 // --- Reading its words ---
 export function itemText(item: Item): string {
   switch (item.type) {

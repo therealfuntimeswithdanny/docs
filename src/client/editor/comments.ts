@@ -5,7 +5,9 @@ import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { findAnchor } from '../../shared/anchors.ts';
 import { shareUri } from '../../shared/share.ts';
 import { authorName, deleteComment, listComments, type DocComment } from '../comments.ts';
+import { commentTextHtml } from '../commentIcons.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
+import { hydrateIcons } from '../icons/kit.ts';
 import { errorMessage, type DocsStore } from '../store.ts';
 
 // Comments in the editor, for the owner: the text people commented on is
@@ -120,7 +122,7 @@ export function createCommentsPanel({ store, rkey, page, view, hidden, hide, onC
           <button type="button" class="comment-card__action" data-comment-remove title="${own ? 'Delete your comment' : 'Remove this comment'}" aria-label="Remove comment"><i class="fa-solid ${own ? 'fa-trash' : 'fa-xmark'}" aria-hidden="true"></i></button>
         </header>
         ${comment.anchor ? `<blockquote class="comment-card__quote${placed ? '' : ' is-orphaned'}"${placed ? '' : ' title="This text has since changed or been removed."'}>${esc(comment.anchor.quote)}</blockquote>` : ''}
-        <p class="comment-card__text">${esc(comment.text)}</p>`;
+        <p class="comment-card__text">${commentTextHtml(comment)}</p>`;
       card.addEventListener('click', (event) => {
         if ((event.target as HTMLElement).closest('button')) return;
         const range = ranges.get(comment.uri);
@@ -132,6 +134,7 @@ export function createCommentsPanel({ store, rkey, page, view, hidden, hide, onC
       card.querySelector('[data-comment-remove]')!.addEventListener('click', () => void remove(comment, own));
       list.append(card);
     }
+    void hydrateIcons(list);
   };
 
   const remove = async (comment: DocComment, own: boolean) => {

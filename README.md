@@ -165,7 +165,8 @@ in `src/shared/features.ts`.
 - Font Awesome icons, from the Insert menu or the toolbar. Each becomes a shape
   with its own outline (`src/client/icons/outline.ts`), so it takes the theme's
   colors, animates and goes into PowerPoint files, and showing it never contacts
-  Font Awesome.
+  Font Awesome. Change icon, in the Format panel or the icon's menu, swaps it for
+  another and keeps its color, size and animation.
 - Slides with text, pictures, shapes, connectors, tables, drawings (pen,
   highlighter and eraser), video and sound. Ten themes, each light and dark,
   and an editor for the master and its layouts.
@@ -611,7 +612,8 @@ presentation, image or folder encrypts what's already there.
 
 A group is a `cc.coffeencode.drive.groupSpace` memberspace on its creator's
 account (alpha, `groups`). Editors have read and write, viewers read. The
-creator's `cc.coffeencode.drive.group/self` record holds its name and people.
+creator's `cc.coffeencode.drive.group/self` record holds its name, icon and people. Each
+member's `groupRef` has a copy of the name and icon, for the list of groups.
 
 - Everyone writes only to their own repo in the space, so a file can have a
   copy in several. The newest copy by the creator or an editor is the file.
@@ -845,6 +847,12 @@ one from its author's PDS. Authors can delete their own. The owner can remove
 any of them; since owners can't delete records in other repos, removed comments
 are listed in the share record's `hiddenComments` and AT Drive: Docs never shows them.
 The owner sees comments highlighted in the editor, with a Comments panel.
+
+A comment can have Font Awesome icons, in all three apps: from the button under
+the box, or by typing `:name:`. The text keeps the `:name:`, and a facet in the
+record's `facets` says it's an icon, as in a document (`src/shared/commentIcons.ts`,
+`src/client/commentIcons.ts`). A facet that covers anything but its icon's own
+name is ignored.
 
 The link is `/app/document/{did}/{rkey}`. Anyone can read it without signing
 in. Readers can download the document as PDF, Word or Markdown. Signed-in

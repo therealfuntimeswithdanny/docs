@@ -18,6 +18,11 @@
             "maxLength": 800,
             "maxGraphemes": 80
           },
+          "icon": {
+            "type": "ref",
+            "ref": "#icon",
+            "description": "Shown beside its name."
+          },
           "members": {
             "type": "array",
             "maxLength": 100,
@@ -58,6 +63,16 @@
             "description": "What the shared file is: a cc.coffeencode.docs.sheet for sheet, a cc.coffeencode.drive.form for form, a cc.coffeencode.drive.deck for deck. Without it, a cc.coffeencode.docs.document."
           }
         }
+      }
+    },
+    "icon": {
+      "type": "object",
+      "description": "A Font Awesome icon.",
+      "required": ["name", "style"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 64, "description": "Its Font Awesome name, such as mug-saucer." },
+        "style": { "type": "string", "knownValues": ["solid", "regular", "brands"] },
+        "color": { "type": "string", "maxLength": 7, "description": "#rrggbb. Missing means the color of the text." }
       }
     },
     "member": {

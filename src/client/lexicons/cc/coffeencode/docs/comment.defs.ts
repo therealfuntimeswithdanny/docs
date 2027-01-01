@@ -3,6 +3,7 @@
  */
 
 import { l } from "@atproto/lex";
+import * as DocsIcon from "./icon.defs.ts";
 
 const $nsid = "cc.coffeencode.docs.comment";
 
@@ -16,7 +17,12 @@ type Main = { $type: "cc.coffeencode.docs.comment";
   /**
    * The cc.coffeencode.docs.share, cc.coffeencode.docs.sheetShare or cc.coffeencode.drive.deckShare record commented on.
    */
-  "subject":Subject;"text":string;"anchor"?:Anchor;
+  "subject":Subject;"text":string;
+
+  /**
+   * The icons in the text.
+   */
+  "facets"?:(Facet)[];"anchor"?:Anchor;
 
   /**
    * On a spreadsheet, the cell commented on.
@@ -31,7 +37,7 @@ type Main = { $type: "cc.coffeencode.docs.comment";
 export type { Main };
 
 /** A comment on a shared AT Drive document, spreadsheet or presentation, in the commenter's own repo. Its subject is the cc.coffeencode.docs.share, cc.coffeencode.docs.sheetShare or cc.coffeencode.drive.deckShare record; AT Drive: Docs finds comments by their backlinks to it. AT Drive: Docs only shows comments while the owner allows them (allowComments on the share record), and hides any the owner removed (hiddenComments). */
-const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"subject":/*#__PURE__*/ l.ref<Subject>((() => subject) as any),"text":/*#__PURE__*/ l.string({"maxLength":30000,"maxGraphemes":3000}),"anchor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Anchor>((() => anchor) as any)),"cell":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<CellAnchor>((() => cellAnchor) as any)),"slide":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<SlideAnchor>((() => slideAnchor) as any)),"createdAt":/*#__PURE__*/ l.string({"format":"datetime"})}));
+const main = /*#__PURE__*/ l.record<"tid", Main>("tid", $nsid, /*#__PURE__*/ l.object({"subject":/*#__PURE__*/ l.ref<Subject>((() => subject) as any),"text":/*#__PURE__*/ l.string({"maxLength":30000,"maxGraphemes":3000}),"facets":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<Facet>((() => facet) as any), {"maxLength":1000})),"anchor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<Anchor>((() => anchor) as any)),"cell":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<CellAnchor>((() => cellAnchor) as any)),"slide":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<SlideAnchor>((() => slideAnchor) as any)),"createdAt":/*#__PURE__*/ l.string({"format":"datetime"})}));
 
 export { main };
 
@@ -52,6 +58,26 @@ export const $parse = /*#__PURE__*/ main.parse.bind(main);
 export const $safeParse = /*#__PURE__*/ main.safeParse.bind(main);
 export const $validate = /*#__PURE__*/ main.validate.bind(main);
 export const $safeValidate = /*#__PURE__*/ main.safeValidate.bind(main);
+
+/** An icon drawn in place of part of the text, which reads ":name:". */
+type Facet = { $type?: "cc.coffeencode.docs.comment#facet";"index":ByteSlice;"features":(l.$Typed<DocsIcon.Main> | l.Unknown$TypedObject)[] };
+
+export type { Facet };
+
+/** An icon drawn in place of part of the text, which reads ":name:". */
+const facet = /*#__PURE__*/ l.typedObject<Facet>($nsid, "facet", /*#__PURE__*/ l.object({"index":/*#__PURE__*/ l.ref<ByteSlice>((() => byteSlice) as any),"features":/*#__PURE__*/ l.array(/*#__PURE__*/ l.typedUnion([/*#__PURE__*/ l.typedRef<DocsIcon.Main>((() => DocsIcon.main) as any)], false), {"maxLength":5})}));
+
+export { facet };
+
+/** Where it is in the text's UTF-8 bytes. byteEnd is the first byte after it. */
+type ByteSlice = { $type?: "cc.coffeencode.docs.comment#byteSlice";"byteStart":number;"byteEnd":number };
+
+export type { ByteSlice };
+
+/** Where it is in the text's UTF-8 bytes. byteEnd is the first byte after it. */
+const byteSlice = /*#__PURE__*/ l.typedObject<ByteSlice>($nsid, "byteSlice", /*#__PURE__*/ l.object({"byteStart":/*#__PURE__*/ l.integer({"minimum":0}),"byteEnd":/*#__PURE__*/ l.integer({"minimum":0})}));
+
+export { byteSlice };
 
 /** The text the comment is attached to, found again by its quote and the text around it (a text-quote selector), so it survives edits elsewhere in the document. */
 type Anchor = { $type?: "cc.coffeencode.docs.comment#anchor";"quote":string;

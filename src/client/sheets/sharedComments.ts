@@ -2,6 +2,7 @@ import type { OAuthSession } from '@atproto/oauth-client-browser';
 import { hiddenCommentsOf } from '../../shared/share.ts';
 import { sharedSheetPath, sheetShareUri, type SharedSheet } from '../../shared/sheetShare.ts';
 import type { CellAnchor } from '../../shared/cellAnchor.ts';
+import { wireCommentIcons } from '../commentIcons.ts';
 import { MAX_COMMENT_LENGTH, postComment, withMyName } from '../comments.ts';
 import { draftEscapeHtml as esc } from '../html.ts';
 import { loginPath } from '../routes.ts';
@@ -44,6 +45,7 @@ export function mountSharedSheetComments({ shared, workbook, view, column, butto
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => column.querySelector<T>(selector)!;
   const composer = $<HTMLFormElement>('[data-comment-composer]');
   const text = $<HTMLTextAreaElement>('[data-composer-text]');
+  const icons = wireCommentIcons(composer, text);
   let hidden = shared.hiddenComments ?? [];
   let draft: CellAnchor | undefined;
 
@@ -78,6 +80,7 @@ export function mountSharedSheetComments({ shared, workbook, view, column, butto
   const close = () => {
     composer.hidden = true;
     text.value = '';
+    icons.clear();
     draft = undefined;
     grid.container.focus({ preventScroll: true });
   };
@@ -100,7 +103,7 @@ export function mountSharedSheetComments({ shared, workbook, view, column, butto
     submit.disabled = true;
     comments.setStatus('Posting…');
     try {
-      const comment = await postComment(session, { uri: sheetShareUri(shared.did, shared.rkey), cid: shared.cid }, text.value, { cell: draft });
+      const comment = await postComment(session, { uri: sheetShareUri(shared.did, shared.rkey), cid: shared.cid }, text.value, { cell: draft }, icons.find);
       comments.add(await withMyName(comment));
       close();
       comments.setStatus('');

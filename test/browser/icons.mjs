@@ -129,10 +129,18 @@ await step('AT Deck', async () => {
   ok(await until(shape), 'an icon is a shape on the slide', JSON.stringify(deck()?.slides[0]));
   ok(shape().name === 'Star icon' && shape().path.w === 5120 && shape().fill.color === 'a1' && shape().w === 240, 'with its outline, its name and the theme’s color', JSON.stringify(shape()));
   await shot(p, 'icons-deck');
+  // Another in its place, with what was done to it kept.
+  const on = await p.locator('.deck-canvas path[d^="M0 0"]').last().boundingBox();
+  await p.mouse.click(on.x + 12, on.y + on.height / 2, { button: 'right' });
+  await p.locator('.doc-menu--context').getByText('Change icon…', { exact: true }).click();
+  await find('mug');
+  await p.keyboard.press('Control+s');
+  ok(await until(() => shape()?.name === 'Mug saucer icon'), 'and can be changed for another', JSON.stringify(shape()));
+  ok(shape().h === 240 && shape().w === 300 && shape().x + 150 === 960 && shape().alt === 'Mug saucer icon' && deck().slides[0].items.filter((item) => item.geom === 'custom').length === 1, 'as tall, in the same middle, and described anew', JSON.stringify(shape()));
   contacted.length = 0;
   await p.reload();
   await p.waitForSelector('[data-doc-workspace]:not([hidden])');
-  await p.waitForSelector('.deck-canvas path[d^="M0 0"]', { state: 'attached' });
+  await p.waitForSelector('.deck-canvas path[d^="M150 0"]', { state: 'attached' });
   ok(!contacted.length, 'and is drawn without Font Awesome afterwards', contacted.join());
 });
 

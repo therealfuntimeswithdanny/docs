@@ -4,7 +4,7 @@ order: 7
 
 # The template marketplace
 
-Find templates other people have published, and share your own. It's at [docs.coffeencode.cc/app/marketplace](/app/marketplace), and you can look around without signing in.
+Find templates other people have published, and share your own. It's at [docs.coffeencode.cc/marketplace](/marketplace), and you can look around without signing in.
 
 ![Templates in the marketplace, with filters above them](../images/drive-marketplace-light.png)
 

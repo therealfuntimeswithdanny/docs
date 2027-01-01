@@ -1,3 +1,4 @@
+import { type ItemView, verifyEmojiClaim } from '@aendra/bluemoji/verify';
 import config from '../../../app.config.json' with { type: 'json' };
 import { proxied } from '../../shared/cdn.ts';
 import { iconFrom, MOJI_FORMATS, MOJI_STYLE, mojiFormats, mojiName, type IconAttrs } from '../../shared/icons.ts';
@@ -11,15 +12,13 @@ import { iconFrom, MOJI_FORMATS, MOJI_STYLE, mojiFormats, mojiName, type IconAtt
 // when a page has an emoji, or someone searches.
 
 export type Moji = { name: string; did: string; alt?: string; formats?: string };
-type ItemView = { did?: unknown; uri?: unknown; name?: unknown; alt?: unknown; adultOnly?: unknown; labels?: unknown; formats?: unknown };
+// What moji.blue sends is checked before it's used, whatever the library calls it.
+type Found = { [K in keyof ItemView | 'labels']?: unknown };
 
 const TIMEOUT_MS = 8000;
 
-async function ask(method: string, params: Record<string, string>): Promise<Response> {
-  const url = new URL(`/xrpc/blue.moji.collection.${method}`, config.blueEmoji);
-  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
-  return fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(TIMEOUT_MS) });
-}
+// For moji.blue: it isn't sent cookies, or which page is asking.
+const quietly: typeof fetch = (input, init) => fetch(input, { ...init, credentials: 'omit', referrerPolicy: 'no-referrer' });
 
 const cidOf = (blob: unknown): string | undefined => {
   const ref = (blob as { ref?: unknown } | null | undefined)?.ref;
@@ -30,7 +29,7 @@ const cidOf = (blob: unknown): string | undefined => {
 // An emoji as it's used here, or undefined if it can't be: it's for adults, has
 // a warning on it, has no picture a browser can show (Lottie only), or is kept
 // under a key that isn't its name, so it couldn't be found again by it.
-export function mojiFrom(item: ItemView | undefined): Moji | undefined {
+export function mojiFrom(item: Found | undefined): Moji | undefined {
   if (!item || item.adultOnly === true || warned(item.labels)) return undefined;
   const name = mojiName(item.name);
   const did = typeof item.did === 'string' ? item.did : typeof item.uri === 'string' ? item.uri.split('/')[2] : undefined;
@@ -70,6 +69,24 @@ const asking = new Map<string, Promise<string | undefined>>();
 export const mojiReady = (icon: Which) => known.has(keyOf(icon));
 export const mojiKnown = (icon: Which) => known.get(keyOf(icon));
 
+// The real emoji behind a name and an account, by the Bluemoji library. Only
+// moji.blue is asked: the library could go on to the account's own PDS, which
+// doesn't know what has been taken down.
+async function lookUp({ name, did }: Which): Promise<ItemView | undefined> {
+  let answered = false;
+  const asked: typeof fetch = async (input, init) => {
+    const response = await quietly(input, init);
+    // 400 and 404: it doesn't exist, or was taken down.
+    answered = response.ok || response.status === 400 || response.status === 404;
+    return response;
+  };
+  // It throws for a name that no emoji can have.
+  const found = await verifyEmojiClaim({ did: did!, name }, { appviews: [config.blueEmoji], direct: false, fetch: asked, timeoutMs: TIMEOUT_MS })
+    .catch(() => { answered = true; return null; });
+  if (!answered) throw new Error('Blue Emoji couldn\'t be reached.');
+  return found?.item;
+}
+
 // Fails if moji.blue can't be reached, and is asked again the next time.
 export function mojiUrl(icon: Which): Promise<string | undefined> {
   const key = keyOf(icon);
@@ -77,11 +94,7 @@ export function mojiUrl(icon: Which): Promise<string | undefined> {
   let found = asking.get(key);
   if (!found) {
     found = (async () => {
-      const response = await ask('getItem', { repo: icon.did!, name: icon.name });
-      // It doesn't exist, or was taken down.
-      const gone = response.status === 400 || response.status === 404;
-      if (!response.ok && !gone) throw new Error('Blue Emoji couldn\'t be reached.');
-      const moji = gone ? undefined : mojiFrom((await response.json() as { item?: ItemView }).item);
+      const moji = mojiFrom(await lookUp(icon));
       const url = moji && keyOf(moji) === key ? urlOf(moji) : undefined;
       known.set(key, url);
       return url;
@@ -93,9 +106,11 @@ export function mojiUrl(icon: Which): Promise<string | undefined> {
 
 // By whole words, in the emoji's name or description, from everyone's.
 export async function searchMojis(query: string, limit = 24): Promise<Moji[]> {
-  const response = await ask('searchItems', { q: query.slice(0, 100), limit: String(limit) });
+  const url = new URL('/xrpc/blue.moji.collection.searchItems', config.blueEmoji);
+  url.search = new URLSearchParams({ q: query.slice(0, 100), limit: String(limit) }).toString();
+  const response = await quietly(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!response.ok) throw new Error('Emoji search failed.');
-  const { items } = await response.json() as { items?: ItemView[] };
+  const { items } = await response.json() as { items?: Found[] };
   const found = new Map<string, Moji>();
   for (const item of Array.isArray(items) ? items : []) {
     const moji = mojiFrom(item);

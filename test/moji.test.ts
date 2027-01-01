@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { richTextSegments } from '../src/client/editor/export.ts';
 import { docFromLeaflet, leafletBlocksFromDoc } from '../src/client/editor/leaflet.ts';
-import { mojiFrom } from '../src/client/icons/moji.ts';
+import { mojiFrom, mojiUrl } from '../src/client/icons/moji.ts';
 import { cleanStyle } from '../src/client/sheets/model.ts';
 import { iconFacets, namedIn, placedIcons } from '../src/shared/commentIcons.ts';
 import { groupFrom } from '../src/shared/groups.ts';
@@ -79,4 +79,30 @@ test('only emoji that can be shown to anyone are offered', () => {
 test('names', () => {
   assert.equal(mojiName(':猫_1:'), '猫_1');
   for (const bad of ['', ':', 'Cat', 'a/b', 'a b', '-a', 'a:b', 'a'.repeat(65)]) assert.equal(mojiName(bad), undefined, bad);
+});
+
+test('an emoji is looked up at moji.blue alone, and again after it was down', async (t) => {
+  const asked: string[] = [];
+  let answer = () => new Response('', { status: 503 });
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    assert.equal(init.credentials, 'omit');
+    asked.push(`${url.origin}${url.pathname}`);
+    return answer();
+  });
+  const found = (extra = {}) => () => Response.json({ item: item({ uri: `at://${DID}/blue.moji.collection.item/blob-cat`, ...extra }) });
+  const cat = { name: 'blob-cat', did: DID };
+  await assert.rejects(mojiUrl(cat));
+  answer = () => { throw new TypeError('offline'); };
+  await assert.rejects(mojiUrl(cat));
+  answer = found();
+  assert.equal(new URL((await mojiUrl(cat))!).searchParams.get('url'), `https://moji.blue/img/${encodeURIComponent(DID)}/${GIF}`);
+  assert.deepEqual(new Set(asked), new Set(['https://moji.blue/xrpc/blue.moji.collection.getItem']));
+  // For adults, another emoji than the one asked for, taken down, and a name none can have.
+  answer = found({ name: ':rude-cat:', uri: `at://${DID}/blue.moji.collection.item/rude-cat`, adultOnly: true });
+  assert.equal(await mojiUrl({ name: 'rude-cat', did: DID }), undefined);
+  answer = found();
+  assert.equal(await mojiUrl({ name: 'other-cat', did: DID }), undefined);
+  answer = () => Response.json({ error: 'NotFound' }, { status: 404 });
+  assert.equal(await mojiUrl({ name: 'gone-cat', did: DID }), undefined);
+  assert.equal(await mojiUrl({ name: 'ab--cat', did: DID }), undefined);
 });

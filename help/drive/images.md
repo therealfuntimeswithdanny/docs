@@ -17,6 +17,6 @@ Press an image to open it. You can move, tag, rename, download and delete images
 
 ## Who can see them
 
-Only you. Each image is encrypted in your browser before it's uploaded, though whoever hosts your account could still open it.
+Only you. Each image is encrypted in your browser before it's uploaded, though whoever hosts your account could still open it. To keep a picture from them too, upload it as a [private file](private-files.md).
 
 Images here can't be shared, or put in a document, yet. To add a picture to a document, [insert it there](../docs/insert.md#pictures-and-videos).

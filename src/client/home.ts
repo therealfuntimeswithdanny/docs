@@ -1,4 +1,4 @@
-import { confirmDialog, confirmSignOut, promptDialog } from './dialog.ts';
+import { confirmDialog, confirmSignOut, promptDialog, toast } from './dialog.ts';
 import { wireAccountMenu } from './accountMenu.ts';
 import { mountBell } from './notices/bell.ts';
 import { APP_NAME } from './config.ts';
@@ -20,8 +20,9 @@ import { copyOfForm, formSearchText } from './forms/model.ts';
 import { isSheetImportable, SHEET_IMPORT_ACCEPT } from './sheets/files.ts';
 import { copyOfRecord } from './copy.ts';
 import { createFileThumbs } from './fileThumbs.ts';
-import { imageFrom, pickedFromDrop, type Picked, UNTITLED_IMAGE } from './images/files.ts';
+import { imageFrom, pickedFromDrop, type Picked, sortPicked, UNTITLED_IMAGE } from './images/files.ts';
 import { createImageThumbs } from './images/transfer.ts';
+import { fileName, type Holds, holdsOf, HOLDS, privateFileFrom } from './privateFiles/files.ts';
 import { featureOn, stageTag } from './features.ts';
 import type { FeatureId } from '../shared/features.ts';
 import { type GroupRef, KIND_NOUNS, sharedDocumentPath, sharedKind } from '../shared/groups.ts';
@@ -43,10 +44,11 @@ import { createTid, eachOf, errorMessage, PermissionError, type DocsStore, type 
 // (/app/decks): the same for spreadsheets, forms and presentations. Folders (/app/folders/…): one folder at a time, its
 // subfolders and files; the top level also lists those that aren't in any folder.
 // Images (images/) are listed in All files and Folders only, and open in a viewer.
+// So are private files (privateFiles/), which ask for their password and download.
 
 type FileKind = 'document' | 'sheet' | 'form' | 'deck';
-type Kind = FileKind | 'image';
-const NOUNS: Record<Kind, string> = { ...KIND_NOUNS, image: 'image' };
+type Kind = FileKind | 'image' | 'private';
+const NOUNS: Record<Kind, string> = { ...KIND_NOUNS, image: 'image', private: 'private file' };
 type Row = {
   kind: Kind; rkey: string; title: string; updatedAt: string; record: Record<string, unknown>;
   folder: string | undefined; tags: string[]; saving?: Promise<unknown>;
@@ -89,6 +91,11 @@ const imageRowFrom = ({ rkey, value }: StoredRecord): Row => ({
   updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : '', record: value, folder: docFolder(value), tags: docTags(value),
 });
 
+const privateRowFrom = ({ rkey, value }: StoredRecord): Row => ({
+  kind: 'private', rkey, title: fileName(value), ...(holdsOf(value) ? { label: `Encrypted ${HOLDS[holdsOf(value)!]}` } : {}),
+  updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : '', record: value, folder: docFolder(value), tags: docTags(value),
+});
+
 // The text of a spreadsheet's cells, for search. Formulas are left out.
 const sheetText = (stored: unknown) => {
   let workbook: unknown;
@@ -110,7 +117,7 @@ const sheetText = (stored: unknown) => {
 
 const PATHS: Record<FileKind, (rkey: string) => string> = { document: documentPath, sheet: sheetPath, form: formPath, deck: deckPath };
 const pathOf = (kind: FileKind, rkey: string) => PATHS[kind](rkey);
-const linkOf = (row: Row) => (row.ref ? sharedDocumentPath(row.ref.owner, row.ref.key) : row.place ? placePath(row.place, row.rkey) : row.kind === 'image' ? '#' : pathOf(row.kind, row.rkey));
+const linkOf = (row: Row) => (row.ref ? sharedDocumentPath(row.ref.owner, row.ref.key) : row.place ? placePath(row.place, row.rkey) : row.kind === 'image' || row.kind === 'private' ? '#' : pathOf(row.kind, row.rkey));
 const backupKeyOf = (did: string, row: Row) => `docs:${row.kind === 'document' ? '' : `${row.kind}-`}backup:${did}:${row.rkey}`;
 
 const rowFrom = ({ rkey, value }: StoredRecord): Row => {
@@ -124,7 +131,7 @@ const rowFrom = ({ rkey, value }: StoredRecord): Row => {
   return { kind: 'document', rkey, title, updatedAt, record: value, folder: docFolder(value), tags: docTags(value) };
 };
 
-const ROW_FROM: Record<Kind, (record: StoredRecord) => Row> = { document: rowFrom, sheet: sheetRowFrom, form: formRowFrom, deck: deckRowFrom, image: imageRowFrom };
+const ROW_FROM: Record<Kind, (record: StoredRecord) => Row> = { document: rowFrom, sheet: sheetRowFrom, form: formRowFrom, deck: deckRowFrom, image: imageRowFrom, private: privateRowFrom };
 
 // What's known before it's read.
 const sharedRowFrom = (ref: GroupRef): Row => ({ kind: sharedKind(ref), rkey: ref.rkey, title: ref.name || `Untitled ${KIND_NOUNS[sharedKind(ref)]}`, updatedAt: ref.addedAt, record: {}, folder: ref.folder, tags: ref.tags, ref, label: 'Shared' });
@@ -166,7 +173,7 @@ const LAYOUT_PREF_KEY = 'docs:home-layout';
 const savedLayout = (): Layout => {
   try { return localStorage.getItem(LAYOUT_PREF_KEY) === 'grid' ? 'grid' : 'list'; } catch { return 'list'; }
 };
-const KIND_ICONS: Record<Kind, string> = { document: 'fa-file-lines', sheet: 'fa-table', form: 'fa-clipboard-list', deck: 'fa-person-chalkboard', image: 'fa-image' };
+const KIND_ICONS: Record<Kind, string> = { document: 'fa-file-lines', sheet: 'fa-table', form: 'fa-clipboard-list', deck: 'fa-person-chalkboard', image: 'fa-image', private: 'fa-file-shield' };
 const time = (iso: unknown) => (typeof iso === 'string' ? Date.parse(iso) || 0 : 0);
 const titleOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const sortRows = (rows: Row[], sort: SortKey) => [...rows].sort(
@@ -180,7 +187,7 @@ const textCache = new WeakMap<Record<string, unknown>, string>();
 const textOf = (row: Row) => {
   let text = textCache.get(row.record);
   if (text === undefined) {
-    text = row.kind === 'sheet' ? sheetText(row.record.workbook) : row.kind === 'form' ? formSearchText(row.record) : row.kind === 'deck' ? deckSearchText(row.record.deck) : row.kind === 'image' ? '' : documentText(row.record.document);
+    text = row.kind === 'sheet' ? sheetText(row.record.workbook) : row.kind === 'form' ? formSearchText(row.record) : row.kind === 'deck' ? deckSearchText(row.record.deck) : row.kind === 'image' || row.kind === 'private' ? '' : documentText(row.record.document);
     textCache.set(row.record, text);
   }
   return text;
@@ -231,8 +238,9 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const formsOn = featureOn('forms');
   const decksOn = featureOn('decks');
   const imagesOn = featureOn('images');
-  const kindOn: Record<Kind, boolean> = { document: true, sheet: sheetsOn, form: formsOn, deck: decksOn, image: imagesOn };
-  // What can be started here: images are only uploaded.
+  const privateOn = featureOn('privateFiles');
+  const kindOn: Record<Kind, boolean> = { document: true, sheet: sheetsOn, form: formsOn, deck: decksOn, image: imagesOn, private: privateOn };
+  // What can be started here: images and private files are only uploaded.
   const nouns = (Object.keys(KIND_NOUNS) as FileKind[]).filter((kind) => kindOn[kind]).map((kind) => KIND_NOUNS[kind]);
   const listOf = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`);
   const plurals = listOf(nouns.map((noun) => `${noun}s`)).replace(/ or ([^ ]+)$/, ' and $1');
@@ -263,6 +271,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   const newDocButton = $<HTMLButtonElement>('[data-home-new]');
   const importButton = $<HTMLButtonElement>('[data-home-import]');
   const uploadButton = $<HTMLButtonElement>('[data-home-upload]');
+  const uploadPrivateButton = $<HTMLButtonElement>('[data-home-upload-private]');
   const allActions = $('[data-home-all-actions]');
   const brand = $<HTMLAnchorElement>('[data-home-brand]');
 
@@ -440,31 +449,65 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     status.textContent = offered.length === 1 ? `${offered[0].app} can import ${offered[0].files} files.`
       : `AT Drive can import ${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}.`;
   });
-  // --- Images ---
-  const uploadImages = async (picked?: Picked[]) => {
+  // --- Images and private files ---
+  const upload = async (locked: boolean, picked?: Picked[]) => {
     const { openUpload } = await import('./images/upload.ts');
     openUpload({
-      store, folders, current: currentFolder(), picked,
+      store, locked, folders, current: currentFolder(), picked,
       has: (folder, name, size) => rows.some((row) => row.kind === 'image' && row.folder === folder && row.title === name.trim() && row.record.size === size),
       onFolder: (folder) => { folders.set(folder.rkey, folder); },
-      onSent: (record) => { rows.unshift(imageRowFrom(record)); },
+      onSent: (record) => { rows.unshift((locked ? privateRowFrom : imageRowFrom)(record)); },
       onDone: (folder) => { notice = ''; go(folderPath(folder)); },
     });
   };
-  root.querySelector('[data-home-upload]')?.addEventListener('click', () => void uploadImages());
-  // Images and folders can be dropped anywhere on the pages that list them.
-  const takesDrop = (event: DragEvent) => imagesOn && loaded && root.isConnected && !document.querySelector('dialog[open]')
+  uploadButton.addEventListener('click', () => void upload(false).catch(showError));
+  uploadPrivateButton.addEventListener('click', () => void upload(true).catch(showError));
+  // Files and folders can be dropped anywhere on the pages that list them.
+  const takesDrop = (event: DragEvent) => (imagesOn || privateOn) && loaded && root.isConnected && !document.querySelector('dialog[open]')
     && (view.tab === 'all' || view.tab === 'folders') && event.dataTransfer?.types.includes('Files');
   document.addEventListener('dragover', (event) => { if (takesDrop(event)) event.preventDefault(); });
   document.addEventListener('drop', (event) => {
     if (!takesDrop(event)) return;
     event.preventDefault();
-    pickedFromDrop(event.dataTransfer!).then((picked) => { if (picked.length) void uploadImages(picked); }, showError);
+    pickedFromDrop(event.dataTransfer!).then((picked) => { if (picked.length) return upload(!imagesOn || (privateOn && !sortPicked(picked).images.length), picked); }).catch(showError);
   });
   const openImage = async (row: Row) => {
     const { viewImages } = await import('./images/viewer.ts');
     const shown = sortRows(shownRows.filter(({ kind }) => kind === 'image'), sort);
     viewImages(store, shown.map(({ title, record }) => ({ title, image: imageFrom(record) })), shown.indexOf(row));
+  };
+
+  const openPrivate = async (row: Row) => {
+    const file = privateFileFrom(row.record);
+    if (!file) throw new Error('This file is damaged, or was locked in a way this page doesn\'t know.');
+    (await import('./privateFiles/unlock.ts')).openPrivateFile(store, file, row, ({ kind, record }) => {
+      rows = [ROW_FROM[kind](record), ...rows.filter((other) => other !== row)];
+      notice = '';
+      render();
+      toast(`“${row.title}” is an ordinary ${NOUNS[kind]} again.`);
+    });
+  };
+  // Encrypting what's already here: one file, or everything in a folder. A form
+  // has to be read by whoever answers it, and a shared file by others.
+  const canLock = (row: Row) => privateOn && !row.ref && !row.place && row.kind !== 'form' && row.kind !== 'private';
+  const lockRows = async (title: string, among: Row[], folder = false) => {
+    const { openLock } = await import('./privateFiles/lockDialog.ts');
+    const items = among.filter(canLock);
+    const left = kindCounts(among.filter((row) => !canLock(row) && row.kind !== 'private'));
+    openLock({
+      store, title, folder, items: items.map((row) => ({ kind: row.kind as Holds, rkey: row.rkey, title: row.title })), counts: kindCounts(items), left,
+      before: (index) => items[index].saving,
+      onLocked: (index, record, deleted) => {
+        if (deleted) {
+          rows = rows.filter((row) => row !== items[index]);
+          const key = backupKeyOf(store.did, items[index]);
+          try { for (const kept of [key, `${key}:conflict`, `${key}:tried`]) localStorage.removeItem(kept); } catch { /* best effort */ }
+        }
+        rows.unshift(privateRowFrom(record));
+        notice = '';
+        render();
+      },
+    });
   };
 
   mountBell($('[data-home-account]'), store.oauthSession);
@@ -488,6 +531,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       const patch = { folder: row.folder, tags: row.tags.length ? row.tags : undefined };
       row.record = row.kind === 'sheet' ? await store.patchSheet(row.rkey, patch)
         : row.kind === 'image' ? await store.patchImage(row.rkey, patch)
+          : row.kind === 'private' ? await store.patchPrivateFile(row.rkey, patch)
           : row.kind === 'form' ? await store.patchForm(row.rkey, patch)
           : row.kind === 'deck' ? await store.patchDeck(row.rkey, patch) : await store.patchDocument(row.rkey, patch);
     });
@@ -555,7 +599,8 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         <button type="button" class="doc-list__action" data-move title="Move to folder" aria-label="Move ${esc(row.title)} to a folder" aria-haspopup="dialog"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i></button>
         <button type="button" class="doc-list__action" data-tags title="Tags" aria-label="Tags for ${esc(row.title)}" aria-haspopup="dialog"><i class="fa-solid fa-tag" aria-hidden="true"></i></button>
         ${row.ref || row.place ? '' : `<button type="button" class="doc-list__action" data-rename title="Rename" aria-label="Rename ${esc(row.title)}"><i class="fa-solid fa-i-cursor" aria-hidden="true"></i></button>`}
-        ${row.kind === 'image' ? `<button type="button" class="doc-list__action" data-download title="Download" aria-label="Download ${esc(row.title)}"><i class="fa-solid fa-download" aria-hidden="true"></i></button>` : row.ref && !kindOn[row.kind] ? '' : `<button type="button" class="doc-list__action" data-copy title="Make a copy" aria-label="Make a copy of ${esc(row.title)}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>`}
+        ${row.kind === 'image' || row.kind === 'private' ? `<button type="button" class="doc-list__action" data-download title="${row.kind === 'private' ? 'Unlock' : 'Download'}" aria-label="${row.kind === 'private' ? 'Unlock' : 'Download'} ${esc(row.title)}"><i class="fa-solid ${row.kind === 'private' ? 'fa-lock-open' : 'fa-download'}" aria-hidden="true"></i></button>` : row.ref && !kindOn[row.kind] ? '' : `<button type="button" class="doc-list__action" data-copy title="Make a copy" aria-label="Make a copy of ${esc(row.title)}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>`}
+        ${canLock(row) ? `<button type="button" class="doc-list__action" data-lock title="Encrypt with a password" aria-label="Encrypt ${esc(row.title)} with a password" aria-haspopup="dialog"><i class="fa-solid fa-lock" aria-hidden="true"></i></button>` : ''}
         ${row.place ? '' : `<button type="button" class="doc-list__action doc-list__action--danger" data-delete title="${gives(row)}" aria-label="${gives(row)}: ${esc(row.title)}"><i class="fa-solid ${row.ref && row.ref.owner !== store.did ? 'fa-xmark' : 'fa-trash'}" aria-hidden="true"></i></button>`}
       </span>`;
     const labels = item.querySelector<HTMLElement>('[data-labels]')!;
@@ -582,7 +627,14 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       // Cards of every kind sit together, so each name says which it is.
       item.querySelector('.doc-list__title')!.insertAdjacentHTML('afterbegin', `<i class="fa-solid ${KIND_ICONS[row.kind]} doc-list__kind" aria-hidden="true"></i> `);
       item.querySelector<HTMLElement>('.doc-list__title')!.title = row.title;
-      if (row.kind !== 'image') item.querySelector('.doc-list__link')!.prepend(thumbs.for({ ...row, kind: row.kind }));
+      if (row.kind !== 'image' && row.kind !== 'private') item.querySelector('.doc-list__link')!.prepend(thumbs.for({ ...row, kind: row.kind }));
+    }
+    if (row.kind === 'private') {
+      const link = item.querySelector<HTMLAnchorElement>('.doc-list__link')!;
+      link.insertAdjacentHTML('afterbegin', '<span class="image-thumb" aria-hidden="true"><i class="fa-solid fa-lock"></i></span>');
+      link.removeAttribute('target');
+      link.setAttribute('role', 'button');
+      for (const press of [link, item.querySelector('[data-download]')!]) press.addEventListener('click', (event) => { event.preventDefault(); void openPrivate(row).catch(showError); });
     }
     if (row.kind === 'image') {
       const link = item.querySelector<HTMLAnchorElement>('.doc-list__link')!;
@@ -619,6 +671,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         onError: showError,
       });
     });
+    item.querySelector('[data-lock]')?.addEventListener('click', () => void lockRows(row.title, [row]).catch(showError));
     item.querySelector('[data-rename]')?.addEventListener('click', () => void rename(row));
     // Not there when its feature is off: the copy wouldn't be listed.
     item.querySelector('[data-copy]')?.addEventListener('click', (event) => void makeCopy(row, event.currentTarget as HTMLButtonElement));
@@ -640,6 +693,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       <span class="folder-card__actions">
         <button type="button" class="doc-list__action" data-move title="Move folder" aria-label="Move folder ${esc(folder.name)}" aria-haspopup="dialog"><i class="fa-solid fa-folder-tree" aria-hidden="true"></i></button>
         <button type="button" class="doc-list__action" data-rename title="Rename folder" aria-label="Rename folder ${esc(folder.name)}"><i class="fa-solid fa-i-cursor" aria-hidden="true"></i></button>
+        ${contained.some(canLock) ? `<button type="button" class="doc-list__action" data-lock title="Encrypt what's in it" aria-label="Encrypt what's in ${esc(folder.name)} with a password" aria-haspopup="dialog"><i class="fa-solid fa-lock" aria-hidden="true"></i></button>` : ''}
         <button type="button" class="doc-list__action doc-list__action--danger" data-delete title="Delete folder" aria-label="Delete folder ${esc(folder.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </span>`;
     item.querySelector<HTMLElement>('[data-move]')!.addEventListener('click', (event) => {
@@ -650,6 +704,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         saveFolder(store, folder).catch((error) => { folder.parent = previous; render(); showError(error); });
       }, folderDescendants(folders, folder.rkey), 'Move folder to');
     });
+    item.querySelector('[data-lock]')?.addEventListener('click', () => void lockRows(folder.name, contained, true).catch(showError));
     item.querySelector('[data-rename]')!.addEventListener('click', async () => {
       const name = (await promptDialog('Enter a new name.', folder.name, { title: 'Rename folder', confirmLabel: 'Rename' }))?.trim();
       if (!name || name === folder.name) return;
@@ -758,6 +813,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     allActions.hidden = !menus;
     newDocButton.hidden = menus;
     uploadButton.hidden = !menus || !imagesOn;
+    uploadPrivateButton.hidden = !menus || !privateOn;
     // Forms have nothing to import.
     importButton.hidden = menus || forms;
     if (!menus) closeMenus();
@@ -832,7 +888,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     if (row.kind === 'sheet') { await renameSheet(row); return; }
     if (row.kind === 'form') { await renameForm(row); return; }
     if (row.kind === 'deck') { await renameDeck(row); return; }
-    if (row.kind === 'image') { await renameImage(row); return; }
+    if (row.kind === 'image' || row.kind === 'private') { await renameUpload(row, row.kind); return; }
     const name = await promptDialog('Enter a new name.', row.title === 'Untitled document' ? '' : row.title, { title: 'Rename document', confirmLabel: 'Rename' });
     if (name === null) return;
     const title = name.trim();
@@ -906,12 +962,13 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     }
   };
 
-  const renameImage = async (row: Row) => {
-    const name = (await promptDialog('Enter a new name.', row.title, { title: 'Rename image', confirmLabel: 'Rename' }))?.trim();
+  const renameUpload = async (row: Row, kind: 'image' | 'private') => {
+    const name = (await promptDialog('Enter a new name.', row.title, { title: `Rename ${NOUNS[kind]}`, confirmLabel: 'Rename' }))?.trim();
     if (!name || name === row.title) return;
     try {
-      const record = await store.patchImage(row.rkey, { name: name.slice(0, 255), updatedAt: new Date().toISOString() });
-      Object.assign(row, imageRowFrom({ rkey: row.rkey, value: record }));
+      const patch = { name: name.slice(0, 255), updatedAt: new Date().toISOString() };
+      const record = await (kind === 'image' ? store.patchImage(row.rkey, patch) : store.patchPrivateFile(row.rkey, patch));
+      Object.assign(row, ROW_FROM[kind]({ rkey: row.rkey, value: record }));
       render();
     } catch (error) {
       showError(error);
@@ -1015,7 +1072,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     }
     const question = row.ref ? `This deletes it, ${row.kind === 'form' ? 'its link, its responses and its version history' : 'with its version history'}, for everyone it's shared with. This cannot be undone.` : row.kind === 'form'
       ? `${row.record.published ? 'Its link stops working and its responses can no longer be read here. A linked spreadsheet is kept. ' : ''}This also deletes its version history. This cannot be undone.`
-      : row.kind === 'image' ? 'This cannot be undone.' : 'This also deletes its version history. This cannot be undone.';
+      : row.kind === 'image' || row.kind === 'private' ? 'This cannot be undone.' : 'This also deletes its version history. This cannot be undone.';
     if (!await confirmDialog(question, { title: `Delete “${row.title}”?`, confirmLabel: 'Delete', danger: true })) return;
     item.querySelectorAll('button').forEach((button) => { button.disabled = true; });
     try {
@@ -1024,6 +1081,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       else if (row.kind === 'form') await store.deleteForm(row.rkey);
       else if (row.kind === 'deck') await store.deleteDeck(row.rkey);
       else if (row.kind === 'image') await store.deleteImage(row.rkey);
+      else if (row.kind === 'private') await store.deletePrivateFile(row.rkey);
       else await store.deleteDocument(row.rkey);
       try { localStorage.removeItem(backupKeyOf(store.did, row)); } catch { /* best effort */ }
       rows = rows.filter((other) => other !== row);
@@ -1105,7 +1163,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     const couldnt = (what: Kind | 'shared', words: string, error: unknown) => { failed.add(what); notice = `${words} couldn't load: ${errorMessage(error)}`; return []; };
     try {
       // Spreadsheets, folders and tags are extras: if they can't load, the documents still do.
-      const [docs, sheetRecords, formRecords, deckRecords, imageRecords, folderRecords, tagRecords, refs] = await Promise.all([
+      const [docs, sheetRecords, formRecords, deckRecords, imageRecords, privateRecords, folderRecords, tagRecords, refs] = await Promise.all([
         store.listDocuments(),
         !sheetsOn ? [] : store.listSheets().catch((error) => couldnt('sheet', 'Spreadsheets', error)),
         !formsOn ? [] : store.listOwnForms().catch((error) => {
@@ -1117,6 +1175,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
         }),
         !decksOn ? [] : store.listDecks().catch((error) => couldnt('deck', 'Presentations', error)),
         !imagesOn ? [] : store.listImages().catch((error) => couldnt('image', 'Images', error)),
+        !privateOn ? [] : store.listPrivateFiles().catch((error) => couldnt('private', 'Private files', error)),
         store.listFolders().catch((error) => { notice = `Folders couldn't load: ${errorMessage(error)}`; return undefined; }),
         store.listTags().catch((error) => { notice = `Tags couldn't load: ${errorMessage(error)}`; return undefined; }),
         listRefs(store).catch((error) => couldnt('shared', 'Files shared with people', error)),
@@ -1130,7 +1189,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       // One shared with people one by one has an entry of its own.
       const formRows = formRecords.map(formRowFrom).filter(({ place }) => !place?.shared);
       const shared = [...refRows, ...formRows.filter(({ place }) => place)];
-      rows = keepRows([...docs.map(rowFrom), ...sheetRecords.map(sheetRowFrom), ...deckRecords.map(deckRowFrom), ...imageRecords.map(imageRowFrom), ...formRows, ...refRows]).concat(rows.filter((row) => failed.has(row.ref ? 'shared' : row.kind))).sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+      rows = keepRows([...docs.map(rowFrom), ...sheetRecords.map(sheetRowFrom), ...deckRecords.map(deckRowFrom), ...imageRecords.map(imageRowFrom), ...privateRecords.map(privateRowFrom), ...formRows, ...refRows]).concat(rows.filter((row) => failed.has(row.ref ? 'shared' : row.kind))).sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
       if (!loaded || notice || listed() !== before) { loaded = true; render(); }
       if (shared.length) void readShared(rows.filter(listedPlace));
     } catch (error) {

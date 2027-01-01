@@ -35,7 +35,7 @@ async function smallPicture(file: Blob): Promise<Blob | undefined> {
 
 let lastTime = 0;
 // Several are sent at once, and each needs a key of its own.
-const nextTid = () => { lastTime = Math.max(Date.now(), lastTime + 1); return createTid(lastTime); };
+export const nextTid = () => { lastTime = Math.max(Date.now(), lastTime + 1); return createTid(lastTime); };
 
 export async function sendImage(store: DocsStore, file: File, folder: string | undefined, limit: number): Promise<{ rkey: string; value: Record<string, unknown> }> {
   if (!file.size) throw new Error('It\'s empty.');
@@ -89,9 +89,13 @@ export async function showAddress(blob: Blob): Promise<string> {
 
 export async function saveImage(store: DocsStore, image: ImageRecord) {
   const blob = await readImage(store, image);
+  saveBlob(blob.type === 'image/svg+xml' ? new Blob([blob], { type: 'application/octet-stream' }) : blob, image.name);
+}
+
+export function saveBlob(blob: Blob, name: string) {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob.type === 'image/svg+xml' ? new Blob([blob], { type: 'application/octet-stream' }) : blob);
-  link.download = image.name;
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }

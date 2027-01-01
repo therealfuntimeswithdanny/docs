@@ -51,6 +51,12 @@ export const helpShots = ({ slide, panel }) => [
   { name: 'drive-grid', home: '/app', size, query: ALL, act: (page) => page.click('[data-home-layout="grid"]') },
   { name: 'drive-folder', home: '/app', size, query: ALL, act: (page) => page.click('.doc-list [data-move] >> nth=1') },
   { name: 'drive-tags', home: '/app', size, query: ALL, act: (page) => page.click('.doc-list [data-tags] >> nth=0') },
+  { name: 'drive-private', home: '/app', size: [1100, 920], query: `${ALL},privateFiles`, act: async (page) => {
+    await page.click('[data-home-upload-private]');
+    await page.setInputFiles('[data-files-input]', ['Tax return.pdf', 'Passport scan.png', 'Recovery codes.txt'].map((name, i) => ({ name, mimeType: '', buffer: Buffer.alloc(400_000 * (i + 1)) })));
+    await page.fill('[data-password]', 'otter lamp river');
+    await page.fill('[data-again]', 'otter lamp river');
+  } },
   { name: 'drive-settings', shell: 'demo-settings', settings: true, size, query: 'features=sheets,templates', act: (page) => page.evaluate(() => document.querySelector('#settings-beta').scrollIntoView()) },
   { name: 'drive-share', doc: 'field-notes', size, query: 'features=docSharing', act: (page) => page.click('.doc-bar [data-action="share"]') },
   { name: 'drive-share-link', doc: 'field-notes', size, query: 'features=docSharing&shared=field-notes', act: async (page) => {

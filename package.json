@@ -33,6 +33,8 @@
     "@atproto/lex-json": "^0.2.0",
     "@atproto/lex-space": "^0.1.2",
     "@atproto/oauth-client-browser": "^0.6.0",
+    "@noble/ciphers": "^2.5.0",
+    "@noble/hashes": "^1.8.2",
     "docx": "^9.17.0",
     "fflate": "^0.8.4",
     "harper.js": "^3.2.0",

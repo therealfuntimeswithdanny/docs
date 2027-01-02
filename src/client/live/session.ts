@@ -5,6 +5,7 @@ import {
 } from '../../shared/live.ts';
 import { LivePermissionError, liveToken } from './api.ts';
 import type { Kind, Shape } from './turns.ts';
+import { pageLife } from '../pageLife.ts';
 
 // A page's connection to a document or spreadsheet being edited together:
 // joining, coming back after losing it, and agreeing on who saves. One editor at
@@ -125,6 +126,7 @@ export class LiveSession<T extends Shape> {
   // `reading`: takes on whatever session begins, as this page won't begin one.
   static async join<T extends Shape>(where: Where, kind: Kind<T>, reading = false): Promise<LiveSession<T>> {
     const live = new LiveSession<T>(where, kind);
+    pageLife().onEnd(() => live.leave());
     live.beginning = reading;
     try {
       await live.connect();
@@ -143,6 +145,7 @@ export class LiveSession<T extends Shape> {
   private async connect(): Promise<void> {
     const { session, owner, group, file } = this.where;
     const token = await liveToken(session);
+    if (this.over) throw new LiveRefused('unreachable');
     const url = new URL(livePath(owner, group, file), window.location.href);
     url.protocol = url.protocol === 'http:' ? 'ws:' : 'wss:';
     url.search = new URLSearchParams({ v: String(LIVE_VERSION), tab: this.tab, ...(this.doc && this.info ? { epoch: this.info.epoch, from: String(this.doc.seq) } : {}) }).toString();

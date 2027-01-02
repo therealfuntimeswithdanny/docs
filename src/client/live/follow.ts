@@ -2,6 +2,7 @@ import type { EndReason } from '../../shared/live.ts';
 import { showPeople } from './presence.ts';
 import { type Cursor, LiveRefused, LiveSession, type Where } from './session.ts';
 import type { Kind, Shape } from './turns.ts';
+import { pageLife } from '../pageLife.ts';
 
 // For someone who can only read a group's file: it changes in front of them as
 // others write. Between sessions the page shows the saved copy. What's drawn,
@@ -28,7 +29,9 @@ export function followLive<T extends Shape>({ where, kind, people, noun, begin, 
     cursor?: (cursor: Cursor<T['at']>) => void; people?: (ids: string[]) => void;
   };
 }) {
+  const life = pageLife();
   const watch = async () => {
+    if (life.over) return;
     let live: LiveSession<T>;
     try { live = await LiveSession.join(where, kind, true); } catch (error) {
       if (error instanceof LiveRefused && error.why === 'unreachable') window.setTimeout(() => { void watch(); }, RETRY_MS);

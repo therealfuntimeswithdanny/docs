@@ -4,6 +4,7 @@ import { colorIn, pointsOf } from './model.ts';
 import { createPlayer } from './player.ts';
 import type { FileUrl } from './render.ts';
 import type { Show, ShowTool } from './show.ts';
+import { pageLife } from '../pageLife.ts';
 
 // Presenter view: a second window with the slide being shown, what comes next,
 // the speaker notes, a timer, and the pointer and pens. The page that opened
@@ -137,6 +138,7 @@ export function openPresenter(show: Show, url: FileUrl): boolean {
   popup.addEventListener('resize', resize);
   const stop = show.listen(follow);
   const timer = window.setInterval(() => { if (popup.closed || show.closed) { window.clearInterval(timer); stop(); current.destroy(); next.destroy(); if (!popup.closed) popup.close(); return; } clock(); }, 500);
+  pageLife().onEnd(() => popup.close());
   clock();
   resize();
   follow();

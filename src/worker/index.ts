@@ -202,6 +202,8 @@ async function asset(env: Env, asked: Request, request: Request, respond = false
   if (video && response.ok && url.searchParams.has('v')) headers.set('Cache-Control', 'public, max-age=31536000, immutable');
   // Most of the app's code is in files named after what's in them.
   if (path.startsWith('/assets/') && response.ok) headers.set('Cache-Control', /^\/assets\/chunks\/.*-[A-Z0-9]{8}\.js$/.test(path) ? 'public, max-age=31536000, immutable' : 'public, max-age=300, must-revalidate');
+  // Says which version of the app is the latest, so it's always asked for.
+  if (path === '/sw.js') headers.set('Cache-Control', 'no-cache');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 

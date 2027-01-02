@@ -1,4 +1,5 @@
 import type { EndReason } from '../../shared/live.ts';
+import { pageLife } from '../pageLife.ts';
 
 // Said across the top once editing together has stopped on this page.
 const WHY: Record<EndReason | 'broken', string> = {
@@ -28,6 +29,7 @@ export function endedNotice(page: HTMLElement, why: EndReason | 'broken', { unsa
   const text = document.createElement('span');
   text.textContent = unsaved ? `${said} Your latest changes may not have been saved.` : said;
   box.append(text);
+  const life = pageLife();
   const add = (label: string, run: () => void) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -37,7 +39,7 @@ export function endedNotice(page: HTMLElement, why: EndReason | 'broken', { unsa
     box.append(button);
   };
   if (unsaved) add('Save a copy to my files', () => { void copy(); });
-  if (GONE.has(why)) add('Back', () => window.location.assign(back));
-  else add('Reload', () => window.location.reload());
+  if (GONE.has(why)) add('Back', () => life.go(back, true));
+  else add('Reload', () => life.reload());
   page.append(box);
 }

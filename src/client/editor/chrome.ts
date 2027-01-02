@@ -4,6 +4,7 @@
 
 import { SERVICES } from '../../shared/embeds.ts';
 import { DEMO_HIDDEN, inDemo } from '../demo/state.ts';
+import { onPage } from '../pageLife.ts';
 
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const keyLabel = (shortcut: string) => shortcut
@@ -244,12 +245,12 @@ export function buildMenubar(container: HTMLElement, handlers: MenuHandlers, all
     button.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse' && openMenu && openMenu.menu !== menu) open(menu, button); });
     container.append(button);
   }
-  document.addEventListener('mousedown', (event) => {
+  onPage(document, 'mousedown', (event) => {
     if (!openMenu) return;
     const target = event.target as Node;
     if (!openMenu.panel.contains(target) && !container.contains(target)) close();
   });
-  document.addEventListener('keydown', (event) => {
+  onPage(document, 'keydown', (event) => {
     if (!openMenu) return;
     if (event.key === 'Escape') { event.preventDefault(); close(); return; }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -266,11 +267,11 @@ export function buildMenubar(container: HTMLElement, handlers: MenuHandlers, all
       open(menus[buttons.indexOf(next)], next);
     }
   });
-  window.addEventListener('blur', close);
+  onPage(window, 'blur', close);
   // Phones fire resize when the on-screen keyboard or browser bar moves; close
   // only when the width really changes.
   let lastWidth = window.innerWidth;
-  window.addEventListener('resize', () => { if (window.innerWidth !== lastWidth) { lastWidth = window.innerWidth; close(); } });
+  onPage(window, 'resize', () => { if (window.innerWidth !== lastWidth) { lastWidth = window.innerWidth; close(); } });
   return { close };
 }
 

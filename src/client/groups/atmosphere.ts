@@ -6,6 +6,7 @@ import { liveRosterPath } from '../../shared/live.ts';
 import { listAll, rosterType } from '../../shared/roster.ts';
 import { liveCall } from '../live/api.ts';
 import { $spaceType } from '../lexicons/cc/coffeencode/drive/groupSpace.ts';
+import { everyOnPage } from '../pageLife.ts';
 
 // Atmosphere Groups, as the signed-in person sees them (shared/atmosphere.ts).
 
@@ -66,5 +67,5 @@ const AGAIN_MS = 5 * 60_000;
 // And again while a file is open, so someone taken out of the group meanwhile
 // stops getting changes.
 export function keepTelling(session: OAuthSession, group: string, key: string): void {
-  window.setInterval(() => { void tellRoster(session, group, key).catch(() => { /* next time */ }); }, AGAIN_MS);
+  everyOnPage(() => { void tellRoster(session, group, key).catch(() => { /* next time */ }); }, AGAIN_MS);
 }

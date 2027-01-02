@@ -1,8 +1,9 @@
 import { copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { isFileList, pageFile, pageScript, PAGES, TEMPLATE_PAGES } from '../src/shared/pages.ts';
+import { isFileList, KEPT_PAGES, pageFile, pageScript, PAGES, TEMPLATE_PAGES } from '../src/shared/pages.ts';
 import { buildHelp } from './help.mjs';
+import { writeServiceWorker } from './service-worker.mjs';
 import { themeCssPlugin } from './theme-css.mjs';
 
 // Builds the browser app into dist/: the static HTML file of each page of the
@@ -88,6 +89,7 @@ for (const [kind, editor] of Object.entries(EDITORS)) {
   LOADS[TEMPLATE_PAGES[kind].edit] = [editor];
   LOADS[TEMPLATE_PAGES[kind].shared] = ['src/client/templates/shared.ts', view];
 }
+const kept = new Set();
 const outputs = Object.entries(metafile.outputs);
 const outputOf = (source) => {
   const found = outputs.find(([file, { entryPoint }]) => entryPoint === source && file.endsWith('.js'));
@@ -102,6 +104,7 @@ for (const [id, sources] of Object.entries(LOADS)) {
     for (const { path: next, kind, external } of metafile.outputs[file].imports) if (kind === 'import-statement' && !external) add(next);
   };
   [`dist${pageScript(id)}`, ...sources.map(outputOf)].forEach(add);
+  if (KEPT_PAGES.includes(id)) for (const file of files) kept.add(file.replace(/^dist/, ''));
   const html = path(`dist/${pageFile(id)}`);
   const links = [...files].filter((file) => file !== `dist${pageScript(id)}`).map((file) => `  <link rel="modulepreload" href="${file.replace(/^dist/, '')}">\n`).join('');
   const text = await readFile(html, 'utf8');
@@ -109,6 +112,9 @@ for (const [id, sources] of Object.entries(LOADS)) {
   if (at < 0) throw new Error(`${pageFile(id)} has no script to load`);
   await writeFile(html, text.slice(0, at) + links + text.slice(at));
 }
+
+// Keeps those pages and their code on the device.
+await writeServiceWorker(path('dist'), [...kept]);
 
 // The player that a presentation downloaded as a web page carries with it, in
 // one file (src/client/decks/exports.ts).

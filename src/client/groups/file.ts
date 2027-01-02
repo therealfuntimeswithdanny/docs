@@ -35,6 +35,7 @@ import { GroupSpace, wrapGroup } from './spaces.ts';
 import { GroupStore } from './store.ts';
 import { contentsFrom, formSharing, formToEdit, openForm, withReviewers } from './formFile.ts';
 import { button, el, type GroupPageOptions, icon } from './ui.ts';
+import { pageLife } from '../pageLife.ts';
 
 // A document, spreadsheet, form or presentation in a group. One person edits at
 // a time, in the same editor as their own files; everyone else reads it, and can
@@ -56,10 +57,11 @@ const NOT_TOGETHER: Partial<Record<Refused, string>> = {
 
 export async function mountGroupFile(options: GroupPageOptions) {
   const { root, store } = options;
+  const life = pageLife();
   const { pathname, search } = window.location;
   const inGroup = pathname.match(GROUP_FILE_ROUTE);
   const match = inGroup ?? pathname.match(SHARED_DOCUMENT_ROUTE);
-  if (!match) { window.location.replace(GROUPS_PATH); return; }
+  if (!match) { life.replace(GROUPS_PATH); return; }
   const [, owner, key] = match;
   // For a shared file, its space says which it is.
   let kind = (match[3] ?? 'document') as GroupFileKind;
@@ -86,7 +88,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
       if (!await confirmDialog('You get the form as it\'s live now, with its link and answers. It stops being the group\'s: what they change from now on is a copy that can\'t be sent, and your reviewers can no longer read the answers.', { title: 'Take this form back?', confirmLabel: 'Take it back' })) return;
       try {
         const { takeBack } = await import('../forms/shared.ts');
-        if (await takeBack(store, rkey, { owner, key })) window.location.assign(formPath(rkey));
+        if (await takeBack(store, rkey, { owner, key })) life.go(formPath(rkey));
       } catch (error) { toast(errorMessage(error)); }
     }, 'button--primary'));
   };
@@ -96,7 +98,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
       el('p', { role: 'status' }, text),
     ));
     if (kind === 'form') void offerBack(root.querySelector('main')!);
-    if (listed) root.querySelector('main')!.append(button('Remove from my list', async () => { await forgetRef(store, owner, key); window.location.assign(inGroup ? GROUPS_PATH : APP_PATH); }));
+    if (listed) root.querySelector('main')!.append(button('Remove from my list', async () => { await forgetRef(store, owner, key); life.go(inGroup ? GROUPS_PATH : APP_PATH); }));
   };
 
   let group: Group;
@@ -107,9 +109,9 @@ export async function mountGroupFile(options: GroupPageOptions) {
   early?.catch(() => { /* said below */ });
   try {
     group = await space.group();
-    if (inGroup && group.document) { window.location.replace(sharedDocumentPath(owner, key)); return; }
+    if (inGroup && group.document) { life.replace(sharedDocumentPath(owner, key)); return; }
     if (!inGroup) {
-      if (!group.document) { window.location.replace(groupPath(owner, key)); return; }
+      if (!group.document) { life.replace(groupPath(owner, key)); return; }
       rkey = group.document;
       kind = sharedKind(group);
     }
@@ -150,7 +152,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
         // Until now there was nobody to edit it with.
         if (!hold || together || !alone || !live) return told;
         await hold(async () => {}, true);
-        window.location.assign(`${pathname}?added=1`);
+        life.go(`${pathname}?added=1`);
         return new Promise<never>(() => {});
       },
       setRole: async (did, role) => { await people.setRole(did, inSpace(role)); },
@@ -331,7 +333,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
     }
     if (!who) {
       note.textContent = 'Nobody is editing this now.';
-      if (!action.firstChild) action.append(button('Start editing', () => window.location.reload(), 'button--primary'));
+      if (!action.firstChild) action.append(button('Start editing', () => life.reload(), 'button--primary'));
       return;
     }
     if (named?.did !== who) named = { did: who, name: (await loadProfile(who)).handle || who };
@@ -342,6 +344,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
   draw(record);
   await say(holder);
   const poll = async () => {
+    if (life.over) return;
     try {
       if (!following) {
         const [value, who] = await Promise.all([read(), canEdit(role) ? space.holder(rkey) : undefined]);
@@ -373,7 +376,7 @@ export async function mountGroupFile(options: GroupPageOptions) {
       people: faces,
       over: (goneFor: boolean) => {
         following = false;
-        if (goneFor) { window.location.reload(); return; }
+        if (goneFor) { life.reload(); return; }
         void say(undefined);
       },
     };

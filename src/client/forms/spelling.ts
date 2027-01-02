@@ -5,6 +5,7 @@ import { createFieldSpelling, type FieldSpelling } from '../fieldSpelling.ts';
 import { adoptOldDictionary } from '../spelling.ts';
 import { type DocsStore, PermissionError, repoCaller } from '../store.ts';
 import { GUEST } from './draft.ts';
+import { pageLife } from '../pageLife.ts';
 import type { FormItem } from './model.ts';
 
 // Spell check in AT Forms, with the same dictionary as documents: the person's
@@ -27,6 +28,8 @@ export function ownerSpelling(store: DocsStore): FieldSpelling {
       onUnsaved: unsaved,
     });
     owners.set(store, spelling);
+    // What it listens for ends with the page.
+    pageLife().onEnd(() => owners.delete(store));
   }
   return spelling;
 }

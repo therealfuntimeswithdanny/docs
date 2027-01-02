@@ -373,10 +373,27 @@ the tab at once, then reads the lists again behind it to catch up with changes
 made elsewhere. A tab's icon and Templates row come from its own HTML file,
 fetched ahead (`pageHtml.ts`).
 
-Groups, a group and Settings open without a page load too, and so does going back
-(`shell.ts`). Each still has its own HTML file, whose `#app` takes the place of the
-one before. Editors are always loaded, as they can't be taken down again. So are
-the lists if other features were turned on in Settings.
+Groups, a group, Settings and the editors open without a page load too, and so does
+going back (`shell.ts`). Each still has its own HTML file, whose `#app` takes the
+place of the one before. The lists are loaded if other features were turned on in
+Settings, and so is every page outside these: templates, the marketplace, shared
+files, answering a form and signing in.
+
+An editor has to end when it's left. Anything it or the code it uses has going on
+the window or document belongs to the page's life (`pageLife.ts`): listen with
+`onPage`, repeat with `everyOnPage`, clean up with `pageLife().onEnd`, and go
+elsewhere with `life.go`, which does nothing once the person has left. Leaving saves
+first, then runs the same `beforeunload` and `pagehide` listeners closing the tab
+does. If saving fails, the person is asked whether to leave.
+
+Once someone signed in has opened the app, a service worker (`serviceWorker.ts`)
+keeps these pages' HTML, code and styles on the device, so they open without
+waiting for the network. It keeps nobody's files and no other page: `KEPT_PAGES` in
+`src/shared/pages.ts` lists them. The build gives it a version that changes with what's
+in it. A new one is fetched whole, then takes over at the next page that isn't an
+editor; the last version is kept for tabs still on it. It's off on localhost: set
+`docs:keep-app` in localStorage to try it. With `app.webmanifest`, browsers offer to
+install AT Drive as an app. Opening files still needs a connection.
 
 When a page is opened from nothing, it starts with the settings, name and picture
 kept in this browser and checks them meanwhile. If other features turn out to be

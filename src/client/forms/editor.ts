@@ -62,6 +62,7 @@ import { openedOrClosed, whatChanges } from './updates.ts';
 import { restoredForm, versionOf } from './versions.ts';
 import { mountFormViewer } from './viewer.ts';
 import { endingName, itemName, logicPages, pageName, type Plan, planOf, questionsAsked, ruleText, scoreName } from './walk.ts';
+import { everyOnPage, onPage, pageLife } from '../pageLife.ts';
 
 // The form editor at /app/forms/{rkey}: Questions, Responses and Settings
 // tabs beside the File menu. The form lives in a cc.coffeencode.drive.form record
@@ -107,6 +108,7 @@ const LIVE_CHECK_MS = 60_000;
 type Tab = 'questions' | 'responses' | 'settings';
 
 export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, template: isTemplate = false, group, own }: FormEditorOptions) {
+  const life = pageLife();
   const templatesOn = !isTemplate && !group && featureOn('templates');
   document.title = `AT Forms — ${APP_NAME}`;
   root.innerHTML = `
@@ -418,7 +420,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     updateSoon();
     window.clearTimeout(timer);
     // Together, live/session.ts says when.
-    timer = window.setTimeout(live ? keepBackup : saveQuietly, live ? 1000 : group ? SHARED_SAVE_DELAY_MS : SAVE_DELAY_MS);
+    timer = life.later(live ? keepBackup : saveQuietly, live ? 1000 : group ? SHARED_SAVE_DELAY_MS : SAVE_DELAY_MS);
   };
   // What isn't saved yet, what it was changed from, and the saves tried since:
   // enough to tell, next time, whether anyone else has written in between.
@@ -443,7 +445,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     if (version !== savedVersion) keepBackup();
     leaving = true;
     state.deleted = true;
-    window.location.replace(path);
+    life.replace(path);
   };
   // The status line says why a save failed.
   const saveQuietly = () => { void save(false).catch(() => {}); };
@@ -559,10 +561,10 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   function failed(error: unknown) {
     setStatus(`Not saved: ${errorMessage(error)}`);
     if (conflict) return;
-    retry = window.setTimeout(saveQuietly, [5_000, 20_000, 60_000][Math.min(failures, 2)]);
+    retry = life.later(saveQuietly, [5_000, 20_000, 60_000][Math.min(failures, 2)]);
     failures += 1;
   }
-  window.addEventListener('online', () => { if (!live && version !== savedVersion) saveQuietly(); });
+  onPage(window, 'online', () => { if (!live && version !== savedVersion) saveQuietly(); });
   // Something that writes to the form itself, with this page's saves waiting.
   const hold: Hold = (work) => {
     saving = saving.catch(() => {}).then(async () => {
@@ -593,7 +595,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       : `${CHANGED_ELSEWHERE} Your changes here haven’t been saved.`;
     box.querySelector<HTMLElement>('[data-conflict-keep]')!.hidden = deleted;
   }
-  window.addEventListener('beforeunload', (event) => {
+  onPage(window, 'beforeunload', (event) => {
     if (live) {
       // What the others have is kept, and saved by one of them.
       if (live.ended || leaving || state.deleted || !unsaved() || (!live.unsent && !(live.leading && live.alone))) return;
@@ -616,7 +618,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   $('[data-conflict-load]').addEventListener('click', () => {
     leaving = true;
     dropBackup();
-    window.location.reload();
+    life.reload();
   });
   // One of your own, that nobody else has and that hasn't been sent.
   const saveCopy = async (value: Record<string, unknown>) => {
@@ -633,7 +635,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     try {
       const path = await saveCopy(value);
       leaving = true;
-      window.location.assign(path);
+      life.go(path, true);
     } catch (error) { setStatus(`Could not make a copy: ${errorMessage(error)}`); }
   };
   $('[data-conflict-keep]').addEventListener('click', () => {
@@ -1359,7 +1361,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       void design?.then((panel) => { panel.sync(); void panel.loadKits(); }, () => {});
     });
   }
-  document.addEventListener('visibilitychange', () => {
+  onPage(document, 'visibilitychange', () => {
     if (!document.hidden && !designPanel.hidden) void design?.then((panel) => panel.loadKits(), () => {});
   });
   designButton.addEventListener('click', () => { if (designPanel.hidden) void openDesign(); else closeDesign(); });
@@ -1433,7 +1435,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     } catch (error) { setStatus(`Could not save the version: ${errorMessage(error)}`); }
   };
   versionsPanel.querySelector('[data-version-save]')!.addEventListener('click', () => void saveVersion());
-  window.setInterval(() => {
+  everyOnPage(() => {
     if (loaded && state.exists && !state.deleted && !state.moving && !conflict && !shut() && versions && !versions.saving && (!live || (live.leading && live.connected))) void versions.save('auto');
   }, VERSION_INTERVAL_MS);
 
@@ -1807,7 +1809,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       live?.deleted();
       leaving = true;
       dropBackup();
-      window.location.assign(path);
+      life.go(path, true);
       return await new Promise<never>(() => {});
     } catch (error) {
       state.moving = false;
@@ -1844,10 +1846,10 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         await personal.removeOwnForm(rkey);
       }
       dropBackup();
-      window.location.assign(group!.back);
+      life.go(group!.back, true);
     } catch (error) {
       await alertDialog(errorMessage(error), { title: 'The form couldn\'t be deleted' });
-      window.location.reload();
+      life.reload();
     }
   };
 
@@ -1887,7 +1889,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     showFill();
   };
   const fillBar = createFillBar($('.form-editor'), { hint: 'Tab for the next, Esc to stop', next: () => goToBlank(), stop: stopFill });
-  document.addEventListener('focusin', (event) => { if (event.target !== fillingAt) fillingAt = undefined; });
+  onPage(document, 'focusin', (event) => { if (event.target !== fillingAt) fillingAt = undefined; });
   questionsPanel.addEventListener('keydown', (event) => {
     if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === 'Escape' && filling) { event.preventDefault(); stopFill(); return; }
@@ -1908,7 +1910,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   const leaveTemplate = async () => {
     try {
       await saveAll();
-      window.location.assign(templatePath('form', rkey));
+      life.go(templatePath('form', rkey));
     } catch { /* the status line says why it couldn't be saved */ }
   };
 
@@ -1921,7 +1923,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         setStatus('Deleting…');
         await saving.catch(() => {});
       });
-      if (deleted) leaveDeleted(FORMS_PATH);
+      if (deleted) leaveDeleted(FORMS_PATH, life);
     } catch (error) {
       state.deleted = false;
       setStatus(errorMessage(error));
@@ -1976,7 +1978,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     },
   }, isTemplate ? withoutMenuItem(templateMenus(MENUS), 'send')
     : [...(templatesOn ? [] : ['saveAsTemplate']), ...(group && !shared ? ['moveToFolder', 'tags'] : [])].reduce(withoutMenuItem, MENUS));
-  document.addEventListener('keydown', (event) => {
+  onPage(document, 'keydown', (event) => {
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
       event.preventDefault();
       void save().catch(() => {});
@@ -2208,8 +2210,8 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       asked = Date.now();
       await what.load(state.published || what.sent).then(shareChanged, () => { /* next time */ });
     };
-    window.setInterval(() => void check(), LIVE_CHECK_MS);
-    document.addEventListener('visibilitychange', () => void check());
+    everyOnPage(() => void check(), LIVE_CHECK_MS);
+    onPage(document, 'visibilitychange', () => void check());
     if (shared?.added) openPeople();
   };
 
@@ -2287,7 +2289,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
           return;
         }
         // Opened again, changes kept in this browser go back in if they still fit.
-        if (why === 'changed') { leaving = true; window.location.reload(); return; }
+        if (why === 'changed') { leaving = true; life.reload(); return; }
         faces.hidden = true;
         pointers!.keep([]);
         stopEditing();
@@ -2334,7 +2336,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       // One that's still here can have been shared all the same, if that was cut short.
       isTemplate || group ? undefined : movedTo(store, rkey).catch(() => undefined),
     ]);
-    if (moved) { window.location.replace(moved); return; }
+    if (moved) { life.replace(moved); return; }
     for (const folder of folderRecords.map(folderFrom)) folders.set(folder.rkey, folder);
     for (const tag of tagRecords.map(tagFrom)) tags.set(tag.rkey, tag);
     let backup = loadBackup();
@@ -2380,7 +2382,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       state.folder = takeNewDocumentFolder(rkey);
     }
   } catch (error) {
-    if (error instanceof FormMoved) { window.location.replace(error.path); return; }
+    if (error instanceof FormMoved) { life.replace(error.path); return; }
     setStatus('');
     $('[data-form-gate]').hidden = false;
     $('[data-form-gate-message]').textContent = error instanceof PermissionError ? error.message : `Could not open this ${isTemplate ? 'template' : 'form'}: ${errorMessage(error)}`;
@@ -2414,7 +2416,10 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     ready: () => !state.deleted && !state.moving && !conflict && !busy.size,
     leaving: () => { if (unsaved()) keepBackup(); leaving = true; },
   };
-  if (own?.watch) joinWhenOpened(own.watch, { ...going, save: async () => { if (unsaved()) await saveAll(); } });
+  const saveRest = async () => { if (unsaved()) await saveAll(); };
+  if (own?.watch) joinWhenOpened(own.watch, { ...going, save: saveRest });
+  // Together or in a group, whatever holds the file does this.
+  if (!group && !own?.live) life.saveFirst(async () => { if (state.deleted || state.moving || leaving) return; if (conflict && unsaved()) throw new Error(CHANGED_ELSEWHERE); await uploading; await saveRest(); });
   if (own?.live) leaveWhenAlone(own.live.session, going);
   if (!state.exists) { version += 1; saveQuietly(); headingInput.focus(); }
   else if (clash) { conflict = true; version += 1; showConflict(false); setStatus(`Not saved: ${CHANGED_ELSEWHERE}`); }

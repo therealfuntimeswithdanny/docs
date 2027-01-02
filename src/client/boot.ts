@@ -15,7 +15,9 @@ import { createTid, DECK_COLLECTION, DOCUMENT_COLLECTION, DocsStore, errorMessag
 import { GROUP_REF_COLLECTION } from '../shared/groups.ts';
 import { checkSettings, currentSettings, featureOn, loadSettings, openSettings, sameFeatures } from './features.ts';
 import { pageHtml } from './pageHtml.ts';
-import { inShell, leaveShell, startShell } from './shell.ts';
+import { keepApp } from './keep.ts';
+import { goTo, inShell, isEditor, loadNext, pageShown, startShell } from './shell.ts';
+import { pageLife } from './pageLife.ts';
 import type { OwnKind } from './live/own.ts';
 import type { DeckShape } from './decks/live.ts';
 import type { FormShape } from './forms/live.ts';
@@ -48,8 +50,6 @@ import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, templateRoute } from '../shared/temp
 
 let root = document.getElementById('app')!;
 const here = () => window.location.pathname;
-// The "Importing…" screen is a <template> in the file-list pages' HTML.
-const showImporting = () => root.replaceChildren(document.querySelector<HTMLTemplateElement>('#importing')!.content.cloneNode(true));
 
 // The alpha or beta features a page needs. While one is off, the page says
 // where to turn it on.
@@ -193,6 +193,17 @@ function readAhead(store: DocsStore, page: PageId) {
   if (!template && page !== 'form') store.readAhead(GROUP_REF_COLLECTION, rkey);
 }
 
+// The code of a page, before it's opened.
+const loadCode = (id: PageId): Promise<unknown> => (
+  id === 'settings' ? import('./settings.ts')
+    : id === 'groups' || id === 'group' ? import('./groups/pages.ts')
+      : id === 'document' || id === 'group-document' ? Promise.all([import('./editor/index.ts'), id === 'document' ? import('./live/own.ts') : import('./groups/file.ts')])
+        : id === 'sheet' || id === 'group-sheet' ? Promise.all([import('./sheets/editor.ts'), id === 'sheet' ? import('./live/own.ts') : import('./groups/file.ts')])
+          : id === 'form' || id === 'group-form' ? Promise.all([import('./forms/editor.ts'), id === 'form' ? import('./live/own.ts') : import('./groups/file.ts')])
+            : id === 'deck' || id === 'group-deck' ? Promise.all([import('./decks/editor.ts'), id === 'deck' ? import('./live/own.ts') : import('./groups/file.ts')])
+              : import('./home.ts')
+);
+
 async function showApp(page: PageId, session: OAuthSession) {
   // Signed in only to answer a form: AT Drive itself needs its permissions.
   if (!await hasDriveAccess(session)) {
@@ -210,7 +221,8 @@ async function showApp(page: PageId, session: OAuthSession) {
     page === 'settings' ? loadSettings(store) : openSettings(store, (now, before) => {
       changed = !sameFeatures(now, before);
       // An editor may have something in it by now, so it's left as it is.
-      if (changed && (off || inShell(page))) window.location.reload();
+      const shown = pageShown() ?? page;
+      if (changed && (off || (inShell(shown) && !isEditor(shown)))) window.location.reload();
     }),
   ]);
   if (await askForDeckAccess(store)) return;
@@ -241,20 +253,6 @@ async function showApp(page: PageId, session: OAuthSession) {
     await mountLiveAdmin(common);
     return;
   }
-  if (page === 'group-document' || page === 'group-sheet' || page === 'group-form' || page === 'group-deck') {
-    const { mountGroupFile } = await import('./groups/file.ts');
-    await mountGroupFile(common);
-    return;
-  }
-  if (page === 'document') {
-    const rkey = recordKey(DOCUMENT_ROUTE);
-    if (!rkey) return;
-    document.body.classList.add('is-editor');
-    const [{ mountEditor }, own] = await Promise.all([import('./editor/index.ts'), openYours<DocShape>('document', rkey)]);
-    await mountEditor({ ...common, rkey, own });
-    void import('./live/own.ts').then(({ backInPlace }) => backInPlace());
-    return;
-  }
   const template = templateRoute(here());
   if (template) {
     const rkey = checkedKey(template.rkey);
@@ -277,39 +275,59 @@ async function showApp(page: PageId, session: OAuthSession) {
     }
     return;
   }
-  if (page === 'sheet') {
-    const rkey = recordKey(SHEET_ROUTE);
-    if (!rkey) return;
-    document.body.classList.add('is-editor', 'is-sheet');
-    const [{ mountSheetEditor }, own] = await Promise.all([import('./sheets/editor.ts'), openYours<SheetShape>('sheet', rkey)]);
-    await mountSheetEditor({ ...common, rkey, own });
-    void import('./live/own.ts').then(({ backInPlace }) => backInPlace());
-    return;
-  }
-  if (page === 'deck') {
-    const rkey = recordKey(DECK_ROUTE);
-    if (!rkey) return;
-    document.body.classList.add('is-editor', 'is-deck');
-    const [{ mountDeckEditor }, own] = await Promise.all([import('./decks/editor.ts'), openYours<DeckShape>('deck', rkey)]);
-    await mountDeckEditor({ ...common, rkey, own });
-    void import('./live/own.ts').then(({ backInPlace }) => backInPlace());
-    return;
-  }
-  if (page === 'form') {
-    const rkey = recordKey(FORM_ROUTE);
-    if (!rkey) return;
-    document.body.classList.add('is-form');
-    const [{ mountFormEditor }, own] = await Promise.all([import('./forms/editor.ts'), openYours<FormShape>('form', rkey)]);
-    await mountFormEditor({ ...common, rkey, own });
-    void import('./live/own.ts').then(({ backInPlace }) => backInPlace());
-    return;
-  }
   // The pages that are gone between without a page load.
+  const loaded = pageLife();
   let listsAgain = () => {};
   let listsWith = currentSettings();
+  // A file being imported, for the editor of the new file it goes into.
+  let importing: { path: string; file: File } | undefined;
+  const openWith = (id: PageId, path: string, file: File) => {
+    // Kept from going by a page load, which would lose the file.
+    void pageHtml(id).then(() => { importing = { path, file }; goTo(path); }, (error) => toast(`The file couldn't be imported: ${errorMessage(error)}`));
+  };
+  const openEditor = async (id: PageId, common: typeof profileParts & { root: HTMLElement }) => {
+    // The one that was loaded has been asked for, above.
+    if (pageLife() !== loaded) readAhead(store, id);
+    // What was set for the last one, and asked for and never read.
+    pageLife().onEnd(() => { store.awaitBlobs = false; store.forgetAhead(); });
+    const importFile = importing?.path === here() ? importing.file : undefined;
+    importing = undefined;
+    if (importFile) {
+      // The "Importing…" screen is a <template> in the file-list pages' HTML.
+      const screen = document.querySelector<HTMLTemplateElement>('template#importing');
+      if (screen) root.replaceChildren(screen.content.cloneNode(true));
+    }
+    if (id === 'document') {
+      const rkey = recordKey(DOCUMENT_ROUTE);
+      if (!rkey) return;
+      const [{ mountEditor }, own] = await Promise.all([import('./editor/index.ts'), openYours<DocShape>('document', rkey)]);
+      await mountEditor({ ...common, rkey, importFile, own });
+    } else if (id === 'sheet') {
+      const rkey = recordKey(SHEET_ROUTE);
+      if (!rkey) return;
+      const [{ mountSheetEditor }, own] = await Promise.all([import('./sheets/editor.ts'), openYours<SheetShape>('sheet', rkey)]);
+      await mountSheetEditor({ ...common, rkey, importFile, own });
+    } else if (id === 'deck') {
+      const rkey = recordKey(DECK_ROUTE);
+      if (!rkey) return;
+      const [{ mountDeckEditor }, own] = await Promise.all([import('./decks/editor.ts'), openYours<DeckShape>('deck', rkey)]);
+      await mountDeckEditor({ ...common, rkey, importFile, own });
+    } else if (id === 'form') {
+      const rkey = recordKey(FORM_ROUTE);
+      if (!rkey) return;
+      const [{ mountFormEditor }, own] = await Promise.all([import('./forms/editor.ts'), openYours<FormShape>('form', rkey)]);
+      await mountFormEditor({ ...common, rkey, own });
+    } else {
+      const { mountGroupFile } = await import('./groups/file.ts');
+      await mountGroupFile(common);
+      return;
+    }
+    void import('./live/own.ts').then(({ backInPlace }) => backInPlace());
+  };
   const mount = async (id: PageId, into: HTMLElement) => {
     root = into;
     const common = { ...profileParts, root };
+    if (isEditor(id)) { await openEditor(id, common); return; }
     if (id === 'settings') {
       const { mountSettings } = await import('./settings.ts');
       // Only Coffee & Code accounts can have Google or GitHub linked to them.
@@ -323,65 +341,42 @@ async function showApp(page: PageId, session: OAuthSession) {
       return;
     }
     listsWith = currentSettings();
-    await mountLists(common);
-  };
-  const mountLists = async (common: typeof profileParts & { root: HTMLElement }) => {
     const { mountHome } = await import('./home.ts');
+    // Import opens a new file here, where the editor can be handed what's in it.
+    const importer = (kind: PageId, pathTo: (rkey: string) => string) => (file: File, folder?: string) => {
+      const rkey = createTid();
+      if (folder) rememberNewDocumentFolder(rkey, folder);
+      openWith(kind, pathTo(rkey), file);
+    };
     await mountHome({
       ...common,
       onMount: (again) => { listsAgain = again; },
-      // Import opens a new document here, without a page load, so the file
-      // can be handed to the editor.
-      onImport: (file, folder) => {
-        const rkey = createTid();
-        if (folder) rememberNewDocumentFolder(rkey, folder);
-        leaveShell();
-        window.history.pushState(null, '', documentPath(rkey));
-        window.addEventListener('popstate', () => window.location.reload(), { once: true });
-        document.body.classList.add('is-editor');
-        showImporting();
-        void Promise.all([import('./editor/index.ts'), openYours<DocShape>('document', rkey)]).then(([{ mountEditor }, own]) => mountEditor({ ...common, rkey, importFile: file, own }));
-      },
-      // The same for a CSV or Excel file, as a new spreadsheet.
-      onImportSheet: (file, folder) => {
-        const rkey = createTid();
-        if (folder) rememberNewDocumentFolder(rkey, folder);
-        leaveShell();
-        window.history.pushState(null, '', sheetPath(rkey));
-        window.addEventListener('popstate', () => window.location.reload(), { once: true });
-        document.body.classList.add('is-editor', 'is-sheet');
-        showImporting();
-        void Promise.all([import('./sheets/editor.ts'), openYours<SheetShape>('sheet', rkey)]).then(([{ mountSheetEditor }, own]) => mountSheetEditor({ ...common, rkey, importFile: file, own }));
-      },
-      // And for a PowerPoint file, as a new presentation.
-      onImportDeck: (file, folder) => {
-        const rkey = createTid();
-        if (folder) rememberNewDocumentFolder(rkey, folder);
-        leaveShell();
-        window.history.pushState(null, '', deckPath(rkey));
-        window.addEventListener('popstate', () => window.location.reload(), { once: true });
-        document.body.classList.add('is-editor', 'is-deck');
-        showImporting();
-        void Promise.all([import('./decks/editor.ts'), openYours<DeckShape>('deck', rkey)]).then(([{ mountDeckEditor }, own]) => mountDeckEditor({ ...common, rkey, importFile: file, own }));
-      },
+      onImport: importer('document', documentPath),
+      onImportSheet: importer('sheet', sheetPath),
+      onImportDeck: importer('deck', deckPath),
     });
   };
-  startShell(page, {
+  const starting = startShell(page, {
     mount: async (id, into) => {
       if (id === 'settings') checkSettings(store, () => window.location.reload());
       await mount(id, into);
     },
     // The lists were made with the features that were on.
-    may: (id) => !PAGE_FEATURES[id]?.some((need) => !featureOn(need)) && (!isFileList(id) || sameFeatures(listsWith, currentSettings())),
+    // A document shared with you opens whether or not you use groups.
+    may: (id, pathname) => (SHARED_DOCUMENT_ROUTE.test(pathname) || !PAGE_FEATURES[id]?.some((need) => !featureOn(need))) && (!isFileList(id) || sameFeatures(listsWith, currentSettings())),
+    soon: (id) => { void Promise.all([pageHtml(id), loadCode(id)]).catch(() => { /* asked for again when it's opened */ }); },
     back: () => { root = document.getElementById('app')!; listsAgain(); },
   });
-  await mount(page, root);
   // The others, so they open at once.
-  window.setTimeout(() => {
-    const others: PageId[] = ['all', 'settings', ...(featureOn('groups') ? ['groups', 'group'] as const : [])];
-    for (const id of others) if (id !== page) void pageHtml(id).catch(() => { /* asked for again when it's opened */ });
-    void Promise.all([import('./home.ts'), import('./settings.ts'), featureOn('groups') && import('./groups/pages.ts')]).catch(() => { /* the same */ });
+  const others = () => window.setTimeout(() => {
+    const ids: PageId[] = ['all', 'settings', 'document', 'sheet', 'form', 'deck', ...(featureOn('groups') ? ['groups', 'group', 'group-document', 'group-sheet', 'group-form', 'group-deck'] as const : [])];
+    for (const id of ids) if (id !== page && !PAGE_FEATURES[id]?.some((need) => !featureOn(need))) void pageHtml(id).catch(() => { /* asked for again when it's opened */ });
+    // An editor's code is more, so that waits for a sign that it's wanted (shell.ts).
+    for (const id of ids) if (!isEditor(id)) void loadCode(id).catch(() => { /* the same */ });
   }, 300);
+  await starting;
+  others();
+  keepApp(loadNext);
 }
 
 // A file served on its owner's own domain. There's no signing in there (that
@@ -473,6 +468,12 @@ export async function boot(page: PageId) {
     // A shared document is readable whether or not sign-in works.
     if (isShared(page)) { await showShared(page); return; }
     if (page === 'respond') { await showRespond(undefined, `Sign-in failed: ${errorMessage(error)}`); return; }
+    // The app itself opens from the device (serviceWorker.ts), but not much else.
+    if (!navigator.onLine) {
+      toast('You\'re offline. AT Drive needs a connection to open your files.', { label: 'Try again', run: () => window.location.reload() });
+      window.addEventListener('online', () => window.location.reload(), { once: true });
+      return;
+    }
     // A mistake in the page itself. The sign-in page would only send someone
     // who's signed in back here, over and over.
     if (signedIn && (error instanceof TypeError || error instanceof ReferenceError)) {

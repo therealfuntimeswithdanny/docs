@@ -4,6 +4,7 @@ import { changeSettings, currentSettings } from '../features.ts';
 import { popover } from '../organize.ts';
 import type { DocsStore } from '../store.ts';
 import { colorOf, faceOf } from './presence.ts';
+import { onPage, pageLife } from '../pageLife.ts';
 
 // Everyone's mouse pointers, over a file that's edited together, and the button
 // that hides them. Where a pointer is in the file, whatever the size of the
@@ -19,7 +20,7 @@ const hidden = (key: HideCursors) => here[key] ?? currentSettings()[key];
 export const othersShown = () => !hidden('hideCursors');
 export const mineShown = () => !hidden('hideMyCursor');
 const listeners = new Set<() => void>();
-export const onCursorsChanged = (listener: () => void) => { listeners.add(listener); };
+export const onCursorsChanged = (listener: () => void) => { listeners.add(listener); pageLife().onEnd(() => listeners.delete(listener)); };
 
 const hide = (store: DocsStore, key: HideCursors, on: boolean) => {
   here = { ...here, [key]: on };
@@ -151,16 +152,16 @@ export class Arrows {
 export function watchMouse(inside: (over: Element) => boolean, moved: () => void): () => { x: number; y: number } | undefined {
   let mouse: { x: number; y: number } | undefined;
   const leave = () => { if (mouse) { mouse = undefined; moved(); } };
-  document.addEventListener('pointermove', (event) => {
+  onPage(document, 'pointermove', (event) => {
     // A finger is only there while it touches, and is mostly scrolling.
     if (event.pointerType === 'touch' || !(event.target instanceof Element) || !(event.buttons || inside(event.target))) { leave(); return; }
     mouse = { x: event.clientX, y: event.clientY };
     moved();
   }, true);
-  document.documentElement.addEventListener('pointerleave', leave);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); });
+  onPage(document.documentElement, 'pointerleave', leave);
+  onPage(document, 'visibilitychange', () => { if (document.hidden) leave(); });
   // The file moves under a mouse that doesn't.
-  document.addEventListener('scroll', () => { if (mouse) moved(); }, { passive: true, capture: true });
+  onPage(document, 'scroll', () => { if (mouse) moved(); }, { passive: true, capture: true });
   onCursorsChanged(moved);
   return () => (mineShown() ? mouse : undefined);
 }

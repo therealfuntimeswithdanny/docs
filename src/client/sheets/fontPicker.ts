@@ -1,5 +1,6 @@
 import { FONTS, fontStack } from '../../shared/fonts.ts';
 import { googleFonts, loadFont, searchFonts } from './webFonts.ts';
+import { onPage } from '../pageLife.ts';
 
 // The toolbar's font menu, and the dialog that searches Google Fonts (which
 // the Design panel of AT Forms uses too).
@@ -78,10 +79,10 @@ export function createFontPicker({ page, button, dialog, current, used, usedLabe
     if (to !== undefined) { event.preventDefault(); list[(to + list.length) % list.length]?.focus(); }
     if (event.key === 'Escape' || event.key === 'Tab') { event.preventDefault(); event.stopPropagation(); close(); onDismiss(); }
   });
-  document.addEventListener('mousedown', (event) => {
+  onPage(document, 'mousedown', (event) => {
     if (!menu.contains(event.target as Node) && !button.contains(event.target as Node)) close();
   });
-  window.addEventListener('resize', close);
+  onPage(window, 'resize', close);
 
   const search = createFontSearch(dialog);
   return {

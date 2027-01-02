@@ -1,0 +1,19 @@
+{
+  "id": "/app",
+  "name": "AT Drive",
+  "short_name": "AT Drive",
+  "description": "Documents, spreadsheets, presentations and forms in a private space on your Atmosphere account.",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "/favicons/drive.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "/favicons/app-192.png", "type": "image/png", "sizes": "192x192", "purpose": "any maskable" },
+    { "src": "/favicons/app-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    { "name": "New file", "url": "/new" }
+  ]
+}

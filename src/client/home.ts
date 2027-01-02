@@ -24,7 +24,7 @@ import { imageFrom, pickedFromDrop, type Picked, sortPicked, UNTITLED_IMAGE } fr
 import { createImageThumbs } from './images/transfer.ts';
 import { fileName, type Holds, holdsOf, HOLDS, privateFileFrom } from './privateFiles/files.ts';
 import { featureOn, showFeatures } from './features.ts';
-import { type GroupRef, KIND_NOUNS, sharedDocumentPath, sharedKind } from '../shared/groups.ts';
+import { GROUP_REF_COLLECTION, type GroupRef, KIND_NOUNS, sharedDocumentPath, sharedKind } from '../shared/groups.ts';
 import { type Place, placeOf, placePath } from './forms/place.ts';
 import type { ListedPlace } from './groups/listed.ts';
 import { fileRef, listRefs } from './groups/refs.ts';
@@ -33,7 +33,9 @@ import { isFileList, pageFor, type PageId } from '../shared/pages.ts';
 import { pageHtml } from './pageHtml.ts';
 import { goTo } from './shell.ts';
 import { highlightHtml, parseQuery, searchDocument, type SearchQuery } from './search.ts';
-import { createTid, eachOf, errorMessage, PermissionError, type DocsStore, type StoredRecord } from './store.ts';
+import {
+  createTid, DECK_COLLECTION, DOCUMENT_COLLECTION, eachOf, errorMessage, FORM_COLLECTION, IMAGE_COLLECTION, PermissionError, PRIVATE_FILE_COLLECTION, SHEET_COLLECTION, type DocsStore, type StoredRecord,
+} from './store.ts';
 
 // The home page, in tabs. Documents: every document in the person's
 // private space, newest first (or by title, or by date created), with search
@@ -140,6 +142,9 @@ export type HomeOptions = {
 };
 
 type View = { tab: 'all' } | { tab: 'documents' } | { tab: 'sheets' } | { tab: 'forms' } | { tab: 'decks' } | { tab: 'folders'; folder?: string };
+
+// Where each kind is kept.
+const COLLECTIONS: Record<Kind, string> = { document: DOCUMENT_COLLECTION, sheet: SHEET_COLLECTION, form: FORM_COLLECTION, deck: DECK_COLLECTION, image: IMAGE_COLLECTION, private: PRIVATE_FILE_COLLECTION };
 
 // The apps those are for.
 const TAB_APPS: Record<FileKind, { name: string; home: string }> = {
@@ -295,7 +300,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     const rkey = createTid();
     const folder = currentFolder();
     if (folder) rememberNewDocumentFolder(rkey, folder);
-    window.location.assign(pathOf(kind, rkey));
+    goTo(pathOf(kind, rkey));
   };
   newDocButton.addEventListener('click', () => newFile(TAB_KINDS[view.tab as keyof typeof TAB_KINDS] ?? 'document'));
   const importInput = $<HTMLInputElement>('[data-home-import-file]');
@@ -473,7 +478,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     const folder = row.folder ? folders.get(row.folder) : undefined;
     const date = order.sort === 'created' ? String(row.record.createdAt || row.updatedAt) : row.updatedAt;
     item.innerHTML = `
-      <a class="doc-list__link" href="${linkOf(row)}" target="_blank" rel="noopener">
+      <a class="doc-list__link" href="${linkOf(row)}">
         <span class="doc-list__text">
           <span class="doc-list__title">${highlightHtml(row.title, query)}</span>
           ${snippet ? `<span class="doc-list__snippet">${highlightHtml(snippet, query)}</span>` : ''}
@@ -518,7 +523,6 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     if (row.kind === 'private') {
       const link = item.querySelector<HTMLAnchorElement>('.doc-list__link')!;
       link.insertAdjacentHTML('afterbegin', '<span class="image-thumb" aria-hidden="true"><i class="fa-solid fa-lock"></i></span>');
-      link.removeAttribute('target');
       link.setAttribute('role', 'button');
       for (const press of [link, item.querySelector('[data-download]')!]) press.addEventListener('click', (event) => { event.preventDefault(); void openPrivate(row).catch(showError); });
     }
@@ -526,7 +530,6 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       const link = item.querySelector<HTMLAnchorElement>('.doc-list__link')!;
       link.prepend(imageThumbs.for(row.rkey, imageFrom(row.record)));
       // It has no page of its own: it opens over this one.
-      link.removeAttribute('target');
       link.setAttribute('role', 'button');
       link.addEventListener('click', (event) => { event.preventDefault(); void openImage(row).catch(showError); });
       item.querySelector<HTMLButtonElement>('[data-download]')!.addEventListener('click', (event) => {
@@ -1079,6 +1082,7 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     const was = page;
     order.again();
     search.value = '';
+    rows = rows.filter(({ kind, ref, rkey }) => !store.deleted.has(`${ref ? GROUP_REF_COLLECTION : COLLECTIONS[kind]} ${rkey}`));
     show();
     // From another list, show() has done this.
     if (was === page && loaded) { void showParts(); void load(); }
@@ -1096,4 +1100,5 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
   // Back from a document can show this page just as it was left, from the
   // browser's memory: list again, since titles and dates may have changed.
   window.addEventListener('pageshow', (event) => { if (event.persisted) void load(); });
+  window.addEventListener('online', () => { if (root.isConnected) void load(); });
 }

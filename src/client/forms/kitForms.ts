@@ -1,6 +1,7 @@
 import { errorMessage, RECORD_BYTE_BUDGET, type DocsStore, type StoredRecord } from '../store.ts';
 import { applyKit, type BrandKit, kitChanges } from './kits.ts';
 import { itemsFrom, questionsRecord, settingsFrom } from './model.ts';
+import { pageLife } from '../pageLife.ts';
 
 // Brings forms made with a brand kit in step with it, once its owner has
 // picked which.
@@ -15,7 +16,9 @@ const tellTabs = (update: Update) => {
   channel.close();
 };
 export function onKitUpdate(did: string, form: string, run: (kit: BrandKit) => void) {
-  new BroadcastChannel(CHANNEL).addEventListener('message', ({ data }: MessageEvent<Update>) => { if (data.did === did && data.form === form) run(data.kit); });
+  const channel = new BroadcastChannel(CHANNEL);
+  pageLife().onEnd(() => channel.close());
+  channel.addEventListener('message', ({ data }: MessageEvent<Update>) => { if (data.did === did && data.form === form) run(data.kit); });
 }
 
 const titleOf = (value: Record<string, unknown>) => (typeof value.title === 'string' && value.title.trim()) || 'Untitled form';

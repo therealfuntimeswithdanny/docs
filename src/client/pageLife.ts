@@ -41,6 +41,8 @@ export class PageLife {
   }
   // Saves what isn't yet, before the page is left. Throws if it can't.
   saveFirst(save: () => Promise<unknown> | undefined) { this.savers.push(save); }
+  // As setTimeout, unless the page is left by then.
+  later(run: () => void, ms = 0): number { return window.setTimeout(() => { if (!this.over) run(); }, ms); }
   onEnd(run: () => void) { if (this.over) run(); else this.enders.push(run); }
 
   // Whether nothing would be lost by leaving now. What can be saved is.
@@ -75,7 +77,13 @@ export class PageLife {
 
   // Going somewhere, once something it was waiting for is done. Not if the
   // person went somewhere else meanwhile.
-  go(path: string) { if (!this.over) goTo(path); }
+  // `asIs`: what's here was deleted, or is kept where it's going, so it isn't
+  // saved first.
+  go(path: string, asIs = false) {
+    if (this.over) return;
+    if (asIs) this.savers.length = 0;
+    goTo(path);
+  }
   replace(path: string) { if (!this.over) window.location.replace(path); }
   reload() { if (!this.over) window.location.reload(); }
 }

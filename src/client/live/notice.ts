@@ -39,7 +39,7 @@ export function endedNotice(page: HTMLElement, why: EndReason | 'broken', { unsa
     box.append(button);
   };
   if (unsaved) add('Save a copy to my files', () => { void copy(); });
-  if (GONE.has(why)) add('Back', () => life.go(back));
+  if (GONE.has(why)) add('Back', () => life.go(back, true));
   else add('Reload', () => life.reload());
   page.append(box);
 }

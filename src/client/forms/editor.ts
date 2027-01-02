@@ -420,7 +420,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     updateSoon();
     window.clearTimeout(timer);
     // Together, live/session.ts says when.
-    timer = window.setTimeout(live ? keepBackup : saveQuietly, live ? 1000 : group ? SHARED_SAVE_DELAY_MS : SAVE_DELAY_MS);
+    timer = life.later(live ? keepBackup : saveQuietly, live ? 1000 : group ? SHARED_SAVE_DELAY_MS : SAVE_DELAY_MS);
   };
   // What isn't saved yet, what it was changed from, and the saves tried since:
   // enough to tell, next time, whether anyone else has written in between.
@@ -561,7 +561,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
   function failed(error: unknown) {
     setStatus(`Not saved: ${errorMessage(error)}`);
     if (conflict) return;
-    retry = window.setTimeout(saveQuietly, [5_000, 20_000, 60_000][Math.min(failures, 2)]);
+    retry = life.later(saveQuietly, [5_000, 20_000, 60_000][Math.min(failures, 2)]);
     failures += 1;
   }
   onPage(window, 'online', () => { if (!live && version !== savedVersion) saveQuietly(); });
@@ -635,7 +635,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
     try {
       const path = await saveCopy(value);
       leaving = true;
-      life.go(path);
+      life.go(path, true);
     } catch (error) { setStatus(`Could not make a copy: ${errorMessage(error)}`); }
   };
   $('[data-conflict-keep]').addEventListener('click', () => {
@@ -1809,7 +1809,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
       live?.deleted();
       leaving = true;
       dropBackup();
-      life.go(path);
+      life.go(path, true);
       return await new Promise<never>(() => {});
     } catch (error) {
       state.moving = false;
@@ -1846,7 +1846,7 @@ export async function mountFormEditor({ root, store, rkey, avatarUrl, accountLab
         await personal.removeOwnForm(rkey);
       }
       dropBackup();
-      life.go(group!.back);
+      life.go(group!.back, true);
     } catch (error) {
       await alertDialog(errorMessage(error), { title: 'The form couldn\'t be deleted' });
       life.reload();

@@ -1740,7 +1740,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   let backupTimer: number | undefined;
   function queueBackup() {
     if (backupTimer) window.clearTimeout(backupTimer);
-    backupTimer = window.setTimeout(() => { if (live || unsaved()) writeBackup(); }, large ? LARGE_BACKUP_MS : BACKUP_MS);
+    backupTimer = life.later(() => { if (live || unsaved()) writeBackup(); }, large ? LARGE_BACKUP_MS : BACKUP_MS);
   }
 
   let inFlight: Promise<void> | undefined;
@@ -1895,12 +1895,12 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     return sheetPath(key);
   };
   const openCopy = (record: Record<string, unknown>) => saveAsOwnCopy(record)
-    .then((path) => life.go(path), (error) => setStatus(`Could not make a copy: ${errorMessage(error)}`));
+    .then((path) => life.go(path, true), (error) => setStatus(`Could not make a copy: ${errorMessage(error)}`));
   const makeCopy = async () => {
     try {
       if (!elsewhere?.stale && (!state.exists || unsaved())) await sync(true);
       setStatus('Making a copy…');
-      if (group) { life.go(await saveAsOwnCopy(sheetRecord(new Date().toISOString()))); return; }
+      if (group) { life.go(await saveAsOwnCopy(sheetRecord(new Date().toISOString())), true); return; }
       const copyKey = createTid();
       const now = new Date().toISOString();
       // A copy isn't linked to the form.
@@ -1990,7 +1990,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       }
       clearBackup();
       state.savedVersion = state.version;
-      life.go(group?.back ?? SHEETS_PATH);
+      life.go(group?.back ?? SHEETS_PATH, true);
     } catch (error) {
       // It has left the others by then, so it's opened again.
       if (shared) { await alertDialog(errorMessage(error), { title: 'The spreadsheet couldn\'t be deleted' }); life.reload(); return; }
@@ -3019,7 +3019,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         const last = packedRecord(sheetRecord(new Date().toISOString()));
         if (own) {
           void ownEnded({
-            why, lost, unsaved: session.unsaved, page, noun: 'spreadsheet', back: SHEETS_PATH, copy: async () => { life.go(await saveAsOwnCopy(last)); },
+            why, lost, unsaved: session.unsaved, page, noun: 'spreadsheet', back: SHEETS_PATH, copy: async () => { life.go(await saveAsOwnCopy(last), true); },
             stillThere: async () => Boolean(await store.getSheet(rkey) ?? await movedTo(store, rkey)),
             aside: () => { clearBackup(); putAside(backupKey, last); }, leaving: () => { state.savedVersion = state.version; },
           });

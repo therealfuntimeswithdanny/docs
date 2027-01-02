@@ -1,3 +1,4 @@
+import { pageLife } from '../pageLife.ts';
 import type { Node as PMNode } from 'prosemirror-model';
 import type { Mappable } from 'prosemirror-transform';
 import { Arrows, round, watchMouse, within } from './cursors.ts';
@@ -27,6 +28,7 @@ export function mountDocPointers({ root, doc, element }: Page) {
   type Mouse = NonNullable<Selected['mouse']>;
   const places = new Map<string, { did: string; mouse: Mouse | undefined }>();
   const arrows = new Arrows(layer, () => place());
+  const life = pageLife();
   const place = () => {
     if (!places.size) return;
     const origin = layer.getBoundingClientRect();
@@ -41,7 +43,7 @@ export function mountDocPointers({ root, doc, element }: Page) {
     }
   };
   let queued = false;
-  const later = () => { if (places.size && !queued) { queued = true; requestAnimationFrame(() => { queued = false; place(); }); } };
+  const later = () => { if (places.size && !queued) { queued = true; requestAnimationFrame(() => { queued = false; if (!life.over) place(); }); } };
   new ResizeObserver(later).observe(root);
   // Pictures come in, and what's below them moves down.
   root.addEventListener('load', later, true);

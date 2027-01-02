@@ -807,7 +807,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const queuePreview = () => {
     if (!previewOpen || previewQueued) return;
     previewQueued = true;
-    requestAnimationFrame(() => { previewQueued = false; renderPreview(); });
+    requestAnimationFrame(() => { previewQueued = false; if (!life.over) renderPreview(); });
   };
 
   const bodyText = (doc: PMNode, from = 0, to = doc.content.size) => doc.textBetween(from, to, '\n', ' ');
@@ -946,7 +946,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
         lastTitle = title;
         showTitle(title);
       }
-      window.setTimeout(reconcileMedia);
+      life.later(reconcileMedia);
     }
     if (tr.docChanged || tr.selectionSet || previous.storedMarks !== view.state.storedMarks || tr.getMeta('ccSpell')) {
       updateToolbar();
@@ -1030,7 +1030,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const queueBackup = () => {
     if (backupTimer) window.clearTimeout(backupTimer);
     // It may have been saved by then.
-    backupTimer = window.setTimeout(() => { if (live || unsaved()) writeBackup(); }, 1000);
+    backupTimer = life.later(() => { if (live || unsaved()) writeBackup(); }, 1000);
   };
 
   const renderPreview = () => {
@@ -1289,7 +1289,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       }
       clearBackup();
       state.savedVersion = state.version;
-      life.go(group?.back ?? APP_PATH);
+      life.go(group?.back ?? APP_PATH, true);
     } catch (error) {
       // It has left the others by then, so it's opened again.
       if (shared) { await alertDialog(errorMessage(error), { title: 'The document couldn\'t be deleted' }); life.reload(); return; }
@@ -1349,7 +1349,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
 
   // --- Changes that can't go into a group's document ---
   const saveMine = (record: Record<string, unknown>) => (group ? group.saveMine(record).then(documentPath) : saveCopyOf(record))
-    .then((path) => life.go(path), (error) => setStatus(`Could not make a copy: ${errorMessage(error)}`));
+    .then((path) => life.go(path, true), (error) => setStatus(`Could not make a copy: ${errorMessage(error)}`));
   const offerCopy = (message: string, record: Record<string, unknown>) => toast(message, { label: 'Save as a copy', run: () => { void saveMine(record); } });
 
   // --- Load the document ---
@@ -1758,7 +1758,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
         const last = documentRecord(new Date().toISOString());
         if (own) {
           void ownEnded({
-            why, lost, unsaved: session.unsaved, page, noun: 'document', back: APP_PATH, copy: async () => { life.go(await saveCopyOf(last)); },
+            why, lost, unsaved: session.unsaved, page, noun: 'document', back: APP_PATH, copy: async () => { life.go(await saveCopyOf(last), true); },
             stillThere: async () => Boolean(await readRecord() ?? await movedTo(store, rkey)),
             aside: () => { clearBackup(); setAsideFor(backupKey, last); }, leaving: () => { state.savedVersion = state.version; },
           });

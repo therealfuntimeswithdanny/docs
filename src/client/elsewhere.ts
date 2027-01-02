@@ -82,7 +82,7 @@ async function keepCopy({ key, saveCopy, leaving, setStatus }: Copying, record: 
     const path = await saveCopy(record);
     forgetAside(key);
     leaving();
-    life.go(path);
+    life.go(path, true);
   } catch (error) { setStatus(`Could not make a copy: ${error instanceof Error ? error.message : String(error)}`); }
 }
 
@@ -186,7 +186,7 @@ export function watchElsewhere(options: ElsewhereOptions) {
       if (choice !== 'drop') return;
       forgetAside(key);
       options.leaving();
-      if (gone) life.go(options.home); else life.reload();
+      if (gone) life.go(options.home, true); else life.reload();
     },
 
     // Kept for when it's opened next.

@@ -1266,7 +1266,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
     live,
   });
   let backupTimer: number | undefined;
-  function queueBackup() { if (backupTimer) window.clearTimeout(backupTimer); backupTimer = window.setTimeout(() => { if (live || unsaved()) writeBackup(); }, 1000); }
+  function queueBackup() { if (backupTimer) window.clearTimeout(backupTimer); backupTimer = life.later(() => { if (live || unsaved()) writeBackup(); }, 1000); }
   let inFlight: Promise<void> | undefined;
   const sync = (manual = false): Promise<void> => {
     if (state.deleted || state.moving || live?.ended) return Promise.resolve();
@@ -1402,7 +1402,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
   };
   const openCopy = async (record: Record<string, unknown>) => {
     try {
-      life.go(await saveAsOwnCopy(record));
+      life.go(await saveAsOwnCopy(record), true);
     } catch (error) { setStatus(`Could not make a copy: ${errorMessage(error)}`); }
   };
   const makeCopy = async () => {
@@ -1455,7 +1455,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
       }
       clearBackup();
       state.savedVersion = state.version;
-      life.go(group?.back ?? DECKS_PATH);
+      life.go(group?.back ?? DECKS_PATH, true);
     } catch (error) {
       // It has left the others by then, so it's opened again.
       if (shared) { await alertDialog(errorMessage(error), { title: 'The presentation couldn\'t be deleted' }); life.reload(); return; }
@@ -2172,7 +2172,7 @@ export async function mountDeckEditor({ root, store, rkey, avatarUrl, accountLab
         const last = deckRecord(new Date().toISOString());
         if (own) {
           void ownEnded({
-            why, lost, unsaved: session.unsaved, page, noun: 'presentation', back: DECKS_PATH, copy: async () => { life.go(await saveAsOwnCopy(last)); },
+            why, lost, unsaved: session.unsaved, page, noun: 'presentation', back: DECKS_PATH, copy: async () => { life.go(await saveAsOwnCopy(last), true); },
             stillThere: async () => Boolean(await store.getDeck(rkey) ?? await movedTo(store, rkey)),
             aside: () => { clearBackup(); setAsideFor(backupKey, last); }, leaving: () => { state.savedVersion = state.version; },
           });

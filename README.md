@@ -1330,6 +1330,22 @@ Other scripts:
 - `npm run og-images`: remakes the link previews of the site pages (`public/social/`) from the light screenshots
 - `npm run video-urls`: refreshes the `?v=` hash in the URL of each video on the site pages. The commands above run it
 
+## Versioning
+
+AT Drive's version is the one in `package.json`, and it follows
+[Pride Versioning](https://pridever.org/): `PROUD.DEFAULT.SHAME`.
+
+| Number | Goes up when | Command |
+| --- | --- | --- |
+| PROUD | It's a release you're proud of | `npm version major` |
+| DEFAULT | It's a normal, okay release | `npm version minor` |
+| SHAME | It fixes something too embarrassing to admit | `npm version patch` |
+
+A number going up sets the ones after it back to 0: 1.2.3 becomes 2.0.0 or 1.3.0.
+Change the version once for each deploy, just before it, rather than in every pull
+request. The command updates `package.json` and `package-lock.json`, commits them
+and tags the commit; add `--no-git-tag-version` to only update the files.
+
 ## Deploying
 
 AT Drive: Docs deploys as its own Cloudflare Worker with static assets.

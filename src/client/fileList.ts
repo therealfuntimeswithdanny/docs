@@ -117,7 +117,7 @@ const closeIn = (within: ParentNode) => {
 // time it's opened (shell.ts).
 let listening = false;
 
-// The New and Import (or Move in) menus. Gives back what closes them.
+// The New and Upload (or Move in) menus. Gives back what closes them.
 export function wireMenus(actions: HTMLElement) {
   const closeMenus = () => closeIn(actions);
   actions.querySelectorAll<HTMLButtonElement>('[data-menu-button]').forEach((button) => {

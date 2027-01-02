@@ -20,7 +20,7 @@ Files that others shared with you are in the same list.
 
 ## Import a file
 
-Press **Import** and choose a file from your device.
+Press **Upload** on All files, pick the kind of file, and choose one from your device. In the tab for one kind of file, press **Import**.
 
 | Kind | Files you can import |
 | --- | --- |

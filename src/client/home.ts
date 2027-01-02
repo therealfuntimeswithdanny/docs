@@ -689,12 +689,10 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
     brand.querySelector('span')!.textContent = appName;
     search.placeholder = all ? 'Search your files' : tabKind ? `Search your ${KIND_NOUNS[tabKind]}s` : 'Search this folder';
     newDocButton.innerHTML = `<i class="fa-solid fa-plus" aria-hidden="true"></i> New ${KIND_NOUNS[tabKind ?? 'document']}`;
-    // All files and Folders have dropdown menus in place of the single New and Import buttons.
+    // All files and Folders have Upload and New menus in place of the single Import and New buttons.
     const menus = !tabKind;
     allActions.hidden = !menus;
     newDocButton.hidden = menus;
-    uploadButton.hidden = !menus || !imagesOn;
-    uploadPrivateButton.hidden = !menus || !privateOn;
     // Forms have nothing to import.
     importButton.hidden = menus || forms;
     if (!menus) closeMenus();
@@ -707,7 +705,6 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       document.title = appName;
       heading.textContent = 'All files';
       crumbs.hidden = true;
-      newFolderButton.hidden = false;
       tagBar.hidden = !loaded;
       renderTagBar();
       shownFolders = folderChildren(folders, undefined).filter((f) => matches(f.name));
@@ -725,7 +722,6 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       document.title = appName;
       heading.textContent = `Your ${noun}`;
       crumbs.hidden = true;
-      newFolderButton.hidden = true;
       tagBar.hidden = !loaded;
       renderTagBar();
       const ofKind = rows.filter((row) => row.kind === kind);
@@ -740,7 +736,6 @@ export async function mountHome({ root, store, avatarUrl, accountLabel, onSignOu
       document.title = folder ? `${folders.get(folder)!.name} – ${APP_NAME}` : `Folders – ${APP_NAME}`;
       crumbs.hidden = !folder;
       if (folder) renderCrumbs(folder);
-      newFolderButton.hidden = false;
       tagBar.hidden = true;
       shownFolders = folderChildren(folders, folder).filter((f) => matches(f.name));
       // The top level lists the documents that aren't in any (existing) folder.

@@ -8,7 +8,7 @@ Put each file in a folder, and add as many tags as you like. All kinds of files 
 
 ## Use folders
 
-- **Make one:** press **New folder** on All files or Folders. Open a folder first to make one inside it.
+- **Make one:** press **New** on All files or Folders and pick **Folder**. Open a folder first to make one inside it.
 - **Move a file:** press the folder button on its row and choose a folder. Inside a file, press the folder beside its title.
 - **Move or rename a folder:** use the buttons on the folder in the **Folders** tab.
 - **Delete a folder:** what's inside isn't deleted. It moves to the folder above.

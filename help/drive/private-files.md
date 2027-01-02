@@ -11,7 +11,7 @@ Lock files of any kind with a password, so that not even your account's host can
 
 ## Upload private files
 
-1. Press **Upload private files** on All files, or open a folder first.
+1. Press **Upload** on All files and pick **Private files**, or open a folder first.
 2. Drop files or a whole folder there, or choose them from your device.
 3. Choose a password of at least 8 characters, and type it again. Longer is safer, such as a few words that don't belong together.
 4. Pick an encryption method, or leave it as it is.

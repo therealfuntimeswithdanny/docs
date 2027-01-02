@@ -24,7 +24,9 @@ await step('another tab', async () => {
   await p.waitForSelector('.doc-list__item');
   await settle();
   await p.evaluate(() => { window.samePage = true; });
+  await p.click('[data-menu-button="upload"]');
   ok(await p.isVisible('[data-home-upload]'), 'All files can upload images');
+  await p.keyboard.press('Escape');
   // Nothing the lists ask for is answered: they show anyway.
   db.slow = { [`com.atproto.space.listRecords ${DOC}`]: 1500 };
   await tab('forms');
@@ -33,7 +35,7 @@ await step('another tab', async () => {
   ok(await same() && new URL(p.url()).pathname === '/app/forms', 'without a page load, at its own address');
   await p.waitForSelector('[data-templates="form"] .template-card');
   ok(await icon() === '/favicons/forms.svg' && await p.title() === 'AT Forms', 'with its icon, title and templates');
-  ok(!await p.isVisible('[data-home-upload]') && await p.isVisible('[data-home-new]:has-text("New form")'), 'and its own buttons');
+  ok(!await p.isVisible('[data-menu-button="upload"]') && await p.isVisible('[data-home-new]:has-text("New form")'), 'and its own buttons');
   await settle();
   db.slow = undefined;
 });

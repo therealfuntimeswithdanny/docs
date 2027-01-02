@@ -107,6 +107,7 @@ await step('renamed while locked', async () => {
 });
 
 await step('an image', async () => {
+  await p.click('[data-menu-button="upload"]');
   await p.click('[data-home-upload]');
   await p.selectOption('.image-upload [data-where]', { label: 'No folder' });
   await p.setInputFiles('[data-files-input]', [{ name: 'dot.png', mimeType: 'image/png', buffer: PNG }]);

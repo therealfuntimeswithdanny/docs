@@ -278,8 +278,8 @@ const SCENES = {
     take.still = take.clock + 1;
     take.wait(1.3);
     say('Bring in Word, Excel and PowerPoint', take.clock);
-    await tap(take, '[data-menu-button="import"]', { over: 0.6, x: 0.5, y: 0.5 }, { settle: 300, fade: 0.15 });
-    await take.look('[data-menu-button="import"]', { width: 760, x: 0.3, y: 3.4, over: 0.9 });
+    await tap(take, '[data-menu-button="upload"]', { over: 0.6, x: 0.5, y: 0.5 }, { settle: 300, fade: 0.15 });
+    await take.look('[data-menu-button="upload"]', { width: 760, x: 0.3, y: 3.4, over: 0.9 });
     take.wait(0.5);
     for (const kind of ['document', 'sheet', 'deck']) {
       await take.move(`[data-import-kind="${kind}"]`, { over: 0.35, x: 0.7, y: 0.5 });

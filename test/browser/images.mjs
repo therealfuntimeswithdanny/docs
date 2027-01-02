@@ -47,6 +47,7 @@ const uploaded = () => p.waitForFunction(() => document.querySelector('.image-up
 await step('a folder', async () => {
   await p.goto(origin + '/app');
   await p.waitForSelector('.doc-list__item');
+  await p.click('[data-menu-button="upload"]');
   await p.click('[data-home-upload]');
   ok(await p.locator('.image-upload [data-go]').isDisabled(), 'nothing to upload yet');
   await p.setInputFiles('[data-directory-input]', dir);
@@ -112,6 +113,7 @@ await step('doing it again', async () => {
   ok((await item('graph').count()) === 2, 'and search finds them');
   await p.fill('[data-home-search]', '');
   const uploads = db.uploads;
+  await p.click('[data-menu-button="upload"]');
   await p.click('[data-home-upload]');
   await p.setInputFiles('[data-directory-input]', dir);
   await p.click('.image-upload [data-go]');
@@ -122,6 +124,8 @@ await step('doing it again', async () => {
 
 await step('trouble', async () => {
   await p.goto(origin + '/app');
+  await p.waitForSelector('.doc-list__item');
+  await p.click('[data-menu-button="upload"]');
   await p.click('[data-home-upload]');
   await p.selectOption('.image-upload [data-where]', { label: 'Science fair' });
   await p.setInputFiles('[data-files-input]', [{ name: 'late.png', mimeType: 'image/png', buffer: graph }]);
@@ -178,6 +182,7 @@ await step('a phone, in the dark', async () => {
   await q.waitForSelector('.image-thumb img');
   ok(!(await q.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), 'nothing spills over');
   await shot(q, 'images-4-phone');
+  await q.click('[data-menu-button="upload"]');
   await q.click('[data-home-upload]');
   await q.waitForSelector('.image-upload[open]');
   await shot(q, 'images-5-phone-upload');
@@ -188,6 +193,7 @@ await step('turned off', async () => {
   const q = await open(ALICE);
   await q.goto(origin + '/app');
   await q.waitForSelector('.doc-list__item');
+  await q.click('[data-menu-button="upload"]');
   ok(!(await q.locator('[data-home-upload]').isVisible()) && images().length === 4, 'the button goes and the images stay');
 });
 await rm(join(dir, '..'), { recursive: true, force: true });

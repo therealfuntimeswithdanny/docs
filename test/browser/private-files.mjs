@@ -29,6 +29,7 @@ const passwords = async (first, again = first) => { await p.fill('.image-upload 
 await step('choosing a password', async () => {
   await p.goto(origin + '/app');
   await p.waitForSelector('.doc-list__item');
+  await p.click('[data-menu-button="upload"]');
   ok(!(await p.locator('[data-home-upload]').isVisible()), 'images have a switch of their own');
   await p.click('[data-home-upload-private]');
   await p.setInputFiles('[data-directory-input]', dir);
@@ -79,6 +80,7 @@ await step('opening one', async () => {
 });
 
 await step('the other method, and trouble', async () => {
+  await p.click('[data-menu-button="upload"]');
   await p.click('[data-home-upload-private]');
   await p.setInputFiles('[data-files-input]', [{ name: '.env', mimeType: '', buffer: Buffer.from('KEY=1') }]);
   await passwords('another password');
@@ -156,6 +158,7 @@ await step('a phone, in the dark', async () => {
   await q.waitForSelector('.doc-list__item');
   ok(!(await q.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), 'nothing spills over');
   await shot(q, 'private-4-phone');
+  await q.click('[data-menu-button="upload"]');
   await q.click('[data-home-upload-private]');
   await q.waitForSelector('.image-upload[open]');
   await q.locator('.image-upload [data-go]').scrollIntoViewIfNeeded();

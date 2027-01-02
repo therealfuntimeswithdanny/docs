@@ -582,8 +582,8 @@ the full set.
 
 ## Images
 
-With **Images** turned on (alpha), **Upload images** in All files and Folders
-takes images or a whole folder of them, up to 100 MB each, as does dropping them
+With **Images** turned on (alpha), **Upload**, **Images** in All files and
+Folders takes images or a whole folder of them, up to 100 MB each, as does dropping them
 on the page. A folder keeps its name and the folders inside it. Images are in
 folders, tags and search like other files, and open in a viewer (`src/client/images/`).
 All files leaves out the ones in a folder unless you search or filter.
@@ -615,8 +615,8 @@ All files leaves out the ones in a folder unless you search or filter.
 
 ## Private files
 
-With **Private files** turned on (alpha), **Upload private files** in All files
-and Folders takes files of any kind, or a folder of them, up to 100 MB each, and
+With **Private files** turned on (alpha), **Upload**, **Private files** in All
+files and Folders takes files of any kind, or a folder of them, up to 100 MB each, and
 locks them with a password (`src/client/privateFiles/`). Opening one asks for the
 password and downloads it. The lock button on a document, spreadsheet,
 presentation, image or folder encrypts what's already there.

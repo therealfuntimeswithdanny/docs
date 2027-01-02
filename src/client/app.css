@@ -2566,3 +2566,33 @@ button.sheet-filter:hover { border-color: var(--accent); color: var(--ink); }
   .market .home__bar > .button { margin-left: auto; }
   .market__grid { gap: 22px 14px; grid-template-columns: repeat(2, minmax(0, 176px)); justify-content: space-evenly; }
 }
+
+/* Publishing a document (publishing/dialog.ts), and the public pages of a
+   publication and its posts (public/app/publication.html, post.html). */
+.publish { width: 520px; }
+.publish__lede, .publish__note { color: var(--muted); margin: 0; }
+.publish__note { font-size: 14px; margin-top: 12px; }
+.publish__where { display: flex; flex-wrap: wrap; font-weight: 400; gap: 8px; }
+.publish__where .app-dialog__input { flex: 1; min-width: 180px; width: auto; }
+.publish__actions { flex-wrap: wrap; }
+.publish__actions .button--danger { margin-right: auto; }
+.settings-publication__elsewhere { color: var(--muted); font-size: 13px; }
+.publication { margin: 0 auto; max-width: 720px; overflow-wrap: anywhere; padding: 48px 20px 0; }
+.publication__head { border-bottom: 1px solid var(--line); margin-bottom: 8px; padding-bottom: 20px; }
+.publication__head h1 { font: 700 36px/1.2 var(--heading-font); margin: 0 0 10px; }
+.publication__head p { margin: 0 0 12px; white-space: pre-line; }
+.publication__by { align-items: center; color: var(--muted); display: flex; flex-wrap: wrap; font: 14px var(--ui-font); gap: 4px 14px; }
+.publication__posts { list-style: none; margin: 0 0 48px; padding: 0; }
+.publication__post { border-bottom: 1px solid var(--line); padding: 22px 0; }
+.publication__post h2 { font: 600 22px/1.3 var(--heading-font); margin: 0; }
+.publication__post h2 a { color: inherit; text-decoration: none; }
+.publication__post h2 a:hover { text-decoration: underline; }
+.publication__post p { margin: 6px 0; }
+.publication__post time, .publication__empty { color: var(--muted); font-size: 14px; }
+.publication__empty { padding: 24px 0; }
+.publication__nav { font: 600 15px var(--ui-font); margin-bottom: 24px; }
+.publication__article.draft-preview { background: none; border: 0; box-shadow: none; margin: 0; max-width: none; min-height: 0; padding: 0; }
+.publication__article img { max-width: 100%; }
+.publication__article .publication__by { margin: 0 0 28px; }
+.publication__tags { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 14px; gap: 6px 14px; list-style: none; margin: 32px 0; padding: 0; }
+.publication .shared-footer { margin-top: 48px; }

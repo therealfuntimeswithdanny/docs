@@ -14,6 +14,7 @@ Your files are saved to a private space on your own Atmosphere account, not on a
 | A [private file](../drive/private-files.md) | Anyone with its password. Your account's host can see its name and size |
 | A file shared with people | You and the people you added |
 | A file shared with **Anyone with the link** | Anyone. It's a public record on your account |
+| A [post you publish](../docs/publishing.md), and its publication | Anyone. They're public records on your account |
 | A form's questions | Anyone with its link |
 | A form's answers | You, any reviewers you add, and each person their own |
 | Comments on a shared file | Anyone. Each is a public record on the commenter's account |

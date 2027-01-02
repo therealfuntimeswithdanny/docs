@@ -45,7 +45,7 @@ Each feature that isn't finished has a stage in [`app.config.json`](app.config.j
 | `beta` | The same, under "Beta features" |
 | `on` | Shipped to everyone; the toggle is gone |
 
-Today AT Sheets is beta; AT Deck, templates, groups, Atmosphere Groups, custom domains, images and private files are alpha; and
+Today AT Sheets is beta; AT Deck, templates, groups, Atmosphere Groups, custom domains, publishing, images and private files are alpha; and
 everything else, AT Forms included, has shipped; the document editor itself has no flag. A feature that's off is hidden from its
 owner only: answering a form and opening a shared link always work, and
 nothing is deleted. A form that already has logic keeps its logic controls. Choices are saved in the `cc.coffeencode.docs.settings`
@@ -983,6 +983,33 @@ sorted. When it can't tell, the comment is listed without a cell rather than put
 on the wrong one. The owner sees them in the editor too, with a Comments panel.
 They're written on the shared page only, so a spreadsheet shared with people and
 not by link has none.
+
+## Publishing
+
+With **Publishing** turned on (alpha), **File**, **Publish** puts a document in a
+publication as a post, with the [Standard.site](https://standard.site) lexicons, so any
+app that reads them can show it. `src/shared/publishing.ts` is the model, and
+`src/client/publishing/` the window, the list in Settings and the public pages.
+
+- A publication is a public `site.standard.publication` record. One made here has the
+  address `/p/{did}/{key}`, a page that lists its posts. Ones made in other apps are
+  offered too: Leaflet shows the post on its own site, others may not, and the window
+  says which.
+- A post is a public `site.standard.document` with the document's record key. Its
+  `content` is `pub.leaflet.content`, which is what documents are kept in already, and
+  `textContent` is the plain text, left out if the record would be too large.
+- Unlike a shared copy, a post changes only when its owner presses **Update post**.
+  What other apps added to the record stays. Deleting the document deletes the post.
+- Verification, as Standard.site asks (`src/worker/publishing.ts`): the Worker answers
+  `/.well-known/site.standard.publication/p/{did}/{key}` with the publication's `at://`
+  address, and each post's page names its record in a `<link rel="site.standard.document">`.
+- A publication's page lists posts among the account's latest 500 `site.standard.document`
+  records.
+- Deploying: there are no lexicons or migrations. Sign-in asks for
+  `repo:site.standard.publication` and `repo:site.standard.document`, so people who were
+  signed in before are asked to sign in again when they first publish.
+- Not done: covers and icons, colors, custom domains, RSS, subscribing, and publishing
+  spreadsheets, presentations or a group's documents.
 
 ## Templates
 

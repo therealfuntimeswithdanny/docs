@@ -101,7 +101,7 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
       const name = FEATURES.find((f) => f.id === id)!.name;
       const turnOn = button.getAttribute('aria-checked') !== 'true';
       button.setAttribute('aria-checked', String(turnOn));
-      void save((now) => withFeature(now, id, turnOn), () => { say(turnOn ? 'On' : 'Off', { name }); showKits(); showDomains(); }, () => {
+      void save((now) => withFeature(now, id, turnOn), () => { say(turnOn ? 'On' : 'Off', { name }); showKits(); showDomains(); showPublications(); }, () => {
         button.setAttribute('aria-checked', String(!turnOn));
       });
     });
@@ -128,6 +128,17 @@ export function mountSettings({ root, store, avatarUrl, accountLabel, handle, di
     void import('./domains/settings.ts').then(({ mountDomainList }) => mountDomainList(domains, store.oauthSession));
   };
   showDomains();
+
+  // Publications, while publishing is on.
+  const publications = root.querySelector<HTMLElement>('[data-settings-publications]')!;
+  let publicationsShown = false;
+  const showPublications = () => {
+    publications.hidden = !featureOn('publishing');
+    if (publications.hidden || publicationsShown) return;
+    publicationsShown = true;
+    void import('./publishing/list.ts').then(({ mountPublications }) => mountPublications(publications, store));
+  };
+  showPublications();
 
   void wireLinks(root, linkDid);
 

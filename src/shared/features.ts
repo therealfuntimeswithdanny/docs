@@ -10,7 +10,7 @@
 // and opening a shared link work for everyone, whatever the owner has chosen.
 
 export type Stage = 'off' | 'alpha' | 'beta' | 'on';
-export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'decks' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'responseCopy' | 'icons' | 'groups' | 'atmosphereGroups' | 'liveEditing' | 'ownDevices' | 'customDomains' | 'images' | 'privateFiles';
+export type FeatureId = 'docSharing' | 'sheets' | 'forms' | 'decks' | 'cellMerging' | 'socialEmbeds' | 'templates' | 'formLogic' | 'hiddenScores' | 'responseCopy' | 'icons' | 'groups' | 'atmosphereGroups' | 'liveEditing' | 'ownDevices' | 'customDomains' | 'publishing' | 'images' | 'privateFiles';
 export type Theme = 'system' | 'light' | 'dark';
 
 export type Feature = { id: FeatureId; name: string; icon: string; description: string };
@@ -112,6 +112,12 @@ export const FEATURES: Feature[] = [
     name: 'Custom domains',
     icon: 'fa-solid fa-globe',
     description: 'Serve shared documents, spreadsheets and forms from your own domain. Domains you\'ve added keep working if you turn this off.',
+  },
+  {
+    id: 'publishing',
+    name: 'Publishing',
+    icon: 'fa-solid fa-newspaper',
+    description: 'Publish a document as a post, in a publication with its own page here or one you have in an app like Leaflet. Posts use Standard.site, so other Atmosphere apps can find them. What you publish is public, and stays up if you turn this off.',
   },
   {
     id: 'images',

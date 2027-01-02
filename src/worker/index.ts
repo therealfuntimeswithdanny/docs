@@ -11,6 +11,7 @@ import { market, type MarketEnv } from './market.ts';
 import { syncMarket } from './marketIndex.ts';
 import { notices } from './notices.ts';
 import type { AuthEnv } from './auth/util.ts';
+import { publishedPage, publishing } from './publishing.ts';
 import { withRanges } from './range.ts';
 import { pageAsset } from '../shared/pages.ts';
 import { routeFor } from './routes.ts';
@@ -31,7 +32,8 @@ import { TEMPLATE_KIND_IDS, TEMPLATE_KINDS, templateRoute } from '../shared/temp
 // and saves the answers of people who don't sign in (anonymousForm.ts).
 // Shared documents and published templates are public records it reads to write link previews, and
 // their preview images are kept in R2 (see share.ts). People can serve their
-// shared files from their own domains too (see domains.ts). The template
+// shared files from their own domains too (see domains.ts), and publish
+// documents as posts with pages here (see publishing.ts). The template
 // marketplace lists published templates from an index kept here (see market.ts).
 
 type Env = ShareEnv & AuthEnv & FormLogEnv & FormCopyEnv & LiveEnv & DomainsEnv & AnonymousFormEnv & MarketEnv;
@@ -118,6 +120,7 @@ app.route('/', live);
 app.route('/', notices);
 app.route('/', domains);
 app.route('/', market);
+app.route('/', publishing);
 
 app.get('/og/:did/:file', (c) => {
   const did = c.req.param('did');
@@ -184,6 +187,8 @@ app.all('*', async (c) => {
     const response = await sharedPage(c.env, c.req.raw, shared.did, shared.rkey, shared.kind, { canonical });
     return new Response(response.body, { status: response.status, headers: securityHeaders(new Headers(response.headers)) });
   }
+  const published = reading ? await publishedPage(c.env, c.req.raw) : undefined;
+  if (published) return new Response(published.body, { status: published.status, headers: securityHeaders(new Headers(published.headers)) });
   const route = routeFor(url.pathname);
   if (route && 'redirect' in route) return c.redirect(`${route.redirect}${url.search}`, 301);
   const request = route ? new Request(new URL(route.asset, url), c.req.raw) : c.req.raw;

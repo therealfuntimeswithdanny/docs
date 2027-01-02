@@ -61,6 +61,17 @@ function blockLines(block: Block): string[] {
   return [];
 }
 
+// All the text of the body, for apps that index a post. Unlike the preview
+// below it has what's in tables.
+export function blockText(document: Record<string, unknown>): string {
+  const pages = Array.isArray(document.pages) ? document.pages as Array<{ blocks?: Array<{ block?: Block }> }> : [];
+  return (pages[0]?.blocks || []).flatMap(({ block }) => {
+    if (!block) return [];
+    if (!Array.isArray(block.rows)) return [blockLines(block).join('\n')];
+    return [(block.rows as Array<{ cells?: Block[] }>).map(({ cells }) => (cells ?? []).map((cell) => blockLines(cell).join(' ')).join('\t')).join('\n')];
+  }).filter((text) => text.trim()).join('\n\n');
+}
+
 // The first two non-empty lines of the body, for the link preview.
 export function shareDescription(document: Record<string, unknown>, maxLength = 200): string {
   const pages = Array.isArray(document.pages) ? document.pages as Array<{ blocks?: Array<{ block?: Block }> }> : [];

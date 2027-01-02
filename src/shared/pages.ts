@@ -1,5 +1,6 @@
 import { SHARED_DECK_ROUTE } from './deckShare.ts';
 import { type GroupFileKind, GROUP_FILE_ROUTE, GROUP_ROUTE, GROUPS_ROUTE, SHARED_DOCUMENT_ROUTE } from './groups.ts';
+import { POST_ROUTE, PUBLICATION_ROUTE } from './publishing.ts';
 import { SHARED_ROUTE } from './share.ts';
 import { SHARED_SHEET_ROUTE } from './sheetShare.ts';
 import { type TemplateKind, templateRoute } from './templates.ts';
@@ -17,7 +18,7 @@ export type PageId =
   | 'template' | 'template-edit' | 'shared-template'
   | 'sheet-template' | 'sheet-template-edit' | 'shared-sheet-template'
   | 'form-template' | 'form-template-edit' | 'shared-form-template'
-  | 'marketplace'
+  | 'marketplace' | 'publication' | 'post'
   | 'decks' | 'deck' | 'shared-deck' | 'group-deck'
   | 'deck-template' | 'deck-template-edit' | 'shared-deck-template'
   | DemoPageId;
@@ -70,6 +71,8 @@ export const PAGES: Page[] = [
   { id: 'deck-template-edit', title: 'Edit template – AT Deck', bodyClass: 'app-shell is-editor is-deck' },
   { id: 'shared-deck-template', title: 'Template – AT Deck', bodyClass: 'app-shell is-shared is-shared-deck' },
   { id: 'marketplace', title: 'Template marketplace – AT Drive', bodyClass: 'app-shell' },
+  { id: 'publication', title: 'Publication – AT Drive', bodyClass: 'app-shell' },
+  { id: 'post', title: 'Post – AT Drive', bodyClass: 'app-shell' },
   { id: 'demo-document', title: 'Try AT Docs – AT Drive', bodyClass: 'app-shell is-editor' },
   { id: 'demo-sheet', title: 'Try AT Sheets – AT Drive', bodyClass: 'app-shell is-editor is-sheet' },
   { id: 'demo-deck', title: 'Try AT Deck – AT Drive', bodyClass: 'app-shell is-editor is-deck' },
@@ -121,6 +124,8 @@ export function pageFor(pathname: string): PageId | undefined {
   if (/^\/app\/settings\/?$/.test(pathname)) return 'settings';
   if (/^\/app\/live-admin\/?$/.test(pathname)) return 'live-admin';
   if (/^\/marketplace\/?$/.test(pathname)) return 'marketplace';
+  if (PUBLICATION_ROUTE.test(pathname)) return 'publication';
+  if (POST_ROUTE.test(pathname)) return 'post';
   if (/^\/app\/login\/?$/.test(pathname)) return 'login';
   if (/^\/app\/signup\/?$/.test(pathname)) return 'signup';
   if (/^\/new\/?$/.test(pathname)) return 'new';

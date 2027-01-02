@@ -23,6 +23,7 @@ export type Menu = { id: string; label: string; items: MenuEntry[] };
 export const MENUS: Menu[] = [
   { id: 'file', label: 'File', items: [
     { id: 'share', label: 'Share…', icon: 'fa-solid fa-user-plus' },
+    { id: 'publish', label: 'Publish…', icon: 'fa-solid fa-newspaper' },
     'separator',
     { id: 'moveToFolder', label: 'Move to folder…', icon: 'fa-solid fa-folder-tree' },
     { id: 'tags', label: 'Tags…', icon: 'fa-solid fa-tag' },
@@ -159,7 +160,7 @@ export function withEmbedMenu(menus: Menu[]): Menu[] {
 // or copies of its own. Only a document's can have versions: the ones copied
 // from the document it was saved from.
 export function templateMenus(menus: Menu[], { versions = false } = {}): Menu[] {
-  const unused = ['share', 'moveToFolder', 'tags', 'saveVersion', ...(versions ? [] : ['versionHistory']), 'makeCopy', 'saveAsTemplate'];
+  const unused = ['share', 'publish', 'moveToFolder', 'tags', 'saveVersion', ...(versions ? [] : ['versionHistory']), 'makeCopy', 'saveAsTemplate'];
   return unused.reduce(withoutMenuItem, menus).map((menu) => ({
     ...menu,
     items: menu.items.map((item) => (item !== 'separator' && item.id === 'delete' ? { ...item, label: 'Delete template…' } : item)),

@@ -9,8 +9,8 @@ import { themeCss } from '../scripts/theme-css.mjs';
 const stages = stagesFrom({ docSharing: 'beta', sheets: 'alpha', forms: 'beta', cellMerging: 'beta', socialEmbeds: 'beta', templates: 'alpha', formLogic: 'alpha', hiddenScores: 'beta' });
 
 test('stages default to off for missing or unknown values', () => {
-  assert.deepEqual(stagesFrom({ docSharing: 'on', sheets: 'nonsense' }), { docSharing: 'on', sheets: 'off', forms: 'off', decks: 'off', cellMerging: 'off', socialEmbeds: 'off', templates: 'off', formLogic: 'off', hiddenScores: 'off', responseCopy: 'off', icons: 'off', groups: 'off', atmosphereGroups: 'off', liveEditing: 'off', ownDevices: 'off', customDomains: 'off', images: 'off', privateFiles: 'off' });
-  assert.deepEqual(stagesFrom(undefined), { docSharing: 'off', sheets: 'off', forms: 'off', decks: 'off', cellMerging: 'off', socialEmbeds: 'off', templates: 'off', formLogic: 'off', hiddenScores: 'off', responseCopy: 'off', icons: 'off', groups: 'off', atmosphereGroups: 'off', liveEditing: 'off', ownDevices: 'off', customDomains: 'off', images: 'off', privateFiles: 'off' });
+  assert.deepEqual(stagesFrom({ docSharing: 'on', sheets: 'nonsense' }), { docSharing: 'on', sheets: 'off', forms: 'off', decks: 'off', cellMerging: 'off', socialEmbeds: 'off', templates: 'off', formLogic: 'off', hiddenScores: 'off', responseCopy: 'off', icons: 'off', groups: 'off', atmosphereGroups: 'off', liveEditing: 'off', ownDevices: 'off', customDomains: 'off', publishing: 'off', images: 'off', privateFiles: 'off' });
+  assert.deepEqual(stagesFrom(undefined), { docSharing: 'off', sheets: 'off', forms: 'off', decks: 'off', cellMerging: 'off', socialEmbeds: 'off', templates: 'off', formLogic: 'off', hiddenScores: 'off', responseCopy: 'off', icons: 'off', groups: 'off', atmosphereGroups: 'off', liveEditing: 'off', ownDevices: 'off', customDomains: 'off', publishing: 'off', images: 'off', privateFiles: 'off' });
 });
 
 test('alpha and beta features start off and follow the person\'s choice', () => {

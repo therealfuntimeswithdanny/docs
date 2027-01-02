@@ -34,6 +34,8 @@ People don't need an account to open it. They can read and download the file, an
 
 In a presentation, people with the link don't see skipped slides. They see your speaker notes only if you tick **Include speaker notes**.
 
+To publish it as a post in a blog instead, see [Publish a document as a post](../docs/publishing.md).
+
 ## Let people comment
 
 With a link on, change **Viewer** to **Commenter**. People sign in on the shared page and comment on:

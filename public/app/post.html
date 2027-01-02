@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Post – AT Drive</title>
+  <link rel="icon" href="/favicons/docs.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;1,400&family=Merriweather+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/pages/post.js"></script>
+</head>
+<body class="app-shell">
+  <div id="app">
+    <div class="app-loading" data-part="loading"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Loading…</div>
+    <section class="signin" aria-labelledby="missing-title" data-part="missing" hidden>
+      <div class="signin__card">
+        <i class="fa-solid fa-link-slash signin__logo" aria-hidden="true"></i>
+        <h1 id="missing-title">This post isn't here</h1>
+        <p class="signin__lede">The link may be wrong, or its author took it down.</p>
+        <p><a class="button" href="/">Go to AT Drive</a></p>
+      </div>
+    </section>
+    <div class="publication" data-part="viewer" hidden>
+      <nav class="publication__nav" aria-label="Publication"><a data-publication-link></a></nav>
+      <main>
+        <article class="draft-preview publication__article" data-post-body></article>
+        <ul class="publication__tags" data-post-tags aria-label="Tags" hidden></ul>
+      </main>
+      <p class="publication__by" data-post-byline><span class="shared-bar__author"><span data-avatar><i class="fa-solid fa-circle-user" aria-hidden="true"></i></span><a data-author rel="noopener" target="_blank"></a></span> <time data-post-published></time> <span data-post-updated>Updated <time></time></span></p>
+      <footer class="shared-footer">
+        Published with <a href="/">AT Drive</a>. This post is a public record on its author's account.
+        · <a href="https://docs.coffeencode.cc/app/forms/did:plc:l37td5yhxl2irrzrgvei4qay/3n5gm65hedsee" target="_blank" rel="noopener noreferrer">Report</a>
+      </footer>
+    </div>
+  </div>
+  <template id="page-text">
+    <span data-text="missing-title">Post not available – AT Drive</span>
+  </template>
+</body>
+</html>

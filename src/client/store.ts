@@ -15,6 +15,7 @@ import { GROUP_REF_COLLECTION } from '../shared/groups.ts';
 import { type LiveKey, liveKeysFrom, newKey } from '../shared/live.ts';
 import { storedSheetRecord } from '../shared/packedSheet.ts';
 import { previewImagePath, SHARE_COLLECTION } from '../shared/share.ts';
+import { POST_COLLECTION, PUBLICATION_COLLECTION } from '../shared/publishing.ts';
 import { LIKE_COLLECTION, likeKey } from '../shared/market.ts';
 import { tellMarket } from './market/api.ts';
 import { SHEET_SHARE_COLLECTION, sheetPreviewImagePath } from '../shared/sheetShare.ts';
@@ -255,6 +256,7 @@ export class DocsStore {
     // Take down the public copy first, so a deleted document is never left shared.
     // Without the sharing permission nothing can have been shared.
     await this.deleteShare(rkey).catch((error) => { if (!(error instanceof PermissionError)) throw error; });
+    await this.deletePost(rkey).catch((error) => { if (!(error instanceof PermissionError)) throw error; });
     await this.remove(DOCUMENT_COLLECTION, rkey);
     // Versions belong to the document: remove them too, best effort.
     await this.deleteVersions(rkey);
@@ -589,6 +591,26 @@ export class DocsStore {
     // Ask the AT Drive server to drop its link preview images too (best effort).
     void fetch(SHARES[kind].image(this.did, rkey), { method: 'DELETE' }).catch(() => {});
     if (isTemplate(kind)) void tellMarket(`at://${this.did}/${shareCollection(kind)}/${rkey}`);
+  }
+
+  // --- Publishing ---
+  // A document's post is a public record with the document's rkey, in a
+  // publication (shared/publishing.ts). It only changes when its owner updates it.
+  listPublications() { return this.listPublic(PUBLICATION_COLLECTION); }
+  putPublication(rkey: string, record: Record<string, unknown>) { return this.putPublic(PUBLICATION_COLLECTION, rkey, record); }
+  deletePublication(rkey: string) { return this.deletePublic(PUBLICATION_COLLECTION, rkey); }
+  listPosts() { return this.listPublic(POST_COLLECTION); }
+  async getPost(rkey: string): Promise<Record<string, unknown> | undefined> {
+    const value = (await this.repoCall('GET', 'com.atproto.repo.getRecord', { repo: this.did, collection: POST_COLLECTION, rkey }))?.value;
+    return value && typeof value === 'object' ? value as Record<string, unknown> : undefined;
+  }
+  putPost(rkey: string, record: Record<string, unknown>) { return this.putPublic(POST_COLLECTION, rkey, record); }
+  deletePost(rkey: string) { return this.deletePublic(POST_COLLECTION, rkey); }
+  private async putPublic(collection: string, rkey: string, record: Record<string, unknown>) {
+    await this.repoCall('POST', 'com.atproto.repo.putRecord', { repo: this.did, collection, rkey, validate: false, record: { ...record, $type: collection } });
+  }
+  private async deletePublic(collection: string, rkey: string) {
+    await this.repoCall('POST', 'com.atproto.repo.deleteRecord', { repo: this.did, collection, rkey });
   }
 
   // --- Liking templates ---

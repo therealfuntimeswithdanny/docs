@@ -416,6 +416,12 @@ export async function boot(page: PageId) {
     await mountDemo(page, root);
     return;
   }
+  // Anyone can read these, and nothing on them needs an account.
+  if (page === 'publication' || page === 'post') {
+    const { mountPost, mountPublication } = await import('./publishing/pages.ts');
+    await (page === 'post' ? mountPost : mountPublication)(root);
+    return;
+  }
   // The link preview screenshot never signs in.
   if (isShared(page) && new URLSearchParams(window.location.search).get('view') === 'og') {
     await showShared(page);

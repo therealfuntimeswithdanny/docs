@@ -1,4 +1,5 @@
 import { DECK_SHARE_COLLECTION } from './deckShare.ts';
+import { POST_COLLECTION } from './publishing.ts';
 import { TEMPLATE_KINDS, type TemplateKind } from './templates.ts';
 
 // Reads the permissions a sign-in was given, to tell whether it's from before
@@ -29,3 +30,6 @@ export const templateAccessOutdated = (granted: unknown, kind: TemplateKind) => 
 // The same for presentations, which everyone who signed in before them is
 // asked about once (see client/deckAccess.ts).
 export const deckAccessOutdated = (granted: unknown) => lacks(granted, DECK_SHARE_COLLECTION);
+
+// The same for publishing (see client/publishing/).
+export const publishingAccessOutdated = (granted: unknown) => lacks(granted, POST_COLLECTION);

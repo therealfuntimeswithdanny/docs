@@ -44,8 +44,8 @@ export type SharedDocument = {
   remove: () => Promise<void>;
 };
 
-const GROUP_HIDDEN = ['share', 'moveToFolder', 'tags', 'comments', 'makeCopy'];
-export const hiddenActions = ({ document }: Pick<GroupFile, 'document'>) => (!document ? GROUP_HIDDEN : document.mine ? [] : ['share', 'comments', 'delete']);
+const GROUP_HIDDEN = ['share', 'publish', 'moveToFolder', 'tags', 'comments', 'makeCopy'];
+export const hiddenActions = ({ document }: Pick<GroupFile, 'document'>) => (!document ? GROUP_HIDDEN : document.mine ? [] : ['share', 'publish', 'comments', 'delete']);
 
 export function groupChrome(page: HTMLElement, { back, document: shared }: Pick<GroupFile, 'back' | 'document'>) {
   const hide = shared ? (shared.mine ? '' : '.doc-bar [data-action="share"], [data-doc-comments-button]')

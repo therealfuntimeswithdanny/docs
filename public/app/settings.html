@@ -108,6 +108,20 @@
           <p><button type="button" class="button" data-kit-new disabled><i class="fa-solid fa-plus" aria-hidden="true"></i> New brand kit</button></p>
         </section>
 
+        <section class="settings__section" id="publications" aria-labelledby="settings-publications" data-settings-publications hidden>
+          <h2 id="settings-publications">Publications</h2>
+          <p class="settings__hint">Where your posts go. To publish a document, open it and choose <strong>File</strong>, <strong>Publish</strong>. Publications are public.</p>
+          <p class="settings__hint" data-publications-status role="status"
+            data-text-loading="Loading your publications…" data-text-none="You have no publications yet." data-text-failed="That didn't work: {error}"
+            data-text-permission="Publishing needs a permission you haven't given yet. Sign in again to approve it."
+            data-text-saved="“{name}” is saved." data-text-deleted="“{name}” is deleted."></p>
+          <ul class="settings-kits" data-publications-list></ul>
+          <p>
+            <button type="button" class="button" data-publication-new disabled><i class="fa-solid fa-plus" aria-hidden="true"></i> New publication</button>
+            <button type="button" class="button" data-publications-signin hidden>Sign in again</button>
+          </p>
+        </section>
+
         <section class="settings__section" id="custom-domains" aria-labelledby="settings-domains" data-settings-domains hidden>
           <h2 id="settings-domains">Custom domains</h2>
           <p class="settings__hint">Serve shared documents, spreadsheets, presentations and forms from your own domain. After adding one, pick it in a file's Share or Send menu. Documents, spreadsheets and presentations open there; forms send people to AT Forms to sign in and answer.</p>
@@ -170,6 +184,16 @@
         <button type="button" class="button" data-kit-edit>Edit</button>
         <button type="button" class="button" data-kit-forms>Update forms</button>
         <button type="button" class="form-icon-button" data-kit-delete title="Delete"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>
+      </span>
+    </li>
+  </template>
+  <template id="settings-publication">
+    <li class="settings-kit">
+      <strong><a data-publication-name target="_blank" rel="noopener"></a></strong>
+      <span class="settings-kit__actions">
+        <span class="settings-publication__elsewhere" data-publication-elsewhere>From another app</span>
+        <button type="button" class="button" data-publication-edit>Edit</button>
+        <button type="button" class="form-icon-button" data-publication-delete title="Delete"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>
       </span>
     </li>
   </template>
@@ -339,6 +363,15 @@
           <a class="settings-feature__feedback" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Send feedback</a>
         </div>
         <button type="button" class="switch" role="switch" aria-checked="false" data-feature="customDomains" aria-labelledby="feature-customDomains-name" aria-describedby="feature-customDomains-desc"><span class="switch__thumb"></span></button>
+      </li>
+      <li class="settings-feature" id="feature-publishing" data-feature-card="publishing">
+        <i class="fa-solid fa-newspaper settings-feature__icon" aria-hidden="true"></i>
+        <div class="settings-feature__text">
+          <h3 id="feature-publishing-name">Publishing <span data-stage="publishing"></span></h3>
+          <p id="feature-publishing-desc">Publish a document as a post, in a publication with its own page here or one you have in an app like Leaflet. Posts use Standard.site, so other Atmosphere apps can find them. What you publish is public, and stays up if you turn this off.</p>
+          <a class="settings-feature__feedback" href="https://userinput.app/s/did:plc:l37td5yhxl2irrzrgvei4qay/3n4y272z4ya2h" target="_blank" rel="noopener"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Send feedback</a>
+        </div>
+        <button type="button" class="switch" role="switch" aria-checked="false" data-feature="publishing" aria-labelledby="feature-publishing-name" aria-describedby="feature-publishing-desc"><span class="switch__thumb"></span></button>
       </li>
       <li class="settings-feature" id="feature-images" data-feature-card="images">
         <i class="fa-solid fa-images settings-feature__icon" aria-hidden="true"></i>

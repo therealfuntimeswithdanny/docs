@@ -157,6 +157,7 @@ export async function deleteSharedDocument(store: DocsStore, ref: Pick<GroupRef,
   const unshare = () => (kind === 'form' ? undefined : store.deleteShare(ref.document!, kind).catch((error) => { if (!(error instanceof PermissionError)) throw error; }));
   if (kind === 'form') await store.eraseForm(ref.document!, await store.getOwnForm(ref.document!) ?? { published: true });
   await unshare();
+  if (kind === 'document') await store.deletePost(ref.document!).catch((error) => { if (!(error instanceof PermissionError)) throw error; });
   try {
     await forgetLive(space, await space.group());
     await space.deleteGroup();

@@ -12,6 +12,7 @@ import { pageAsset, pageFor } from '../shared/pages.ts';
 // /demo/docs, /demo/sheets, /demo/decks, /demo/forms  an editor to try without signing in
 // /marketplace          people's published templates; it was /app/marketplace for a while
 // /app/deck/template/{did}/{rkey}, …  template pages, which were at /app/deck-templates/…
+// /p/{did}/{rkey}, /p/{did}/{rkey}/{post}  a publication and a post in it (see publishing.ts)
 // anything else in /app goes back to /app
 // /d/{rkey}             old document links, moved to /app/document/{rkey}
 export type Route = { asset: string } | { redirect: string } | undefined;

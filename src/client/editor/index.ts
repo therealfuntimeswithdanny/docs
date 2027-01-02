@@ -113,6 +113,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   page.querySelector<HTMLElement>('[data-action="icon"]')!.hidden = !iconsOn;
   const shareButton = page.querySelector<HTMLElement>('.doc-bar__share[data-action="share"]');
   if (shareButton) shareButton.hidden = !sharingOn && !shared?.mine;
+  const publishingOn = !isTemplate && (!group || group.document?.mine === true) && featureOn('publishing');
   const templatesOn = !isTemplate && !group && featureOn('templates');
   if (group) groupChrome(page, group);
   // Set when others can edit this at the same time (live/session.ts).
@@ -587,6 +588,9 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const actions: Record<string, () => void> = {
     save: () => { void sync(true).catch(() => {}); },
     share: () => share.open(),
+    publish: () => void import('../publishing/dialog.ts').then(({ openPublish }) => openPublish({
+      store: personal, rkey, currentDocument: serializeDocument, beforePublish: shared?.keepFiles, flush: saveFirst,
+    })).catch((error) => setStatus(errorMessage(error))),
     moveToFolder: () => void openFolderPicker(),
     tags: () => void openTagPicker(),
     comments: () => {
@@ -667,6 +671,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   };
   if (isTemplate) for (const id of ['share', 'moveToFolder', 'tags', 'comments', 'saveVersion', 'makeCopy']) delete actions[id];
   if (!templatesOn) delete actions.saveAsTemplate;
+  if (!publishingOn) delete actions.publish;
   if (group) for (const id of hiddenActions(group)) delete actions[id];
   const run = (id: string) => {
     const action = actions[id];
@@ -711,7 +716,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const offered = iconsOn ? MENUS : withoutMenuItem(MENUS, 'icon');
   const menus = embedsOn ? withEmbedMenu(offered) : offered;
   const withTemplates = templatesOn ? menus : withoutMenuItem(menus, 'saveAsTemplate');
-  const ownMenus = sharingOn || shared?.mine ? withTemplates : withoutMenuItem(withTemplates, 'share');
+  const withPublish = publishingOn ? withTemplates : withoutMenuItem(withTemplates, 'publish');
+  const ownMenus = sharingOn || shared?.mine ? withPublish : withoutMenuItem(withPublish, 'share');
   const groupMenus = group ? hiddenActions(group).reduce((kept, id) => withoutMenuItem(kept, id), ownMenus) : ownMenus;
   buildMenubar(menubar, handlers, isTemplate ? templateMenus(menus, { versions: true }) : groupMenus);
 
@@ -1106,6 +1112,12 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     return run;
   };
 
+  // Before the document is made public.
+  const saveFirst = async () => {
+    if (!state.exists) markDirty();
+    if (unsaved()) await sync(true);
+  };
+
   const savedByOther = async (): Promise<void> => {
     setStatus('Saving…');
     try {
@@ -1268,7 +1280,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
 
   const deleteDocument = async () => {
     if (isTemplate) { await removeTemplate(); return; }
-    if (!await confirmDialog(shared ? 'This deletes the document and its version history for everyone it\'s shared with. This cannot be undone.' : group ? 'This deletes the document for everyone in the group. This cannot be undone.' : 'This deletes the document and its version history. This cannot be undone.', { title: 'Delete this document?', confirmLabel: 'Delete', danger: true })) return;
+    if (!await confirmDialog(shared ? 'This deletes the document and its version history for everyone it\'s shared with. This cannot be undone.' : group ? 'This deletes the document for everyone in the group. This cannot be undone.' : `This deletes the document and its version history${publishingOn ? ', and takes its post down if you published it' : ''}. This cannot be undone.`, { title: 'Delete this document?', confirmLabel: 'Delete', danger: true })) return;
     // Stop saving, and let a save that's already under way finish first:
     // otherwise it could write the document, and its shared copy, back after
     // they were deleted.
@@ -1553,10 +1565,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     accountLabel,
     title: () => docTitle(view.state.doc),
     currentDocument: serializeDocument,
-    flush: async () => {
-      if (!state.exists) markDirty();
-      if (unsaved()) await sync(true);
-    },
+    flush: saveFirst,
     onCommentsChange: (allowed) => {
       if (commentsButton) commentsButton.hidden = !allowed;
       if (allowed) void commentsPanel.load();

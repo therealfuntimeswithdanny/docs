@@ -30,7 +30,7 @@ export const shorten = (times) => ({
 
 const b64 = (value) => Buffer.from(value).toString('base64url');
 
-export async function startWorker({ admin, dids, times = {}, bindings = {}, outside, pds }) {
+export async function startWorker({ admin, dids, times = {}, bindings = {}, outside, pds, assets }) {
   const keys = new Map(await Promise.all(dids.map(async (did) => [did, await P256Keypair.create()])));
   const { outputFiles } = await build({
     entryPoints: [`${ROOT}/src/worker/main.ts`], bundle: true, write: false, format: 'esm', platform: 'browser', target: 'es2022',
@@ -40,6 +40,7 @@ export async function startWorker({ admin, dids, times = {}, bindings = {}, outs
     workers: [{
       name: 'docs', modules: true, script: outputFiles[0].text, compatibilityDate: '2026-12-01', compatibilityFlags: ['fetch_redirect_error'],
       bindings: { LIVE_ADMIN_DID: admin, ...bindings },
+      ...(assets && { serviceBindings: { ASSETS: assets } }),
       durableObjects: { LIVE: { className: 'LiveGroup', useSQLite: true }, ANSWERS: { className: 'AnswerDesk', useSQLite: true } },
       d1Databases: ['LIVE_DB', 'MARKET'],
       outboundService: async (request) => {

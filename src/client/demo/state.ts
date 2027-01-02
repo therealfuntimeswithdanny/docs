@@ -8,7 +8,7 @@ export const startDemo = () => { on = true; };
 
 // What needs an account, or leads to a list of files there isn't one of.
 export const DEMO_HIDDEN = [
-  'share', 'send', 'people', 'moveToFolder', 'tags', 'comments', 'makeCopy', 'saveAsTemplate', 'delete',
+  'share', 'publish', 'send', 'people', 'moveToFolder', 'tags', 'comments', 'makeCopy', 'saveAsTemplate', 'delete',
   'newDocument', 'openDocuments', 'newSheet', 'openSheets', 'newDeck', 'openDecks',
 ];
 

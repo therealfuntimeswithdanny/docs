@@ -1,4 +1,5 @@
 import { type Checker, createChecker, createSpellCard, type Lint, setSpellPreference, type SpellDeps, spellPreference } from './spelling.ts';
+import { onPage } from './pageLife.ts';
 
 // Spelling & grammar checking in ordinary text boxes: the form editor, its
 // Design panel, brand kits, and the page people answer a form on. A text box
@@ -287,14 +288,14 @@ export function createFieldSpelling(deps: SpellDeps, { answers, checker = create
     window.cancelAnimationFrame(frame);
     frame = window.requestAnimationFrame(showCard);
   };
-  document.addEventListener('selectionchange', () => { if (fields.has(document.activeElement as Field) || cardOf) follow(); });
-  document.addEventListener('scroll', (event) => {
+  onPage(document, 'selectionchange', () => { if (fields.has(document.activeElement as Field) || cardOf) follow(); });
+  onPage(document, 'scroll', (event) => {
     const field = event.target as Field;
     if (fields.has(field)) draw(field, false);
     // Moving the caret along a long line scrolls the line itself.
     if (cardOf && field !== cardOf.field) hide();
   }, { capture: true, passive: true });
-  document.addEventListener('keydown', (event) => {
+  onPage(document, 'keydown', (event) => {
     if (event.key !== 'Escape' || !cardOf) return;
     // Only the card: not the dialog the field may be in.
     event.preventDefault();
@@ -302,7 +303,7 @@ export function createFieldSpelling(deps: SpellDeps, { answers, checker = create
     hide();
   }, true);
   // Text measured before its font arrived is in the wrong place.
-  document.fonts?.addEventListener('loadingdone', () => { for (const [field, state] of fields) if (state.lints.length) draw(field); });
+  if (document.fonts) onPage(document.fonts, 'loadingdone', () => { for (const [field, state] of fields) if (state.lints.length) draw(field); });
 
   const watch = (root: HTMLElement) => {
     roots.add(root);

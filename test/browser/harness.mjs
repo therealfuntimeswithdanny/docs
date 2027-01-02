@@ -28,6 +28,8 @@ const HERE = import.meta.dirname,
 const WORK = join(HERE, '.out'),
   OUT = join(WORK, `site-${process.pid}`),
   SHOTS = join(WORK, 'screenshots');
+// Where the pages' code is, for a test that adds to it.
+export const site = OUT;
 await rm(OUT, { recursive: true, force: true });
 await mkdir(OUT, { recursive: true });
 await build({

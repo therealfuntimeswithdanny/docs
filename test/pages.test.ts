@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PAGES, pageAsset, pageFile, pageFor, pageScript, type PageId } from '../src/shared/pages.ts';
+import { KEPT_PAGES, PAGES, pageAsset, pageFile, pageFor, pagePath, pageScript, type PageId } from '../src/shared/pages.ts';
 import { routeFor } from '../src/worker/routes.ts';
 
 const DID = 'did:plc:abcdefghijklmnopqrstuvwx';
@@ -120,4 +120,10 @@ test('sign-in can return to /new, but not to the sign-in page or another site', 
   assert.equal(safeNext('/newer'), '/app');
   assert.equal(safeNext('https://evil.example/new'), '/app');
   assert.equal(safeNext('//evil.example/new'), '/app');
+});
+
+test('pages kept on the device are asked for by a path of their own', () => {
+  for (const id of KEPT_PAGES) assert.deepEqual(routeFor(pagePath(id)), { asset: pageAsset(id) }, id);
+  // Anyone can open these, or they change who is signed in.
+  for (const { id } of PAGES) if (/^(shared|demo|respond|login|signup|marketplace|live-admin)/.test(id)) assert.ok(!KEPT_PAGES.includes(id), id);
 });

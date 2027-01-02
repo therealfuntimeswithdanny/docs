@@ -68,6 +68,7 @@ import { hasResponses, withoutNumbers, withoutResponses } from './template.ts';
 import { UndoHistory } from './undo.ts';
 import { mountReadOnlyWorkbook } from './viewer.ts';
 import { ensureFonts, workbookFonts } from './webFonts.ts';
+import { everyOnPage, onPage, pageLife } from '../pageLife.ts';
 
 // The spreadsheet editor at /app/sheets/{rkey}. The workbook lives in a
 // cc.coffeencode.docs.sheet record in the person's private space; it saves
@@ -285,6 +286,7 @@ const SHORTCUTS: Array<[string, string]> = [
 const sheetTitleOf = (record: Record<string, unknown> | undefined) => (typeof record?.title === 'string' ? record.title.trim() : '');
 
 export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile, template: isTemplate = false, group, own }: SheetEditorOptions) {
+  const life = pageLife();
   const did = store.did;
   root.innerHTML = sheetMarkup;
   const page = root.querySelector<HTMLElement>('[data-doc-editor]')!;
@@ -1208,28 +1210,28 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   };
   const gridHasFocus = () => document.activeElement === grid.container;
   let pasteValuesNext = false;
-  document.addEventListener('copy', (event) => {
+  onPage(document, 'copy', (event) => {
     if (!gridHasFocus() || editing) return;
     const { text, html } = copySelection(false);
     event.clipboardData?.setData('text/plain', text);
     event.clipboardData?.setData('text/html', html);
     event.preventDefault();
   });
-  document.addEventListener('cut', (event) => {
+  onPage(document, 'cut', (event) => {
     if (!gridHasFocus() || editing) return;
     const { text, html } = copySelection(true);
     event.clipboardData?.setData('text/plain', text);
     event.clipboardData?.setData('text/html', html);
     event.preventDefault();
   });
-  document.addEventListener('paste', (event) => {
+  onPage(document, 'paste', (event) => {
     if (!gridHasFocus() || editing) return;
     event.preventDefault();
     pasteText(event.clipboardData?.getData('text/plain') || '', pasteValuesNext);
     pasteValuesNext = false;
   });
   // Mod+Shift+V: let the browser fire a paste, and take values only.
-  document.addEventListener('keydown', (event) => {
+  onPage(document, 'keydown', (event) => {
     if (gridHasFocus() && (event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'v') pasteValuesNext = true;
   }, true);
 
@@ -1805,10 +1807,10 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     if (unsaved()) writeBackup();
     state.deleted = true;
     state.savedVersion = state.version;
-    window.location.replace(path);
+    life.replace(path);
     return true;
   };
-  if (elsewhere) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && loaded) void goneElsewhere(1000).then((gone) => { if (!gone) void elsewhere.look(); }); });
+  if (elsewhere) onPage(document, 'visibilitychange', () => { if (document.visibilityState === 'visible' && loaded) void goneElsewhere(1000).then((gone) => { if (!gone) void elsewhere.look(); }); });
   // Someone else saved it: only its owner's page can bring the public copy up to date.
   const publishShared = async () => {
     if (!share.shared || state.deleted) return;
@@ -1893,18 +1895,18 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     return sheetPath(key);
   };
   const openCopy = (record: Record<string, unknown>) => saveAsOwnCopy(record)
-    .then((path) => window.location.assign(path), (error) => setStatus(`Could not make a copy: ${errorMessage(error)}`));
+    .then((path) => life.go(path), (error) => setStatus(`Could not make a copy: ${errorMessage(error)}`));
   const makeCopy = async () => {
     try {
       if (!elsewhere?.stale && (!state.exists || unsaved())) await sync(true);
       setStatus('Making a copy…');
-      if (group) { window.location.assign(await saveAsOwnCopy(sheetRecord(new Date().toISOString()))); return; }
+      if (group) { life.go(await saveAsOwnCopy(sheetRecord(new Date().toISOString()))); return; }
       const copyKey = createTid();
       const now = new Date().toISOString();
       // A copy isn't linked to the form.
       const { form: _form, ...copy } = sheetRecord(now);
       await store.putSheet(copyKey, { ...copy, createdAt: now, title: `Copy of ${state.title || 'Untitled spreadsheet'}` });
-      window.location.assign(sheetPath(copyKey));
+      life.go(sheetPath(copyKey));
     } catch (error) {
       setStatus(`Could not make a copy: ${errorMessage(error)}`);
     }
@@ -1947,7 +1949,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     commitTitle();
     try {
       if (state.version !== state.savedVersion) await sync(true);
-      window.location.assign(templatePath('sheet', rkey));
+      life.go(templatePath('sheet', rkey));
     } catch { /* the status line says why it couldn't be saved */ }
   };
 
@@ -1963,7 +1965,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       });
       if (!deleted) return;
       state.savedVersion = state.version;
-      leaveDeleted(SHEETS_PATH);
+      leaveDeleted(SHEETS_PATH, life);
     } catch (error) {
       state.deleted = false;
       setStatus(errorMessage(error));
@@ -1988,10 +1990,10 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       }
       clearBackup();
       state.savedVersion = state.version;
-      window.location.assign(group?.back ?? SHEETS_PATH);
+      life.go(group?.back ?? SHEETS_PATH);
     } catch (error) {
       // It has left the others by then, so it's opened again.
-      if (shared) { await alertDialog(errorMessage(error), { title: 'The spreadsheet couldn\'t be deleted' }); window.location.reload(); return; }
+      if (shared) { await alertDialog(errorMessage(error), { title: 'The spreadsheet couldn\'t be deleted' }); life.reload(); return; }
       state.deleted = false;
       setStatus(errorMessage(error));
     }
@@ -2672,11 +2674,11 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         showSide();
         break;
       }
-      case 'newSheet': window.location.assign(sheetPath(createTid())); break;
+      case 'newSheet': life.go(sheetPath(createTid())); break;
       case 'makeCopy': void makeCopy(); break;
       case 'saveAsTemplate': void saveSheetAsTemplate(); break;
       case 'templateDone': void leaveTemplate(); break;
-      case 'openSheets': window.location.assign(SHEETS_PATH); break;
+      case 'openSheets': life.go(SHEETS_PATH); break;
       case 'import': importInput.click(); break;
       case 'downloadXlsx': void downloadXlsx(); break;
       case 'downloadCsv': downloadCsv(); break;
@@ -2713,7 +2715,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     button.addEventListener('click', () => run(button.dataset.action || ''));
   });
   // Shortcuts that work wherever focus is (but not while typing in a field).
-  document.addEventListener('keydown', (event) => {
+  onPage(document, 'keydown', (event) => {
     if (!(event.metaKey || event.ctrlKey)) return;
     const key = event.key.toLowerCase();
     const id = key === 's' && !event.shiftKey ? 'save'
@@ -2748,7 +2750,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       group || isTemplate ? undefined : movedTo(store, rkey).catch((error: unknown) => (error instanceof PermissionError ? undefined : new Error(errorMessage(error)))),
     ]);
     let remote = saved;
-    if (typeof moved === 'string') { window.location.replace(moved); return; }
+    if (typeof moved === 'string') { life.replace(moved); return; }
     // Not a new spreadsheet, perhaps, and a blank one would take its place.
     if (moved && !remote) throw moved;
     savedStamp = String(remote?.updatedAt ?? '');
@@ -2856,7 +2858,7 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
       const path = await shareDocument(store, rkey, { did, role }, say, 'sheet');
       live?.deleted();
       clearBackup();
-      window.location.assign(path);
+      life.go(path);
       return await new Promise<never>(() => {});
     } catch (error) {
       state.moving = false;
@@ -3017,14 +3019,14 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
         const last = packedRecord(sheetRecord(new Date().toISOString()));
         if (own) {
           void ownEnded({
-            why, lost, unsaved: session.unsaved, page, noun: 'spreadsheet', back: SHEETS_PATH, copy: async () => { window.location.assign(await saveAsOwnCopy(last)); },
+            why, lost, unsaved: session.unsaved, page, noun: 'spreadsheet', back: SHEETS_PATH, copy: async () => { life.go(await saveAsOwnCopy(last)); },
             stillThere: async () => Boolean(await store.getSheet(rkey) ?? await movedTo(store, rkey)),
             aside: () => { clearBackup(); putAside(backupKey, last); }, leaving: () => { state.savedVersion = state.version; },
           });
           return;
         }
         // Opened again, changes kept in this browser go back in if they still fit.
-        if (why === 'changed') { window.location.reload(); return; }
+        if (why === 'changed') { life.reload(); return; }
         faces.hidden = true;
         others!.keep([]);
         pointers!.keep([]);
@@ -3089,25 +3091,25 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
   };
   if (shared?.mine || own?.live) {
     // Also while it's hidden: of the tabs its owner has open, that can be the one.
-    window.setInterval(() => void addResponses(), RESPONSES_MS);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - askedForms > 20_000) void addResponses(); });
+    everyOnPage(() => void addResponses(), RESPONSES_MS);
+    onPage(document, 'visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - askedForms > 20_000) void addResponses(); });
   }
 
-  window.addEventListener('beforeunload', (event) => {
+  onPage(window, 'beforeunload', (event) => {
     // Together, what the others have is kept, and saved by one of them.
     if (live && !editing && (live.ended || (!live.unsent && !(live.leading && live.alone)))) return;
     if ((unsaved() || editing) && !state.syncing && !state.deleted) { event.preventDefault(); event.returnValue = ''; }
   });
   // Together, live/session.ts says when.
-  if (!live) window.setInterval(() => { if (unsaved()) void sync(); }, SYNC_INTERVAL_MS);
-  else document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && live.leading && unsaved()) void sync(); });
+  if (!live) everyOnPage(() => { if (unsaved()) void sync(); }, SYNC_INTERVAL_MS);
+  else onPage(document, 'visibilitychange', () => { if (document.visibilityState === 'hidden' && live.leading && unsaved()) void sync(); });
   let versionAt = Date.now();
-  window.setInterval(() => {
+  everyOnPage(() => {
     if (large && Date.now() - versionAt < LARGE_VERSION_MS) return;
     versionAt = Date.now();
     if (!isTemplate && state.exists && !state.deleted && !state.moving && !versions.saving && (!live || (live.leading && live.connected))) void versions.save('auto');
   }, VERSION_INTERVAL_MS);
-  window.addEventListener('pagehide', () => { if (unsaved() && !state.deleted) writeBackup(); });
+  onPage(window, 'pagehide', () => { if (unsaved() && !state.deleted) writeBackup(); });
   try { versions.markSaved(packedWorkbook(JSON.parse(JSON.stringify(contents())) as Record<string, unknown>)); } catch { /* the first auto version captures it */ }
 
   loaded = true;
@@ -3133,7 +3135,10 @@ export async function mountSheetEditor({ root, store, rkey, avatarUrl, accountLa
     ready: () => !state.deleted && !state.moving && !elsewhere?.stale,
     leaving: () => { if (editing) finishEdit(true); if (unsaved()) writeBackup(); state.savedVersion = state.version; },
   };
-  if (own?.watch) joinWhenOpened(own.watch, { ...going, save: async () => { if (editing) finishEdit(true); if (unsaved()) await sync(true); } });
+  const save = async () => { if (editing) finishEdit(true); if (unsaved()) await sync(true); };
+  if (own?.watch) joinWhenOpened(own.watch, { ...going, save });
+  // Together or in a group, whatever holds the file does this.
+  if (!group && !own?.live) life.saveFirst(async () => { if (state.deleted || state.moving) return; if (elsewhere?.stale && unsaved()) throw elsewhere.error(); await save(); });
   if (own?.live) leaveWhenAlone(own.live.session, going);
   if (!state.exists && !state.title && !importFile) { titleInput.focus(); } else grid.container.focus({ preventScroll: true });
   if (shouldFill(rkey)) goToBlank(false, { tab: 0, row: 0, col: -1 });

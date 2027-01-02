@@ -10,6 +10,7 @@
 
 import { writtenAt } from '../shared/groups.ts';
 import { choiceDialog, toast } from './dialog.ts';
+import { type PageLife, pageLife } from './pageLife.ts';
 
 type Rec = Record<string, unknown>;
 // What's kept in this browser of changes that aren't saved. `base` is the save
@@ -75,18 +76,19 @@ const forgetAside = (key: string) => { try { localStorage.removeItem(asideKey(ke
 export const setAside = (key: string, record: Rec) => { try { localStorage.setItem(asideKey(key), JSON.stringify(record)); } catch { /* full */ } };
 
 type Copying = Pick<ElsewhereOptions, 'key' | 'saveCopy' | 'leaving' | 'setStatus'>;
-async function keepCopy({ key, saveCopy, leaving, setStatus }: Copying, record: Rec) {
+async function keepCopy({ key, saveCopy, leaving, setStatus }: Copying, record: Rec, life: PageLife) {
   setStatus('Making a copy…');
   try {
     const path = await saveCopy(record);
     forgetAside(key);
     leaving();
-    window.location.assign(path);
+    life.go(path);
   } catch (error) { setStatus(`Could not make a copy: ${error instanceof Error ? error.message : String(error)}`); }
 }
 
 // Offers what was set aside, now or last time. `record` is it, if it's known.
 export async function offerAside(options: Copying, record?: Rec) {
+  const life = pageLife();
   let found = record;
   try { found ??= JSON.parse(localStorage.getItem(asideKey(options.key)) || 'null') as Rec | null ?? undefined; } catch { /* unreadable */ }
   if (!found || typeof found !== 'object') return;
@@ -95,11 +97,12 @@ export async function offerAside(options: Copying, record?: Rec) {
     { value: 'drop', label: 'Discard my edits', danger: true },
   ], { title: 'Unsaved edits', cancelLabel: 'Ask me later' });
   if (choice === 'drop') forgetAside(options.key);
-  if (choice === 'copy') await keepCopy(options, found);
+  if (choice === 'copy') await keepCopy(options, found, life);
 }
 
 export function watchElsewhere(options: ElsewhereOptions) {
   const { noun, key, read, outside, live } = options;
+  const life = pageLife();
   const page = crypto.randomUUID();
   const triedKey = `${key}:tried`;
   // The save this page's changes are on, or nothing for a new file.
@@ -179,11 +182,11 @@ export function watchElsewhere(options: ElsewhereOptions) {
         { title: `This ${noun} ${gone ? 'was deleted' : 'has changed'}`, cancelLabel: 'Not now' },
       );
       asking = false;
-      if (choice === 'copy') await keepCopy(options, options.record());
+      if (choice === 'copy') await keepCopy(options, options.record(), life);
       if (choice !== 'drop') return;
       forgetAside(key);
       options.leaving();
-      if (gone) window.location.assign(options.home); else window.location.reload();
+      if (gone) life.go(options.home); else life.reload();
     },
 
     // Kept for when it's opened next.
@@ -196,10 +199,10 @@ export function watchElsewhere(options: ElsewhereOptions) {
       lookedAt = Date.now();
       const before = known;
       const latest = await read().catch(() => undefined);
-      if (!latest || stale || known !== before || options.unsaved() || isKnown(latest)) return;
+      if (!latest || life.over || stale || known !== before || options.unsaved() || isKnown(latest)) return;
       toast(`This ${noun} was changed in another tab or on another device.`, { label: 'Load the latest', run: () => {
         // Something typed meanwhile is asked about when it's saved.
-        if (!options.unsaved()) window.location.reload();
+        if (!options.unsaved()) life.reload();
       } });
     },
   };

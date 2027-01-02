@@ -328,7 +328,7 @@ export async function mountGroup(options: GroupPageOptions) {
 
   const closeMenus = wireMenus(menus);
   menus.querySelectorAll<HTMLButtonElement>('[data-new-kind]').forEach((item) => {
-    item.addEventListener('click', () => window.location.assign(open(item.dataset.newKind as GroupFileKind, createTid(), true)));
+    item.addEventListener('click', () => goTo(open(item.dataset.newKind as GroupFileKind, createTid(), true)));
   });
   menus.querySelectorAll<HTMLButtonElement>('[data-move-kind]').forEach((item) => {
     item.addEventListener('click', () => { closeMenus(); moveIn(item.dataset.moveKind as GroupFileKind).catch((error) => { status.textContent = errorMessage(wrapGroup(error)); }); });

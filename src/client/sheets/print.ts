@@ -9,6 +9,7 @@ import { displayOf } from './format.ts';
 import { styleCss } from './grid.ts';
 import { rulesFor } from './rules.ts';
 import { addr, cellIcon, chartsOf, colName, colWidth, mergeRects, styleIn, type Tab, usedExtent, type Workbook } from './model.ts';
+import { onPage } from '../pageLife.ts';
 
 // A sheet on paper, or as a PDF: made when the browser is about to print, from
 // its menu or by the keyboard, and gone after. On screen only the cells in view
@@ -115,7 +116,7 @@ export async function iconsForPrinting(tab: Tab): Promise<void> {
 export function mountPrinting(current: () => Printed | undefined, note?: (text: string) => void) {
   let made: HTMLElement[] = [];
   const clear = () => { for (const element of made) element.remove(); made = []; document.body.classList.remove('is-printing-sheet'); };
-  window.addEventListener('beforeprint', () => {
+  onPage(window, 'beforeprint', () => {
     clear();
     const what = current();
     if (!what) return;
@@ -130,5 +131,5 @@ export function mountPrinting(current: () => Printed | undefined, note?: (text: 
     document.body.classList.add('is-printing-sheet');
     if (cut) note?.(`Only the first ${cut.toLocaleString()} rows are printed.`);
   });
-  window.addEventListener('afterprint', clear);
+  onPage(window, 'afterprint', clear);
 }

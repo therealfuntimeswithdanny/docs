@@ -60,4 +60,5 @@ test('only code named after its contents is kept for good', async () => {
   const cache = async (path: string) => (await get(path)).headers.get('Cache-Control');
   assert.equal(await cache('/assets/chunks/home-SIXDOAEW.js'), 'public, max-age=31536000, immutable');
   for (const path of ['/assets/pages/forms.js', '/assets/app.css', '/assets/chunks/home.js']) assert.equal(await cache(path), 'public, max-age=300, must-revalidate', path);
+  assert.equal(await cache('/sw.js'), 'no-cache');
 });

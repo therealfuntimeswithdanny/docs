@@ -9,6 +9,7 @@ import {
 } from './actions.ts';
 import type { Listing } from '../../shared/listing.ts';
 import { TEMPLATE_FILES } from './view.ts';
+import { pageLife } from '../pageLife.ts';
 
 // One of your own templates, read-only, at /app/document/template/{rkey} (and
 // the same for sheet, form and deck): make a file from it, edit it, publish
@@ -166,7 +167,7 @@ export async function mountTemplate({ root, store, kind, rkey }: { root: HTMLEle
       });
     },
     delete: () => attempt('', 'delete-failed', async () => {
-      if (await deleteTemplate(store, kind, rkey, template.title, async () => setStatus(pageText('deleting')))) { leaveDeleted(TEMPLATE_FILES[kind].home); await leaving(); }
+      if (await deleteTemplate(store, kind, rkey, template.title, async () => setStatus(pageText('deleting')))) { leaveDeleted(TEMPLATE_FILES[kind].home, pageLife()); await leaving(); }
     }),
   };
   buttons.forEach((button) => {

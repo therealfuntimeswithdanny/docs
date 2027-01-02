@@ -1,11 +1,12 @@
 import { LOCK_MS, LOCK_RENEW_MS, UPLOAD_COLLECTION, writtenAt } from '../../shared/groups.ts';
 import type { LiveKey } from '../../shared/live.ts';
-import { letGoOnLeaving } from '../groups/lock.ts';
+import { letGo, letGoOnLeaving } from '../groups/lock.ts';
 import { GroupError, type GroupSpace } from '../groups/spaces.ts';
 import type { GroupStore } from '../groups/store.ts';
 import { createTid } from '../store.ts';
 import { LiveRefused, LiveSession, type Refused } from './session.ts';
 import type { Kind, Shape } from './turns.ts';
+import { everyOnPage } from '../pageLife.ts';
 
 // Opening a group's file together with whoever else has it open. The saved
 // copy and the session have to agree: a session carries on from the copy it
@@ -127,6 +128,7 @@ function holdFile<T extends Shape>(space: GroupSpace, rkey: string, session: Liv
     let queue: Promise<unknown> = Promise.resolve();
     const write = async () => {
       if (!session.leading) return;
+      await letGo();
       const first = !held;
       // It lapsed (the computer slept), so someone may have the file by now.
       if (held && Date.now() - writtenAtMs > LOCK_MS) {
@@ -154,7 +156,7 @@ function holdFile<T extends Shape>(space: GroupSpace, rkey: string, session: Liv
     };
     session.onPeople = update;
     update();
-    window.setInterval(() => { if (session.leading) queue = queue.then(write).catch(() => { /* next time */ }); }, LOCK_RENEW_MS);
+    everyOnPage(() => { if (session.leading) queue = queue.then(write).catch(() => { /* next time */ }); }, LOCK_RENEW_MS);
     letGoOnLeaving(save, async () => { await release(); session.leave(); });
   };
 }

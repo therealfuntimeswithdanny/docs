@@ -69,6 +69,7 @@ import { cursorsPlugin, keepCursors, showCursor, showPeople } from '../live/pres
 import { createSpellcheck } from './spellcheck.ts';
 import { adoptOldDictionary } from '../spelling.ts';
 import { createVersionHistory, VERSION_INTERVAL_MS } from './versions.ts';
+import { everyOnPage, onPage, pageLife } from '../pageLife.ts';
 
 const SYNC_INTERVAL_MS = 15000;
 // The Format menu's line spacing items and the spacing each sets (see schema.ts).
@@ -95,6 +96,7 @@ export type EditorPageOptions = {
 };
 
 export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, onSignOut, importFile: fileToImport, template: isTemplate = false, group, own }: EditorPageOptions) {
+  const life = pageLife();
   const did = store.did;
   root.innerHTML = editorMarkup;
   const page = root.querySelector<HTMLElement>('[data-doc-editor]')!;
@@ -612,7 +614,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     makeCopy: () => void makeCopy(),
     saveAsTemplate: () => void saveDocumentAsTemplate(),
     templateDone: () => void leaveTemplate(),
-    openDocuments: () => { window.location.assign(APP_PATH); },
+    openDocuments: () => { life.go(APP_PATH); },
     import: () => importInput?.click(),
     downloadPdf: printDocument,
     downloadDocx: () => void runExport('Word document', async () => {
@@ -1132,10 +1134,10 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     if (unsaved()) writeBackup();
     state.deleted = true;
     state.savedVersion = state.version;
-    window.location.replace(path);
+    life.replace(path);
     return true;
   };
-  if (elsewhere) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && view) void goneElsewhere(1000).then((gone) => { if (!gone) void elsewhere.look(); }); });
+  if (elsewhere) onPage(document, 'visibilitychange', () => { if (document.visibilityState === 'visible' && view) void goneElsewhere(1000).then((gone) => { if (!gone) void elsewhere.look(); }); });
 
   const timeNow = () => new Date().toLocaleTimeString(undefined, { timeStyle: 'short' });
   // Someone else saved it: only its owner's page can bring the public copy up to date.
@@ -1214,7 +1216,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       if (shared) { await saveMine(copyOfRecord(documentRecord(new Date().toISOString()), new Date().toISOString())); return; }
       const rkey = createTid();
       await store.putDocument(rkey, copyOfRecord(documentRecord(new Date().toISOString()), new Date().toISOString()));
-      window.location.assign(documentPath(rkey));
+      life.go(documentPath(rkey));
     } catch (error) {
       setStatus(`Could not make a copy: ${errorMessage(error)}`);
     }
@@ -1242,7 +1244,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   const leaveTemplate = async () => {
     try {
       if (state.version !== state.savedVersion) await sync(true);
-      window.location.assign(templatePath('document', rkey));
+      life.go(templatePath('document', rkey));
     } catch { /* the status line says why it couldn't be saved */ }
   };
 
@@ -1259,7 +1261,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       });
       if (!deleted) return;
       state.savedVersion = state.version;
-      leaveDeleted(DOCS_PATH);
+      leaveDeleted(DOCS_PATH, life);
     } catch (error) {
       state.deleted = false;
       setStatus(errorMessage(error));
@@ -1287,10 +1289,10 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       }
       clearBackup();
       state.savedVersion = state.version;
-      window.location.assign(group?.back ?? APP_PATH);
+      life.go(group?.back ?? APP_PATH);
     } catch (error) {
       // It has left the others by then, so it's opened again.
-      if (shared) { await alertDialog(errorMessage(error), { title: 'The document couldn\'t be deleted' }); window.location.reload(); return; }
+      if (shared) { await alertDialog(errorMessage(error), { title: 'The document couldn\'t be deleted' }); life.reload(); return; }
       share.resume();
       state.deleted = false;
       setStatus(errorMessage(error));
@@ -1347,7 +1349,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
 
   // --- Changes that can't go into a group's document ---
   const saveMine = (record: Record<string, unknown>) => (group ? group.saveMine(record).then(documentPath) : saveCopyOf(record))
-    .then((path) => window.location.assign(path), (error) => setStatus(`Could not make a copy: ${errorMessage(error)}`));
+    .then((path) => life.go(path), (error) => setStatus(`Could not make a copy: ${errorMessage(error)}`));
   const offerCopy = (message: string, record: Record<string, unknown>) => toast(message, { label: 'Save as a copy', run: () => { void saveMine(record); } });
 
   // --- Load the document ---
@@ -1379,7 +1381,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       // Without the permission there's nothing it could have moved to.
       group || isTemplate ? undefined : movedTo(store, rkey).catch((error: unknown) => (error instanceof PermissionError ? undefined : new Error(errorMessage(error)))),
     ]);
-    if (typeof moved === 'string') { window.location.replace(moved); return; }
+    if (typeof moved === 'string') { life.replace(moved); return; }
     // Not a new document, perhaps, and a blank one would take its place.
     if (moved && !remote) throw moved;
     savedStamp = String(remote?.updatedAt ?? '');
@@ -1440,6 +1442,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     nodeViews: nodeViews(ctx),
     attributes: { class: 'doc-page__editor', 'aria-label': 'Document', spellcheck: 'false' },
     dispatchTransaction(tr) {
+      // Something it was waiting for came after the page was left.
+      if (life.over) return;
       if (state.moving && tr.docChanged) return;
       const previous = view.state;
       if (live) keepSelection(tr, previous.selection);
@@ -1472,6 +1476,8 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       },
     },
   });
+
+  life.onEnd(() => view.destroy());
 
   versions = createVersionHistory({
     store,
@@ -1527,7 +1533,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
       const path = await shareDocument(store, rkey, { did, role }, say);
       live?.deleted();
       clearBackup();
-      window.location.assign(path);
+      life.go(path);
       return await new Promise<never>(() => {});
     } catch (error) {
       state.moving = false;
@@ -1661,7 +1667,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   }
 
   // Page-wide shortcuts that should work even when focus is in a side panel.
-  document.addEventListener('keydown', (event) => {
+  onPage(document, 'keydown', (event) => {
     if (!(event.metaKey || event.ctrlKey)) return;
     const inEditor = view.dom.contains(event.target as Node);
     if (inEditor) return; // the editor keymap handles these
@@ -1752,14 +1758,14 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
         const last = documentRecord(new Date().toISOString());
         if (own) {
           void ownEnded({
-            why, lost, unsaved: session.unsaved, page, noun: 'document', back: APP_PATH, copy: async () => { window.location.assign(await saveCopyOf(last)); },
+            why, lost, unsaved: session.unsaved, page, noun: 'document', back: APP_PATH, copy: async () => { life.go(await saveCopyOf(last)); },
             stillThere: async () => Boolean(await readRecord() ?? await movedTo(store, rkey)),
             aside: () => { clearBackup(); setAsideFor(backupKey, last); }, leaving: () => { state.savedVersion = state.version; },
           });
           return;
         }
         // Opened again, changes kept in this browser go back in if they still fit.
-        if (why === 'changed') { window.location.reload(); return; }
+        if (why === 'changed') { life.reload(); return; }
         people.hidden = true;
         pointers!.keep([]);
         endedNotice(page, why, { unsaved: lost, back: group!.back, copy: () => saveMine(last), shared: Boolean(shared) });
@@ -1785,7 +1791,7 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   };
 
   // Unsaved-change protection and periodic saves.
-  window.addEventListener('beforeunload', (event) => {
+  onPage(window, 'beforeunload', (event) => {
     // Together, what the others have is kept, and saved by one of them.
     if (live && (live.ended || (!live.unsent && !(live.leading && live.alone)))) return;
     if (unsaved() && !state.syncing) { event.preventDefault(); event.returnValue = ''; }
@@ -1795,12 +1801,12 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
   // it comes back; stopping them on pagehide meant a document reopened with
   // Back never saved on its own again.
   // Together, live/session.ts says when.
-  if (!live) window.setInterval(() => { if (unsaved()) void sync(); }, SYNC_INTERVAL_MS);
-  else document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && live.leading && unsaved()) void sync(); });
-  window.setInterval(() => {
+  if (!live) everyOnPage(() => { if (unsaved()) void sync(); }, SYNC_INTERVAL_MS);
+  else onPage(document, 'visibilitychange', () => { if (document.visibilityState === 'hidden' && live.leading && unsaved()) void sync(); });
+  everyOnPage(() => {
     if (!isTemplate && state.exists && !state.deleted && !versions.saving && (!live || (live.leading && live.connected))) void versions.save('auto');
   }, VERSION_INTERVAL_MS);
-  window.addEventListener('pagehide', () => {
+  onPage(window, 'pagehide', () => {
     if (unsaved() && !state.deleted) writeBackup();
   });
 
@@ -1835,7 +1841,10 @@ export async function mountEditor({ root, store, rkey, avatarUrl, accountLabel, 
     ready: () => !state.deleted && !state.moving && !elsewhere?.stale,
     leaving: () => { if (unsaved()) writeBackup(); state.savedVersion = state.version; },
   };
-  if (own?.watch) joinWhenOpened(own.watch, { ...going, save: async () => { await uploaded(); if (unsaved()) await sync(true); } });
+  const save = async () => { await uploaded(); if (unsaved()) await sync(true); };
+  if (own?.watch) joinWhenOpened(own.watch, { ...going, save });
+  // Together or in a group, whatever holds the file does this.
+  if (!group && !own?.live) life.saveFirst(async () => { if (state.deleted || state.moving) return; if (elsewhere?.stale && unsaved()) throw elsewhere.error(); await save(); });
   if (own?.live) leaveWhenAlone(own.live.session, going);
   if (shared?.added) share.open();
   if (shouldFill(rkey)) {

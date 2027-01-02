@@ -26,6 +26,7 @@ import { agree, type Together } from './open.ts';
 import { faceIs } from './presence.ts';
 import { LiveRefused, LiveSession } from './session.ts';
 import type { Kind, Shape } from './turns.ts';
+import { everyOnPage, onPage, pageLife } from '../pageLife.ts';
 
 type Rec = Record<string, unknown>;
 
@@ -90,6 +91,7 @@ export class Watch {
     void watch.connect();
     await Promise.race([said, wait(OWN_ARRIVE_MS)]);
     if (watch.over) return undefined;
+    pageLife().onEnd(() => watch.close());
     const { signal } = watch.gone;
     const look = window.setInterval(() => watch.look(), LOOK_MS);
     signal.addEventListener('abort', () => window.clearInterval(look));
@@ -269,17 +271,19 @@ type Going = {
 
 // On its own until now, and it was opened somewhere else.
 export function joinWhenOpened(watch: Watch, { ready, save, leaving }: Going) {
+  const life = pageLife();
   let going = false;
   let later: number | undefined;
   const go = async () => {
     window.clearTimeout(later);
-    if (going || !watch.others.length) return;
+    if (life.over || going || !watch.others.length) return;
     // Presenting, say, or asking something: once that's done.
     if (!ready()) { later = window.setTimeout(() => void go(), 1500); return; }
     going = true;
     // Others who are editing already have it: saving from here would be over theirs.
     if (watch.others.every(({ solo }) => solo)) await save().catch(() => { /* kept in this browser */ });
     if (!ready()) { going = false; void go(); return; }
+    if (life.over) return;
     leaving();
     watch.close();
     reload();
@@ -291,8 +295,8 @@ export function joinWhenOpened(watch: Watch, { ready, save, leaving }: Going) {
 // Editing with your other devices: back to its own when they've gone.
 export function leaveWhenAlone<T extends Shape>(session: LiveSession<T>, { ready, leaving }: Omit<Going, 'save'>) {
   let typed = Date.now(), withOthers = Date.now(), up = Date.now();
-  for (const type of ['keydown', 'pointerdown', 'paste']) window.addEventListener(type, () => { typed = Date.now(); }, { capture: true, passive: true });
-  const timer = window.setInterval(() => {
+  for (const type of ['keydown', 'pointerdown', 'paste'] as const) onPage(window, type, () => { typed = Date.now(); }, { capture: true, passive: true });
+  const timer = everyOnPage(() => {
     const now = Date.now();
     if (session.ended) { window.clearInterval(timer); return; }
     if (!session.alone) withOthers = now;
@@ -312,11 +316,13 @@ export async function ownEnded({ why, lost, unsaved, page, noun, back, stillTher
   why: EndReason | 'changed' | 'broken'; lost: boolean; unsaved: boolean; page: HTMLElement; noun: string; back: string;
   stillThere: () => Promise<boolean>; aside: () => void; leaving: () => void; copy: () => Promise<void>;
 }) {
+  const life = pageLife();
   if (why === 'deleted' && !await stillThere().catch(() => true)) {
     leaving();
     endedNotice(page, why, { unsaved: lost || unsaved, back, copy, shared: true, noun });
     return;
   }
+  if (life.over) return;
   leaving();
   if (lost && why !== 'changed') aside();
   reload();

@@ -95,6 +95,17 @@ export const TEMPLATE_PAGES: Record<TemplateKind, { own: PageId; edit: PageId; s
   deck: { own: 'deck-template', edit: 'deck-template-edit', shared: 'shared-deck-template' },
 };
 
+// A path the page answers, whichever file or group is in it: for its HTML.
+const ANY: Partial<Record<PageId, string>> = { all: '/app', new: '/new', group: '/app/groups/did:web:any/any', document: '/app/document/any', sheet: '/app/sheets/any', form: '/app/forms/any', deck: '/app/decks/any' };
+export const pagePath = (id: PageId) => ANY[id] ?? (id.startsWith('group-') ? `/app/groups/did:web:any/any/${id.slice('group-'.length)}/any` : `/app/${id}`);
+
+// The pages kept on the device (client/serviceWorker.ts): the ones someone signed in
+// goes between. What's in them doesn't depend on who that is, or on the file.
+export const KEPT_PAGES: PageId[] = [
+  'all', 'docs', 'folders', 'sheets', 'forms', 'decks', 'settings', 'groups', 'group', 'new',
+  'document', 'sheet', 'form', 'deck', 'group-document', 'group-sheet', 'group-form', 'group-deck',
+];
+
 const RESPOND = /^\/app\/forms\/did:[a-z]+:[a-zA-Z0-9._:%-]+\/[^/]+\/?$/;
 
 const DEMO_PAGES: Record<string, DemoPageId> = { docs: 'demo-document', sheets: 'demo-sheet', decks: 'demo-deck', forms: 'demo-form' };

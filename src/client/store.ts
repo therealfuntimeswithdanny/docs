@@ -113,6 +113,8 @@ export class DocsStore {
   // Goes up as each change to the space starts, and again when it ends: a list
   // read while this changed may be from before it.
   changes = 0;
+  // What was deleted since this was made, which a list read earlier still has.
+  readonly deleted = new Set<string>();
   private spacePromise: Promise<SpaceClient<typeof docsSpace.main>> | undefined;
   protected blobUrls = new Map<string, Promise<string | undefined>>();
   private publicBlobs = new Map<string, Promise<boolean>>();
@@ -227,6 +229,7 @@ export class DocsStore {
 
   protected async put(record: AnyRecord, rkey: string) {
     this.ahead.delete(`${record.$type} ${rkey}`);
+    this.deleted.delete(`${record.$type} ${rkey}`);
     const space = await this.space();
     this.changes += 1;
     try {
@@ -239,6 +242,7 @@ export class DocsStore {
     this.changes += 1;
     try {
       await space.deleteRecord(collection as `${string}.${string}.${string}`, rkey);
+      this.deleted.add(`${collection} ${rkey}`);
     } catch (error) {
       if (isNotFound(error)) return;
       throw wrap(error);
@@ -745,5 +749,6 @@ function applyPatch(latest: Record<string, unknown>, patch: Record<string, unkno
 export const isRecordKey = (value: string) => /^[a-zA-Z0-9._~:-]{1,512}$/.test(value) && value !== '.' && value !== '..';
 
 export function errorMessage(error: unknown) {
+  if (globalThis.navigator?.onLine === false && /fetch/i.test(String(error))) return 'You\'re offline.';
   return error instanceof Error ? error.message : errorText(error);
 }

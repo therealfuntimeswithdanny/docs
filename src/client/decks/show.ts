@@ -4,6 +4,7 @@ import { colorIn, type Deck, type DrawItem, pointsOf, slideTitle } from './model
 import type { Showing } from './live.ts';
 import { createPlayer, type Place } from './player.ts';
 import { type FileUrl, fitText, renderSlide, scaleTo } from './render.ts';
+import { onPage } from '../pageLife.ts';
 
 // Presenting: the player with its controls, keys, laser pointer and pens. It
 // carries its own styles and icons, as a downloaded web page has nothing else.
@@ -277,7 +278,7 @@ export function createShow({ mount, deck, url, at = 0, embedded = false, followi
     if (embedded && !root.contains(document.activeElement)) return;
     if (key(event)) { event.preventDefault(); event.stopPropagation(); }
   };
-  window.addEventListener('keydown', onKey, true);
+  onPage(window, 'keydown', onKey, true);
 
   // --- Pointer ---
   let idle: number | undefined;
@@ -327,7 +328,7 @@ export function createShow({ mount, deck, url, at = 0, embedded = false, followi
   // Leaving full screen with Escape leaves the show, as Escape doesn't reach the page then.
   let wasFull = false;
   const onFull = () => { const full = document.fullscreenElement === root; if (wasFull && !full && !embedded) close(); wasFull = full; };
-  document.addEventListener('fullscreenchange', onFull);
+  onPage(document, 'fullscreenchange', onFull);
 
   // Where the person presenting is now.
   const follow = (slide: string, showing: Showing) => {

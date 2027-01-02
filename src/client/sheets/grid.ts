@@ -12,6 +12,7 @@ import {
   type CellStyle, type Rect, type RowLayout, type Tab,
 } from './model.ts';
 import { normalize, type Range } from './ops.ts';
+import { onPage } from '../pageLife.ts';
 
 export { fontStack };
 
@@ -102,7 +103,7 @@ export class Grid {
     this.table.className = 'sheet-grid';
     container.replaceChildren(this.table);
     container.addEventListener('scroll', () => this.queueRender(), { passive: true });
-    window.addEventListener('resize', () => this.queueRender());
+    onPage(window, 'resize', () => this.queueRender());
     // A font that has come takes another amount of room.
     document.fonts?.addEventListener('loadingdone', () => { forgetHeights(); if (container.isConnected && Object.values(this.model.tab()?.cells ?? {}).some(isWrapped)) this.render(); });
     this.table.addEventListener('pointerdown', (event) => { this.lastPointer = event.pointerType; });

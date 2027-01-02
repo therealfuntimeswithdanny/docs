@@ -12,6 +12,7 @@ import { countUse } from '../market/api.ts';
 import { rememberFill } from './fill.ts';
 import { addPendingDelete, dropPendingDelete, type PendingDelete, stampOf } from './pendingDelete.ts';
 import { TEMPLATE_FILES } from './view.ts';
+import { onPage, type PageLife } from '../pageLife.ts';
 
 // What can be done with a template, for the Templates rows, the template pages
 // and the editors. See shared/templates.ts for the records.
@@ -265,8 +266,8 @@ export async function deleteTemplate(store: DocsStore, kind: TemplateKind, rkey:
 
 // To the list, after deleting a template from its own page. If it's undone and
 // they come Back, the page starts again: this one has stopped saving.
-export function leaveDeleted(home: string) {
-  window.addEventListener('pageshow', (event) => { if (event.persisted) window.location.reload(); });
-  window.location.assign(home);
+export function leaveDeleted(home: string, life: PageLife) {
+  onPage(window, 'pageshow', (event) => { if (event.persisted) window.location.reload(); });
+  life.go(home);
 }
 

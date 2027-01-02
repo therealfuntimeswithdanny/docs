@@ -1,5 +1,6 @@
 import { LOCK_MS, LOCK_RENEW_MS } from '../../shared/groups.ts';
 import { GroupError, type GroupSpace } from './spaces.ts';
+import { everyOnPage, onPage, pageLife } from '../pageLife.ts';
 
 // Holding a group file while you edit it, so others open it read-only. The
 // lock is renewed while the page is open and let go when it closes; if that
@@ -8,6 +9,10 @@ import { GroupError, type GroupSpace } from './spaces.ts';
 // Long enough for someone else who started at the same moment to have written
 // their lock too, so the one who was first can be told apart.
 const SETTLE_MS = 1500;
+// Files let go of by a page that was left without a page load (pageLife.ts).
+// One of them opened again waits for that, or its new lock would go with it.
+let lettingGo: Promise<unknown> = Promise.resolve();
+export const letGo = () => lettingGo;
 
 export class EditLock {
   private since = '';
@@ -23,6 +28,7 @@ export class EditLock {
   async acquire(): Promise<string | undefined> {
     // With nobody else who can edit, there's nobody to wait for. Someone added
     // later finds this lock.
+    await letGo();
     const group = await this.space.group();
     const others = this.space.owner !== this.space.me || group.members.some(({ role }) => role === 'editor');
     const held = others ? await this.space.holder(this.rkey) : undefined;
@@ -36,7 +42,7 @@ export class EditLock {
         return now;
       }
     }
-    this.timer = window.setInterval(() => { void this.renew().catch(() => { /* the next save checks again */ }); }, LOCK_RENEW_MS);
+    this.timer = everyOnPage(() => { void this.renew().catch(() => { /* the next save checks again */ }); }, LOCK_RENEW_MS);
     // The timer keeps going, so if the page stays after all (a link that opened
     // nothing, a "leave site?" answered no) the lock is taken again.
     letGoOnLeaving(() => this.save?.(), () => this.release());
@@ -78,6 +84,7 @@ export class EditLock {
 // Saves, then lets go of the file, when the page is left. Following a link
 // leaves time for both.
 export function letGoOnLeaving(save: () => Promise<void> | undefined, release: () => Promise<void>) {
+  const life = pageLife();
   const leave = async (href: string) => {
     try {
       await save();
@@ -85,12 +92,13 @@ export function letGoOnLeaving(save: () => Promise<void> | undefined, release: (
       if (!window.confirm('Your latest changes aren\'t saved. Leave anyway?')) return;
     }
     await Promise.race([release(), new Promise((resolve) => { window.setTimeout(resolve, 3000); })]);
-    window.location.assign(href);
+    life.go(href);
   };
-  window.addEventListener('pagehide', () => { void release(); });
+  life.saveFirst(save);
+  onPage(window, 'pagehide', () => { lettingGo = release(); });
   // Back from the browser's page cache: start over, as others may have edited.
-  window.addEventListener('pageshow', (event) => { if (event.persisted) window.location.reload(); });
-  document.addEventListener('click', (event) => {
+  onPage(window, 'pageshow', (event) => { if (event.persisted) window.location.reload(); });
+  onPage(document, 'click', (event) => {
     const link = (event.target as Element).closest?.<HTMLAnchorElement>('a[href]');
     // Links in the text being written are edited, not followed, and a download
     // doesn't leave the page.

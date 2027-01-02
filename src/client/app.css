@@ -951,6 +951,7 @@ body.is-shared-sheet { overflow: hidden; }
 .home__menus[hidden] { display: none; }
 @media (max-width: 640px) { .home__menus .menu-wrap:first-child .menu-wrap__menu { left: 0; right: auto; } }
 .menu-wrap { position: relative; }
+.home__menus > .menu-wrap { display: flex; } /* so its button is as tall as the others in the row */
 .menu-wrap__caret { font-size: 11px; margin-left: 2px; }
 .menu-wrap__menu { background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius-xl); box-shadow: 0 12px 32px rgba(0, 0, 0, .25); list-style: none; margin: 6px 0 0; min-width: 210px; padding: 6px; position: absolute; right: 0; top: 100%; z-index: 30; }
 .menu-wrap__menu[hidden] { display: none; }
